@@ -362,9 +362,11 @@ pub(crate) fn attach_light_offset(stream: &NiStream) -> Option<Vec3> {
 
 /// Iterates visible triangle shapes with accumulated transforms and render properties.
 ///
-/// DFS traversal skips dynamic effects, billboards, particles, collision nodes, culled/editor
-/// markers, inactive LOD/switch children, missing geometry, and unsupported texture formats.
+/// DFS traversal skips dynamic effects, particles, collision nodes, culled/editor markers,
+/// inactive LOD/switch children, missing geometry, and unsupported texture formats.
 /// LOD selection uses the child covering the `LOD_DIST` sample.
+/// Billboard nodes use their stored transforms like ordinary nodes, preserving legacy
+/// fixed-geometry behavior.
 ///
 /// Skinned shapes are included; callers are expected to have baked deformation first, via
 /// [`NiStream::apply_skins`], which clears the skin instance.
