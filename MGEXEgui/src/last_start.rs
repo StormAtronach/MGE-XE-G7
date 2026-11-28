@@ -36,7 +36,10 @@ impl LastStart {
     }
 
     fn load_from(path: &Path) -> Option<Self> {
-        Self::parse(&std::fs::read_to_string(path).ok()?)
+        // d3d8.dll writes the reason's bytes as Windows gives them: a path in the
+        // ANSI code page is no UTF-8, and must not make the whole file unreadable.
+        let bytes = std::fs::read(path).ok()?;
+        Self::parse(&String::from_utf8_lossy(&bytes))
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -141,6 +144,15 @@ mod tests {
             LastStart::load_from(&path).map(|last| last.renderer),
             Some(LastRenderer::Wgpu)
         );
+
+        // A reason with a Windows-1252 byte (0xE9, "e" with an accent) is no UTF-8.
+        let mut ansi = file("plain", "a part is missing: C:\\\\Jeux\\\\caf", "player").into_bytes();
+        let at = ansi.windows(3).position(|bytes| bytes == b"caf").unwrap() + 3;
+        ansi.insert(at, 0xE9);
+        fs::write(&path, ansi).unwrap();
+        let plain = LastStart::load_from(&path).unwrap();
+        assert_eq!(plain.renderer, LastRenderer::Plain);
+        assert!(plain.reason.starts_with("a part is missing: C:\\Jeux\\caf"));
         fs::remove_dir_all(root).unwrap();
     }
 }
