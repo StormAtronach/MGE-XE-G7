@@ -1684,9 +1684,6 @@ pub struct GrassFrame {
     pub shadow: Option<GrassShadow>,
     /// The values of the shadow: the built-in ones or those of a core mod.
     pub shadow_values: super::core_mods::ShadowValues,
-    /// The looks of Remiros' Groundcover (`[distant_land.grass]`): 1 on, for the soft end,
-    /// the vertex colour sway and the wrap lighting.
-    pub look: [f32; 4],
 }
 
 /// The shadow map for the grass of a frame (`renderGrassInst` of the Direct3D 9 path).
@@ -1734,15 +1731,17 @@ struct GrassUniforms {
     /// ground gets it). z: 1 above the sea. w: 1 for the fade of the ground at the edge and in
     /// the fog.
     shadow: [f32; 4],
-    /// The looks of Remiros' Groundcover: x soft end, y vertex colour sway, z wrap lighting.
-    look: [f32; 4],
 }
 
-/// The grass shader (`XE Mod Grass.fx`, with the looks of Remiros' Groundcover as options)
-/// with the shadow hooks of the session (`core_mods.rs`).
-pub(super) fn grass_source(shadow_hooks: &str) -> String {
-    format!("{}{}{shadow_hooks}", super::view::wgsl(), GRASS.text())
+/// The grass shader (`XE Mod Grass.fx`) with the shadow hooks and the grass hooks of the
+/// session (`core_mods.rs`).
+pub(super) fn grass_source(shadow_hooks: &str, grass_hooks: &str) -> String {
+    format!("{}{}{shadow_hooks}{grass_hooks}", super::view::wgsl(), GRASS.text())
 }
+
+/// The units of the core mods whose hooks the grass takes, in the order of
+/// [`GrassPipelines::new`]'s hook texts.
+const GRASS_UNITS: [super::core_mods::ModFile; 2] = [super::core_mods::ModFile::Shadow, super::core_mods::ModFile::Grass];
 
 /// The values of a set (group 1 of the statics shaders), and the share of a subset that is in.
 fn set_wgsl() -> &'static str {
@@ -1993,12 +1992,11 @@ impl Statics {
         };
         let layout = &gpu.grass_pipeline_layout;
         let alpha_to_coverage = self.alpha_to_coverage;
-        let pipelines = self.core_mods.first_build(
-            scene.device,
-            super::core_mods::GRASS_HOME,
-            super::core_mods::ModFile::Shadow,
-            |shadow_hooks| GrassPipelines::new(scene, layout, alpha_to_coverage, shadow_hooks),
-        );
+        let pipelines = self
+            .core_mods
+            .first_build_of(scene.device, super::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
+                GrassPipelines::new(scene, layout, alpha_to_coverage, &hooks[0], &hooks[1])
+            });
         gpu.grass_pipeline = pipelines.fill;
         gpu.grass_pipeline_lines = pipelines.lines;
         gpu.grass_picture_pipeline = pipelines.picture;
@@ -3345,7 +3343,6 @@ impl Statics {
                     shadow.edge as u32 as f32,
                 ]
             }),
-            look: frame.look,
         };
         scene.queue.write_buffer(uniforms_buffer, 0, bytemuck::bytes_of(&uniforms));
 
@@ -4985,12 +4982,9 @@ fn make_gpu(
         fill: grass_pipeline,
         lines: grass_pipeline_lines,
         picture: grass_picture_pipeline,
-    } = core_mods.first_build(
-        device,
-        super::core_mods::GRASS_HOME,
-        super::core_mods::ModFile::Shadow,
-        |shadow_hooks| GrassPipelines::new(scene, &grass_pipeline_layout, alpha_to_coverage, shadow_hooks),
-    );
+    } = core_mods.first_build_of(device, super::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
+        GrassPipelines::new(scene, &grass_pipeline_layout, alpha_to_coverage, &hooks[0], &hooks[1])
+    });
     let grass_records = device.counted_buffer(&wgpu::BufferDescriptor {
         label: Some("grass, the places of a frame"),
         size: (GRASS_RECORDS * GRASS_RECORD) as u64,
@@ -5123,10 +5117,16 @@ struct GrassPipelines {
 }
 
 impl GrassPipelines {
-    /// The pipelines of the grass shader with `shadow_hooks`, in `layout`.
-    fn new(scene: &SceneView, layout: &wgpu::PipelineLayout, alpha_to_coverage: bool, shadow_hooks: &str) -> GrassPipelines {
+    /// The pipelines of the grass shader with `shadow_hooks` and `grass_hooks`, in `layout`.
+    fn new(
+        scene: &SceneView,
+        layout: &wgpu::PipelineLayout,
+        alpha_to_coverage: bool,
+        shadow_hooks: &str,
+        grass_hooks: &str,
+    ) -> GrassPipelines {
         let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
-        let source = grass_source(shadow_hooks);
+        let source = grass_source(shadow_hooks, grass_hooks);
         let fragment_entry = super::core_mods::fragment_entry(&source, "fs");
         let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
@@ -5278,7 +5278,10 @@ mod shader_tests {
         }
         check(
             "grass",
-            &super::grass_source(crate::renderer::core_mods::CoreMods::built_in().shadow_hooks()),
+            &super::grass_source(
+                crate::renderer::core_mods::CoreMods::built_in().shadow_hooks(),
+                crate::renderer::core_mods::CoreMods::built_in().grass_hooks(),
+            ),
         )
         .unwrap();
     }

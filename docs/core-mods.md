@@ -8,7 +8,7 @@ passes, the bindings, the entry points and the code around the hooks.
 
 This page describes interface 1 (`mge-xe-core 1`). The source is
 `mgeHost64/src/renderer/core_mods.rs`. Interface 1 has the shadow hooks, the water hooks, the
-clouds hook and the particle hook.
+clouds hook, the particle hook and the grass hooks.
 
 ## The rules of a file
 
@@ -71,6 +71,8 @@ At its start the renderer writes one line for each event:
 - `core mod: XE Mod Particles.wgsl: <reason>; the particles stay as the game draws them`: the
   particle file is dropped, and why. A particle file without `particle_color` is listed as
   `(no hook)` and changes nothing;
+- `core mod: XE Mod Grass.wgsl: <reason>; the built-in grass is used`: the grass file is
+  dropped, and why;
 - `core mod: XE Mod <name>.fx is for Direct3D 9; the wgpu renderer reads XE Mod <name>.wgsl,
   and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it;
 - `core mods: off (MGE_XE_CORE_MODS=0)`: the switch is set;
@@ -83,7 +85,9 @@ At its start the renderer writes one line for each event:
   or the driver. The file is dropped for the rest of the session: the homes built after it take
   the built-in hooks, and the world shader takes a new text at the next frame. `<home>` is the
   world shader, the grass, the water plane or the water volume. The particle file's home is the
-  world shader;
+  world shader, the grass file's the grass. The grass takes the shadow file and the grass
+  file: after a fault it builds again without each of the two alone, then without both, and
+  only the files of the build that holds are dropped;
 - `core mod: <file>: a start before ended in the build of the <home> with it; it is not used
   until it changes`: the helper ended while it built that home with the file (a lost device or
   a crash in the driver). The file is not used until its text changes. The debug overlay shows
@@ -464,6 +468,35 @@ fn particle_color(p: ParticlePixel) -> vec4f {
     return vec4f(p.color.rgb * flicker, p.color.a * mask);
 }
 ```
+
+## The grass hooks: `XE Mod Grass.wgsl`
+
+Direct3D 9 lets a mod replace its grass core file, `XE Mod Grass.fx`, whole. On wgpu, a grass
+file changes three parts of a blade. The rest of the grass stays the renderer's: the wind and the
+push of the player, the side of a blade that the camera sees, the shadow, the fog and the alpha.
+
+| Hook | Signature | What it gives |
+| --- | --- | --- |
+| `grass_sink` | `fn grass_sink(world: vec3f, eye: vec3f, range: f32) -> f32` | How far a vertex sinks into the ground, in world units. `world` is its place before the wind moves it, `eye` the place of the eye, `range` the end of the grass. |
+| `grass_sway` | `fn grass_sway(moved: vec2f, red: f32) -> vec2f` | The move of a vertex. `moved` is the move of the wind and the player; `red` is the red of the vertex colour. |
+| `grass_light` | `fn grass_light(facing: f32, normal_light: f32, red: f32) -> f32` | The sun light of a blade at a pixel. `facing` is the light of the side that the camera sees; `normal_light` the light of the vertex normal; `red` the red of the vertex colour. |
+
+- **Where they act.** On the grass of the near cells and its picture in the views of a mod. The
+  home is the grass shader only.
+- **The built-ins** give MGE XE's grass: no sink, the move unchanged, and `facing` with 0.3 of
+  it on the back (`-0.3 * facing` where `facing` is below 0).
+- **The light** goes on to the shadow: the shadow of a blade is scaled by it, as Direct3D 9
+  scales it by the sun light of the blade.
+
+The library of the grass hooks:
+
+| Function | What it gives |
+| --- | --- |
+| `bnoise(x: f32) -> f32` | A smooth noise of one number, -1 to 1 (`bnoise` of Remiros' grass shader). |
+
+The looks of the grass shader of Remiros' Groundcover are a grass file: the pack
+`ports/Remiros Groundcover - wgpu shaders`. Its constants `mod_soft_end`,
+`mod_vertex_color_sway` and `mod_wrap_lighting` turn each look off.
 
 ## The water debug views
 

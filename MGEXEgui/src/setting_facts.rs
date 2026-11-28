@@ -188,10 +188,6 @@ pub const FACTS: &[Fact] = &[
     fact("distant_land.wait_on_load", DISTANT, "wait_on_load", Wgpu),
     // mgeHost64 renderer.rs:2000.
     fact("views.full_tier_max", DISTANT, "full_tier_max", Wgpu),
-    // mgeHost64 renderer.rs:2154-2159 (grass_look).
-    fact("distant_land.grass.soft_end", DISTANT, "soft_end", Wgpu),
-    fact("distant_land.grass.vertex_color_sway", DISTANT, "vertex_color_sway", Wgpu),
-    fact("distant_land.grass.wrap_lighting", DISTANT, "wrap_lighting", Wgpu),
     // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.
     fact("lighting.weather.*.sun", LIGHTING, "sun", Both),
     fact("lighting.weather.*.ambient", LIGHTING, "ambient", Both),
@@ -386,6 +382,7 @@ mod tests {
             reason: String::new(),
             player_build,
             time: String::new(),
+            core_mods: Vec::new(),
         };
         // A player build ignores renderer_wgpu = false; a wgpu start shows the renderer in use.
         assert!(hide_direct3d9(false, Some(&last(LastRenderer::Plain, true))));

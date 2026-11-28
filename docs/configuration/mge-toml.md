@@ -200,16 +200,14 @@ still installed.
 
 `src/default.toml` describes each of these new keys, and `render.camera_relative` too.
 
-Six more keys have no obsolete INI predecessor and no C++ binding: only the wgpu renderer
+These keys have no obsolete INI predecessor and no C++ binding: only the wgpu renderer
 reads them.
 
-- `distant_land.grass.soft_end`, `distant_land.grass.vertex_color_sway` and
-  `distant_land.grass.wrap_lighting` (default `false` each): the looks of the grass shader
-  of Remiros' Groundcover. The grass sinks into the ground near the end of its range at a
-  distance that a noise moves; the red of the vertex colour weights the sway (and chooses
-  the parts that get the wrap light); the sun light wraps past the side of a blade, and
-  0.4 of it comes through from the back. The shader is
-  `assets/Data Files/shaders/core/XE Mod Grass.wgsl`.
+The three keys `distant_land.grass.soft_end`, `distant_land.grass.vertex_color_sway` and
+`distant_land.grass.wrap_lighting` are gone (W666): the looks of the grass of Remiros'
+Groundcover are the core mod `XE Mod Grass.wgsl` of the pack
+`ports/Remiros Groundcover - wgpu shaders` (docs/core-mods.md). A file that still has them
+loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 
 - `graphics.sky_map_filter` (default `"area"`): how the wgpu renderer reads the sky's maps
   that the game gives a bilinear filter with no filter between levels (W632): the maps of the

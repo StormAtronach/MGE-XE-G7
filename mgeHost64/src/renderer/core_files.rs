@@ -398,7 +398,8 @@ mod tests {
     /// each old constant's text with LF line ends. A change of a shader changes its number here.
     #[test]
     fn the_texts_are_those_of_the_old_constants() {
-        assert_eq!(fnv(GRASS.text()), 0x7fd3_3a10_18c8_2c3a);
+        // W666: the looks of Remiros' Groundcover left the grass for the grass hooks.
+        assert_eq!(fnv(GRASS.text()), 0xad42_ba42_c90b_252c);
         assert_eq!(fnv(SHADOW.part("cascades")), 0xc7bd_ee3e_9854_62c5);
         assert_eq!(fnv(SHADOW.part("shadow_esm")), 0x2b40_758d_3635_aadf);
         assert_eq!(fnv(SHADOWMAP.part("blur")), 0x43b7_4db6_2d00_892d);

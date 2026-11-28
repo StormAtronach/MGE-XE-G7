@@ -63,6 +63,16 @@
 //!   of the game, in every scene and into every target. Direct3D 9 has no core file for it: the
 //!   hook is new. The struct and the texture read are [`PARTICLE_INTERFACE`], the library
 //!   [`PARTICLE_LIBRARY`]. The built-in returns `p.color`.
+//! - `XE Mod Grass`: `fn grass_sink(world: vec3f, eye: vec3f, range: f32) -> f32` (how far a
+//!   vertex sinks into the ground: `world` its place before the wind moves it, `eye` the place
+//!   of the eye, `range` the end of the grass), `fn grass_sway(moved: vec2f, red: f32) -> vec2f`
+//!   (the move of a vertex by the wind and the player, with the red of its vertex colour) and
+//!   `fn grass_light(facing: f32, normal_light: f32, red: f32) -> f32` (the sun light of a
+//!   blade: `facing` for the side that the camera sees, `normal_light` for the vertex normal).
+//!   Their home: the grass only. The library is [`GRASS_LIBRARY`]. The built-ins give MGE XE's
+//!   grass: no sink, the move unchanged, and the light of the side that the camera sees with
+//!   0.3 of it on the back. The looks of Remiros' Groundcover are the pack
+//!   `ports/Remiros Groundcover - wgpu shaders`.
 //!
 //! A hook may call the other hooks of its file, also those that the file leaves to the
 //! built-ins. A hook that never ends stops the GPU: the renderer does not limit a hook.
@@ -390,6 +400,66 @@ const SKY_LIBRARY_NAMES: [&str; 10] = [
     "CloudPixel",
 ];
 
+const GRASS_HOOKS: [Hook; 3] = [
+    Hook {
+        name: "grass_sink",
+        arguments: &["vec3<f32>", "vec3<f32>", "f32"],
+        result: "f32",
+        built_in: || GRASS_SINK,
+    },
+    Hook {
+        name: "grass_sway",
+        arguments: &["vec2<f32>", "f32"],
+        result: "vec2<f32>",
+        built_in: || GRASS_SWAY,
+    },
+    Hook {
+        name: "grass_light",
+        arguments: &["f32", "f32", "f32"],
+        result: "f32",
+        built_in: || GRASS_LIGHT,
+    },
+];
+
+/// The built-in `grass_sink`: the grass does not sink.
+const GRASS_SINK: &str = "
+// How far a vertex of the grass sinks into the ground.
+fn grass_sink(world: vec3f, eye: vec3f, range: f32) -> f32 {
+    return 0.0;
+}
+";
+
+/// The built-in `grass_sway`: the move of the wind and the player, unchanged.
+const GRASS_SWAY: &str = "
+// The move of a vertex of the grass by the wind and the player.
+fn grass_sway(moved: vec2f, red: f32) -> vec2f {
+    return moved;
+}
+";
+
+/// The built-in `grass_light`: the light of the side that the camera sees, and 0.3 of it on the
+/// back (the back-scatter of MGE XE).
+const GRASS_LIGHT: &str = "
+// The sun light of a blade of the grass.
+fn grass_light(facing: f32, normal_light: f32, red: f32) -> f32 {
+    var light = facing;
+    if light < 0.0 {
+        light *= -0.3;
+    }
+    return light;
+}
+";
+
+/// The library of the grass hooks as declarations, for the check of a file alone. The grass
+/// shader has the body: `bnoise(x)`, a smooth noise of one number, -1 to 1 (`bnoise` of Remiros'
+/// shader).
+pub(crate) const GRASS_LIBRARY: &str = "
+fn bnoise(x: f32) -> f32 { return 0.0; }
+";
+
+/// The names of [`GRASS_LIBRARY`].
+const GRASS_LIBRARY_NAMES: [&str; 1] = ["bnoise"];
+
 const PARTICLE_HOOKS: [Hook; 1] = [Hook {
     name: "particle_color",
     arguments: &["ParticlePixel"],
@@ -552,6 +622,8 @@ pub(crate) struct CoreMods {
     /// The text of the particle hook of a file that defines it, or [`None`]: the particles then
     /// keep the colour of their texture stages, with no call.
     particle_hooks: Option<String>,
+    /// The text of the grass hooks: the hooks of the file, and the built-ins of the others.
+    grass_hooks: String,
     /// What the log says about the files, one line each.
     report: Vec<String>,
     /// The problems for the debug overlay: the files that a build marker drops.
@@ -571,6 +643,7 @@ impl CoreMods {
             water_debug_hooks: hook_text(&WATER_HOOKS, &[], ""),
             sky_hooks: None,
             particle_hooks: None,
+            grass_hooks: hook_text(&GRASS_HOOKS, &[], ""),
             report: Vec::new(),
             problems: Vec::new(),
             texts: Texts::default(),
@@ -579,15 +652,16 @@ impl CoreMods {
     }
 
     /// The files under `Data Files` (`read` gives the bytes of a path there), checked with the
-    /// homes of the shadow hooks, of the water hooks, of the clouds hook and of the particle
-    /// hook; nothing with `MGE_XE_CORE_MODS=0`. A file that a build marker of `markers` names is
-    /// not used. The report is printed.
+    /// homes of the shadow hooks, of the water hooks, of the clouds hook, of the particle hook
+    /// and of the grass hooks; nothing with `MGE_XE_CORE_MODS=0`. A file that a build marker of
+    /// `markers` names is not used. The report is printed.
     pub fn load(
         read: &dyn Fn(&str) -> Option<Vec<u8>>,
         shadow_homes: &[Home],
         water_homes: &[Home],
         sky_homes: &[Home],
         particle_homes: &[Home],
+        grass_homes: &[Home],
         markers: &BuildMarkers,
     ) -> CoreMods {
         let mods = if off() {
@@ -596,7 +670,15 @@ impl CoreMods {
                 ..CoreMods::built_in()
             }
         } else {
-            CoreMods::read(read, shadow_homes, water_homes, sky_homes, particle_homes, markers)
+            CoreMods::read(
+                read,
+                shadow_homes,
+                water_homes,
+                sky_homes,
+                particle_homes,
+                grass_homes,
+                markers,
+            )
         };
         for line in &mods.report {
             println!("{line}");
@@ -611,6 +693,7 @@ impl CoreMods {
         water_homes: &[Home],
         sky_homes: &[Home],
         particle_homes: &[Home],
+        grass_homes: &[Home],
         markers: &BuildMarkers,
     ) -> CoreMods {
         // A byte order mark, which an editor on Windows can put first, is not part of the text.
@@ -630,6 +713,7 @@ impl CoreMods {
             water: file("Water", "wgsl"),
             sky: file("Sky", "wgsl"),
             particles: file("Particles", "wgsl"),
+            grass: file("Grass", "wgsl"),
         };
         let mut problems = Vec::new();
         for (dropped, home) in markers.left(&texts) {
@@ -645,6 +729,7 @@ impl CoreMods {
             water: water_homes.to_vec(),
             sky: sky_homes.to_vec(),
             particles: particle_homes.to_vec(),
+            grass: grass_homes.to_vec(),
         };
         let mut mods = CoreMods::of_texts(texts, homes);
         report.append(&mut mods.report);
@@ -656,8 +741,13 @@ impl CoreMods {
     /// The hooks of the files of `texts`, checked with `homes`.
     fn of_texts(texts: Texts, homes: Homes) -> CoreMods {
         let mut mods = CoreMods::built_in();
-        let (shadow_homes, water_homes, sky_homes, particle_homes) =
-            (&homes.shadow[..], &homes.water[..], &homes.sky[..], &homes.particles[..]);
+        let (shadow_homes, water_homes, sky_homes, particle_homes, grass_homes) = (
+            &homes.shadow[..],
+            &homes.water[..],
+            &homes.sky[..],
+            &homes.particles[..],
+            &homes.grass[..],
+        );
         let mut used = Vec::new();
         let (shadow_file, data_file) = (texts.shadow.clone(), texts.shadow_data.clone());
         if shadow_file.is_some() || data_file.is_some() {
@@ -766,6 +856,24 @@ impl CoreMods {
                 )),
             }
         }
+        if let Some(text) = &texts.grass {
+            match hook_file(text, &GRASS_HOOKS, GRASS_LIBRARY, &GRASS_LIBRARY_NAMES, "", grass_homes) {
+                Ok((hooks, defined)) => {
+                    mods.grass_hooks = hooks;
+                    used.push(format!(
+                        "XE Mod Grass.wgsl ({})",
+                        if defined.is_empty() {
+                            "no hook".to_string()
+                        } else {
+                            defined.join(", ")
+                        }
+                    ));
+                }
+                Err(problem) => mods
+                    .report
+                    .push(format!("core mod: XE Mod Grass.wgsl: {problem}; the built-in grass is used")),
+            }
+        }
         mods.report.push(if used.is_empty() {
             format!("core mods: none used (Data Files/{FOLDER}, interface {INTERFACE})")
         } else {
@@ -790,17 +898,45 @@ impl CoreMods {
             ModFile::Water => self.water_hooks != hook_text(&WATER_HOOKS, &[], ""),
             ModFile::Sky => self.sky_hooks.is_some(),
             ModFile::Particles => self.particle_hooks.is_some(),
+            ModFile::Grass => self.grass_hooks != hook_text(&GRASS_HOOKS, &[], ""),
+        }
+    }
+
+    /// The names of the files whose hooks join a home, for the record of the start
+    /// ([`record_last_start`](Self::record_last_start)).
+    pub fn used_files(&self) -> Vec<&'static str> {
+        ModFile::ALL
+            .into_iter()
+            .filter(|file| self.uses(*file))
+            .map(ModFile::file_name)
+            .collect()
+    }
+
+    /// Writes the files of this load into `mgeXE-last-start.toml` of the game folder `root`, which
+    /// d3d8.dll wrote at the start: the line `core_mods = [...]` in place of an earlier one. The
+    /// configurator shows it. Nothing is written when the file is not there. A game session only:
+    /// a replay writes no file of the game.
+    pub fn record_last_start(&self, root: &std::path::Path) {
+        let path = root.join(LAST_START_FILE);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let names: Vec<String> = self.used_files().iter().map(|name| format!("\"{name}\"")).collect();
+        let text = record_core_mods(&String::from_utf8_lossy(&bytes), &names.join(", "));
+        if let Err(error) = std::fs::write(&path, text) {
+            println!("core mods: no record in {} ({error})", path.display());
         }
     }
 
     /// The hook text of `file` for its homes: the shadow hooks, the water hooks of the plane, the
-    /// clouds hook or the particle hook (empty without one).
+    /// clouds hook, the particle hook (empty without one) or the grass hooks.
     fn hooks(&self, file: ModFile) -> String {
         match file {
             ModFile::Shadow => self.shadow_hooks.clone(),
             ModFile::Water => self.water_hooks.clone(),
             ModFile::Sky => self.sky_hooks.clone().unwrap_or_default(),
             ModFile::Particles => self.particle_hooks.clone().unwrap_or_default(),
+            ModFile::Grass => self.grass_hooks.clone(),
         }
     }
 
@@ -813,6 +949,11 @@ impl CoreMods {
     /// library and [`WATER_INTERFACE`].
     pub fn water_hooks(&self) -> &str {
         &self.water_hooks
+    }
+
+    /// The grass hooks for the grass: the text joins the grass shader after the shadow hooks.
+    pub fn grass_hooks(&self) -> &str {
+        &self.grass_hooks
     }
 
     /// The water hooks of the plane for the debug view `water`: those of
@@ -843,6 +984,24 @@ impl CoreMods {
         Self::of_files_with_particles(files, shadow_homes, water_homes, sky_homes, &[])
     }
 
+    /// The core mods of `files` with only the homes of the grass hooks.
+    #[cfg(test)]
+    pub fn of_files_with_grass(files: &[(&str, &str)], grass_homes: &[Home]) -> CoreMods {
+        let files: std::collections::HashMap<String, String> = files
+            .iter()
+            .map(|(name, text)| (format!("{FOLDER}/XE Mod {name}"), text.to_string()))
+            .collect();
+        CoreMods::read(
+            &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
+            &[],
+            &[],
+            &[],
+            &[],
+            grass_homes,
+            &BuildMarkers::default(),
+        )
+    }
+
     /// [`of_files`](Self::of_files) with the homes of the particle hook.
     #[cfg(test)]
     pub fn of_files_with_particles(
@@ -862,6 +1021,7 @@ impl CoreMods {
             water_homes,
             sky_homes,
             particle_homes,
+            &[],
             &BuildMarkers::default(),
         )
     }
@@ -874,17 +1034,24 @@ impl CoreMods {
 }
 
 /// A unit of the core mods that a fault on the device drops as one (W317): the shadow
-/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, or the particles.
+/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, the particles, or the grass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModFile {
     Shadow,
     Water,
     Sky,
     Particles,
+    Grass,
 }
 
 impl ModFile {
-    const ALL: [ModFile; 4] = [ModFile::Shadow, ModFile::Water, ModFile::Sky, ModFile::Particles];
+    const ALL: [ModFile; 5] = [
+        ModFile::Shadow,
+        ModFile::Water,
+        ModFile::Sky,
+        ModFile::Particles,
+        ModFile::Grass,
+    ];
 
     /// The name of the unit in a build marker and in `MGE_XE_CORE_MOD_FAULT`.
     fn key(self) -> &'static str {
@@ -893,6 +1060,7 @@ impl ModFile {
             ModFile::Water => "Water",
             ModFile::Sky => "Sky",
             ModFile::Particles => "Particles",
+            ModFile::Grass => "Grass",
         }
     }
 
@@ -909,12 +1077,21 @@ impl ModFile {
             ModFile::Water => "XE Mod Water.wgsl",
             ModFile::Sky => "XE Mod Sky.wgsl",
             ModFile::Particles => "XE Mod Particles.wgsl",
+            ModFile::Grass => "XE Mod Grass.wgsl",
+        }
+    }
+
+    /// The name of the unit's file with the hooks.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            ModFile::Shadow => "XE Mod Shadow.wgsl",
+            other => other.label(),
         }
     }
 
     /// The world shader takes the hooks of the unit.
     pub fn in_world(self) -> bool {
-        self != ModFile::Water
+        !matches!(self, ModFile::Water | ModFile::Grass)
     }
 }
 
@@ -926,6 +1103,7 @@ struct Texts {
     water: Option<String>,
     sky: Option<String>,
     particles: Option<String>,
+    grass: Option<String>,
 }
 
 impl Texts {
@@ -939,6 +1117,7 @@ impl Texts {
             ModFile::Water => texts.water = None,
             ModFile::Sky => texts.sky = None,
             ModFile::Particles => texts.particles = None,
+            ModFile::Grass => texts.grass = None,
         }
         texts
     }
@@ -950,6 +1129,7 @@ impl Texts {
             ModFile::Water => self.water.as_deref(),
             ModFile::Sky => self.sky.as_deref(),
             ModFile::Particles => self.particles.as_deref(),
+            ModFile::Grass => self.grass.as_deref(),
         }
     }
 }
@@ -961,6 +1141,7 @@ struct Homes {
     water: Vec<Home>,
     sky: Vec<Home>,
     particles: Vec<Home>,
+    grass: Vec<Home>,
 }
 
 /// The length of a text and its FNV-1a hash: a build marker names a file by them, so that a
@@ -1144,7 +1325,7 @@ enum PlantEnd {
 }
 
 /// The plant of a test of the fallback (W317): `MGE_XE_CORE_MOD_FAULT=<file>[@<home>][:keep|:exit]`,
-/// with `<file>` Shadow, Water, Sky or Particles and `<home>` a home's name of the log (`world shader`,
+/// with `<file>` Shadow, Water, Sky, Particles or Grass and `<home>` a home's name of the log (`world shader`,
 /// `grass`, `water plane`, `water volume`). The homes of the file (or the one home) build its
 /// hooks with a fragment entry point that the module lacks: the device refuses the pipeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1415,21 +1596,40 @@ impl Shared {
         file: ModFile,
         mut make: impl FnMut(&str) -> T,
     ) -> T {
-        let (hooks, end) = {
+        self.first_build_of(device, home, &[file], |hooks| make(&hooks[0]))
+    }
+
+    /// [`first_build`](Self::first_build) of a home with the hooks of several units: `make`
+    /// takes the hook text of each unit of `files`, in that order. On a fault the home builds
+    /// again without each unit that it uses alone, then without all of them (the list of the
+    /// world shader); the units of the build that holds leave the session.
+    pub fn first_build_of<T>(
+        &self,
+        device: &wgpu::Device,
+        home: &'static str,
+        files: &[ModFile],
+        mut make: impl FnMut(&[String]) -> T,
+    ) -> T {
+        let (hooks, used, end) = {
             let session = self.session();
-            if !session.mods.uses(file) {
-                let hooks = session.mods.hooks(file);
+            let used: Vec<ModFile> = files.iter().copied().filter(|file| session.mods.uses(*file)).collect();
+            if used.is_empty() {
+                let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file)).collect();
                 drop(session);
                 return make(&hooks);
             }
-            let text = session.mods.texts.hook_text(file).unwrap_or_default().to_string();
-            session.markers.write(home, &[(file, text)]);
+            let marked: Vec<(ModFile, String)> = used
+                .iter()
+                .map(|file| (*file, session.mods.texts.hook_text(*file).unwrap_or_default().to_string()))
+                .collect();
+            session.markers.write(home, &marked);
             let end = session
                 .plant
                 .as_ref()
-                .filter(|plant| plant.plants(file, home))
+                .filter(|plant| used.iter().any(|file| plant.plants(*file, home)))
                 .map(|plant| plant.end);
-            (session.hooks_for(file, home), end)
+            let hooks: Vec<String> = files.iter().map(|file| session.hooks_for(*file, home)).collect();
+            (hooks, used, end)
         };
         if end == Some(PlantEnd::Exit) {
             println!("core mods: MGE_XE_CORE_MOD_FAULT ends the helper in the build of the {home}");
@@ -1440,27 +1640,72 @@ impl Shared {
             self.session().markers.remove(home);
             return made;
         };
+        let labels = used.iter().map(|file| file.label()).collect::<Vec<_>>().join(" and ");
         if end == Some(PlantEnd::Keep) {
-            println!(
-                "core mods: the {home} failed with {} ({error}); MGE_XE_CORE_MOD_FAULT keeps it",
-                file.label()
-            );
+            println!("core mods: the {home} failed with {labels} ({error}); MGE_XE_CORE_MOD_FAULT keeps it");
             self.session().markers.remove(home);
             return made;
         }
-        let built_in = {
+        let mut trials: Vec<Vec<ModFile>> = used.iter().map(|file| vec![*file]).collect();
+        if used.len() > 1 {
+            trials.push(used.clone());
+        }
+        let last = trials.len() - 1;
+        for (index, dropped) in trials.iter().enumerate() {
+            let hooks: Vec<String> = {
+                let session = self.session();
+                let without = dropped
+                    .iter()
+                    .fold(None::<CoreMods>, |mods, file| {
+                        Some(mods.as_ref().unwrap_or(&session.mods).without(*file))
+                    })
+                    .expect("a trial drops a unit");
+                files.iter().map(|file| session.hooks_in(&without, *file, home)).collect()
+            };
+            // The last trial has the built-ins of every unit that the home used: it builds with no
+            // guard, as a home with no core mod does.
+            let made = if index == last {
+                make(&hooks)
+            } else {
+                match nirender_wgpu::gpu::guarded(device, || make(&hooks)) {
+                    (made, None) => made,
+                    (_, Some(_)) => continue,
+                }
+            };
             let mut session = self.session();
-            let line = format!(
-                "core mod: {}: the {home} failed with it on the device ({error}); the built-in hooks are used",
-                file.label()
-            );
-            session.drop_file(file, line);
-            session.mods.hooks(file)
-        };
-        let made = make(&built_in);
-        self.session().markers.remove(home);
-        made
+            for file in dropped {
+                let line = format!(
+                    "core mod: {}: the {home} failed with it on the device ({error}); the built-in hooks are used",
+                    file.label()
+                );
+                session.drop_file(*file, line);
+            }
+            session.markers.remove(home);
+            return made;
+        }
+        unreachable!("the last trial returns")
     }
+}
+
+/// The record of the last start in the game folder (d3d8.dll, `Session::writeLastStart`).
+const LAST_START_FILE: &str = "mgeXE-last-start.toml";
+
+/// The text of a last-start record with the line `core_mods = [<names>]` in place of an earlier
+/// one, at the end, with the line end of the file.
+fn record_core_mods(text: &str, names: &str) -> String {
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("core_mods"))
+        .collect();
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    let line = format!("core_mods = [{names}]");
+    lines.push(&line);
+    let mut joined = lines.join(newline);
+    joined.push_str(newline);
+    joined
 }
 
 /// The core mods are off (`MGE_XE_CORE_MODS=0`): no file is read, with or without
@@ -1844,6 +2089,7 @@ pub(crate) fn hook_names() -> Vec<&'static str> {
         .iter()
         .chain(WATER_HOOKS.iter())
         .chain(SKY_HOOKS.iter())
+        .chain(GRASS_HOOKS.iter())
         .map(|hook| hook.name)
         .collect()
 }
@@ -1902,6 +2148,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return p.xyz; }
         CoreMods::read(
             &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
             homes,
+            &[],
             &[],
             &[],
             &[],
@@ -2673,6 +2920,103 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         std::fs::remove_dir(&folder).unwrap();
     }
 
+    /// A home of two units (the grass: the shadow and the grass hooks) with a planted fault in
+    /// one of them builds again without each unit alone: the unit with the fault leaves the
+    /// session, the other stays. Needs a GPU:
+    /// `cargo test -p mgeHost64 -- --ignored first_build --test-threads=1`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let folder = std::env::temp_dir().join(format!("core-mod-first-build-of-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let shadow = format!("{}{}", header_line(), shadow_esm());
+        let grass = pack_grass_file();
+        let files: HashMap<String, String> = [
+            (format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone()),
+            (format!("{FOLDER}/XE Mod Grass.wgsl"), grass.clone()),
+        ]
+        .into();
+        let build = |plant: &str| {
+            let markers = BuildMarkers::in_folder(&folder);
+            // The grass file passes with no home here: the device's build is the test.
+            let mods = CoreMods::read(
+                &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
+                &HOMES,
+                &[],
+                &[],
+                &[],
+                &[],
+                &markers,
+            );
+            let shared = Shared::new(mods, markers, Plant::parse(plant));
+            let mut texts = Vec::new();
+            shared.first_build_of(&device, GRASS_HOME, &[ModFile::Shadow, ModFile::Grass], |hooks| {
+                texts.push(hooks.to_vec());
+                let source = format!(
+                    "{TEST_HOME}{}{}\nfn bnoise(x: f32) -> f32 {{ return x; }}\n{TEST_VERTEX}",
+                    hooks[0], hooks[1]
+                );
+                let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("test home"),
+                    source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+                });
+                let _pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("test home"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(fragment_entry(&source, "fs")),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+            });
+            assert!(!folder.join("core-mod-build-grass.txt").exists(), "{plant}: the marker stays");
+            (shared, texts)
+        };
+        let uses = |shared: &Shared, file: ModFile| shared.session().mods.uses(file);
+
+        // The fault is in the grass unit: the build without the shadow fails again, the build
+        // without the grass holds.
+        let (shared, texts) = build("Grass@grass");
+        assert_eq!(texts.len(), 3);
+        assert!(texts[1][1].starts_with(nirender_wgpu::CORE_MOD_FAULT_PLANT));
+        assert_eq!(texts[2][1], CoreMods::built_in().grass_hooks());
+        assert!(uses(&shared, ModFile::Shadow) && !uses(&shared, ModFile::Grass));
+        let problems = shared.problems();
+        assert!(
+            problems
+                .iter()
+                .any(|line| line.starts_with("core mod: XE Mod Grass.wgsl: the grass failed with it on the device")),
+            "{problems:?}"
+        );
+        assert!(!problems.iter().any(|line| line.contains("XE Mod Shadow")), "{problems:?}");
+
+        // The null: with no plant both units stay, in one build.
+        let (shared, texts) = build("Sky");
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0][1], grass);
+        assert!(uses(&shared, ModFile::Shadow) && uses(&shared, ModFile::Grass));
+        std::fs::remove_dir(&folder).unwrap();
+    }
+
     /// The plane of the water as the home of the water hooks, checked as the renderer checks it.
     const PLANE_HOMES: [Home; 1] = [Home {
         name: "water plane",
@@ -2737,6 +3081,98 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         }
         // Enhanced Water Shader and Pixel Shader Style Water at least.
         assert!(checked.len() >= 2, "{checked:?}");
+    }
+
+    /// The grass with the built-in shadow hooks, as the home of the grass hooks.
+    fn grass_home(hooks: &str) -> Result<(), String> {
+        crate::renderer::shader_check::check(
+            "grass",
+            &super::super::statics::grass_source(CoreMods::built_in().shadow_hooks(), hooks),
+        )
+        .map(|_| ())
+    }
+
+    const GRASS_HOMES: [Home; 1] = [Home {
+        name: "grass",
+        check: grass_home,
+    }];
+
+    /// The grass file of the pack `ports/Remiros Groundcover - wgpu shaders`.
+    fn pack_grass_file() -> String {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("ports")
+            .join("Remiros Groundcover - wgpu shaders")
+            .join("shaders")
+            .join("core-mods")
+            .join("XE Mod Grass.wgsl");
+        std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+    }
+
+    #[test]
+    fn the_grass_file_of_the_pack_is_used() {
+        let text = pack_grass_file();
+        let mods = CoreMods::of_files_with_grass(&[("Grass.wgsl", &text)], &GRASS_HOMES);
+        assert!(mods.uses(ModFile::Grass), "{:?}", mods.report());
+        assert!(
+            mods.report()
+                .iter()
+                .any(|line| line.contains("XE Mod Grass.wgsl (grass_sink, grass_sway, grass_light)")),
+            "{:?}",
+            mods.report()
+        );
+        // Every hook is the file's: no built-in joins the grass.
+        assert_eq!(mods.grass_hooks(), text);
+        assert_eq!(mods.used_files(), ["XE Mod Grass.wgsl"]);
+    }
+
+    #[test]
+    fn without_a_grass_file_the_grass_takes_the_built_ins() {
+        grass_home(CoreMods::built_in().grass_hooks()).unwrap();
+        let mods = CoreMods::of_files_with_grass(&[], &GRASS_HOMES);
+        assert!(!mods.uses(ModFile::Grass));
+        assert!(mods.used_files().is_empty());
+        // A file with a wrong signature is dropped with its reason, and the built-ins stay.
+        let broken = format!("{}fn grass_sway(moved: vec2f) -> vec2f {{ return moved; }}\n", header_line());
+        let mods = CoreMods::of_files_with_grass(&[("Grass.wgsl", &broken)], &GRASS_HOMES);
+        assert!(!mods.uses(ModFile::Grass));
+        assert_eq!(mods.grass_hooks(), CoreMods::built_in().grass_hooks());
+        assert!(
+            mods.report().iter().any(
+                |line| line.starts_with("core mod: XE Mod Grass.wgsl: the hook `grass_sway` takes")
+                    && line.ends_with("; the built-in grass is used")
+            ),
+            "{:?}",
+            mods.report()
+        );
+    }
+
+    #[test]
+    fn the_record_of_the_last_start_takes_the_core_mods() {
+        let start = "# The last start.\r\nrenderer = \"wgpu\"\r\nreason = \"\"\r\n";
+        let once = record_core_mods(start, "\"XE Mod Grass.wgsl\"");
+        assert_eq!(
+            once,
+            "# The last start.\r\nrenderer = \"wgpu\"\r\nreason = \"\"\r\ncore_mods = [\"XE Mod Grass.wgsl\"]\r\n"
+        );
+        // A reload writes the line again, in place of the old one.
+        assert_eq!(
+            record_core_mods(&once, ""),
+            "# The last start.\r\nrenderer = \"wgpu\"\r\nreason = \"\"\r\ncore_mods = []\r\n"
+        );
+
+        let folder = std::env::temp_dir().join(format!("core-mod-last-start-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(LAST_START_FILE);
+        // No record of d3d8.dll: no file is made.
+        CoreMods::built_in().record_last_start(&folder);
+        assert!(!path.exists());
+        std::fs::write(&path, start).unwrap();
+        let text = pack_grass_file();
+        CoreMods::of_files_with_grass(&[("Grass.wgsl", &text)], &GRASS_HOMES).record_last_start(&folder);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), once);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
     }
 
     #[test]

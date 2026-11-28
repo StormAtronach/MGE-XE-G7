@@ -1530,9 +1530,6 @@ pub struct DistantLand {
     /// the frame for each pixel, and the caustics under them
     /// (`distant_land.water.volume_shadows`, `volume_point_lights`, `volume_caustics`).
     volume_shadows: bool,
-    /// The looks of the grass shader of Remiros' Groundcover (`[distant_land.grass]`
-    /// `soft_end`, `vertex_color_sway`, `wrap_lighting`): 1 on.
-    grass_look: [f32; 4],
     volume_point_lights: bool,
     volume_caustics: bool,
     /// The surfaces of water volumes are taken from the renderer in this frame: the water
@@ -1694,7 +1691,10 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 15] 
             checked("distant statics shadow", &statics::shadow_source())
         }),
         ("grass", || {
-            checked("grass", &statics::grass_source(built_in().shadow_hooks()))
+            checked(
+                "grass",
+                &statics::grass_source(built_in().shadow_hooks(), built_in().grass_hooks()),
+            )
         }),
         ("shadow blur", || checked("shadow blur", core_files::SHADOWMAP.part("blur"))),
         ("water plane", || water::plane_check(built_in().water_hooks())),
@@ -1728,6 +1728,7 @@ fn load_core_mods(root: &Path, folder: Option<&Path>, markers: &core_mods::Build
         &water_homes(),
         &sky_homes(),
         &particle_homes(),
+        &grass_homes(),
         markers,
     )
 }
@@ -1847,7 +1848,13 @@ fn shadow_homes() -> [core_mods::Home; 3] {
         },
         core_mods::Home {
             name: "grass",
-            check: |hooks| shader_check::check("grass", &statics::grass_source(hooks)).map(|_| ()),
+            check: |hooks| {
+                shader_check::check(
+                    "grass",
+                    &statics::grass_source(hooks, core_mods::CoreMods::built_in().grass_hooks()),
+                )
+                .map(|_| ())
+            },
         },
         core_mods::Home {
             name: "water volume",
@@ -1870,6 +1877,20 @@ fn particle_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "world shader",
         check: |hooks| check_world_source_with_particles(core_mods::CoreMods::built_in().shadow_hooks(), None, Some(hooks)),
+    }]
+}
+
+/// The shader that calls the grass hooks: the grass, with the built-in shadow hooks.
+fn grass_homes() -> [core_mods::Home; 1] {
+    [core_mods::Home {
+        name: "grass",
+        check: |hooks| {
+            shader_check::check(
+                "grass",
+                &statics::grass_source(core_mods::CoreMods::built_in().shadow_hooks(), hooks),
+            )
+            .map(|_| ())
+        },
     }]
 }
 
@@ -1990,6 +2011,9 @@ impl DistantLand {
         let mods_folder = core_mods::folder_of_switch();
         let markers = core_mods::BuildMarkers::of_user().apart_from(mods_folder.as_deref());
         let mods = load_core_mods(root, mods_folder.as_deref(), &markers);
+        if live {
+            mods.record_last_start(root);
+        }
         let core_mods = core_mods::Shared::new(mods, markers, core_mods::Plant::of_env());
         let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
         // The places of the full tier: the player's setting, or the environment variable for a
@@ -2150,13 +2174,6 @@ impl DistantLand {
             watch_now: None,
             volume_reflect_cells: settings.water.volume_reflection_cells,
             volume_shadows: settings.water.volume_shadows,
-            grass_look: [
-                settings.grass.soft_end,
-                settings.grass.vertex_color_sway,
-                settings.grass.wrap_lighting,
-                false,
-            ]
-            .map(|on| on as u32 as f32),
             volume_point_lights: settings.water.volume_point_lights,
             volume_caustics: settings.water.volume_caustics,
             volumes_ready: false,
@@ -5686,6 +5703,7 @@ impl DistantLand {
         println!("core mods: read again (mge.reloadDistantLand)");
         let folder = core_mods::folder_of_switch();
         let mods = load_core_mods(&self.root, folder.as_deref(), &self.core_mods.markers());
+        mods.record_last_start(&self.root);
         self.core_mods.reload(mods);
         self.drop_water_for_reload();
         if let Some(statics) = self.statics.as_mut() {
@@ -7006,7 +7024,6 @@ impl DistantLand {
                 })
                 .filter(|_| self.tunables.get(tunables::GRASS_SHADOW) > 0.5),
             shadow_values: self.core_mods.shadow_values(),
-            look: self.grass_look,
         }
     }
 
@@ -7213,7 +7230,7 @@ mod shader_tests {
     fn the_land_shader_names_no_hook() {
         let land = land_source();
         let hooks = core_mods::hook_names();
-        assert_eq!(hooks.len(), 6);
+        assert_eq!(hooks.len(), 9);
         for hook in hooks {
             assert!(!land.contains(hook), "the land's shader names the hook {hook}");
         }
@@ -7237,7 +7254,7 @@ mod shader_tests {
         let hooks = core_mods::CoreMods::built_in();
         for (name, source) in [
             ("world", world_source(hooks.shadow_hooks(), None)),
-            ("grass", statics::grass_source(hooks.shadow_hooks())),
+            ("grass", statics::grass_source(hooks.shadow_hooks(), hooks.grass_hooks())),
             ("water volume", water::volume_source(hooks.shadow_hooks())),
         ] {
             assert_eq!(

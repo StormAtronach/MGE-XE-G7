@@ -25,7 +25,13 @@ pub struct LastStart {
     /// `runtime.renderer_wgpu` says.
     pub player_build: bool,
     pub time: String,
+    /// The core mods of the start, as the helper records them (`core_mods = [...]`); empty
+    /// without the line.
+    pub core_mods: Vec<String>,
 }
+
+/// The core mod of the grass: the looks of Remiros' Groundcover.
+const GRASS_CORE_MOD: &str = "XE Mod Grass.wgsl";
 
 impl LastStart {
     /// The file in the current folder, which is the game folder. Under Mod
@@ -61,7 +67,24 @@ impl LastStart {
             reason: string("reason").unwrap_or_default(),
             player_build,
             time: string("time")?,
+            core_mods: document
+                .get("core_mods")
+                .and_then(|item| item.as_array())
+                .map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
         })
+    }
+
+    /// The line of the grass on the Distant Land tab: the grass core mod of a wgpu start, or none.
+    pub fn grass_line(last: Option<&Self>) -> String {
+        let loaded = last.is_some_and(|last| {
+            last.renderer == LastRenderer::Wgpu && last.core_mods.iter().any(|name| name == GRASS_CORE_MOD)
+        });
+        if loaded {
+            t!("distant.grass_core_mod", file = GRASS_CORE_MOD).into_owned()
+        } else {
+            t!("distant.grass_core_mod_none").into_owned()
+        }
     }
 
     /// True when the game runs the wgpu renderer whatever
@@ -120,6 +143,28 @@ mod tests {
         assert!(!plain.runs_wgpu());
         // A player build runs wgpu also after a plain session.
         assert!(LastStart::parse(&file("plain", "x", "player")).unwrap().runs_wgpu());
+    }
+
+    #[test]
+    fn the_grass_line_names_the_core_mod_of_a_wgpu_start() {
+        let with =
+            |renderer: &str, line: &str| LastStart::parse(&format!("{}{line}\r\n", file(renderer, "", "player"))).unwrap();
+        let grass = with("wgpu", "core_mods = [\"XE Mod Water.wgsl\", \"XE Mod Grass.wgsl\"]");
+        assert_eq!(grass.core_mods, ["XE Mod Water.wgsl", "XE Mod Grass.wgsl"]);
+        assert_eq!(
+            LastStart::grass_line(Some(&grass)),
+            t!("distant.grass_core_mod", file = "XE Mod Grass.wgsl")
+        );
+        let none = t!("distant.grass_core_mod_none");
+        assert_eq!(LastStart::grass_line(Some(&with("wgpu", "core_mods = []"))), none);
+        // A start of the helper before W666 records no core mods.
+        assert_eq!(LastStart::grass_line(Some(&with("wgpu", ""))), none);
+        // A plain start has no helper: its core mods are not the session's.
+        assert_eq!(
+            LastStart::grass_line(Some(&with("plain", "core_mods = [\"XE Mod Grass.wgsl\"]"))),
+            none
+        );
+        assert_eq!(LastStart::grass_line(None), none);
     }
 
     #[test]

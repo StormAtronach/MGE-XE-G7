@@ -357,12 +357,13 @@ change. That start can take some minutes. With an older file, set it below
   distant statics appear as they arrive. A move in play (a door, a travel, Recall, coc) does not
   wait, as in MGE XE G7: its distant statics appear as they arrive (W648). In the main menu, the
   helper already puts the distant terrain on the GPU and starts to read the distant statics.
-- Three looks of the grass shader of Remiros' Groundcover are options in the Distant Land
-  page of the MGE XE GUI (`[distant_land.grass]`, off at the start): `soft_end` (the grass
-  sinks into the ground near the end of its range, so it ends without a line),
-  `vertex_color_sway` (the red of the vertex colour of a grass mesh weights its sway) and
-  `wrap_lighting` (the sun light wraps past the side of a blade, and some comes through
-  from the back). The wgpu renderer only.
+- The three looks of the grass shader of Remiros' Groundcover are a core mod, the pack
+  `ports/Remiros Groundcover - wgpu shaders` (`shaders/core-mods/XE Mod Grass.wgsl`): the
+  grass sinks into the ground near the end of its range, so it ends without a line; the
+  red of the vertex colour of a grass mesh weights its sway; the sun light wraps past the
+  side of a blade, and some comes through from the back. The core grass is MGE XE's. The
+  file's constants turn each look off. The Distant Land page of the GUI shows whether the
+  last start loaded the file.
 - "Pause world rendering in menus" (`menu_caching` under `[runtime]`, off at the start)
   works as on Direct3D 9: in a menu the picture of the world stays still, and the renderer
   does less work, until a click.

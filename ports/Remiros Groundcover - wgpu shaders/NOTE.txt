@@ -1,0 +1,9 @@
+Remiros Groundcover - wgpu shaders
+
+shaders/core-mods/XE Mod Grass.wgsl holds the looks of the grass shader of Remiros'
+Groundcover for the wgpu renderer of MGE XE: the soft end, the vertex colour sway and the
+wrap light. The looks are Remiros' work. From 2026-10-15 they were options of MGE XE's core
+grass shader, with Remiros' approval (the note of that shader); now they are this core mod.
+
+The numbers of the soft end and of the wrap light are those of Remiros' shader. The wgpu
+port is by StormAtronach.

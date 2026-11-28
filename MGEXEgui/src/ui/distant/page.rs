@@ -545,28 +545,11 @@ impl GuiApp {
             ),
             t!("distant.full_tier_max_tip"),
         );
-        // The looks of the grass shader of Remiros' Groundcover (wgpu renderer only).
-        let enabled = self.settings.mge.distant_land.enabled;
-        let grass = &mut self.settings.mge.distant_land.grass;
-        for (value, label, tip) in [
-            (
-                &mut grass.soft_end,
-                t!("distant.grass_soft_end"),
-                t!("distant.grass_soft_end_tip"),
-            ),
-            (
-                &mut grass.vertex_color_sway,
-                t!("distant.grass_vertex_color_sway"),
-                t!("distant.grass_vertex_color_sway_tip"),
-            ),
-            (
-                &mut grass.wrap_lighting,
-                t!("distant.grass_wrap_lighting"),
-                t!("distant.grass_wrap_lighting_tip"),
-            ),
-        ] {
-            tooltip(ui.add_enabled(enabled, egui::Checkbox::new(value, label)), tip);
-        }
+        // The looks of the grass of Remiros' Groundcover are a core mod: the helper records the
+        // core mods of a start in the last-start file.
+        let grass_line = crate::last_start::LastStart::grass_line(self.last_start.as_ref());
+        ui.label(egui::RichText::new(grass_line).color(style::MUTED))
+            .on_hover_text(t!("distant.grass_core_mod_tip"));
         ui.add_space(6.0);
 
         // Enable rules, matching the legacy grey-out behaviour:
