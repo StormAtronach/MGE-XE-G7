@@ -205,7 +205,8 @@ pub const FACTS: &[Fact] = &[
     fact("runtime.disabled", INPUT, "disabled", Both),
     // d3d8 main.cpp:33, 81 (loadMwse, startWgpu).
     fact("runtime.mwse_disabled", INPUT, "mwse_disabled", Both),
-    // startWgpu sets it to true at d3d8 main.cpp:115 before any read; read only at main.cpp:56.
+    // startWgpu sets it to true at d3d8 main.cpp:115 before any read in a wgpu session, so the file's
+    // value acts only on the Direct3D 9 path (main.cpp:56 and the device code).
     fact("runtime.proxy_only", INPUT, "proxy_only", Direct3D9),
     // d3d8 mwinitpatch.cpp:68 (patchWgpu).
     fact("runtime.skip_intro", INPUT, "skip_intro", Both),
