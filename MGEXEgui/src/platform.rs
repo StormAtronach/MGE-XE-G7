@@ -22,6 +22,8 @@ use winreg::{
     enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WRITE, RegType::REG_BINARY},
 };
 
+use crate::morrowind_profile::MorrowindProfile;
+
 const REGISTRY_PATH: &str = r"Software\Bethesda Softworks\Morrowind";
 
 /// Morrowind.exe carries no application manifest, so Windows registry
@@ -166,7 +168,12 @@ pub fn display_modes() -> Vec<DisplayMode> {
     result
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Morrowind's display mode. MWSE reads these five values from the
+/// `[Application]` section of the install's Morrowind.ini (under Mod
+/// Organizer 2, the profile's file) over the registry values when the game
+/// starts, so the GUI keeps them in that file. The registry gives only the
+/// first value of a key that the file does not have yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RegistrySettings {
     pub width: u32,
     pub height: u32,
@@ -187,8 +194,30 @@ impl Default for RegistrySettings {
     }
 }
 
+const APPLICATION_SECTION: &str = "Application";
+
 impl RegistrySettings {
-    pub fn load() -> Self {
+    pub fn load(profile: &MorrowindProfile) -> Self {
+        Self::load_registry().with_profile_values(profile)
+    }
+
+    /// These settings, with each value that the profile has in place of
+    /// this one.
+    fn with_profile_values(self, profile: &MorrowindProfile) -> Self {
+        let read = |key: &str| profile.get_optional_i32(APPLICATION_SECTION, key).ok().flatten();
+        // A negative number is no valid value of these settings: it shows as 0.
+        let read_u32 = |key: &str, fallback: u32| read(key).map_or(fallback, |value| u32::try_from(value).unwrap_or(0));
+        Self {
+            width: read_u32("Screen Width", self.width),
+            height: read_u32("Screen Height", self.height),
+            refresh: read_u32("Refresh Rate", self.refresh),
+            // MWSE reads any non-zero number as fullscreen.
+            windowed: read("Fullscreen").map_or(self.windowed, |value| value == 0),
+            adapter: read_u32("Adapter", self.adapter),
+        }
+    }
+
+    fn load_registry() -> Self {
         // Read in the order the game resolves values: a virtualized copy shadows
         // the machine key value by value, so a partial copy still falls through.
         let keys = [open_virtual_store(KEY_READ).ok().flatten(), open_machine_key(KEY_READ)]
@@ -205,39 +234,56 @@ impl RegistrySettings {
         }
     }
 
-    pub fn save(&self, disable_mge: bool) -> Result<()> {
-        let machine = open_machine_key(KEY_READ | KEY_WRITE);
-        let virtual_store = match machine {
-            // The machine key is writable, so only keep an existing virtualized
-            // copy in step. Creating one where the game never made one would
-            // shadow every later write to the machine key. A copy that exists
-            // but will not open is a failure, not an absent copy: writing only
-            // the machine key would leave the game reading stale values.
-            Some(_) => open_virtual_store(KEY_READ | KEY_WRITE)
-                .context("open the virtualized copy of the Morrowind display settings for writing")?,
-            // Missing or elevation-only machine key: this is exactly the case
-            // Windows virtualizes for the game, so write where the game reads.
-            None => Some(
-                RegKey::predef(HKEY_CURRENT_USER)
-                    .create_subkey_with_flags(VIRTUAL_STORE_PATH, KEY_READ | KEY_WRITE)
-                    .map(|(key, _)| key)
-                    .context("open the Morrowind display settings for writing")?,
-            ),
-        };
-
-        // Write the virtualized copy first. It is the one the game reads, so if
-        // a write fails part-way the machine key is left untouched rather than
-        // half of each.
-        for key in [virtual_store, machine].into_iter().flatten() {
-            key.set_value("Screen Width", &self.width)?;
-            key.set_value("Screen Height", &self.height)?;
-            key.set_value("Refresh Rate", &self.refresh)?;
-            key.set_raw_value("Fullscreen", &reg_bool(!self.windowed))?;
-            key.set_value("Adapter", &self.adapter)?;
-            key.set_raw_value("Pixelshader", &reg_bool(disable_mge))?;
-        }
-        Ok(())
+    /// Writes the display mode to the profile and `Pixelshader` to the
+    /// registry. The five display values in the registry stay as they are.
+    pub fn save(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
+        self.save_to_profile(profile, disable_mge)
+            .context("write the display settings to Morrowind.ini")?;
+        save_pixel_shader(disable_mge)
     }
+
+    fn save_to_profile(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
+        profile.set_u32(APPLICATION_SECTION, "Screen Width", self.width)?;
+        profile.set_u32(APPLICATION_SECTION, "Screen Height", self.height)?;
+        profile.set_u32(APPLICATION_SECTION, "Refresh Rate", self.refresh)?;
+        profile.set_bool01(APPLICATION_SECTION, "Fullscreen", !self.windowed)?;
+        profile.set_u32(APPLICATION_SECTION, "Adapter", self.adapter)?;
+        // MWSE reads Pixelshader from the profile over the registry too, so a
+        // key that the profile has must follow the switch.
+        if profile.get_optional_i32(APPLICATION_SECTION, "Pixelshader")?.is_some() {
+            profile.set_bool01(APPLICATION_SECTION, "Pixelshader", disable_mge)?;
+        }
+        profile.flush()
+    }
+}
+
+/// Writes the registry's `Pixelshader` flag where the game reads it.
+fn save_pixel_shader(disable_mge: bool) -> Result<()> {
+    let machine = open_machine_key(KEY_READ | KEY_WRITE);
+    let virtual_store = match machine {
+        // The machine key is writable, so only keep an existing virtualized
+        // copy in step. Creating one where the game never made one would
+        // shadow every later write to the machine key. A copy that exists
+        // but will not open is a failure, not an absent copy: writing only
+        // the machine key would leave the game reading stale values.
+        Some(_) => open_virtual_store(KEY_READ | KEY_WRITE)
+            .context("open the virtualized copy of the Morrowind registry settings for writing")?,
+        // Missing or elevation-only machine key: this is exactly the case
+        // Windows virtualizes for the game, so write where the game reads.
+        None => Some(
+            RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey_with_flags(VIRTUAL_STORE_PATH, KEY_READ | KEY_WRITE)
+                .map(|(key, _)| key)
+                .context("open the Morrowind registry settings for writing")?,
+        ),
+    };
+
+    // Write the virtualized copy first. It is the one the game reads, so if
+    // a write fails, the machine key is left untouched.
+    for key in [virtual_store, machine].into_iter().flatten() {
+        key.set_raw_value("Pixelshader", &reg_bool(disable_mge))?;
+    }
+    Ok(())
 }
 
 /// Morrowind stores its boolean settings as single-byte `REG_BINARY` values,
@@ -419,4 +465,92 @@ fn open_shell_target(target: &OsStr) -> Result<()> {
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    #[test]
+    fn display_settings_use_the_profile_and_keep_other_lines() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("mge-display-settings-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(
+            root.join("Morrowind.ini"),
+            "[General]\nMax FPS=60\n\n[Application]\nScreen Width=1920\nRefresh Rate=-5\nFullscreen=1\nAdapter=oops\nGamma=1.2\n",
+        )
+        .unwrap();
+
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("platform::tests::display_settings_child")
+            .arg("--nocapture")
+            .env("MGE_XE_TEST_DISPLAY_ROOT", &root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let written = fs::read_to_string(root.join("Morrowind.ini")).unwrap();
+        assert!(written.contains("Max FPS=60"));
+        assert!(written.contains("Gamma=1.2"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn display_settings_child() {
+        let Some(root) = std::env::var_os("MGE_XE_TEST_DISPLAY_ROOT") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        std::env::set_current_dir(&root).unwrap();
+        let profile = MorrowindProfile::open(&root).unwrap();
+
+        // A key that the profile does not have keeps the registry value; a key that holds no
+        // number reads as 0, as MWSE reads it.
+        let registry = RegistrySettings {
+            width: 800,
+            height: 600,
+            refresh: 60,
+            windowed: true,
+            adapter: 2,
+        };
+        let loaded = registry.with_profile_values(&profile);
+        assert_eq!(
+            loaded,
+            RegistrySettings {
+                width: 1920,
+                height: 600,
+                refresh: 0,
+                windowed: false,
+                adapter: 0,
+            }
+        );
+
+        let saved = RegistrySettings {
+            width: 2560,
+            height: 1440,
+            refresh: 144,
+            windowed: true,
+            adapter: 1,
+        };
+        saved.save_to_profile(&profile, true).unwrap();
+        assert_eq!(profile.get_optional_i32("Application", "Fullscreen").unwrap(), Some(0));
+        assert_eq!(RegistrySettings::default().with_profile_values(&profile), saved);
+
+        // Pixelshader goes to the profile only when the profile has the key.
+        assert_eq!(profile.get_optional_i32("Application", "Pixelshader").unwrap(), None);
+        profile.set_bool01("Application", "Pixelshader", false).unwrap();
+        saved.save_to_profile(&profile, true).unwrap();
+        assert_eq!(profile.get_optional_i32("Application", "Pixelshader").unwrap(), Some(1));
+    }
 }

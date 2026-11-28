@@ -172,6 +172,10 @@ impl SettingsStore {
         &self.root
     }
 
+    pub fn morrowind(&self) -> &MorrowindProfile {
+        &self.morrowind
+    }
+
     pub fn diagnostic(&self) -> Option<&str> {
         self.mge.diagnostic()
     }
