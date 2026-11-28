@@ -58,4 +58,11 @@ public:
     // The plugin refused after it changed the game's code: the box, then the game closes with
     // ExitPluginRefused.
     [[noreturn]] static void closeAfterPluginRefusal(const char* detail);
+
+private:
+    // Writes mgeXE-last-start.toml in the game folder: the renderer of this session ("wgpu",
+    // "direct3d9" or "plain"), the reason of the plain game, the build form and the local time.
+    // The configurator shows it. Plain Win32 file calls only: it can run in DllMain under the
+    // loader lock. `reason` is empty unless the renderer is "plain".
+    static void writeLastStart(const char* renderer, const char* reason);
 };

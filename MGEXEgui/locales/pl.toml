@@ -229,17 +229,14 @@ message_duration_tip = "Ustawia czas wyświetlania komunikatów stanu w miliseku
 yes_to_all = "Zezwól na „Tak” dla wszystkich"
 thread_loading = "Wczytywanie wątkowe"
 subtitles = "Włącz napisy"
-show_fps = "Pokaż licznik klatek"
 screenshots = "Zezwól na zrzuty ekranu"
 actor_shadows = "Cienie aktorów o dużej szczegółowości"
 disable_audio = "Wyłącz dźwięk"
 hit_fader = "Efekt otrzymywanych obrażeń"
-fps_limit = "Limit liczby klatek na sekundę"
 
 yes_to_all_tip = "Dodaje opcję Tak dla wszystkich do obsługiwanych potwierdzeń. Zapisuje AllowYesToAll w Morrowind.ini."
 thread_loading_tip = "Pozwala Morrowindowi ładować komórki w osobnym wątku. Zapisuje odwróconą wartość DontThreadLoad."
 subtitles_tip = "Wyświetla wypowiadane dialogi jako napisy przez Morrowind.ini."
-show_fps_tip = "Włącza licznik FPS Morrowinda, niezależny od licznika MGE XE."
 screenshots_tip = "Włącza własne zrzuty Morrowinda. Zrzuty MGE XE konfiguruje się na karcie Grafika."
 actor_shadows_tip = "Włącza wysokiej jakości cienie postaci Morrowinda."
 disable_audio_tip = "Wyłącza większość dźwięków Morrowinda; muzyka pozostaje aktywna."
@@ -394,6 +391,11 @@ borderless_tip = "Usuwa ramkę okna, aby tryb okienkowy mógł wypełnić ekran 
 window_location_tip = "Wybiera krawędź lub róg ekranu, do którego przytwierdzone jest okno Morrowinda."
 
 [graphics.renderer]
+last_start_none = "Nie zapisano jeszcze żadnego uruchomienia"
+last_start_wgpu = "Ostatnie uruchomienie: wybrany renderer wgpu, %{time}"
+last_start_direct3d9 = "Ostatnie uruchomienie: Direct3D 9, %{time}"
+last_start_plain = "Ostatnie uruchomienie: gra bez MGE XE: %{reason}, %{time}"
+last_start_tip = "Renderer ostatniego uruchomienia gry. MGE XE zapisuje go przy każdym uruchomieniu w pliku mgeXE-last-start.toml w folderze gry."
 title = "Renderowanie"
 enable_shaders = "Włącz shadery"
 shader_setup = "Ustawienia shaderów…"
@@ -406,7 +408,7 @@ fog_mode = "Tryb mgły"
 
 enable_shaders_tip = "Stosuje skonfigurowany łańcuch shaderów post-processingu. Można go też przełączać w grze makrem."
 shader_setup_tip = "Otwiera ustawienia aktywnego łańcucha i jakości efektów."
-display_fps_tip = "Pokazuje licznik FPS MGE XE, niezależny od licznika Morrowinda i komunikatów ekranowych."
+display_fps_tip = "Pokazuje licznik FPS MGE XE pod jego komunikatami ekranowymi: licznik jest widoczny tylko, gdy opcja „Wiadomości na ekranie” jest włączona. Jest niezależny od licznika Morrowinda."
 auto_fov_tip = "Wylicza poziome FOV z bieżących proporcji, zachowując domyślny widok 4:3 Morrowinda."
 horizontal_fov_tip = "Ustawia poziome pole widzenia w stopniach. Domyślnie 75° przy 4:3; wyłączone przy Auto FOV."
 fps_limiter_tip = "Ustawia wewnętrzny limit klatek Morrowinda przez Morrowind.ini."
@@ -848,6 +850,11 @@ morrowind_ini_missing_owned = "Brak %{path}; MGE XE nie utworzy pliku INI należ
 display_mode_applied = "Zastosowano tryb wyświetlania. Zapisz ustawienia, aby zapisać rejestr."
 weather_applied = "Zastosowano ustawienia pogody."
 lighting_applied = "Zastosowano ustawienia oświetlenia."
+
+[facts]
+hidden = "Ukryte opcje renderera Direct3D 9: %{count}"
+hidden_tip = "Te opcje nie działają z rendererem wgpu. Ich wartości pozostają w pliku bez zmian."
+next_start = "Zmiany działają przy następnym uruchomieniu gry."
 
 [tests]
 named_interpolation = "Wartość %{value}"

@@ -615,6 +615,7 @@ impl GuiApp {
                 &mut open_weather,
             );
         });
+        crate::setting_facts::next_start_line(ui);
 
         if open_lighting {
             self.open_lighting_settings();

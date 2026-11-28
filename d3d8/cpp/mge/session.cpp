@@ -4,6 +4,7 @@
 #include "support/log.h"
 #include "support/winheader.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -94,6 +95,25 @@ namespace {
         return (end && *end == '\0') ? static_cast<unsigned>(seconds) : 0;
     }
 
+    // A TOML basic string of the text: quotes, backslashes and control characters escaped.
+    std::string tomlString(const char* value) {
+        std::string quoted = "\"";
+        for (const char* c = value; *c; ++c) {
+            const unsigned char byte = static_cast<unsigned char>(*c);
+            if (byte == '"' || byte == '\\') {
+                quoted += '\\';
+                quoted += *c;
+            } else if (byte < 0x20 || byte == 0x7F) {
+                char escaped[8];
+                std::snprintf(escaped, sizeof(escaped), "\\u%04X", byte);
+                quoted += escaped;
+            } else {
+                quoted += *c;
+            }
+        }
+        return quoted + "\"";
+    }
+
     // The box, on the calling thread. Its text goes to the log first, as "box: ".
     void showBox(const std::string& message) {
         LOG::logline("box: %s", message.c_str());
@@ -135,6 +155,19 @@ bool Session::plain() {
 
 void Session::choose(Path path) {
     currentPath = path;
+    switch (path) {
+    case Path::Wgpu:
+        writeLastStart("wgpu", "");
+        break;
+    case Path::Direct3D9:
+        writeLastStart("direct3d9", "");
+        break;
+    case Path::Plain:
+        writeLastStart("plain", "");
+        break;
+    case Path::Undecided:
+        break;
+    }
 }
 
 void Session::toPlainGame(Why why, const char* detail) {
@@ -149,6 +182,7 @@ void Session::toPlainGame(Why why, const char* detail) {
     MWSE_MGEPlugin::toPlainGame();
     MwseNative::giveBack();
     pendingBox = boxOf(why, detail);
+    writeLastStart("plain", reason.c_str());
 }
 
 void Session::showPendingBox() {
@@ -163,8 +197,41 @@ void Session::showPendingBox() {
 void Session::closeAfterPluginRefusal(const char* detail) {
     LOG::logline("!! wgpu renderer: the plugin refused after it changed the game's code (%s). MGE XE closes the game with the exit code %u",
                  text(detail).c_str(), ExitPluginRefused);
+    // The session chose the wgpu path before the refusal: the file must not keep "wgpu".
+    writeLastStart("plain", reasonOf(Why::PluginRefused, detail).c_str());
     showBox("MGE XE's renderer could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
             "To play without MGE XE's renderer, turn it off in MGE XE's settings. See mgeXE.log.");
     LOG::flush();
     ExitProcess(ExitPluginRefused);
+}
+
+void Session::writeLastStart(const char* renderer, const char* reason) {
+#ifdef MGE_DIRECT3D9
+    const char* const build = "developer";
+#else
+    const char* const build = "player";
+#endif
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    char time[32];
+    std::snprintf(time, sizeof(time), "%04u-%02u-%02u %02u:%02u:%02u", now.wYear, now.wMonth, now.wDay, now.wHour,
+                  now.wMinute, now.wSecond);
+
+    const std::string content = "# The last start of the game with MGE XE, written by d3d8.dll at each start. MGEXEgui shows it.\r\n"
+                                "renderer = " + tomlString(renderer) + "\r\n"
+                                "reason = " + tomlString(reason) + "\r\n"
+                                "build = " + tomlString(build) + "\r\n"
+                                "time = " + tomlString(time) + "\r\n";
+    HANDLE file = CreateFileA("mgeXE-last-start.toml", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        LOG::logline("-- the last start: mgeXE-last-start.toml not written (error %lu)", GetLastError());
+        return;
+    }
+    DWORD written = 0;
+    const BOOL ok = WriteFile(file, content.data(), static_cast<DWORD>(content.size()), &written, NULL);
+    const DWORD error = ok ? 0 : GetLastError();
+    CloseHandle(file);
+    if (!ok || written != content.size()) {
+        LOG::logline("-- the last start: mgeXE-last-start.toml not written in full (error %lu)", error);
+    }
 }

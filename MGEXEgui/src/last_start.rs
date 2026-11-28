@@ -1,0 +1,146 @@
+//! The last start of the game, as d3d8.dll records it at each start in
+//! `mgeXE-last-start.toml` of the game folder: the renderer that the session
+//! chose, the reason of the plain game, the build form and the local time.
+
+use std::path::Path;
+
+use rust_i18n::t;
+
+const FILE_NAME: &str = "mgeXE-last-start.toml";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LastRenderer {
+    Wgpu,
+    Direct3D9,
+    /// The game without MGE XE's renderer.
+    Plain,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LastStart {
+    pub renderer: LastRenderer,
+    /// Why the session was the plain game; empty for the other renderers.
+    pub reason: String,
+    /// A player build has no Direct3D 9: it runs wgpu whatever
+    /// `runtime.renderer_wgpu` says.
+    pub player_build: bool,
+    pub time: String,
+}
+
+impl LastStart {
+    /// The file in the current folder, which is the game folder. Under Mod
+    /// Organizer 2 the file lies in the overwrite folder, and MO2 shows it in
+    /// the game folder. `None` when the file is missing or broken.
+    pub fn load() -> Option<Self> {
+        Self::load_from(Path::new(FILE_NAME))
+    }
+
+    fn load_from(path: &Path) -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(path).ok()?)
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let document: toml_edit::DocumentMut = text.parse().ok()?;
+        let string = |key: &str| document.get(key)?.as_str().map(str::to_owned);
+        let renderer = match string("renderer")?.as_str() {
+            "wgpu" => LastRenderer::Wgpu,
+            "direct3d9" => LastRenderer::Direct3D9,
+            "plain" => LastRenderer::Plain,
+            _ => return None,
+        };
+        let player_build = match string("build")?.as_str() {
+            "player" => true,
+            "developer" => false,
+            _ => return None,
+        };
+        Some(Self {
+            renderer,
+            reason: string("reason").unwrap_or_default(),
+            player_build,
+            time: string("time")?,
+        })
+    }
+
+    /// True when the game runs the wgpu renderer whatever
+    /// `runtime.renderer_wgpu` says: a player build, or a session that chose
+    /// wgpu.
+    pub fn runs_wgpu(&self) -> bool {
+        self.player_build || self.renderer == LastRenderer::Wgpu
+    }
+
+    /// The line of the renderer card.
+    pub fn summary(last: Option<&Self>) -> String {
+        let Some(last) = last else {
+            return t!("graphics.renderer.last_start_none").into_owned();
+        };
+        match last.renderer {
+            LastRenderer::Wgpu => t!("graphics.renderer.last_start_wgpu", time = last.time).into_owned(),
+            LastRenderer::Direct3D9 => t!("graphics.renderer.last_start_direct3d9", time = last.time).into_owned(),
+            LastRenderer::Plain => {
+                t!("graphics.renderer.last_start_plain", reason = last.reason, time = last.time).into_owned()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    fn file(renderer: &str, reason: &str, build: &str) -> String {
+        format!(
+            "# The last start.\r\nrenderer = \"{renderer}\"\r\nreason = \"{reason}\"\r\nbuild = \"{build}\"\r\ntime = \"2026-11-28 18:00:00\"\r\n"
+        )
+    }
+
+    #[test]
+    fn the_three_renderers_read() {
+        let wgpu = LastStart::parse(&file("wgpu", "", "player")).unwrap();
+        assert_eq!(wgpu.renderer, LastRenderer::Wgpu);
+        assert!(wgpu.player_build && wgpu.runs_wgpu());
+        assert_eq!(wgpu.time, "2026-11-28 18:00:00");
+
+        let direct3d9 = LastStart::parse(&file("direct3d9", "", "developer")).unwrap();
+        assert_eq!(direct3d9.renderer, LastRenderer::Direct3D9);
+        assert!(!direct3d9.runs_wgpu());
+
+        let plain = LastStart::parse(&file("plain", "MGE XE is turned off (runtime.disabled)", "developer")).unwrap();
+        assert_eq!(plain.renderer, LastRenderer::Plain);
+        assert_eq!(plain.reason, "MGE XE is turned off (runtime.disabled)");
+        assert!(!plain.runs_wgpu());
+        // A player build runs wgpu also after a plain session.
+        assert!(LastStart::parse(&file("plain", "x", "player")).unwrap().runs_wgpu());
+    }
+
+    #[test]
+    fn an_escaped_reason_reads() {
+        let plain = LastStart::parse(&file("plain", "the plugin refused: \\\"a\\\\b\\\"", "player")).unwrap();
+        assert_eq!(plain.reason, "the plugin refused: \"a\\b\"");
+    }
+
+    #[test]
+    fn a_missing_or_broken_file_is_no_start() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("mge-last-start-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join(FILE_NAME);
+        assert_eq!(LastStart::load_from(&path), None);
+
+        fs::write(&path, "renderer = \"wgpu\"\r\nbuild = ").unwrap();
+        assert_eq!(LastStart::load_from(&path), None);
+        fs::write(&path, file("vulkan", "", "player")).unwrap();
+        assert_eq!(LastStart::load_from(&path), None);
+        fs::write(&path, file("wgpu", "", "tester")).unwrap();
+        assert_eq!(LastStart::load_from(&path), None);
+
+        fs::write(&path, file("wgpu", "", "player")).unwrap();
+        assert_eq!(
+            LastStart::load_from(&path).map(|last| last.renderer),
+            Some(LastRenderer::Wgpu)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}
