@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use rust_i18n::t;
-use windows_sys::Win32::System::WindowsProgramming::{GetPrivateProfileStringA, WritePrivateProfileStringA};
+use windows_sys::Win32::System::WindowsProgramming::{
+    GetPrivateProfileIntA, GetPrivateProfileStringA, WritePrivateProfileStringA,
+};
 
 const PROFILE_PATH: &[u8] = b".\\Morrowind.ini\0";
 
@@ -127,10 +129,17 @@ impl MorrowindProfile {
         Ok(value.trim().parse().unwrap_or(default))
     }
 
-    /// The number of a key, or `None` when the file has no such key or its
-    /// value is not a number.
+    /// The number of a key as MWSE reads it: `None` when the key is missing or
+    /// empty, else the number that `GetPrivateProfileIntA` gives (0 for a
+    /// value that does not start with a number).
     pub fn get_optional_i32(&self, section: &str, key: &str) -> Result<Option<i32>> {
-        Ok(self.read(section, key, "")?.trim().parse().ok())
+        if self.read(section, key, "")?.is_empty() {
+            return Ok(None);
+        }
+        let section = CString::new(section)?;
+        let key = CString::new(key)?;
+        let value = unsafe { GetPrivateProfileIntA(section.as_ptr().cast(), key.as_ptr().cast(), 0, PROFILE_PATH.as_ptr()) };
+        Ok(Some(value as i32))
     }
 
     pub fn get_bool01(&self, section: &str, key: &str, default: bool) -> Result<bool> {

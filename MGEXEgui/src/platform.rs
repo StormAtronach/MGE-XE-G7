@@ -205,7 +205,8 @@ impl RegistrySettings {
     /// this one.
     fn with_profile_values(self, profile: &MorrowindProfile) -> Self {
         let read = |key: &str| profile.get_optional_i32(APPLICATION_SECTION, key).ok().flatten();
-        let read_u32 = |key: &str, fallback: u32| read(key).and_then(|value| u32::try_from(value).ok()).unwrap_or(fallback);
+        // A negative number is no valid value of these settings: it shows as 0.
+        let read_u32 = |key: &str, fallback: u32| read(key).map_or(fallback, |value| u32::try_from(value).unwrap_or(0));
         Self {
             width: read_u32("Screen Width", self.width),
             height: read_u32("Screen Height", self.height),
@@ -236,17 +237,22 @@ impl RegistrySettings {
     /// Writes the display mode to the profile and `Pixelshader` to the
     /// registry. The five display values in the registry stay as they are.
     pub fn save(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
-        self.save_to_profile(profile)
+        self.save_to_profile(profile, disable_mge)
             .context("write the display settings to Morrowind.ini")?;
         save_pixel_shader(disable_mge)
     }
 
-    fn save_to_profile(&self, profile: &MorrowindProfile) -> Result<()> {
+    fn save_to_profile(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
         profile.set_u32(APPLICATION_SECTION, "Screen Width", self.width)?;
         profile.set_u32(APPLICATION_SECTION, "Screen Height", self.height)?;
         profile.set_u32(APPLICATION_SECTION, "Refresh Rate", self.refresh)?;
         profile.set_bool01(APPLICATION_SECTION, "Fullscreen", !self.windowed)?;
         profile.set_u32(APPLICATION_SECTION, "Adapter", self.adapter)?;
+        // MWSE reads Pixelshader from the profile over the registry too, so a
+        // key that the profile has must follow the switch.
+        if profile.get_optional_i32(APPLICATION_SECTION, "Pixelshader")?.is_some() {
+            profile.set_bool01(APPLICATION_SECTION, "Pixelshader", disable_mge)?;
+        }
         profile.flush()
     }
 }
@@ -477,7 +483,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         fs::write(
             root.join("Morrowind.ini"),
-            "[General]\nMax FPS=60\n\n[Application]\nScreen Width=1920\nFullscreen=1\nAdapter=oops\nGamma=1.2\n",
+            "[General]\nMax FPS=60\n\n[Application]\nScreen Width=1920\nRefresh Rate=-5\nFullscreen=1\nAdapter=oops\nGamma=1.2\n",
         )
         .unwrap();
 
@@ -509,7 +515,8 @@ mod tests {
         std::env::set_current_dir(&root).unwrap();
         let profile = MorrowindProfile::open(&root).unwrap();
 
-        // A key that the profile does not have, or that holds no number, keeps the registry value.
+        // A key that the profile does not have keeps the registry value; a key that holds no
+        // number reads as 0, as MWSE reads it.
         let registry = RegistrySettings {
             width: 800,
             height: 600,
@@ -523,9 +530,9 @@ mod tests {
             RegistrySettings {
                 width: 1920,
                 height: 600,
-                refresh: 60,
+                refresh: 0,
                 windowed: false,
-                adapter: 2,
+                adapter: 0,
             }
         );
 
@@ -536,8 +543,14 @@ mod tests {
             windowed: true,
             adapter: 1,
         };
-        saved.save_to_profile(&profile).unwrap();
+        saved.save_to_profile(&profile, true).unwrap();
         assert_eq!(profile.get_optional_i32("Application", "Fullscreen").unwrap(), Some(0));
         assert_eq!(RegistrySettings::default().with_profile_values(&profile), saved);
+
+        // Pixelshader goes to the profile only when the profile has the key.
+        assert_eq!(profile.get_optional_i32("Application", "Pixelshader").unwrap(), None);
+        profile.set_bool01("Application", "Pixelshader", false).unwrap();
+        saved.save_to_profile(&profile, true).unwrap();
+        assert_eq!(profile.get_optional_i32("Application", "Pixelshader").unwrap(), Some(1));
     }
 }
