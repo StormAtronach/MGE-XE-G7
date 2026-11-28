@@ -60,6 +60,7 @@ impl GuiApp {
         let distant_status = DistantLandStatus::inspect(&root);
         settings.mge.distant_land.enabled &= distant_status.complete;
 
+        let registry = RegistrySettings::load(store.morrowind());
         let job_load = job::load(&root);
         let job_error = job_load.error;
         let legacy_job_present = job_load.legacy_present;
@@ -68,7 +69,7 @@ impl GuiApp {
         let mut app = Self {
             store,
             settings,
-            registry: RegistrySettings::load(),
+            registry,
             job: job_load.job,
             job_writes_disabled: job_error.is_some(),
             ui: UiState::new(
@@ -99,7 +100,7 @@ impl GuiApp {
 
     /// Re-derive the settings that are computed from state living outside
     /// `mgeXE.toml`. Call after any load that replaces `self.settings`: the
-    /// screen resolution lives in the registry and can change without the GUI,
+    /// screen resolution lives in Morrowind.ini and can change without the GUI,
     /// so a stored Auto FOV value is only as good as the resolution it was
     /// written for.
     pub fn sync_derived_settings(&mut self) {
@@ -120,7 +121,7 @@ impl GuiApp {
             return;
         }
         let file_results = self.store.save(&self.settings);
-        let registry_result = self.registry.save(self.settings.mge.runtime.disabled);
+        let registry_result = self.registry.save(self.store.morrowind(), self.settings.mge.runtime.disabled);
         let mut errors = Vec::new();
         if let Err(error) = file_results.toml {
             errors.push(format!("mgeXE.toml: {error:#}"));
@@ -130,12 +131,12 @@ impl GuiApp {
         }
         match (errors.is_empty(), registry_result) {
             (true, Ok(())) => self.set_success(t!("messages.settings_saved")),
-            // Every MGE setting made it to disk; only Morrowind's own display
-            // mode lives in the registry, so name the half that did not.
+            // Every MGE setting made it to disk; name the display mode and
+            // the registry's Pixelshader flag, which did not.
             (true, Err(error)) => self.set_error(t!("messages.registry_save_failed", error = format!("{error:#}"))),
             (false, registry_result) => {
                 if let Err(error) = registry_result {
-                    errors.push(format!("Morrowind registry: {error:#}"));
+                    errors.push(format!("Morrowind display settings: {error:#}"));
                 }
                 self.set_error(t!("messages.config_save_failed", error = errors.join("\n")));
             }
@@ -310,7 +311,7 @@ impl eframe::App for GuiApp {
             return;
         }
         let _ = self.store.save(&self.settings);
-        let _ = self.registry.save(self.settings.mge.runtime.disabled);
+        let _ = self.registry.save(self.store.morrowind(), self.settings.mge.runtime.disabled);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

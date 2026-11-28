@@ -127,6 +127,12 @@ impl MorrowindProfile {
         Ok(value.trim().parse().unwrap_or(default))
     }
 
+    /// The number of a key, or `None` when the file has no such key or its
+    /// value is not a number.
+    pub fn get_optional_i32(&self, section: &str, key: &str) -> Result<Option<i32>> {
+        Ok(self.read(section, key, "")?.trim().parse().ok())
+    }
+
     pub fn get_bool01(&self, section: &str, key: &str, default: bool) -> Result<bool> {
         Ok(self.get_i32(section, key, i32::from(default))? != 0)
     }
@@ -137,6 +143,10 @@ impl MorrowindProfile {
     }
 
     pub fn set_i32(&self, section: &str, key: &str, value: i32) -> Result<()> {
+        self.write(section, key, &value.to_string())
+    }
+
+    pub fn set_u32(&self, section: &str, key: &str, value: u32) -> Result<()> {
         self.write(section, key, &value.to_string())
     }
 
@@ -191,7 +201,7 @@ impl MorrowindProfile {
         Ok(())
     }
 
-    fn flush(&self) -> Result<()> {
+    pub fn flush(&self) -> Result<()> {
         // The documented flush form intentionally returns zero whether the
         // cache flushes or the call fails, so there is no success bit to test.
         unsafe { WritePrivateProfileStringA(std::ptr::null(), std::ptr::null(), std::ptr::null(), PROFILE_PATH.as_ptr()) };
