@@ -392,9 +392,9 @@ window_location_tip = "Wybiera krawędź lub róg ekranu, do którego przytwierd
 
 [graphics.renderer]
 last_start_none = "Nie zapisano jeszcze żadnego uruchomienia"
-last_start_wgpu = "Ostatnie uruchomienie: wybrany renderer wgpu, %{time}"
+last_start_wgpu = "Ostatnie uruchomienie: wgpu, %{time}"
 last_start_direct3d9 = "Ostatnie uruchomienie: Direct3D 9, %{time}"
-last_start_plain = "Ostatnie uruchomienie: gra bez MGE XE: %{reason}, %{time}"
+last_start_plain = "Ostatnie uruchomienie: bez MGE XE (%{reason}), %{time}"
 last_start_tip = "Renderer ostatniego uruchomienia gry. MGE XE zapisuje go przy każdym uruchomieniu w pliku mgeXE-last-start.toml w folderze gry."
 title = "Renderowanie"
 enable_shaders = "Włącz shadery"

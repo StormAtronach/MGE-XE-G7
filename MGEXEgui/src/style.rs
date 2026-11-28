@@ -31,6 +31,14 @@ pub fn install(ctx: &egui::Context) {
     style.spacing.combo_height = 240.0;
     style.spacing.icon_width = 15.0;
     style.spacing.icon_width_inner = 8.0;
+    // A scroll bar that shows also when the pointer is not over the area: egui's
+    // default bar shows only on a hover, and a tab taller than the window then
+    // looks cut off.
+    style.spacing.scroll = egui::style::ScrollStyle {
+        dormant_background_opacity: 0.4,
+        dormant_handle_opacity: 0.6,
+        ..egui::style::ScrollStyle::solid()
+    };
     style.spacing.scroll.foreground_color = false;
     style.visuals = egui::Visuals::dark();
     style.visuals.panel_fill = PANEL;

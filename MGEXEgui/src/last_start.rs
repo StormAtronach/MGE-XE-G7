@@ -76,13 +76,17 @@ impl LastStart {
         let Some(last) = last else {
             return t!("graphics.renderer.last_start_none").into_owned();
         };
+        let time = last.short_time();
         match last.renderer {
-            LastRenderer::Wgpu => t!("graphics.renderer.last_start_wgpu", time = last.time).into_owned(),
-            LastRenderer::Direct3D9 => t!("graphics.renderer.last_start_direct3d9", time = last.time).into_owned(),
-            LastRenderer::Plain => {
-                t!("graphics.renderer.last_start_plain", reason = last.reason, time = last.time).into_owned()
-            }
+            LastRenderer::Wgpu => t!("graphics.renderer.last_start_wgpu", time = time).into_owned(),
+            LastRenderer::Direct3D9 => t!("graphics.renderer.last_start_direct3d9", time = time).into_owned(),
+            LastRenderer::Plain => t!("graphics.renderer.last_start_plain", reason = last.reason, time = time).into_owned(),
         }
+    }
+
+    /// The time without the seconds: "2026-11-28 18:00" of "2026-11-28 18:00:00".
+    fn short_time(&self) -> &str {
+        self.time.get(..16).unwrap_or(&self.time)
     }
 }
 
@@ -116,6 +120,17 @@ mod tests {
         assert!(!plain.runs_wgpu());
         // A player build runs wgpu also after a plain session.
         assert!(LastStart::parse(&file("plain", "x", "player")).unwrap().runs_wgpu());
+    }
+
+    #[test]
+    fn the_line_shows_the_time_without_seconds() {
+        assert_eq!(
+            LastStart::parse(&file("wgpu", "", "player")).unwrap().short_time(),
+            "2026-11-28 18:00"
+        );
+        let mut odd = LastStart::parse(&file("wgpu", "", "player")).unwrap();
+        odd.time = "18:00".to_owned();
+        assert_eq!(odd.short_time(), "18:00");
     }
 
     #[test]

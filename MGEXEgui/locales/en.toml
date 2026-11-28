@@ -379,9 +379,9 @@ window_location_tip = "Chooses the screen edge or corner used to anchor the Morr
 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
-last_start_wgpu = "Last start: the wgpu renderer chosen, %{time}"
+last_start_wgpu = "Last start: wgpu, %{time}"
 last_start_direct3d9 = "Last start: Direct3D 9, %{time}"
-last_start_plain = "Last start: the game without MGE XE: %{reason}, %{time}"
+last_start_plain = "Last start: without MGE XE (%{reason}), %{time}"
 last_start_tip = "The renderer of the game's last start. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
 title = "Renderer"
 enable_shaders = "Enable shaders"
