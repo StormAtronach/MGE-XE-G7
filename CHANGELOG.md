@@ -42,6 +42,11 @@
 
 ### Changed
 
+- wgpu renderer: the looks of the grass of Remiros' Groundcover (the soft end, the sway by the
+  vertex colour, the wrap light) are a core mod, not settings: the pack
+  `Remiros Groundcover - wgpu shaders` (its `shaders/core-mods/XE Mod Grass.wgsl`). The three keys
+  of `[distant_land.grass]` and their check boxes are gone. An install that had them on adds the
+  pack.
 - Distant statics use about 23% less video memory and disk space.
 - Interiors with no name are ignored and no longer add their contents to the exterior world spaces.
 - The generator writes `distantland\lights.data`: the placed exterior lights and their light on

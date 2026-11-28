@@ -38,6 +38,7 @@ reads the `.wgsl` file of the same name:
 | True Water - Odai - wgpu shaders | `tw_foam.fx`, md5 10c758a2be9a6e447316c655798409eb, of the True Water showcase `True Water - Odai`. Written by hand from the `.fx` |
 | True Water - Flow Map - wgpu shaders | `tw_flowmap.fx`, md5 5439e388e2823c125485b09eebc912c4, of the True Water showcase `True Water - Flow Map`. Written by hand from the `.fx` |
 | Underwater Dust - wgpu shaders | Underwater dust raymarching by vtastek v0.01a (`underwaterdust.fx`, md5 923d336015e7c56ff71c86df9096a43e). No install has its mod, so the pack has the name of the shader. Written by hand from the `.fx`. MIT licence, with vtastek's agreement (`LICENSE.txt` in the pack) |
+| Remiros Groundcover - wgpu shaders | the looks of the grass shader of Remiros' Groundcover (the soft end, the vertex colour sway, the wrap light), which were options of MGE XE's core grass shader on wgpu from 2026-10-15, with Remiros' approval (`NOTE.txt` in the pack). Written by hand |
 
 Two packs give `shaders/core-mods/XE Mod Water.wgsl`: Enhanced Water Shader and Pixel Shader
 Style Water. Install one water pack at a time, the one of the water mod that is on. The test
@@ -53,6 +54,12 @@ the mod that is on.
 These pack files were written by hand from the mod's `.fx`, not exported: the files of core
 mods, and post shaders of mods that the renderer had no built-in port of.
 
+- `Remiros Groundcover - wgpu shaders/shaders/core-mods/XE Mod Grass.wgsl`: the three grass
+  hooks, from the code of the three looks in MGE XE's core grass shader before W666 (the
+  keys `soft_end`, `vertex_color_sway` and `wrap_lighting` of `[distant_land.grass]`). The
+  three choices are the constants `mod_soft_end`, `mod_vertex_color_sway` and
+  `mod_wrap_lighting`, all on. The test `the_grass_file_of_the_pack_is_used` of
+  `core_mods.rs` checks the file.
 - `Watch the Skies - wgpu shaders/shaders/core-mods/XE Mod Sky.wgsl`: the `clouds_color` hook,
   from `CloudsPS` of `XE Mod Sky.fx`, md5 9ec82f14916051527a12be3577689c53, of
   `mods/Watch the Skies` in Outlander and Outlander-test and of

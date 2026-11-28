@@ -13,18 +13,11 @@
 // A model whose normals are bent on purpose (up, or away from the clump: `BENT_SHARE` of
 // statics.rs, found when the subset arrives) is lit by its normal as the author made it.
 //
-// Three looks of the grass shader of Remiros' Groundcover are options, off at the start
-// (`[distant_land.grass]` in mgeXE.toml, `g.look`):
-// - x, `soft_end`: near the end of the grass a blade sinks into the ground. The band starts
-//   at 5300 / 7300 of the end of the grass, and a noise moves it for each vertex.
-// - y, `vertex_color_sway`: the red of the vertex colour weights the sway, so a part with
-//   no red stays where it is (a root, a stone).
-// - z, `wrap_lighting`: the sun light wraps past the side of a blade, and 0.4 of it comes
-//   through from the back. With `vertex_color_sway`, only the parts with red over 0.5 get
-//   it; the other parts are lit from one side.
-// The numbers of the soft end are those of Remiros' shader for a grass range of 7300 units,
-// scaled to the range of the frame. The looks are Remiros' work, in MGE XE with Remiros'
-// approval.
+// A core mod `XE Mod Grass.wgsl` (`core_mods.rs`) may change three parts of a blade through
+// the grass hooks: how far a vertex sinks (`grass_sink`), the move of the wind
+// (`grass_sway`) and the sun light (`grass_light`). The built-ins join this shader after its
+// text and give MGE XE's grass. The looks of Remiros' Groundcover are such a core mod: the
+// pack `ports/Remiros Groundcover - wgpu shaders`.
 
 // The view group (`view.rs`, group 0) comes before this code: the game view in `u`, with the
 // linear fog of the near cells in `u.fog.zw`. The values of the grass are in group 1.
@@ -55,8 +48,6 @@ struct Grass {
     // x: 1 with a shadow map. y: the light of the sun for shadowSunEstimate. z: 1 above the
     // sea. w: 1 to end the shadow as on the ground (in the fog).
     shadow: vec4f,
-    // x: soft end, y: vertex colour sway, z: wrap lighting (1 on).
-    look: vec4f,
 }
 @group(1) @binding(0) var<uniform> g: Grass;
 @group(1) @binding(1) var base_sampler: sampler;
@@ -87,17 +78,11 @@ struct Out {
     // The position less the eye: its derivatives give the plane of the triangle, and the
     // shadow of the cascades takes it.
     @location(4) relative: vec3f,
-    // The red of the vertex colour (the looks of Remiros' Groundcover).
+    // The red of the vertex colour, for the grass hooks.
     @location(7) red: f32,
     // 1 for a model with bent normals.
     @location(8) @interpolate(flat) bent: f32,
 }
-
-// Remiros' wrap light: how far the light wraps past the side, its power, and the light
-// through the back.
-const WRAP_W: f32 = 0.6;
-const WRAP_N: f32 = 1.5;
-const BACK_LIGHT: f32 = 0.4;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame and its
 // values. The hooks and the shadow of the cascades join this shader after its text.
@@ -148,7 +133,8 @@ fn displacement(world: vec3f, height: f32) -> vec2f {
     return clamp(0.02 * height, 0.0, 1.0) * (harmonics * displace + stomp);
 }
 
-// bnoise of Remiros' shader: a smooth noise of one number, -1 to 1.
+// The library of the grass hooks: bnoise of Remiros' shader, a smooth noise of one number,
+// -1 to 1.
 fn bnoise(x: f32) -> f32 {
     let i = floor(x);
     let f = fract(x);
@@ -162,17 +148,9 @@ fn bnoise(x: f32) -> f32 {
     let model = vec4f(in.position.xyz, 1.0);
     var world = vec3f(dot(model, in.world0), dot(model, in.world1), dot(model, in.world2));
     let red = in.color.z;
-    // The soft end: how far the vertex sinks, from its distance before the wind moves it.
-    var sink = 0.0;
-    if g.look.x > 0.5 {
-        let scale = g.range.x / 7300.0;
-        let distance = length(world - u.eye.xyz) - 1900.0 * scale * clamp(bnoise(world.x + world.y), 0.0, 1.0);
-        sink = 100.0 * smoothstep(5300.0 * scale, 7300.0 * scale, distance);
-    }
-    var moved = displacement(world, in.position.z);
-    if g.look.y > 0.5 {
-        moved *= red;
-    }
+    // How far the vertex sinks, from its place before the wind moves it.
+    let sink = grass_sink(world, u.eye.xyz, g.range.x);
+    let moved = grass_sway(displacement(world, in.position.z), red);
     world = vec3f(world.xy + moved, world.z - sink);
     out.position = clip_of(world);
     // The normal goes through the world matrix and is not made of length 1 again.
@@ -202,23 +180,8 @@ override ALPHA_TO_COVERAGE: bool = false;
     let seen = select(turned, in.normal, in.bent > 0.5);
     // The light of the sun for the side that the camera sees.
     let facing = dot(seen, -u.sun_direction.xyz);
-    var lambert: f32;
-    if g.look.z > 0.5 {
-        if g.look.y < 0.5 || in.red > 0.5 {
-            // Remiros' wrap light, and the light through the back.
-            lambert = pow(clamp((facing + WRAP_W) / (1.0 + WRAP_W), 0.0, 1.0), WRAP_N) * (WRAP_N + 1.0) / (2.0 * (1.0 + WRAP_W)) + max(0.0, -facing) * BACK_LIGHT;
-        } else {
-            // A part without red: the light of one side.
-            lambert = dot(in.normal, -u.sun_direction.xyz);
-        }
-        lambert = max(0.0, lambert);
-    } else {
-        // The other side gets a part (the back-scatter of MGE XE).
-        lambert = facing;
-        if lambert < 0.0 {
-            lambert *= -0.3;
-        }
-    }
+    // The light of the vertex normal, which a hook may take for a part of a blade.
+    let lambert = grass_light(facing, dot(in.normal, -u.sun_direction.xyz), in.red);
     let light_color = g.sun_color.rgb * lambert + g.ambient.rgb;
     // shadowSunEstimate of the light of the blade.
     let x = lambert * g.shadow.y;
