@@ -392,9 +392,9 @@ window_location_tip = "Choisit le bord ou le coin de l'écran auquel la fenêtre
 
 [graphics.renderer]
 last_start_none = "Aucun démarrage enregistré"
-last_start_wgpu = "Dernier démarrage : moteur wgpu choisi, %{time}"
+last_start_wgpu = "Dernier démarrage : wgpu, %{time}"
 last_start_direct3d9 = "Dernier démarrage : Direct3D 9, %{time}"
-last_start_plain = "Dernier démarrage : le jeu sans MGE XE : %{reason}, %{time}"
+last_start_plain = "Dernier démarrage : sans MGE XE (%{reason}), %{time}"
 last_start_tip = "Le moteur de rendu du dernier démarrage du jeu. MGE XE l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
 title = "Image"
 enable_shaders = "Activer les shaders"

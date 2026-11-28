@@ -63,7 +63,7 @@ fn run() -> Result<(), String> {
     let mut viewport = ViewportBuilder::default()
         .with_inner_size([724.0, 524.0])
         .with_min_inner_size([700.0, 480.0])
-        .with_resizable(false);
+        .with_resizable(true);
 
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(icon);
