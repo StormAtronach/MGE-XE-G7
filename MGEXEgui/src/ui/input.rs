@@ -165,8 +165,9 @@ const MACRO_KEYS: &[KeyVisual] = &[
 
 impl GuiApp {
     pub(crate) fn show_in_game(&mut self, ui: &mut Ui) {
+        let hide_direct3d9 = self.hide_direct3d9();
         ui.columns(2, |columns| {
-            mge_ini_card(&mut columns[0], &mut self.settings.mge);
+            mge_ini_card(&mut columns[0], &mut self.settings.mge, hide_direct3d9);
             columns[0].add_space(3.0);
             morrowind_ini_card(&mut columns[0], &mut self.settings.ini);
 
@@ -181,6 +182,7 @@ impl GuiApp {
                 &mut self.ui.input.remap_editor,
             );
         });
+        crate::setting_facts::next_start_line(ui);
     }
 }
 

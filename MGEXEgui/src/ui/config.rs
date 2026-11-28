@@ -325,6 +325,7 @@ impl GuiApp {
                 Ok(settings) => {
                     self.settings = settings;
                     self.sync_derived_settings();
+                    self.last_start = crate::last_start::LastStart::load();
                     let job_load = crate::job::load(self.store.root());
                     self.job = job_load.job;
                     self.job_writes_disabled = job_load.error.is_some();

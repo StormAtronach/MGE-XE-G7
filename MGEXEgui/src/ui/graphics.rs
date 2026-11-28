@@ -10,7 +10,9 @@ use crate::{
         self, AA_VALUES, ANISO_VALUES, FOG_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
         VSYNC_VALUES,
     },
+    last_start::LastStart,
     platform::{DisplayMode, RegistrySettings},
+    setting_facts::{self, Shown},
     style,
 };
 
@@ -227,9 +229,21 @@ fn display_card(
     });
 }
 
-fn renderer_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) -> bool {
+fn renderer_card(
+    ui: &mut Ui,
+    settings: &mut Settings,
+    fps_limit: &mut u32,
+    screen: (u32, u32),
+    last_start: Option<&LastStart>,
+    hide_direct3d9: bool,
+) -> bool {
     let mut open_shader_setup = false;
+    let mut shown = Shown::new(hide_direct3d9);
     style::card(ui, t!("graphics.renderer.title"), |ui| {
+        tooltip(
+            ui.label(LastStart::summary(last_start)),
+            t!("graphics.renderer.last_start_tip"),
+        );
         // Every control in the right-hand band shares one right alignment edge:
         // the narrow spinners sit flush against it and the wider Fog mode combo
         // grows leftward into otherwise unused space. The band itself is anchored
@@ -338,22 +352,25 @@ fn renderer_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, scre
                     });
                     tooltip(row.response, t!("graphics.renderer.ui_scaling_tip"));
 
-                    let row = ui.horizontal(|ui| {
-                        control_cell(ui, BAND_W, |ui| {
-                            combo_value_localized_sized(
-                                ui,
-                                "fog_mode",
-                                &mut settings.render.fog_mode,
-                                &FOG_VALUES,
-                                Some(COMBO_W),
-                            );
+                    if shown.show("render.fog_mode") {
+                        let row = ui.horizontal(|ui| {
+                            control_cell(ui, BAND_W, |ui| {
+                                combo_value_localized_sized(
+                                    ui,
+                                    "fog_mode",
+                                    &mut settings.render.fog_mode,
+                                    &FOG_VALUES,
+                                    Some(COMBO_W),
+                                );
+                            });
+                            ui.label(t!("graphics.renderer.fog_mode"));
                         });
-                        ui.label(t!("graphics.renderer.fog_mode"));
-                    });
-                    tooltip(row.response, t!("graphics.renderer.fog_mode_tip"));
+                        tooltip(row.response, t!("graphics.renderer.fog_mode_tip"));
+                    }
                 });
             });
         });
+        shown.hidden_line(ui);
     });
 
     open_shader_setup
@@ -476,17 +493,21 @@ impl GuiApp {
         );
 
         ui.add_space(3.0);
+        let hide_direct3d9 = self.hide_direct3d9();
         if renderer_card(
             ui,
             &mut self.settings.mge,
             &mut self.settings.ini.fps_limit,
             (self.registry.width, self.registry.height),
+            self.last_start.as_ref(),
+            hide_direct3d9,
         ) {
             self.open_shader_setup();
         }
 
         ui.add_space(3.0);
         screenshots_card(ui, &mut self.settings.mge.render, self.store.root());
+        setting_facts::next_start_line(ui);
     }
 
     /// The **Select Resolution** overlay: a fixed, centred modal reproducing the

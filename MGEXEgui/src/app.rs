@@ -12,7 +12,9 @@ use distantland::GenerationJob;
 use crate::{
     config::{self, AppSettings, SettingsStore},
     distant::DistantLandStatus,
-    job, localization,
+    job,
+    last_start::LastStart,
+    localization,
     platform::{self, RegistrySettings},
     shaders::ShaderCatalog,
     style,
@@ -26,6 +28,8 @@ pub struct GuiApp {
     pub store: SettingsStore,
     pub settings: AppSettings,
     pub registry: RegistrySettings,
+    /// The renderer of the game's last start, read at the start and at a reload.
+    pub last_start: Option<LastStart>,
     /// Distant-land generation settings, in the form they are persisted in:
     /// paths relative as written, never rebased. The generator window seeds its
     /// editable copy from this; consumers resolve against `store.root()` at the
@@ -70,6 +74,7 @@ impl GuiApp {
             store,
             settings,
             registry,
+            last_start: LastStart::load(),
             job: job_load.job,
             job_writes_disabled: job_error.is_some(),
             ui: UiState::new(
@@ -106,6 +111,12 @@ impl GuiApp {
     pub fn sync_derived_settings(&mut self) {
         localization::apply_saved_locale(&mut self.settings.mge.gui.language);
         config::refresh_auto_fov(&mut self.settings.mge, self.registry.width, self.registry.height);
+    }
+
+    /// True when the tabs hide the options of the Direct3D 9 renderer: the game
+    /// runs wgpu by its settings, its build or its last start.
+    pub(crate) fn hide_direct3d9(&self) -> bool {
+        crate::setting_facts::hide_direct3d9(self.settings.mge.runtime.renderer_wgpu, self.last_start.as_ref())
     }
 
     fn allow_persistence(&mut self) -> bool {

@@ -20,6 +20,7 @@ rfd = { version = "0.17.2", default-features = false, features = ["common-contro
 rust-i18n = "4"
 sys-locale = "0.3"
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
+toml_edit = "0.25.13"
 distantland = { path = "../distantland" }
 winreg = "0.56.0"
 

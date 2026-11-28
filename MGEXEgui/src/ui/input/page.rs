@@ -12,7 +12,11 @@ use crate::{
 
 use super::{MacroEditorState, RemapEditorState};
 
-pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings) {
+// Only a GUI with the `direct3d9` feature has a Direct3D 9 option on this card.
+#[cfg_attr(not(feature = "direct3d9"), allow(unused_variables))]
+pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings, hide_direct3d9: bool) {
+    #[cfg(feature = "direct3d9")]
+    let mut shown = crate::setting_facts::Shown::new(hide_direct3d9);
     style::card(ui, "mgeXE.toml", |ui| {
         split(
             ui,
@@ -27,10 +31,12 @@ pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings) {
                 );
                 // The setting acts only on the Direct3D 9 path, which a release does not have (W326).
                 #[cfg(feature = "direct3d9")]
-                tooltip(
-                    ui.checkbox(&mut settings.runtime.proxy_only, t!("input.mge.proxy_only")),
-                    t!("input.mge.proxy_only_tip"),
-                );
+                if shown.show("runtime.proxy_only") {
+                    tooltip(
+                        ui.checkbox(&mut settings.runtime.proxy_only, t!("input.mge.proxy_only")),
+                        t!("input.mge.proxy_only_tip"),
+                    );
+                }
                 tooltip(
                     ui.checkbox(&mut settings.runtime.skip_intro, t!("input.mge.skip_intro")),
                     t!("input.mge.skip_intro_tip"),
@@ -63,6 +69,8 @@ pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings) {
             ),
             t!("input.mge.message_duration_tip"),
         );
+        #[cfg(feature = "direct3d9")]
+        shown.hidden_line(ui);
     });
 }
 
@@ -83,10 +91,6 @@ pub(super) fn morrowind_ini_card(ui: &mut Ui, settings: &mut IniSettings) {
                     ui.checkbox(&mut settings.subtitles, t!("input.morrowind.subtitles")),
                     t!("input.morrowind.subtitles_tip"),
                 );
-                tooltip(
-                    ui.checkbox(&mut settings.show_fps, t!("input.morrowind.show_fps")),
-                    t!("input.morrowind.show_fps_tip"),
-                );
             },
             |ui| {
                 tooltip(
@@ -106,16 +110,6 @@ pub(super) fn morrowind_ini_card(ui: &mut Ui, settings: &mut IniSettings) {
                     t!("input.morrowind.hit_fader_tip"),
                 );
             },
-        );
-        ui.separator();
-        spin_row(
-            ui,
-            t!("input.morrowind.fps_limit").as_ref(),
-            true,
-            egui::DragValue::new(&mut settings.fps_limit)
-                .range(1..=300)
-                .speed(1)
-                .suffix(" FPS"),
         );
     });
 }

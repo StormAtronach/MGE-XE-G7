@@ -224,8 +224,6 @@ thread_loading = "Thread loading"
 thread_loading_tip = "Allows Morrowind to load new cells on a separate thread. Writes the inverted DontThreadLoad value in Morrowind.ini."
 subtitles = "Show subtitles"
 subtitles_tip = "Shows spoken dialogue as subtitles through Morrowind.ini."
-show_fps = "Show FPS"
-show_fps_tip = "Enables Morrowind's built-in FPS counter. It is independent of MGE XE's Display FPS option."
 screenshots = "Allow screenshots"
 screenshots_tip = "Enables Morrowind's own screenshot setting. MGE XE screenshot behavior is configured on the Graphics tab."
 actor_shadows = "High detail actor shadows"
@@ -234,7 +232,6 @@ disable_audio = "Disable audio"
 disable_audio_tip = "Disables most Morrowind audio. Music is unaffected."
 hit_fader = "Hit fader"
 hit_fader_tip = "Shows Morrowind's red screen overlay when the player takes damage."
-fps_limit = "Frame-rate limit"
 
 [input.camera]
 title = "Camera"
@@ -381,13 +378,18 @@ window_location = "Window location"
 window_location_tip = "Chooses the screen edge or corner used to anchor the Morrowind window."
 
 [graphics.renderer]
+last_start_none = "No start recorded yet"
+last_start_wgpu = "Last start: the wgpu renderer chosen, %{time}"
+last_start_direct3d9 = "Last start: Direct3D 9, %{time}"
+last_start_plain = "Last start: the game without MGE XE: %{reason}, %{time}"
+last_start_tip = "The renderer of the game's last start. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
 title = "Renderer"
 enable_shaders = "Enable shaders"
 enable_shaders_tip = "Applies the configured post-processing shader chain. The chain can also be toggled in game with a macro."
 shader_setup = "Shader setup…"
 shader_setup_tip = "Opens the active shader-chain and effect-quality settings."
 display_fps = "Display FPS"
-display_fps_tip = "Shows MGE XE's FPS counter. It is independent of Morrowind's built-in counter and on-screen messages."
+display_fps_tip = "Shows MGE XE's frame-rate counter under its on-screen messages: the counter shows only while \"On-screen messages\" is on. It is independent of Morrowind's built-in counter."
 auto_fov = "Auto FOV"
 auto_fov_tip = "Calculates horizontal FOV from the current aspect ratio while preserving Morrowind's stock 4:3 view."
 horizontal_fov = "Horz. FOV"
@@ -826,6 +828,11 @@ morrowind_ini_missing_owned = "%{path} is missing. MGE XE will not create a game
 display_mode_applied = "Display mode applied. Save settings to write the registry."
 weather_applied = "Weather settings applied."
 lighting_applied = "Lighting settings applied."
+
+[facts]
+hidden = "Hidden options of the Direct3D 9 renderer: %{count}"
+hidden_tip = "These options have no effect with the wgpu renderer. Their values stay in the file as they are."
+next_start = "Changes act at the next start of the game."
 
 [tests]
 english_fallback = "English fallback"
