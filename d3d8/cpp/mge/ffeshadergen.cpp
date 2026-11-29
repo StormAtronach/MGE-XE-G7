@@ -5,4 +5,3 @@
 
 using std::string;
 using std::stringstream;
-

@@ -43,4 +43,3 @@ std::uint32_t IpcClientVector::size() const {
 void IpcClientVector::clear() {
 	m_view.clear();
 }
-

@@ -18,8 +18,6 @@ extern bool g_isProcessExiting;
 	} \
 }
 
-namespace {
-}
 
 namespace IPC {
 	Client::Client() :

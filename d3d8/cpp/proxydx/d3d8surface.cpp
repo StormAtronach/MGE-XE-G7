@@ -1,9 +1,6 @@
 
-#include "d3d8device.h"
-#include "d3d8surface.h"
-#include "d3d8texture.h"
+#include "d3d8interface.h"
 
 
 
 const GUID IID_IDirect3DDevice9 = { 0xd0223b96, 0xbf7a, 0x43fd, 0x92, 0xbd, 0xa4, 0x3b, 0xd, 0x82, 0xb9, 0xeb };
-

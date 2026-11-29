@@ -1,6 +1,6 @@
 #pragma once
 
-#include "doublesurface.h"
+#include "proxydx/d3d9header.h"
 #include "shadervalues.h"
 
 #include <memory>
@@ -53,7 +53,6 @@ public:
     static void initShaderChainPlaceholders();
     // The wgpu renderer mode: reads the file of a shader again (shader:reload() of MWSE).
     static bool reloadPlaceholder(MGEShader* shader);
-    static void waitForShaderLoading();
 
     static MGEShader* findShader(const char* shaderName);
     static const std::vector<std::unique_ptr<MGEShader>>& listShaders();

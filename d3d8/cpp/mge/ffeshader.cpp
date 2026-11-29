@@ -1,6 +1,5 @@
 
 #include "ffeshader.h"
-#include "camerarelative.h"
 #include "configuration.h"
 #include "mwbridge.h"
 #include "support/log.h"
@@ -174,4 +173,3 @@ bool FixedFunctionShader::ShaderKey::operator<(const ShaderKey& other) const {
 bool FixedFunctionShader::ShaderKey::operator==(const ShaderKey& other) const {
     return memcmp(this, &other, sizeof(ShaderKey)) == 0;
 }
-

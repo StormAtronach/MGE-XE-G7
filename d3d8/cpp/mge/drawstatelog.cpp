@@ -12,4 +12,3 @@
 static const char* name(const char* const* names, unsigned count, DWORD value) {
     return value < count && names[value] ? names[value] : "?";
 }
-

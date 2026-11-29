@@ -2,7 +2,6 @@
 #include "distantland.h"
 #include "distantshader.h"
 #include "configuration.h"
-#include "doublesurface.h"
 #include "mwbridge.h"
 #include "postshaders.h"
 #include "ffeshader.h"
@@ -42,4 +41,3 @@ void DistantLand::setWaterMasks(const float* corners, unsigned int triangles) {
     }
     sendToRenderer(WaterMasksId, record.data(), static_cast<unsigned int>(record.size()));
 }
-

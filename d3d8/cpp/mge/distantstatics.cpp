@@ -94,6 +94,22 @@ namespace {
 
         ~ResidencyIoWorker() { stop(); }
 
+        void stop() {
+            if (!thread.joinable()) {
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                stopping = true;
+                pending.clear();
+            }
+            wake.notify_all();
+            thread.join();
+            std::lock_guard<std::mutex> lock(mutex);
+            ready.clear();
+            readyBytes = 0;
+        }
+
     private:
 
         struct CachedHandle {
@@ -178,20 +194,3 @@ bool DistantLand::loadVisGroupsClient(HANDLE h) {
     LOG::logline("-- Distant load summary: dynamic_vis.client_group_count=%lu", dynamicVisGroupCount);
     return true;
 }
-
-// Arm the frame-budgeted upload pump at startup (createScene), before the menu.
-namespace DistantLoaders {
-}
-
-//-----------------------------------------------------------------------------
-// Merged-static residency runtime.
-//
-// The client is the sole byte-ledger authority: the host tracks spatial priority and committed
-// resident state, but never a byte total or an admission reservation. Every D3D call below runs
-// on Morrowind's main thread; the reader thread only produces bytes.
-
-namespace {
-}   // namespace
-
-namespace DistantLoaders {
-}   // namespace DistantLoaders

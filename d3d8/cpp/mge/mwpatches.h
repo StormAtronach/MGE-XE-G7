@@ -48,6 +48,13 @@ inline void write_byte(const DWORD dwAddress, BYTE byte) {
     *reinterpret_cast<BYTE*>(dwAddress) = byte;
 }
 
+inline void write_ptr(const DWORD dwAddress, void* ptr) {
+    *reinterpret_cast<void**>(dwAddress) = ptr;
+}
+
+
+
+
 // Turns off the sunglare billboard and fullscreen glare that appears when looking at the sun
 void disableSunglare();
 

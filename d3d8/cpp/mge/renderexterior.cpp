@@ -10,11 +10,7 @@
 #include <cmath>
 
 
-namespace {
-}
-
 
 
 // Set by the FFI horizon setters in apiffi.cpp when the MWSE menu tweaks a value.
 extern bool g_horizonDirty;
-

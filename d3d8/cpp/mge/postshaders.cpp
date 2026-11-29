@@ -38,13 +38,6 @@ static void placeholderFileState(MGEShader& shader);
 
 
 
-void PostShaders::waitForShaderLoading() {
-    while (isLoading.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-}
-
-
 bool PostShaders::loadNewShader(const char* name) {
     // The wgpu renderer mode. The renderer in the helper has the shader, as a WGSL file or a
     // port. A mod that loads a shader gets an object with the variables of the header of the

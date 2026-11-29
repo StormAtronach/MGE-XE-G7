@@ -4,6 +4,8 @@
 #define _CONFIGINTERNAL_H_
 
 #ifndef countof
+template <typename T, size_t N>
+char (&_ArraySizeHelper(T (&array)[N]))[N];
 #define countof(array) (sizeof(_ArraySizeHelper(array)))
 #endif
 

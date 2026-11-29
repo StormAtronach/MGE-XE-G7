@@ -1,6 +1,4 @@
 
-#include "camerarelative.h"
-
 #include <windows.h>
 
 #include <cmath>
@@ -138,10 +136,6 @@ struct CallSite {
 };
 
 //---------------------------------------------------------------------------
-// Patch helpers
-//---------------------------------------------------------------------------
-
-//---------------------------------------------------------------------------
 // Double-precision affine transforms (NetImmerse conventions)
 //---------------------------------------------------------------------------
 
@@ -161,24 +155,6 @@ struct CacheEntry {
     float stored[3];
     double exact[3];
 };
-
-//---------------------------------------------------------------------------
-// First-person eye
-//
-// In first person the engine copies the stored (rounded) world position of the
-// "Camera" node into the world, arm and shadow camera roots
-// (PlayerAnimController::updateCameraTransforms). The skeleton can move again
-// before the scene renders, and other code (crouch, MWSE camera mods) may move
-// the camera afterwards, so the copy is paired with the exact position of the
-// node at the moment it is made, together with the roots it went into. A
-// camera that hangs from one of those roots then has the exact position of
-// the pair plus the float offset between its location and the copy; any other
-// camera uses its own parent chain. The pair is scoped to the frame it was
-// captured in: every patched call site runs before that frame's scene render
-// (TES3Game::renderNextFrame issues the frame's Present after it), so a pair
-// that survives into the next frame is one the engine chose not to refresh
-// and the camera walks its own chain instead.
-//---------------------------------------------------------------------------
 
 //---------------------------------------------------------------------------
 // Camera pose
@@ -202,50 +178,4 @@ Pose pose;
 //---------------------------------------------------------------------------
 
 double origin[3] = {};
-
-//---------------------------------------------------------------------------
-// Fixed-function lights
-//---------------------------------------------------------------------------
-
-//---------------------------------------------------------------------------
-// Draw hooks
-//---------------------------------------------------------------------------
-
-//---------------------------------------------------------------------------
-// Installation
-//---------------------------------------------------------------------------
 }  // namespace
-
-namespace CameraRelative {
-
-void setExternalOwner(bool owner) {
-    externalOwner = owner;
-}
-
-void setExternalOrigin(const double* external) {
-    externalOriginValid = external != nullptr;
-    if (external) {
-        externalOrigin[0] = external[0];
-        externalOrigin[1] = external[1];
-        externalOrigin[2] = external[2];
-    }
-}
-
-bool activeOrigin(double out[3]) {
-    if (!isActive) {
-        return false;
-    }
-    out[0] = origin[0];
-    out[1] = origin[1];
-    out[2] = origin[2];
-    return true;
-}
-
-bool peekWorldRelative() {
-    return worldRelativePending;
-}
-
-void setWorldRelative(bool relative) {
-    worldRelativePending = relative;
-}
-}  // namespace CameraRelative

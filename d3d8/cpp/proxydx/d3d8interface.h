@@ -162,4 +162,3 @@ DECLARE_INTERFACE_(IDirect3D8, IUnknown) {
     STDMETHOD_(HMONITOR, GetAdapterMonitor)(UINT Adapter) PURE;
     STDMETHOD(CreateDevice)(UINT Adapter,D3DDEVTYPE DeviceType,HWND hFocusWindow,DWORD BehaviorFlags,D3DPRESENT_PARAMETERS8* pPresentationParameters,IDirect3DDevice8** ppReturnedDeviceInterface) PURE;
 };
-

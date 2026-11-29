@@ -69,6 +69,3 @@ private:
     View prefixView;
     View slidingView;
 };
-
-namespace MappedFileUtil {
-}

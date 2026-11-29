@@ -26,16 +26,3 @@ namespace {
             : vb(_vb), ib(_ib), tex(_tex) {}
     };
 }
-
-bool DistantLand::initLandscapeClient() {
-    TerrainFileView terrainFile;
-    const auto parseStart = DistantLoadInstrumentation::counter_now();
-    if (!readTerrainFile(terrainFile)) {
-        return false;
-    }
-
-    return initLandscapeClientFromTerrainFile(terrainFile, DistantLoadInstrumentation::elapsed_ms(parseStart), 0);
-}
-
-namespace DistantLoaders {
-}

@@ -1,9 +1,8 @@
 #pragma once
 
-#include "visibleset.h"
 #include "ffeshader.h"
 #include "mwbridge.h"
-#include "specificrender.h"
+#include "proxydx/d3d9header.h"
 #include "ipc/client.h"
 #include "ipc/vecwrap.h"
 #include "ipc/dlshare.h"
@@ -35,7 +34,6 @@ public:
         const void *gameObject;
         std::string id;
         std::vector<Range> ranges;
-
     };
 
     struct RecordedState : RenderedState {
@@ -101,6 +99,7 @@ public:
     static bool isLoadedForSession();
     static bool staticsUploaded;
 
+    static D3DXVECTOR4 eyeVec, eyePos, sunVec, sunPos;
     static RGBVECTOR atmOutscatter, atmInscatter;
     static D3DXVECTOR4 atmSkylightScatter;
 
@@ -117,7 +116,6 @@ public:
         DxvkMsaaResolve
     };
 
-    static bool initLandscapeClient();
     static bool loadVisGroupsClient(HANDLE h);
     static bool reloadShaders();
 
@@ -136,8 +134,5 @@ public:
     static void setWaterMasks(const float* corners, unsigned int triangles);
     static bool cameraInDrySpace;
 
-    static void renderShadowDebug();
-
     static void requestCapture(std::function<void(IDirect3DSurface9*)> handler, bool captureWithUI);
 };
-

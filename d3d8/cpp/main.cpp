@@ -5,7 +5,6 @@
 #include "mge/mged3d8device.h"
 #include "mge/mwbridge.h"
 #include "mge/session.h"
-#include "mge/startupgen.h"
 #include "mwse/mgebridge.h"
 #include "mwse/mwsenative.h"
 #include "support/winheader.h"

@@ -57,4 +57,3 @@ void GammaRamp::get(D3DGAMMARAMP* r) {
         r->red[i] = r->green[i] = r->blue[i] = WORD(i * 257);
     }
 }
-

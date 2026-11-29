@@ -1,7 +1,5 @@
 
 #include "mged3d8device.h"
-#include "proxydx/d3d8texture.h"
-#include "proxydx/d3d8surface.h"
 #include "dxvk_morrowind_interop.h"
 
 #include <algorithm>
@@ -12,14 +10,11 @@
 #include <mutex>
 #include "mgeversion.h"
 #include "camerafov.h"
-#include "camerarelative.h"
 #include "configuration.h"
 #include "distantland.h"
 #include "distantlandready.h"
-#include "drawstatelog.h"
 #include "gammaramp.h"
 #include "mgedinput.h"
-#include "morrowindskinning.h"
 #include "mwbridge.h"
 #include "postshaders.h"
 #include "session.h"
@@ -119,12 +114,6 @@ static void updateFrameLogic(MWBridge* mwBridge) {
         camEffectsMatrix._41 = Configuration.CameraEffects.shakeMagnitude * sin(0.001f*GetTickCount());
     }
 }
-
-// --------------------------------------------------------
-// State recording
-
-// --------------------------------------------------------
-// FPS meter - Updates every 500ms. Morrowind's internal meter changes too fast and falsely clamps the fps.
 
 //-----------------------------------------------------------------------------
 // Without a device: the wgpu renderer of the helper draws the picture, and the nirender
@@ -1184,9 +1173,14 @@ namespace Deviceless {
                 LOG::logline("-- wgpu renderer: light limit 7 (a node's own lights): the setting ExpandedLightLimit is off");
             }
             sendLightSettings(mwBridge, lightLimitAsked, lightLimit);
-            // As on Direct3D 9: the engine attaches a light out to where the per-pixel fade
-            // of the renderer ends. Without it a mesh past the radius of a light gets none of
-            // it while its neighbour fades: a light seam.
+            // The engine attaches a light out to where the per-pixel fade of the renderer ends,
+            // plus the distance that an actor or a light moves before the engine retests it.
+            // Without it a mesh past the radius of a light gets none of it while its neighbour
+            // fades: a light seam. The radius is decided per call, as the lighting mode can
+            // change at runtime. That covers only the attachments made from then on: the engine
+            // keeps an attachment until the object moves 64 units, and a static never moves.
+            // A light that fades to zero still takes one of a node's effect slots, which
+            // expanded_light_limit covers.
             if (Configuration.PerPixelLightFade) {
                 MWPatches::patchLightAttachRadius(&FixedFunctionShader::lightAttachRadius);
             }

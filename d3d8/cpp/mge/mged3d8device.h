@@ -1,6 +1,6 @@
 #pragma once
 
-#include "proxydx/d3d8device.h"
+#include "proxydx/d3d8interface.h"
 #include "mgeindexedskinning.h"
 #include "mge_render_link.h"
 

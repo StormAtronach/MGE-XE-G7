@@ -11,8 +11,10 @@
 // impression that the pointer is valid on both sides. with the condition, we can represent
 // non-shared pointers as opaque integers on the remote side, so there's no chance of confusion.
 #ifdef MGE64_HOST
+template<typename T> using ptr32 = std::uint32_t;
 template<typename T> using ptr64 = T*;
 #else
+template<typename T> using ptr32 = T*;
 template<typename T> using ptr64 = std::uint64_t;
 #endif
 // handles, on the other hand, are always opaque, so we wouldn't try to dereference one. also,

@@ -3,7 +3,6 @@
 #include "mgedinput.h"
 #include "configuration.h"
 #include "distantland.h"
-#include "camerarelative.h"
 #include "distantshader.h"
 #include "postshaders.h"
 #include "mwbridge.h"
@@ -17,11 +16,6 @@
 using std::string;
 using std::unordered_map;
 
-namespace DistantLoaders {
-}
-
-namespace {
-}
 
 // setScattering - Set scattering coefficients for atmospheric scattering shader
 void DistantLand::setScattering(const RGBVECTOR& out, const RGBVECTOR& in) {
@@ -182,8 +176,3 @@ DistantLand::RecordedState::RecordedState(RecordedState&& source) noexcept
     source.ib = nullptr;
     source.texture = nullptr;
 }
-
-
-// ------------------------------------
-// RenderTargetSwitcher
-
