@@ -36,30 +36,14 @@ struct MGEShader {
     void SetBool(EffectVariableID id, bool b);
 };
 
-typedef void (*MGEShaderUpdateFunc)(MGEShader*);
-
 class PostShaders {
     static IDirect3DDevice9* device;
     static std::vector<std::unique_ptr<MGEShader>> shaders;
-    static std::vector<D3DXMACRO> features;
-    static IDirect3DTexture9* texLastShader;
-    static IDirect3DSurface9* surfaceLastShader;
-    static SurfaceDoubleBuffer doublebuffer;
-    static IDirect3DVertexBuffer9* vbPost;
-    static IDirect3DSurface9* surfReadqueue, *surfReadback;
-    static D3DXVECTOR4 adaptPoint;
-    static float rcpRes[2];
-    static std::thread shaderLoadThread;
-    static std::atomic<bool> isLoading; // Add this member declaration
 
 public:
-    static bool init(IDirect3DDevice9* realDevice);
     static bool initShaderChain();
     static bool loadNewShader(const char* name);
     static bool updateShaderChain();
-    static bool checkShaderVersion(ID3DXEffect* effect);
-    static void initShader(MGEShader* shader);
-    static void loadShaderDependencies(MGEShader* shader);
     static void orderShaders();
     // The wgpu renderer mode: sends the state of each shader that changed to the renderer.
     static void sendShaderStates();
@@ -69,11 +53,7 @@ public:
     static void initShaderChainPlaceholders();
     // The wgpu renderer mode: reads the file of a shader again (shader:reload() of MWSE).
     static bool reloadPlaceholder(MGEShader* shader);
-    static bool initBuffers();
-    static void release();
-    static bool initShaderChainThreaded();
     static void waitForShaderLoading();
-    static bool chainWantsPointLights();
 
     static MGEShader* findShader(const char* shaderName);
     static const std::vector<std::unique_ptr<MGEShader>>& listShaders();
@@ -83,15 +63,10 @@ public:
     static bool setShaderVar(const char* shaderName, const char* varName, float* v);
     static bool setShaderEnable(const char* shaderName, bool enable);
 
-    static void evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, float dt);
     enum HDRReadbackState {
         HDR_IDLE,
         HDR_DOWNSAMPLING,
         HDR_WAITING,
         HDR_READY_TO_READ
     };
-
-    static void shaderTime(MGEShaderUpdateFunc updateVarsFunc, int environmentFlags, float frameTime);
-    static IDirect3DTexture9* borrowBuffer(int n);
-    static void applyBlend();
 };
