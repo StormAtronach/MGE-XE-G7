@@ -10176,6 +10176,225 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
+
+    // W341 step C, piece C3: which sun and which ambient light each reader takes. With a sun
+    // direction, the rule of the land and the rule of the grass give the same sun. Without one,
+    // the game's scenes have no sun colour, and both give 0. So only these tests, with a scene
+    // that the game does not make, show that the two rules differ.
+
+    /// The sun and the ambient light of [`lit_scene`] without the multipliers of the weather.
+    const RAW_SUN: [f32; 3] = [0.75, 0.625, 0.5];
+    const RAW_AMBIENT: [f32; 3] = [0.5, 0.625, 1.0];
+
+    /// The same light times the multipliers of [`lit_land`]: 2 for the sun, 1/2 for the ambient.
+    const LIT_SUN: [f32; 3] = [1.5, 1.25, 1.0];
+    const LIT_AMBIENT: [f32; 3] = [0.25, 0.3125, 0.5];
+
+    const SUN_DIRECTION: [f32; 3] = [0.0, 0.6, -0.8];
+
+    /// Another light for each pixel than that of [`lit_land`], in both numbers.
+    const OTHER_LIGHT: PerPixel = PerPixel {
+        sun: 4.0,
+        ambient: 0.25,
+        fade: 0.0,
+        original: false,
+    };
+
+    /// A scene like an exterior with a sun colour and both parts of the ambient light. It has no
+    /// sun direction.
+    fn lit_scene(gpu: &TestDevice) -> SceneView<'_> {
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.like_exterior = true;
+        scene.sun_color = RAW_SUN;
+        scene.sun_ambient = [0.25, 0.375, 0.5];
+        scene.ambient = [0.25, 0.25, 0.5];
+        scene
+    }
+
+    /// Distant land in a frame like an exterior, with the light for each pixel on. Its record has
+    /// the scattering, which the sky needs, and two multipliers that are not 1 and not equal.
+    fn lit_land(tag: &str) -> (DistantLand, PathBuf) {
+        let (mut land, root) = super::set_free_tests::land_with_no_data(tag);
+        land.facts = DistantFacts {
+            on: true,
+            cell: true,
+            terrain: true,
+            like_exterior: true,
+        };
+        land.per_pixel = (true, false, 0.0, false);
+        feed(
+            &mut land,
+            &Environment {
+                flags: 8,
+                light_sun_mult: 2.0,
+                light_amb_mult: 0.5,
+                ..day_record()
+            },
+        );
+        (land, root)
+    }
+
+    /// The name of a reader, its sun colour and its ambient light. The water has no ambient light
+    /// of its own.
+    type ReaderLight = (&'static str, [f32; 3], Option<[f32; 3]>);
+
+    /// What the four readers take for `scene`.
+    fn taken_light(land: &mut DistantLand, scene: &SceneView) -> [ReaderLight; 4] {
+        let rgb = |[red, green, blue, _]: [f32; 4]| [red, green, blue];
+        let view = land.frame_view(scene, &scene.projection);
+        let sky = land.sky(scene).expect("a sky with the scattering");
+        let water = land.water_frame_of(scene, None).expect("a water frame");
+        let grass = land.grass_frame(scene);
+        [
+            ("view", rgb(view.sun_color), Some(rgb(view.ambient))),
+            ("sky", rgb(sky[7]), Some([sky[3][3], sky[4][3], sky[5][3]])),
+            ("water", water.sun_color, None),
+            ("grass", rgb(grass.sun_color), Some(rgb(grass.ambient))),
+        ]
+    }
+
+    /// The light by the rules of the readers: the sun of the land for the view and the sky, the
+    /// sun of the grass for the water and the grass.
+    fn expected_light(land_sun: [f32; 3], grass_sun: [f32; 3], ambient: [f32; 3]) -> [ReaderLight; 4] {
+        [
+            ("view", land_sun, Some(ambient)),
+            ("sky", land_sun, Some(ambient)),
+            ("water", grass_sun, None),
+            ("grass", grass_sun, Some(ambient)),
+        ]
+    }
+
+    /// One line for each reader whose light is not the expected one. A test collects the lines of
+    /// its cases, so that each wrong reader has its name in the result.
+    fn wrong_readers(case: &str, taken: [ReaderLight; 4], expected: [ReaderLight; 4]) -> Vec<String> {
+        taken
+            .into_iter()
+            .zip(expected)
+            .filter(|(taken, expected)| taken != expected)
+            .map(|((reader, sun, ambient), (_, expected_sun, expected_ambient))| {
+                format!("{case}: the {reader}: {sun:?} and {ambient:?}, expected {expected_sun:?} and {expected_ambient:?}")
+            })
+            .collect()
+    }
+
+    /// Without a sun direction, the view and the sky have no sun, and the water in a scene like an
+    /// exterior and the grass keep the sun colour. Each has the multiplier of the sun on its sun
+    /// and the other one on its ambient light, with and without a direction. With a direction, all
+    /// four have the same sun. Without the light for each pixel, both multipliers are 1.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn each_reader_keeps_its_rule_for_a_scene_without_a_sun_direction() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = lit_scene(&gpu);
+        let (mut land, root) = lit_land("w341-sun-rules");
+        let mut failures = Vec::new();
+        for (on, sun, ambient) in [(true, LIT_SUN, LIT_AMBIENT), (false, RAW_SUN, RAW_AMBIENT)] {
+            land.per_pixel.0 = on;
+            for (direction, land_sun) in [(None, [0.0; 3]), (Some(SUN_DIRECTION), sun)] {
+                scene.sun_direction = direction;
+                let case = format!("per-pixel light {on}, direction {direction:?}");
+                let taken = taken_light(&mut land, &scene);
+                failures.extend(wrong_readers(&case, taken, expected_light(land_sun, sun, ambient)));
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+        assert!(failures.is_empty(), "wrong light:\n{}", failures.join("\n"));
+    }
+
+    /// The water in a plain interior has the sun colour of its scene without a multiplier, also
+    /// without a sun direction and with the light for each pixel on.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_water_in_a_plain_interior_takes_the_sun_without_a_multiplier() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = lit_scene(&gpu);
+        scene.like_exterior = false;
+        scene.interior = true;
+        let (mut land, root) = lit_land("w341-interior-water");
+        land.shade = Some(OTHER_LIGHT);
+        assert_eq!(
+            land.per_pixel().map(|p| (p.sun, p.ambient)),
+            Some((2.0, 0.5)),
+            "the multipliers are in force"
+        );
+        for direction in [None, Some(SUN_DIRECTION)] {
+            scene.sun_direction = direction;
+            let water = land.water_frame_of(&scene, None).expect("a water frame");
+            assert_eq!(water.sun_color, RAW_SUN, "direction {direction:?}");
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Without a record, the view and the grass have the light of their scene with both
+    /// multipliers at 1, also with the light for each pixel on. Each keeps its rule for a scene
+    /// without a sun direction. The sky and the water need a record.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_view_and_the_grass_have_the_light_of_their_scene_without_a_record() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = lit_scene(&gpu);
+        let (mut land, root) = lit_land("w341-light-without-a-record");
+        land.environment = None;
+        let rgb = |[red, green, blue, _]: [f32; 4]| [red, green, blue];
+        let mut failures = Vec::new();
+        for (on, direction, land_sun) in [
+            (true, None, [0.0; 3]),
+            (true, Some(SUN_DIRECTION), RAW_SUN),
+            (false, None, [0.0; 3]),
+            (false, Some(SUN_DIRECTION), RAW_SUN),
+        ] {
+            land.per_pixel.0 = on;
+            scene.sun_direction = direction;
+            let view = land.frame_view(&scene, &scene.projection);
+            let grass = land.grass_frame(&scene);
+            for (reader, taken, expected) in [
+                ("view", (rgb(view.sun_color), rgb(view.ambient)), (land_sun, RAW_AMBIENT)),
+                ("grass", (rgb(grass.sun_color), rgb(grass.ambient)), (RAW_SUN, RAW_AMBIENT)),
+            ] {
+                if taken != expected {
+                    failures.push(format!(
+                        "per-pixel light {on}, direction {direction:?}: the {reader}: {taken:?}, expected {expected:?}"
+                    ));
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+        assert!(failures.is_empty(), "wrong light without a record:\n{}", failures.join("\n"));
+    }
+
+    /// Each reader takes the light for each pixel as it is at its call, and never the `shade` that
+    /// `frame` stored: a newer record can come after `frame`, and a view can come before it. The
+    /// two differ in both numbers, or only one of them is there.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn each_reader_takes_the_per_pixel_light_of_its_call() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = lit_scene(&gpu);
+        scene.sun_direction = Some(SUN_DIRECTION);
+        let (mut land, root) = lit_land("w341-live-light");
+        let mut failures = Vec::new();
+        for (case, on, shade, sun, ambient) in [
+            ("another light stored", true, Some(OTHER_LIGHT), LIT_SUN, LIT_AMBIENT),
+            ("no light stored", true, None, LIT_SUN, LIT_AMBIENT),
+            ("only a stored light", false, Some(OTHER_LIGHT), RAW_SUN, RAW_AMBIENT),
+        ] {
+            land.per_pixel.0 = on;
+            land.shade = shade;
+            let taken = taken_light(&mut land, &scene);
+            failures.extend(wrong_readers(case, taken, expected_light(sun, sun, ambient)));
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+        assert!(failures.is_empty(), "wrong light:\n{}", failures.join("\n"));
+    }
 }
 
 #[cfg(test)]
