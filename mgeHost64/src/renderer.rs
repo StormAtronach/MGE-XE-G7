@@ -45,7 +45,7 @@ mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
 mod facts;
-use facts::{FogRanges, FrameFacts, ViewFacts};
+use facts::{FrameFacts, ViewFacts};
 mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
@@ -1080,8 +1080,9 @@ impl Environment {
         let sky: [f32; 3] = core::array::from_fn(|i| self.sky_col[i] + (far[i] - self.sky_col[i]) * far[3]);
         let altitude = (1.0 + self.sun_pos[2]).powi(10);
         let (sun_color, ambient) = light.land(multipliers.0, multipliers.1);
+        let far_fog = FrameFacts::of(self).record_far_fog;
         Some([
-            [self.fog_col_far[0], self.fog_col_far[1], self.fog_col_far[2], self.sun_vis],
+            [far_fog[0], far_fog[1], far_fog[2], self.sun_vis],
             [self.sky_col[0], self.sky_col[1], self.sky_col[2], self.nice_weather],
             [sky[0], sky[1], sky[2], if self.eye[2] > self.sea_plane() { 1.0 } else { 0.0 }],
             [self.sun_pos[0], self.sun_pos[1], self.sun_pos[2], ambient[0]],
@@ -6066,11 +6067,6 @@ impl DistantLand {
         self.pictures.iter().any(|request| !request.with_ui)
     }
 
-    /// The fog distances of the call of `scene` ([`FogRanges::of_scene`]).
-    fn fog_ranges(&self, e: &Environment, scene: &SceneView) -> FogRanges {
-        FogRanges::of_scene(scene, e, self.facts)
-    }
-
     /// The chain of post shaders into `target`, with the values of the frame. False without
     /// the chain or the environment.
     fn run_post(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> bool {
@@ -6191,7 +6187,8 @@ impl DistantLand {
         let land_terms = nirender_wgpu::depth::terms(&self.land_projection(scene));
         let environment = self.environment.ok_or(part::NO_ENVIRONMENT)?;
         let frame = FrameFacts::of(&environment);
-        let view = ViewFacts::of(scene, &environment, self.facts);
+        let view = ViewFacts::of(scene, Some(&environment), self.facts);
+        let fog = view.fog.ok_or(part::NO_ENVIRONMENT)?;
         let rows = |m: &[f32; 16]| -> [[f32; 4]; 4] {
             core::array::from_fn(|r| [m[r * 4], m[r * 4 + 1], m[r * 4 + 2], m[r * 4 + 3]])
         };
@@ -6235,17 +6232,17 @@ impl DistantLand {
                 frame.record_far_fog[0],
                 frame.record_far_fog[1],
                 frame.record_far_fog[2],
-                if exponential { view.fog.exp_start } else { view.fog.start },
+                if exponential { fog.exp_start } else { fog.start },
             ],
             fognearcol: [
                 view.near_fog[0],
                 view.near_fog[1],
                 view.near_fog[2],
-                if exponential { view.fog.exp_divisor } else { view.fog.end },
+                if exponential { fog.exp_divisor } else { fog.end },
             ],
             fog_near: [
-                view.fog.near_start,
-                view.fog.near_end,
+                fog.near_start,
+                fog.near_end,
                 1.0 / scene.target_size.0.max(1) as f32,
                 1.0 / scene.target_size.1.max(1) as f32,
             ],
@@ -6468,28 +6465,17 @@ impl DistantLand {
         let projection = &nirender_wgpu::depth::gpu_projection(projection);
         let view_projection = multiply(&scene.view, projection);
         let relative = view::relative(&scene.view, projection, eye);
+        let facts = ViewFacts::of(scene, self.environment.as_ref(), self.facts);
         // The fog: from the game with this frame, or the linear fog of the settings.
-        // A plain interior cell has the linear fog of the game on the statics
-        // (`StaticInteriorVS`), not the exponential curve.
-        let (fog, exponential) = match self.environment {
-            Some(e) => (
-                {
-                    let ranges = self.fog_ranges(&e, scene);
-                    [ranges.exp_start, ranges.exp_divisor, ranges.near_start, ranges.near_end]
-                },
-                e.flags & 1 != 0 && e.flags & 2 == 0 && self.facts.like_exterior,
-            ),
-            None => ([0.0, 1.0, self.settings_fog.0, self.settings_fog.1], false),
+        let fog = match facts.fog {
+            Some(ranges) => [ranges.exp_start, ranges.exp_divisor, ranges.near_start, ranges.near_end],
+            None => [0.0, 1.0, self.settings_fog.0, self.settings_fog.1],
         };
         let sun = scene.sun_direction.unwrap_or([0.0, 0.0, -1.0]);
         let (sun_mult, ambient_mult) = self.light_multipliers();
         let (sun_color, ambient) = SceneLight::of(scene).land(sun_mult, ambient_mult);
-        // The far fog colour is that of the weather. The fog colour of the game is the near
-        // one: MGE XE changes it for the scattering.
-        let mut fog_color = scene.fog_color;
         let mut scattering = [[0.0f32; 4]; 5];
         if let Some(e) = self.environment.filter(|_| scene.like_exterior) {
-            fog_color = [e.fog_col_far[0], e.fog_col_far[1], e.fog_col_far[2], 1.0];
             // The record's flag: distant land, the scattering and a place like an exterior in
             // this frame. Without the land the water has the fog of the game's scene.
             if e.flags & 8 != 0 {
@@ -6513,10 +6499,10 @@ impl DistantLand {
         view::View {
             view_projection,
             eye: [eye[0], eye[1], eye[2], 0.0],
-            fog_color,
+            fog_color: facts.view_far_fog,
             fog,
             flags: [
-                exponential as u32 as f32,
+                facts.view_exponential_fog as u32 as f32,
                 0.0,
                 0.0,
                 self.environment.map_or(-1.0, |e| e.sea_plane()),
@@ -6544,6 +6530,8 @@ impl DistantLand {
             return Err(reason);
         }
         let e = self.environment.ok_or(part::NO_ENVIRONMENT)?;
+        let view = ViewFacts::of(scene, Some(&e), self.facts);
+        let fog_color_far = view.water_far_fog.ok_or(part::NO_ENVIRONMENT)?;
         // The draws of the game end at the fog end of an interior, and under the water: the
         // plane ends there too (the clip plane of `renderStageWater`). With distant land off
         // they end at the far plane of the game, its view range: Direct3D 9 moves that plane
@@ -6560,7 +6548,7 @@ impl DistantLand {
             // A plain interior cell: no sun on the water (`sunPos` is straight down and
             // `sunVis` 0 on Direct3D 9), the sky colour and the far fog colour are the
             // colour of the horizon of the game (its fog colour), no scattering.
-            let fog = [scene.fog_color[0], scene.fog_color[1], scene.fog_color[2]];
+            let [red, green, blue, _] = view.near_fog;
             return Ok(WaterFrame {
                 water_level: e.surface_level(),
                 mirror_level: e.mirror_level(),
@@ -6570,8 +6558,8 @@ impl DistantLand {
                 sun_pos: [0.0, 0.0, -1.0],
                 sun_vis: 0.0,
                 sun_color: scene.sun_color,
-                sky_color: fog,
-                fog_color_far: fog,
+                sky_color: [red, green, blue],
+                fog_color_far,
                 nice_weather: 0.0,
                 wind: e.wind,
                 draw_distance: self.draw_distance,
@@ -6595,7 +6583,7 @@ impl DistantLand {
             sun_vis: e.sun_vis,
             sun_color: scene.sun_color.map(|c| c * self.light_multipliers().0),
             sky_color: e.sky_col,
-            fog_color_far: e.fog_col_far,
+            fog_color_far,
             nice_weather: e.nice_weather,
             wind: e.wind,
             draw_distance: self.draw_distance,
@@ -7100,7 +7088,7 @@ impl DistantLand {
             eye: [eye[0], eye[1], eye[2], environment.map_or(7168.0, |e| e.near_view_range)],
             // The grass has the linear fog of the near cells (in the game view), with their
             // fog colour.
-            fog_color: scene.fog_color,
+            fog_color: ViewFacts::of(scene, environment.as_ref(), self.facts).near_fog,
             // The light of the sun of the game, also in a frame without its direction (the
             // land then has none).
             sun_color: [
