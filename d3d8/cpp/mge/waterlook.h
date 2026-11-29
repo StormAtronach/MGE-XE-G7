@@ -53,9 +53,6 @@ namespace WaterLooks {
     // Slots that a mod can use. Slot 0 is the standard look and cannot be set.
     constexpr unsigned int maxSlots = 4096;
 
-    // The specular power of a material that marks a surface with a look slot
-    constexpr float slotMarkerBase = 100000.0f;
-
     // Keeps a copy of the look for the slot; a null look clears the slot. Fields past the
     // caller's size keep their standard values. Any thread can call it.
     void set(unsigned int slot, const WaterLook* look);
@@ -71,22 +68,4 @@ namespace WaterLooks {
     // since the last send; nothing without the renderer. Main thread only: the frame calls it,
     // and MGE_WaterLookSet when a mod sets a look on the main thread.
     void sendToRenderer();
-
-    // Reads a look line, the text of the string data of a mesh after "wv:", for example
-    // "flow=0,-140 speed=1.2 shader=foam p0=0.4,0.5". Keys it does not know are left out.
-    // The mod that owns the water reads the same line for the surfaces near the player.
-    WaterLook parse(const char* text, size_t length);
-
-    // The looks of distant water. The generator copies the look line of a water mesh into the
-    // distant land, and the loader gives each different look an index, which a distant subset
-    // carries in its water byte: firstDistantLook plus the index. The values under it are a
-    // subset without a look: 1 reflects the scene, 2 the sky only. drySpace is no water at
-    // all: a closed shape inside which no water is drawn (DistantLand::countDrySpaces). It
-    // comes in the same visible set as the water, and no pass draws it.
-    constexpr unsigned int drySpace = 3;
-    constexpr unsigned int firstDistantLook = 4;
-    void clearDistant();
-    // The water byte for a look; kind (1 or 2) when the table is full.
-    std::uint8_t addDistant(const WaterLook& look, std::uint8_t kind);
-    const WaterLook& distant(std::uint8_t water);
 }

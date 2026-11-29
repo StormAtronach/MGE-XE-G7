@@ -63,8 +63,6 @@ namespace IPC {
 		bool m_isRpcPending;
 		LaunchState m_launchState;
 
-		bool beginRpc(Command command);
-		WakeReason waitForBootstrapCompletion();
 		WakeReason tryWaitForCompletion(DWORD ms = MaxWait);
 
 	public:
@@ -76,160 +74,6 @@ namespace IPC {
 		bool launchServer(const char* executable, const char* workingDirectory = nullptr);
 		bool startServer(const char* executable, const char* workingDirectory = nullptr);
 		void stopServer();
-		WakeReason waitForBootstrapReady();
-		WakeReason pollBootstrapReady();
-		WakeReason pollRpcCompletion();
-		bool isServerActive();
-		LaunchState launchState() const { return m_launchState; }
-		void markRuntimeActive() { m_launchState = RuntimeActive; }
-
-		/**
-		* @brief Asynchronously allocate a shared vector.
-		* @param elementSize The size in bytes of the type of element that will be stored in the vector.
-		* @param windowSizeInElements The number of elements that will be visible in a single window of the client view.
-		*                             The size of the window will be rounded up to a multiple of the system allocation granularity.
-		* @param maxSizeInElements The maximum number of elements to reserve memory for in the vector. The size of the
-		*                          reservation will be rounded up to a multiple of the system allocation granularity.
-		* @param initialCapacity Number of elements to initially commit memory for.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool allocVec(std::size_t elementSize, std::size_t windowSizeInElements, std::size_t maxSizeInElements, std::size_t initialCapacity);
-
-		/**
-		* @brief Await the result of a previous asynchronous vector allocation.
-		* @return A VecView with a view into the vector on success, or std::nullopt on failure.
-		*/
-		template<typename T>
-		std::optional<VecView<T>> awaitAllocVec() {
-			assert(m_ipcParameters->command == Command::AllocVec);
-
-			auto result = waitForCompletion();
-			if (result != WakeReason::Complete) {
-				LOG::logline("Vec allocation RPC failed");
-				return std::nullopt;
-			}
-
-			auto& params = m_ipcParameters->params.allocVecParams;
-			if (params.id == InvalidVector) {
-				LOG::logline("Vec allocation rejected by server");
-				return std::nullopt;
-			}
-
-			assert(sizeof(T) == params.elementSize);
-
-			auto header32 = static_cast<VecBase::VecShare*>(MapViewOfFile(params.sharedMem32, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(VecBase::VecShare)));
-			if (header32 == nullptr) {
-				LOG::winerror("Failed to map header for vec %u", params.id);
-				freeVecBlocking(params.id);
-				return std::nullopt;
-			}
-
-			auto windowElements = params.windowBytes / sizeof(T);
-			VecView<T> view(params.id, header32, static_cast<std::size_t>(windowElements), static_cast<std::size_t>(params.windowBytes),
-				static_cast<std::size_t>((params.reservedBytes / params.windowBytes) * windowElements), static_cast<std::size_t>(params.reservedBytes), static_cast<std::size_t>(params.headerBytes));
-			if (!view.init()) {
-				UnmapViewOfFile(header32);
-				freeVecBlocking(params.id);
-				return std::nullopt;
-			}
-
-			return view;
-		}
-
-		/**
-		* @brief Synchronously allocate a shared vector.
-		* @param windowSizeInElements The number of elements that will be visible in a single window of the client view.
-		*                             The size of the window will be rounded up to a multiple of the system allocation granularity.
-		* @param maxSizeInElements The maximum number of elements to reserve memory for in the vector. The size of the
-		*                          reservation will be rounded up to a multiple of the system allocation granularity.
-		* @param initialCapacity Number of elements to initially commit memory for.
-		* @return A VecView with a view into the vector on success, or std::nullopt on failure.
-		*/
-		template<typename T>
-		std::optional<VecView<T>> allocVecBlocking(std::size_t windowSizeInElements, std::size_t maxSizeInElements, std::size_t initialCapacity) {
-			if (!allocVec(sizeof(T), windowSizeInElements, maxSizeInElements, initialCapacity)) {
-				return std::nullopt;
-			}
-
-			return awaitAllocVec<T>();
-		}
-
-		/**
-		* @brief Asynchronously deallocate a shared vector.
-		* 
-		* Make sure any VecViews of the vector are destroyed prior to this call, otherwise the deallocation will fail.
-		* 
-		* @param id The ID of the vector to deallocate.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool freeVec(VecId id);
-
-		/**
-		* @brief Await the result of a previous vector deallocation request.
-		* @return Whether the vector was actually freed.
-		*/
-		bool awaitFreeVec();
-
-		/**
-		* @brief Synchronously deallocate a shared vector.
-		*
-		* Make sure any VecViews of the vector are destroyed prior to this call, otherwise the deallocation will fail.
-		*
-		* @param id The ID of the vector to deallocate.
-		* @return Whether the vector was actually freed.
-		*/
-		bool freeVecBlocking(VecId id);
-
-		/**
-		* @brief Asynchronously update mesh dynamic visibility flags.
-		* @param flags ID of a shared vector which the client has filled with flags to be updated.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool updateDynVis(VecId flags);
-
-		/**
-		* @brief Inform the server of distant static D3D resources.
-		* @param distantStatics ID of a shared vector of DistantStatic objects.
-		* @param distantSubsets ID of a shared vector of DistantSubset objects.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool initDistantStatics(VecId distantStatics, VecId distantSubsets, float farStaticMinSize, float veryFarStaticMinSize);
-		bool updateResidency(VecId commits);
-		bool planResidency(
-			VecId plan,
-			std::uint32_t planEpoch,
-			const D3DXVECTOR3& center,
-			float admissionRadius,
-			float retainRadius,
-			std::uint32_t maxCells,
-			std::uint32_t maxResources,
-			std::uint32_t viewHeadingBin,
-			std::uint64_t capBytes,
-			std::uint64_t availableBytes,
-			std::uint64_t capDebtBytes
-		);
-
-		/**
-		* @brief Inform the server of distant terrain D3D resources.
-		* @param landscapeBuffers ID of a shared vector of LandscapeBuffers objects. The server expects to process this
-		*                         vector in parallel with the client, so the client must use start_write/end_write and
-		*                         begin filling the vector after calling this method.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool initLandscape(VecId landscapeBuffers);
-		bool queryOutputStatus();
-		bool waitForOutputReady();
-		OutputStatus outputStatus() const { assert(m_ipcParameters->command == Command::QueryOutputStatus); return static_cast<OutputStatus>(m_ipcParameters->params.outputStatusParams.status); }
-		bool lastInitLandscapeSucceeded() const { assert(m_ipcParameters->command == Command::InitLandscape); return m_ipcParameters->params.initLandscapeParams.success != 0; }
-		bool lastInitDistantStaticsSucceeded() const { assert(m_ipcParameters->command == Command::InitDistantStatics); return m_ipcParameters->params.distantStaticParams.success != 0; }
-		bool lastUpdateResidencySucceeded() const { assert(m_ipcParameters->command == Command::UpdateResidency); return m_ipcParameters->params.updateResidencyParams.success != 0; }
-
-		/**
-		* @brief Update the current worldspace by informing the server of the player's current cell.
-		* @param cellname The name of the player's current cell.
-		* @return Whether the RPC was successful.
-		*/
-		bool setWorldSpaceBlocking(const std::string& cellname);
 
 		/**
 		* @brief Asynchronously do a coarse search for visible meshes.
@@ -265,38 +109,6 @@ namespace IPC {
 			float farStaticEnd,
 			VisibleSetSort sort = VisibleSetSort::None
 		);
-
-		/**
-		* @brief Asynchronously sort an already-populated visible set.
-		* @param visibleSet ID of a filled shared vector of RenderMesh objects.
-		* @param sort The type of sort desired.
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool sortVisibleSet(VecId visibleSet, VisibleSetSort sort);
-
-		/**
-		* @brief Push live terrain horizon-culling configuration to the server and wait for it to apply.
-		*
-		* Blocking: the host may rebuild its terrain height field (when the sample spacing changes, or
-		* when culling is enabled with no field loaded) before the next visibility query, so this returns
-		* only once the host has applied the new configuration.
-		*
-		* @param config The horizon-culling parameters to apply.
-		* @return Whether the RPC completed successfully.
-		*/
-		bool setHorizonConfig(const SetHorizonConfigParameters& config);
-
-		/**
-		* @brief Asynchronously close the current render frame for the adaptive horizon gate.
-		*
-		* Must be sent once per rendered frame while horizon culling is enabled, after all of that
-		* frame's precise static visibility queries (main distant statics and any reflected statics),
-		* so the adaptive gate's benefit signal is scoped to a single real frame instead of bleeding
-		* into the next one.
-		*
-		* @return Whether the RPC was issued successfully.
-		*/
-		bool finishHorizonFrame();
 
 		WakeReason waitForCompletion(DWORD ms = MaxWait);
 	};

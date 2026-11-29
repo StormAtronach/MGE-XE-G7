@@ -94,7 +94,4 @@ namespace DistantLoadInstrumentation {
 
 class DistantLandShare {
 public:
-    static bool hasCurrentWorldSpace;
-
-    static HANDLE beginReadStatics();
 };

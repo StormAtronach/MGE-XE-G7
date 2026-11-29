@@ -124,8 +124,6 @@ namespace IPC {
 
 		bool push_back(const T& value);
 		std::optional<T> pop_back();
-
-		bool reserve(std::uint32_t count);
 	};
 }
 

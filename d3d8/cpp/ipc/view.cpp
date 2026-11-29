@@ -370,18 +370,4 @@ namespace IPC {
 		m_index = --m_shared->size;
 		return (*this)[m_index];
 	}
-
-	template<typename T>
-	bool VecView<T>::reserve(std::uint32_t count) {
-		auto windowsNeeded = (count + m_windowSize - 1) / m_windowSize;
-		auto bytesNeeded = windowsNeeded * m_windowBytes;
-		if (bytesNeeded > m_shared->committedBytes) {
-			if (!slide_window(windowsNeeded - 1))
-				return false;
-			if (!set_index(m_index))
-				return false;
-		}
-
-		return true;
-	}
 }

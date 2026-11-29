@@ -11,24 +11,14 @@
 // impression that the pointer is valid on both sides. with the condition, we can represent
 // non-shared pointers as opaque integers on the remote side, so there's no chance of confusion.
 #ifdef MGE64_HOST
-template<typename T> using ptr32 = std::uint32_t;
 template<typename T> using ptr64 = T*;
 #else
-template<typename T> using ptr32 = T*;
 template<typename T> using ptr64 = std::uint64_t;
 #endif
 // handles, on the other hand, are always opaque, so we wouldn't try to dereference one. also,
 // a 32-bit handle could be valid on the 64-bit side if it's inherited. so for those reasons,
 // we will use __ptr32 here.
 typedef void* __ptr32 HANDLE32;
-
-constexpr DWORD VIS_NEAR =     0x01;
-constexpr DWORD VIS_FAR =      0x02;
-constexpr DWORD VIS_VERY_FAR = 0x04;
-constexpr DWORD VIS_GRASS =    0x08;
-constexpr DWORD VIS_LAND =     0x10;
-constexpr DWORD VIS_WATER =    0x20;
-constexpr DWORD VIS_STATIC = VIS_NEAR | VIS_FAR | VIS_VERY_FAR;
 
 // ensure consistent layout between 32-bit and 64-bit processes
 #pragma pack(push, 4)
@@ -83,8 +73,6 @@ namespace IPC {
     extern MapViewOfFile3_t MapViewOfFile3;
     extern UnmapViewOfFileEx_t UnmapViewOfFileEx;
     extern VirtualAlloc2_t VirtualAlloc2;
-
-    extern bool initImports();
 
     class Client;
 

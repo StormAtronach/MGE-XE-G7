@@ -67,9 +67,7 @@ namespace IPC {
 		std::uint32_t capacity() const;
 		bool empty() const;
 
-		void start_write();
 		bool update_write();
-		bool end_write();
 
 		void start_read();
 		bool wait_read(DWORD ms = MaxWait);
