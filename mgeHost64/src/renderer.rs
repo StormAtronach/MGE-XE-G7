@@ -45,7 +45,7 @@ mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
 mod facts;
-use facts::{FrameFacts, ViewFacts};
+use facts::{FrameFacts, LightFacts, ViewFacts};
 mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
@@ -1069,17 +1069,16 @@ impl Environment {
 
     /// The values of the sky of MGE XE ([`sky_shader`] has their places), when the record has
     /// the scattering (the flag 8). The record does not say if the cell is like an exterior
-    /// (the scene says it): the caller checks that. `light` is the light of the scene: the sun
-    /// colour and the ambient light of the clouds hook take `multipliers` (sun, ambient), the
-    /// renderer's `light_multipliers`, as those of the land and the water do.
-    fn sky(&self, light: &SceneLight, multipliers: (f32, f32)) -> Option<[[f32; 4]; 8]> {
+    /// (the scene says it): the caller checks that. The clouds hook has the sun colour and the
+    /// ambient light of the land from `light`, which has the multipliers of the weather already.
+    fn sky(&self, light: &LightFacts) -> Option<[[f32; 4]; 8]> {
         if self.flags & 8 == 0 {
             return None;
         }
         let far = self.sky_scatter_far;
         let sky: [f32; 3] = core::array::from_fn(|i| self.sky_col[i] + (far[i] - self.sky_col[i]) * far[3]);
         let altitude = (1.0 + self.sun_pos[2]).powi(10);
-        let (sun_color, ambient) = light.land(multipliers.0, multipliers.1);
+        let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let far_fog = FrameFacts::of(self).record_far_fog;
         Some([
             [far_fog[0], far_fog[1], far_fog[2], self.sun_vis],
@@ -6472,8 +6471,8 @@ impl DistantLand {
             None => [0.0, 1.0, self.settings_fog.0, self.settings_fog.1],
         };
         let sun = scene.sun_direction.unwrap_or([0.0, 0.0, -1.0]);
-        let (sun_mult, ambient_mult) = self.light_multipliers();
-        let (sun_color, ambient) = SceneLight::of(scene).land(sun_mult, ambient_mult);
+        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let mut scattering = [[0.0f32; 4]; 5];
         if let Some(e) = self.environment.filter(|_| scene.like_exterior) {
             // The record's flag: distant land, the scattering and a place like an exterior in
@@ -6557,7 +6556,7 @@ impl DistantLand {
                 time: e.time,
                 sun_pos: [0.0, 0.0, -1.0],
                 sun_vis: 0.0,
-                sun_color: scene.sun_color,
+                sun_color: view.sun_raw,
                 sky_color: [red, green, blue],
                 fog_color_far,
                 nice_weather: 0.0,
@@ -6581,7 +6580,7 @@ impl DistantLand {
             time: e.time,
             sun_pos,
             sun_vis: e.sun_vis,
-            sun_color: scene.sun_color.map(|c| c * self.light_multipliers().0),
+            sun_color: LightFacts::of(&SceneLight::of(scene), self.per_pixel()).grass_sun,
             sky_color: e.sky_col,
             fog_color_far,
             nice_weather: e.nice_weather,
@@ -6609,8 +6608,8 @@ impl DistantLand {
         if !(self.facts.distant() && self.facts.like_exterior) {
             return None;
         }
-        let multipliers = self.light_multipliers();
-        self.environment.as_ref()?.sky(&SceneLight::of(scene), multipliers)
+        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        self.environment.as_ref()?.sky(&light)
     }
 
     /// The light for each pixel, by the setting `distant_land.per_pixel_lighting` and its
@@ -7079,8 +7078,8 @@ impl DistantLand {
         let eye = scene.eye.map(|v| v as f32);
         let environment = self.environment;
         // The shadow of the ground (`shadow_sun`) takes the same sun.
-        let (sun_mult, ambient_mult) = self.light_multipliers();
-        let ambient = SceneLight::of(scene).ambient(ambient_mult);
+        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let (sun_color, ambient) = (light.grass_sun, light.lit_ambient);
         statics::GrassFrame {
             // The view range of the game is the end of the grass. Without it from the game,
             // 7168 units: the top of the game's "Render Distance" (2500 to 7168, default 4834),
@@ -7091,12 +7090,7 @@ impl DistantLand {
             fog_color: ViewFacts::of(scene, environment.as_ref(), self.facts).near_fog,
             // The light of the sun of the game, also in a frame without its direction (the
             // land then has none).
-            sun_color: [
-                scene.sun_color[0] * sun_mult,
-                scene.sun_color[1] * sun_mult,
-                scene.sun_color[2] * sun_mult,
-                0.0,
-            ],
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 0.0],
             ambient: [ambient[0], ambient[1], ambient[2], 0.0],
             wind: environment.map_or([0.0; 4], |e| [e.wind[0], e.wind[1], e.time, 0.0]),
             foot: environment.map_or([0.0; 4], |e| {
@@ -7238,14 +7232,6 @@ impl DistantLand {
             return 0.0;
         }
         self.darkness.gate * self.tunables.get(tunables::LAMP_STRENGTH)
-    }
-
-    /// The weather's multipliers of the sun and the ambient light for the land, the distant
-    /// statics, the grass, the sky's clouds and the water: those of [`Self::per_pixel`] while
-    /// the light for each pixel is on in the cell, else 1 and 1. Direct3D 9 puts them into
-    /// SunCol and SunAmb only `if (isPPLActive)` (`DistantLand::setupCommonEffect`).
-    fn light_multipliers(&self) -> (f32, f32) {
-        self.per_pixel().map_or((1.0, 1.0), |p| (p.sun, p.ambient))
     }
 
     fn per_pixel(&self) -> Option<PerPixel> {
@@ -8013,22 +7999,21 @@ mod environment_tests {
         e.version = Environment::VERSION;
         e.flags = 8;
         e.fog_col_far = [0.5, 0.6, 0.7];
-        let light = SceneLight {
-            sun_direction: Some([0.0, 0.6, -0.8]),
-            sun_color: [0.75, 0.625, 0.5],
-            sun_ambient: [0.25, 0.375, 0.5],
-            ambient: [0.25, 0.125, 0.0],
+        let light = LightFacts {
+            land_sun: [0.75, 0.625, 0.5],
+            grass_sun: [0.75, 0.625, 0.5],
+            lit_ambient: [0.5, 0.5, 0.5],
         };
-        let sky = e.sky(&light, (1.0, 1.0)).expect("a sky with the scattering");
+        let sky = e.sky(&light).expect("a sky with the scattering");
         assert_eq!(sky[0], [0.5, 0.6, 0.7, 0.0]);
         e.flags = 0;
-        assert!(e.sky(&light, (1.0, 1.0)).is_none(), "no sky without the scattering");
+        assert!(e.sky(&light).is_none(), "no sky without the scattering");
     }
 
     /// The values of the clouds hook in the free places of the sky's values: the sun colour
     /// and the time in slot 7, the sun's visibility in w of slot 0, the ambient light in w of
-    /// slots 3 to 5, with the multipliers that the caller gives (binary fractions: exact in
-    /// f32). The dome's values keep their places.
+    /// slots 3 to 5. The sun is that of the land, also where that of the grass is another one, as
+    /// without a sun direction. The dome's values keep their places.
     #[test]
     fn the_sky_values_carry_the_clouds_values() {
         let mut e: Environment = bytemuck::Zeroable::zeroed();
@@ -8039,16 +8024,15 @@ mod environment_tests {
         e.inscatter = [0.5, 0.625, 0.75];
         e.time = 12.5;
         e.sun_vis = 0.75;
-        let light = SceneLight {
-            sun_direction: Some([0.0, 0.6, -0.8]),
-            sun_color: [0.75, 0.625, 0.5],
-            sun_ambient: [0.25, 0.375, 0.5],
-            ambient: [0.25, 0.125, 0.0],
+        let light = LightFacts {
+            land_sun: [1.5, 1.25, 1.0],
+            grass_sun: [3.0, 2.5, 2.0],
+            lit_ambient: [0.25, 0.3125, 0.5],
         };
-        let sky = e.sky(&light, (2.0, 0.5)).unwrap();
+        let sky = e.sky(&light).unwrap();
         assert_eq!(sky[7], [1.5, 1.25, 1.0, 12.5]);
         assert_eq!(sky[0][3], 0.75);
-        assert_eq!([sky[3][3], sky[4][3], sky[5][3]], [0.25, 0.25, 0.25]);
+        assert_eq!([sky[3][3], sky[4][3], sky[5][3]], [0.25, 0.3125, 0.5]);
         assert_eq!(&sky[3][..3], &[0.0, 0.6, 0.8]);
         assert_eq!(&sky[4][..3], &[0.125, 0.25, 0.375]);
         assert_eq!(&sky[5][..3], &[0.5, 0.625, 0.75]);
