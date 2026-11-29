@@ -9983,6 +9983,211 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
+
+    // W341 step C, piece C2: which fog each other reader takes. Each reader has its own rules,
+    // and its own values without a record.
+
+    /// The fog colour of the scene in the tests of C2. Its alpha is not 1, and none of its values
+    /// is one of [`day_record`].
+    const SCENE_FOG: [f32; 4] = [0.5, 0.625, 0.75, 0.25];
+
+    /// A view of the land has the far fog colour of the record, with an alpha of 1, in a scene
+    /// like an exterior. In a plain interior, and without a record, it has the four values of the
+    /// scene. The facts of the frame do not count.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_view_takes_the_far_fog_of_the_record_in_a_scene_like_an_exterior() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.fog_color = SCENE_FOG;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-view-far-fog");
+        let [red, green, blue] = DAY_VALUES.far_fog;
+        for record in [None, Some(day_record())] {
+            land.environment = record;
+            for scene_like_exterior in [true, false] {
+                scene.like_exterior = scene_like_exterior;
+                for frame_like_exterior in [true, false] {
+                    land.facts.like_exterior = frame_like_exterior;
+                    let expected = if record.is_some() && scene_like_exterior {
+                        [red, green, blue, 1.0]
+                    } else {
+                        SCENE_FOG
+                    };
+                    assert_eq!(
+                        land.frame_view(&scene, &scene.projection).fog_color,
+                        expected,
+                        "a record: {}, scene {scene_like_exterior}, frame {frame_like_exterior}",
+                        record.is_some()
+                    );
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A view of the land has the start and the divisor of the exponential curve, and the near
+    /// distances: those of the newest record with distant land on in a cell that has it, else
+    /// those of its own scene. Without a record it has 0, 1 and the fog of the settings in each
+    /// case, and no exponential fog.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_view_takes_the_fog_distances_of_its_call() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-view-distances");
+        land.settings_fog = (7.0, 9.0);
+        let exp_start_off = 1.0e9 / 4.4;
+        let fog_off = [exp_start_off, (2.0e9 - exp_start_off) / 4.4, 1.0e9, 2.0e9];
+        let records = [
+            ("the first record", day_record(), [300.0, 400.0, 500.0, 600.0]),
+            ("a newer record", night_record(), [1300.0, 1400.0, 1500.0, 1600.0]),
+        ];
+        for (on, cell) in [(false, false), (false, true), (true, false), (true, true)] {
+            land.facts = DistantFacts {
+                on,
+                cell,
+                terrain: true,
+                like_exterior: true,
+            };
+            for (game_fog, of_scene) in [
+                (Some((44.0, 54.0)), [10.0, 10.0, 44.0, 54.0]),
+                (Some((88.0, 108.0)), [20.0, 20.0, 88.0, 108.0]),
+                (None, fog_off),
+            ] {
+                scene.fog_on = game_fog.is_some();
+                // With the fog off, its distances do not count.
+                (scene.fog_start, scene.fog_end) = game_fog.unwrap_or((11.0, 13.0));
+                let case = format!("distant land on: {on}, a cell with it: {cell}, the game's fog {game_fog:?}");
+                land.environment = None;
+                let view = land.frame_view(&scene, &scene.projection);
+                assert_eq!(view.fog, [0.0, 1.0, 7.0, 9.0], "{case}: without a record");
+                assert_eq!(view.flags[0], 0.0, "{case}: the exponential fog without a record");
+                for (name, record, of_record) in &records {
+                    feed(&mut land, record);
+                    assert_eq!(
+                        land.frame_view(&scene, &scene.projection).fog,
+                        if on && cell { *of_record } else { of_scene },
+                        "{case}: {name}"
+                    );
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The grass has the four values of the scene's fog colour in each place, also without a
+    /// record, and never the far fog colour of the record.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_grass_takes_the_four_values_of_the_fog_of_its_scene() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-grass-fog");
+        for record in [None, Some(day_record())] {
+            land.environment = record;
+            for like_exterior in [true, false] {
+                scene.like_exterior = like_exterior;
+                for fog in [SCENE_FOG, [0.25, 0.5, 0.0, 0.75]] {
+                    scene.fog_color = fog;
+                    assert_eq!(
+                        land.grass_frame(&scene).fog_color,
+                        fog,
+                        "a record: {}, like an exterior: {like_exterior}",
+                        record.is_some()
+                    );
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The water has the far fog colour and the sky colour of the record in a scene like an
+    /// exterior. In a plain interior both are the first three values of the scene's fog colour.
+    /// The facts of the frame do not count, and without a record there is no water.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_water_takes_its_far_fog_by_its_scene() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.fog_color = SCENE_FOG;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-water-fog");
+        let sky_col = [0.0625, 0.1875, 0.3125];
+        let of_scene = [0.5, 0.625, 0.75];
+        for scene_like_exterior in [true, false] {
+            scene.like_exterior = scene_like_exterior;
+            for frame_like_exterior in [true, false] {
+                land.facts.like_exterior = frame_like_exterior;
+                let case = format!("scene {scene_like_exterior}, frame {frame_like_exterior}");
+                land.environment = None;
+                assert_eq!(
+                    land.water_frame_of(&scene, None).err(),
+                    Some(part::NO_ENVIRONMENT),
+                    "{case}: without a record"
+                );
+                feed(&mut land, &Environment { sky_col, ..day_record() });
+                let water = land.water_frame_of(&scene, None).expect("a water frame");
+                let (far, sky) = if scene_like_exterior {
+                    (DAY_VALUES.far_fog, sky_col)
+                } else {
+                    (of_scene, of_scene)
+                };
+                assert_eq!(water.fog_color_far, far, "{case}: the far fog");
+                assert_eq!(water.sky_color, sky, "{case}: the sky colour");
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The sky has the far fog colour of the record, whatever the fog colour of its scene is and
+    /// also in a scene that is not like an exterior: its own test reads the facts of the frame.
+    /// There is no sky without flag 8, without a record, or in a frame in a plain interior.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_sky_takes_the_far_fog_of_the_record_after_its_own_test() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.fog_color = SCENE_FOG;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-sky-fog");
+        let scattering = Environment {
+            flags: 8,
+            ..day_record()
+        };
+        for scene_like_exterior in [true, false] {
+            scene.like_exterior = scene_like_exterior;
+            let case = format!("scene {scene_like_exterior}");
+            land.facts = DistantFacts {
+                on: true,
+                cell: true,
+                terrain: true,
+                like_exterior: true,
+            };
+            land.environment = None;
+            assert!(land.sky(&scene).is_none(), "{case}: without a record");
+            feed(&mut land, &day_record());
+            assert!(land.sky(&scene).is_none(), "{case}: without flag 8");
+            feed(&mut land, &scattering);
+            let sky = land.sky(&scene).expect("a sky with the scattering");
+            assert_eq!(sky[0][..3], DAY_VALUES.far_fog, "{case}: the far fog");
+            land.facts.like_exterior = false;
+            assert!(land.sky(&scene).is_none(), "{case}: a frame in a plain interior");
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
 }
 
 #[cfg(test)]
