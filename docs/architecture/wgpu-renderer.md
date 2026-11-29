@@ -234,7 +234,7 @@ they read the depth, the held draws get the copy of the world depth made for the
 | frame values, ripples | `frame` (first world draw) | deferred | ripples on and game time moved |
 | statics cull | `before_world` -> `Statics::prepare` | deferred compute | GPU culling |
 | lights cull | `before_world` -> `DistantLights::prepare` | deferred compute | night, exterior, `lights.data` loaded |
-| smoke cull | `before_world` -> `DistantLights::prepare_smoke` | deferred compute | day or night, exterior, above the water, `lights.data` with smoke sources loaded |
+| smoke cull | `before_world` -> `DistantLights::prepare_smoke` | deferred compute | day or night, exterior or like an exterior, above the water, smoke sources in the cell's block of `lights.data` |
 | shadow map | `before_world` | deferred ("shadow map", "shadow blur") | shadows on, distant cell |
 | water reflection | `before_world` | deferred ("water reflection", levels) | water in view |
 | land, statics, glows and smoke past the far plane | `before_world` | game pass | distant cell |

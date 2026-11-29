@@ -500,6 +500,12 @@ fn puff(vertex: u32, instance: u32, side: f32) -> Out {
     let corner = corners[vertex];
     var clip = clip_of(centre);
     clip = vec4f(clip.xy + corner * kept * size * s.clip.xy, clip.zw);
+    // In the blend, the far plane of the view is the game's. A puff that drifts past it keeps
+    // its depth at that plane: the clip would take the whole puff away in one frame. Right for
+    // both depth conventions.
+    if side < 0.0 {
+        clip.z = min(max(clip.z, 0.0), clip.w);
+    }
     var out: Out;
     out.position = clip;
     out.corner = corner;
@@ -1093,9 +1099,9 @@ impl DistantLights {
         self.glows.is_some()
     }
 
-    /// True when the file has smoke.
-    pub fn has_smoke(&self) -> bool {
-        self.smoke.is_some()
+    /// True when the file has smoke sources in `block`.
+    pub fn has_smoke_in(&self, block: &Key) -> bool {
+        self.smoke.as_ref().is_some_and(|smoke| smoke.ranges.contains_key(block))
     }
 
     /// True when the file has glows or smoke: a view of its own can have a set.

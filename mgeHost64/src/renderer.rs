@@ -117,6 +117,7 @@ mod part {
     /// one without a block in the lights' file, or the time from a change of the block until the
     /// grid of the new block is in use (W630; the same answer as the lamps' light).
     pub const NO_LAMPS_HERE: &str = "no lamps for the cell";
+    pub const NO_SMOKE_HERE: &str = "no smoke sources for the cell";
     pub const NOT_MADE: &str = "the bindings are not made yet";
     pub const NO_ENVIRONMENT: &str = "no environment record";
     /// The crate's name of the post chain's span (`Player::post_process`).
@@ -5307,7 +5308,7 @@ impl Extension for DistantLand {
         if smoke_ready {
             let frame = self.smoke_frame(eye_range, planes, &projection);
             let block = self.lit_block.as_ref();
-            if let (Some(lights), Some(block)) = (self.lights.as_mut().filter(|lights| lights.has_smoke()), block) {
+            if let (Some(lights), Some(block)) = (self.lights.as_mut(), block) {
                 pass_report::note_result(part::SMOKE_CULL, lights.prepare_smoke(scene, &frame, k + 1, block));
                 pass.push_debug_group("distant smoke (view of its own)");
                 let drawn = lights.draw_smoke(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
@@ -7262,12 +7263,14 @@ impl DistantLand {
             Some("left out by MGE_XE_SKIP")
         } else if self.tunables.get(tunables::SMOKE_STRENGTH) <= 0.0 {
             Some("off (the tunable lights.smoke.strength is 0)")
-        } else if self.lit_block.is_none() {
-            Some(part::NO_LAMPS_HERE)
         } else if self.under_water() {
             Some("under water")
         } else {
-            None
+            match (self.lights.as_ref(), self.lit_block.as_ref()) {
+                (None, _) => Some(part::NO_LIGHTS),
+                (_, None) => Some(part::NO_LAMPS_HERE),
+                (Some(lights), Some(block)) => (!lights.has_smoke_in(block)).then_some(part::NO_SMOKE_HERE),
+            }
         }
     }
 
