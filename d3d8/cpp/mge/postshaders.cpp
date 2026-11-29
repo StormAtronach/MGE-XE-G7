@@ -165,126 +165,28 @@ void PostShaders::waitForShaderLoading() {
 
 
 bool PostShaders::loadNewShader(const char* name) {
-    if (!device) {
-        // No device: the wgpu renderer mode. The renderer in the helper has the shader, as a
-        // WGSL file or a port. A mod that loads a shader gets an object with the variables of
-        // the header of the WGSL file, or of the effect file when the shader has no WGSL file;
-        // what the mod sets goes to the renderer (see sendShaderStates).
-        initShaderChainPlaceholders();
-        auto placeholder = placeholderShader(name);
-        if (!placeholder) {
-            return false;
-        }
-        // At the sorted position, as with a device.
-        auto p = placeholder->priority;
-        auto it = std::find_if(shaders.begin(), shaders.end(),
-                               [=](const auto& s) {
-                                   return p < s->priority;
-                               });
-        shaders.insert(it, std::move(placeholder));
-        return true;
-    }
-    char path[MAX_PATH];
-    WIN32_FILE_ATTRIBUTE_DATA fileAttrs;
-    ID3DXEffect* newEffect;
-    ID3DXBuffer* errors;
-
-    std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", name);
-    if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fileAttrs)) {
-        LOG::logline("!! Post shader %s missing", path);
+    // The wgpu renderer mode. The renderer in the helper has the shader, as a WGSL file or a
+    // port. A mod that loads a shader gets an object with the variables of the header of the
+    // WGSL file, or of the effect file when the shader has no WGSL file; what the mod sets goes
+    // to the renderer (see sendShaderStates).
+    initShaderChainPlaceholders();
+    auto placeholder = placeholderShader(name);
+    if (!placeholder) {
         return false;
     }
-
-    HRESULT hr = D3DXCreateEffectFromFile(device, path, &*features.begin(), 0, D3DXFX_LARGEADDRESSAWARE, 0, &newEffect, &errors);
-
-    if (hr == D3D_OK) {
-        if (checkShaderVersion(newEffect)) {
-            auto shader = std::make_unique<MGEShader>();
-            shader->effect = newEffect;
-            shader->name = name;
-            shader->timestamp = fileAttrs.ftLastWriteTime.dwLowDateTime;
-            shader->enabled = true;
-
-            initShader(&*shader);
-            loadShaderDependencies(&*shader);
-
-            // Insert shader at sorted position
-            auto p = shader->priority;
-            auto it = std::find_if(shaders.begin(), shaders.end(),
-                                   [=](const auto& s) {
-                                       return p < s->priority;
-                                   });
-            shaders.insert(it, std::move(shader));
-
-            LOG::logline("-- Post shader %s loaded", path);
-            return true;
-        } else {
-            newEffect->Release();
-            LOG::logline("## Post shader %s is not version compatible, not loaded", path);
-        }
-    } else {
-        LOG::logline("!! Post shader %s failed to load/compile", path);
-        if (errors) {
-            LOG::write("!! Shader compile errors:\n");
-            LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-            LOG::write("\n");
-            errors->Release();
-        }
-        LOG::flush();
-    }
-
-    return false;
+    // At the sorted position of its priority.
+    auto p = placeholder->priority;
+    auto it = std::find_if(shaders.begin(), shaders.end(),
+                           [=](const auto& s) {
+                               return p < s->priority;
+                           });
+    shaders.insert(it, std::move(placeholder));
+    return true;
 }
 
 bool PostShaders::updateShaderChain() {
-    if (!device) {
-        return false;
-    }
-    char path[MAX_PATH];
-    bool updated = false;
-
-    for (auto& s : shaders) {
-        WIN32_FILE_ATTRIBUTE_DATA fileAttrs;
-        ID3DXEffect* newEffect;
-        ID3DXBuffer* errors;
-
-        std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", s->name.c_str());
-        if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fileAttrs)) {
-            continue;
-        }
-
-        if (s->effect == nullptr || s->timestamp != fileAttrs.ftLastWriteTime.dwLowDateTime) {
-            HRESULT hr = D3DXCreateEffectFromFile(device, path, &*features.begin(), 0, D3DXFX_LARGEADDRESSAWARE, 0, &newEffect, &errors);
-
-            if (hr == D3D_OK) {
-                if (s->effect) {
-                    s->effect->Release();
-                }
-                s->effect = newEffect;
-                s->timestamp = fileAttrs.ftLastWriteTime.dwLowDateTime;
-
-                initShader(&*s);
-                loadShaderDependencies(&*s);
-                LOG::logline("-- Post shader %s reloaded", path);
-                updated = true;
-            } else {
-                LOG::logline("!! Post shader %s failed to load/compile", path);
-                if (errors) {
-                    LOG::write("!! Shader compile errors:\n");
-                    LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-                    LOG::write("\n");
-                    errors->Release();
-                }
-                LOG::flush();
-            }
-        }
-    }
-
-    if (updated) {
-        orderShaders();
-    }
-
-    return updated;
+    // The renderer in the helper reloads its own shaders; Direct3D 9 is gone (W327).
+    return false;
 }
 
 // checkShaderVersion
