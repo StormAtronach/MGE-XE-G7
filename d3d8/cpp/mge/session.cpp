@@ -200,7 +200,7 @@ void Session::closeAfterPluginRefusal(const char* detail) {
     // The session chose the wgpu path before the refusal: the file must not keep "wgpu".
     writeLastStart("plain", reasonOf(Why::PluginRefused, detail).c_str());
     showBox("MGE XE's renderer could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
-            "To play without MGE XE's renderer, turn it off in MGE XE's settings. See mgeXE.log.");
+            "See mgeXE.log.");
     LOG::flush();
     ExitProcess(ExitPluginRefused);
 }
