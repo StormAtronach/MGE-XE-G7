@@ -165,14 +165,6 @@ namespace CrashLog {
             previousUnhandledFilter = previous;
         }
     }
-
-    ExpectedFaultScope::ExpectedFaultScope() {
-        ++expectedFaultDepth;
-    }
-
-    ExpectedFaultScope::~ExpectedFaultScope() {
-        --expectedFaultDepth;
-    }
 }
 
 #endif

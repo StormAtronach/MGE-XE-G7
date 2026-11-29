@@ -63,12 +63,6 @@ bool collectFollowers(Followers& followers) {
     return true;
 }
 
-NI::Camera* cameraFromLocation(const float* worldLocation) {
-    return reinterpret_cast<NI::Camera*>(
-        const_cast<char*>(reinterpret_cast<const char*>(worldLocation))
-        - offsetof(NI::AVObject, worldTransform) - offsetof(NI::Transform, translation));
-}
-
 bool isFollower(const Followers& followers, const NI::Camera* camera) {
     if (!camera) {
         return false;
@@ -195,10 +189,6 @@ void atClick(NI::Camera* camera) {
     if (frustumTerms(Configuration.ScreenFOV, fovtan, fovtanaspect) && writeFrustum(camera, fovtan, fovtanaspect)) {
         rebuildPlanes(camera);
     }
-}
-
-void atClickOfLocation(const float* worldLocation) {
-    atClick(worldLocation ? cameraFromLocation(worldLocation) : nullptr);
 }
 
 bool lastClickFollows() {
