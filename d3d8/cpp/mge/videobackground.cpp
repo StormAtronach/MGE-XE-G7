@@ -196,19 +196,6 @@ struct VideoState {
     };
 };
 
-void VideoPatch::start(IDirect3DDevice9* device) {
-    if (state == VideoState::PreMainScreen) {
-        d = device;
-        if (v.init()) {
-            state = VideoState::WaitForMain;
-            MWPatches::redirectMenuBackground(VideoPatch::patch);
-        }
-        else {
-            state = VideoState::Done;
-        }
-    }
-}
-
 // The steps of the video, the same on both paths: it begins when the loading screen before
 // the main menu is gone, and ends at the first loading bar after it (a game load or the new
 // game's film). `begin` makes the video's surface or texture.
@@ -229,10 +216,6 @@ void VideoPatch::advance(bool (*begin)()) {
     }
 }
 
-bool VideoPatch::beginProxy() {
-    return v.begin(d);
-}
-
 // The game's device on the wgpu path: the nirender plugin's, which the game's renderer holds.
 static IDirect3DDevice8* gameDevice() {
     auto worldController = TES3::WorldController::get();
@@ -242,11 +225,6 @@ static IDirect3DDevice8* gameDevice() {
 bool VideoPatch::beginStreamed() {
     auto device = gameDevice();
     return device && v.beginStreamed(device);
-}
-
-// The device of `start` is this one (DistantLand::device, the real device).
-void VideoPatch::monitor(IDirect3DDevice9*) {
-    advance(&VideoPatch::beginProxy);
 }
 
 void VideoPatch::monitorStreamed(unsigned width, unsigned height) {

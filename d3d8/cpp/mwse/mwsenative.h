@@ -69,9 +69,6 @@ namespace MwseNative {
     // The two intro movies skipped.
     bool requestIntroMoviesSkipped();
 
-    // The fix of the emissive colour of a light's particles.
-    bool requestLightParticlesFix();
-
     // The engine's sun glare off.
     bool requestSunGlareOff();
 

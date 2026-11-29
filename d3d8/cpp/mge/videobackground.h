@@ -35,12 +35,9 @@ class VideoPatch {
     static float streamedWidth, streamedHeight;
 
     static void advance(bool (*begin)());
-    static bool beginProxy();
     static bool beginStreamed();
 
 public:
-    static void start(IDirect3DDevice9* device);
-    static void monitor(IDirect3DDevice9* device);
     // The wgpu path: called at each Present of the stream with the size of the back buffer.
     static void monitorStreamed(unsigned width, unsigned height);
     static void __fastcall patch(void* camera, void* unused, int x);

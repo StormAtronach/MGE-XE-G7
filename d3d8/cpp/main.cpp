@@ -18,7 +18,6 @@
 
 
 
-extern void* CreateD3DWrapper(UINT);
 extern void* CreateInputWrapper(void*);
 
 static FARPROC getProc1(const char* lib, const char* funcname);

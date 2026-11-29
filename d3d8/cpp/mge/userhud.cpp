@@ -11,10 +11,6 @@
 
 
 
-const DWORD fvfHUD = D3DFVF_XYZRHW | D3DFVF_TEX2;
-
-static IDirect3DVertexBuffer9* vbHUD;
-static ID3DXEffect* effectStandard;
 static D3DVIEWPORT9 vp;
 
 IDirect3DDevice9* MGEhud::device = 0;
@@ -24,129 +20,6 @@ static std::vector<MGEhud::hud_id> elements_free;
 static std::unordered_map<std::string, MGEhud::hud_id> element_names;
 
 
-
-bool MGEhud::init(IDirect3DDevice9* d) {
-    device = d;
-    device->GetViewport(&vp);
-
-    HRESULT hr = device->CreateVertexBuffer(max_elements * 4 * 32, D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY, fvfHUD, D3DPOOL_DEFAULT, &vbHUD, 0);
-    if (hr != D3D_OK) {
-        LOG::logline("!! Failed to create HUD verts");
-        return false;
-    }
-
-    ID3DXBuffer* errors = nullptr;
-    hr = D3DXCreateEffectFromFile(device, "Data Files\\shaders\\core\\XE HUD.fx", 0, 0, D3DXFX_LARGEADDRESSAWARE, 0, &effectStandard, &errors);
-    if (hr != D3D_OK) {
-        if (errors) {
-            LOG::write("!! Shader compile errors:\n");
-            LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-            LOG::write("\n");
-            errors->Release();
-        } else {
-            LOG::logline("!! HUD Shader error: Could not create effect from %s", "Data Files\\shaders\\core\\XE HUD.fx");
-            LOG::logline("!! Ensure that the file exists. Note: This file does not currently support Mod Organizer 2. Install it manually.");
-        }
-        LOG::flush();
-        return false;
-    }
-
-    if (element_names.empty()) {
-        reset();
-    } else {
-        reload();
-    }
-
-    return true;
-}
-
-void MGEhud::draw() {
-    IDirect3DStateBlock9* stateSaved = nullptr;
-    if (FAILED(device->CreateStateBlock(D3DSBT_ALL, &stateSaved))) {
-        return;
-    }
-
-    D3DXVECTOR4* vbase;
-    HRESULT hr = vbHUD->Lock(0, 0, (void**)&vbase, D3DLOCK_DISCARD);
-    if (hr != D3D_OK || vbase == 0) {
-        stateSaved->Release();
-        return;
-    }
-
-    for (const auto& i : element_names) {
-        const Element* e = &elements[i.second];
-
-        if (e->enabled) {
-            float x0 = e->x, x1 = e->x + e->xscale * e->w;
-            float y0 = e->y, y1 = e->y + e->yscale * e->h;
-
-            // Correct for D3D9 pixel offset
-            x0 -= 0.5;
-            y0 -= 0.5;
-            x1 -= 0.5;
-            y1 -= 0.5;
-
-            D3DXVECTOR4* v = vbase + 8 * i.second;
-            v[0] = D3DXVECTOR4(x0, y1, 0, 1);
-            v[1] = D3DXVECTOR4(0, 1, 0, 0);
-            v[2] = D3DXVECTOR4(x0, y0, 0, 1);
-            v[3] = D3DXVECTOR4(0, 0, 0, 0);
-            v[4] = D3DXVECTOR4(x1, y1, 0, 1);
-            v[5] = D3DXVECTOR4(1, 1, 0, 0);
-            v[6] = D3DXVECTOR4(x1, y0, 0, 1);
-            v[7] = D3DXVECTOR4(1, 0, 0, 0);
-        }
-    }
-
-    vbHUD->Unlock();
-
-    device->SetFVF(fvfHUD);
-    device->SetStreamSource(0, vbHUD, 0, 32);
-    device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-
-    for (const auto& i : element_names) {
-        const Element* e = &elements[i.second];
-
-        if (e->enabled) {
-            ID3DXEffect* effect = e->effect ? e->effect : effectStandard;
-            D3DXHANDLE ehTex = effect->GetParameterByName(0, "tex");
-            UINT passes;
-
-            effect->SetTexture(ehTex, e->texture);
-            effect->Begin(&passes, D3DXFX_DONOTSAVESTATE);
-            effect->BeginPass(0);
-            device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 4 * i.second, 2);
-            effect->EndPass();
-            effect->End();
-        }
-    }
-
-    stateSaved->Apply();
-    stateSaved->Release();
-}
-
-void MGEhud::release() {
-    // Only release D3D resources
-    // HUD status must be remembered if the device restarts on alt-tab
-    for (const auto& i : element_names) {
-        Element* e = &elements[i.second];
-
-        if (e->texture) {
-            e->texture->Release();
-        }
-
-        if (e->effect) {
-            e->effect->Release();
-        }
-
-        e->texture = 0;
-        e->effect = 0;
-    }
-
-    effectStandard->Release();
-    vbHUD->Release();
-}
 
 // Without a device the size comes from the stream of the nirender plugin.
 void MGEhud::setScreenSize(unsigned width, unsigned height) {
@@ -174,22 +47,6 @@ void MGEhud::reset() {
 
     for (int i = max_elements; i-- > 0; ) {
         elements_free.push_back(i);
-    }
-}
-
-void MGEhud::reload() {
-    LOG::logline("-- HUD reloading assets");
-
-    for (auto& i : element_names) {
-        hud_id hud = i.second;
-        Element* e = &elements[hud];
-
-        // Copy filenames before the set functions modify the element's member variables.
-        std::string f = e->textureFilename;
-        setTexture(hud, f.c_str());
-
-        f = e->effectFilename;
-        setEffect(hud, f.c_str());
     }
 }
 

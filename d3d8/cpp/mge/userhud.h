@@ -28,15 +28,11 @@ public:
     static const hud_id invalid_hud_id = -1;
 
 public:
-    static bool init(IDirect3DDevice9* d);
-    static void release();
-    static void draw();
     static int getScreenWidth();
     static int getScreenHeight();
     static void setScreenSize(unsigned width, unsigned height);
 
     static void reset();
-    static void reload();
     static hud_id load(const char* name, const char* texture);
     static hud_id resolveName(const char* name);
     static void free(hud_id hud);
