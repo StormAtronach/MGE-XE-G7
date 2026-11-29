@@ -592,32 +592,8 @@ bool DistantLand::finishLandscapeUpload() {
 }
 
 bool DistantLand::reloadShaders() {
-    if (!device) {
-        // No device, no distant land shaders: the wgpu renderer mode.
-        return false;
-    }
-    LOG::logline(">> Distant Land reloading");
-    indexedSkinningShaderCheckComplete = false;
-    indexedSkinningShadersCompatible = false;
-    if (!initShader()) {
-        return false;
-    }
-
-    FixedFunctionShader::release();
-    if (!FixedFunctionShader::init(device, effectPool)) {
-        return false;
-    }
-
-    indexedSkinningShadersCompatible =
-        indexedSkinningShadersCompatible && FixedFunctionShader::supportsIndexedSkinningShaders();
-    indexedSkinningShaderCheckComplete = true;
-    if (Configuration.EnableIndexedSkinning && !indexedSkinningShadersCompatible) {
-        LOG::logline(
-            "!! Shader reload rejected for indexed skinning: the core shader contract does not match.");
-        return false;
-    }
-
-    return true;
+    // No distant land shaders here: the wgpu renderer has its own, and Direct3D 9 is gone (W327).
+    return false;
 }
 
 static const string shaderCoreModPrefix = "XE Mod";

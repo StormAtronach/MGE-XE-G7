@@ -24,7 +24,6 @@ enum SuffixFormatting {
     SuffixFormatting_NameGameTimeOrdinal
 };
 
-static void saveScreenshot(IDirect3DSurface9* surface);
 static bool screenshotPath(char (&filename)[MAX_PATH], char (&path)[MAX_PATH]);
 static int nextScreenshotOrdinal(const char* path);
 
@@ -38,62 +37,12 @@ void MacroFunctions::TakeScreenshot() {
     bool captureWithUI = MWBridge::get()->IsMenu();
     captureWithUI |= (MGEProxyDirectInput::modifierKeys & 1) != 0;
 
-    if (Session::wgpu()) {
-        // The wgpu renderer mode: the renderer in the helper writes the file, in the format
-        // that its extension names.
-        char filename[MAX_PATH], path[MAX_PATH];
-        if (screenshotPath(filename, path)) {
-            Deviceless::requestPicture(path, captureWithUI);
-            StatusOverlay::setStatus(filename);
-        }
-        return;
-    }
-
-    // Distant-land capture must be available.
-    if (!DistantLand::canRenderDistantLand()) {
-        return;
-    }
-
-    DistantLand::requestCapture(&saveScreenshot, captureWithUI);
-}
-
-static void saveScreenshot(IDirect3DSurface9* surface) {
-    const D3DXIMAGE_FILEFORMAT formats[] = { D3DXIFF_BMP, D3DXIFF_JPG, D3DXIFF_DDS, D3DXIFF_PNG, D3DXIFF_TGA };
-
+    // The wgpu renderer mode: the renderer in the helper writes the file, in the format that
+    // its extension names.
     char filename[MAX_PATH], path[MAX_PATH];
-
-    if (!surface) {
-        StatusOverlay::setStatus("Screenshot failed - Surface error");
-        return;
-    }
-
-    if (!screenshotPath(filename, path)) {
-        return;
-    }
-
-    if (Configuration.SSFormat == D3DXIFF_PNG) {
-        // D3DX PNG support does full compression which takes >1 sec to save an image
-        // Use a non-compressing PNG encoder for reasonable screenshot times
-        bool success = false;
-        D3DSURFACE_DESC desc;
-        D3DLOCKED_RECT rect;
-        surface->GetDesc(&desc);
-
-        if (surface->LockRect(&rect, NULL, D3DLOCK_READONLY) == D3D_OK) {
-            success = pngSaveBGRA(path, rect.pBits, desc.Width, desc.Height, rect.Pitch);
-            surface->UnlockRect();
-        }
-
-        StatusOverlay::setStatus(success ? filename : "Screenshot failed");
-    }
-    else {
-        HRESULT hr = D3DXSaveSurfaceToFile(path, formats[Configuration.SSFormat], surface, NULL, NULL);
-        if (SUCCEEDED(hr)) {
-            StatusOverlay::setStatus(filename);
-        } else {
-            std::snprintf(filename, sizeof(filename), "Screenshot failed - D3DX Error %lx", hr);
-            StatusOverlay::setStatus(filename);
-        }
+    if (screenshotPath(filename, path)) {
+        Deviceless::requestPicture(path, captureWithUI);
+        StatusOverlay::setStatus(filename);
     }
 }
 

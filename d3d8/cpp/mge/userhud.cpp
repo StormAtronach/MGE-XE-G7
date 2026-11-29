@@ -275,31 +275,8 @@ void MGEhud::setFullscreen(hud_id hud) {
     e->yscale = vp.Height / e->h;
 }
 
-void MGEhud::setTexture(hud_id hud, const char* texturePath) {
-    if (!device || hud == MGEhud::invalid_hud_id) {
-        return;
-    }
-    Element* e = &elements[hud];
-
-    if (e->texture) {
-        e->texture->Release();
-    }
-
-    IDirect3DTexture9* tex = BSA::loadTexture(device, texturePath);
-
-    if (tex) {
-        D3DSURFACE_DESC desc;
-        tex->GetLevelDesc(0, &desc);
-
-        e->w = float(desc.Width);
-        e->h = float(desc.Height);
-        e->texture = tex;
-        e->textureFilename = texturePath;
-    } else {
-        LOG::logline("LoadHUDTexture : Cannot load texture %s", texturePath);
-        e->texture = 0;
-        e->textureFilename.clear();
-    }
+void MGEhud::setTexture(hud_id, const char*) {
+    // No device: the wgpu renderer mode loads no HUD texture here, and Direct3D 9 is gone (W327).
 }
 
 void MGEhud::setEffect(hud_id hud, const char* effectPath) {

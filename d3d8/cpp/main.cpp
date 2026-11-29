@@ -46,17 +46,6 @@ static HMODULE loadMwse(bool link) {
     return dll;
 }
 
-#ifdef MGE_DIRECT3D9
-// Direct3D 9 (renderer_wgpu = false): the start as before the new renderer, a frozen path. In the
-// developer form only (the cargo feature `direct3d9`), for the runner's `--reference` (W326).
-static void startDirect3D9() {
-    Session::choose(Session::Path::Direct3D9);
-    // Early startup patches
-    MWInitPatch::patch();
-    loadMwse(!Configuration.OnlyProxyD3D8To9);
-}
-#endif
-
 // The new renderer. It needs the helper program, which draws, and MWSE with its native ABI
 // and the two events of the renderer. When one of them is not there, the session is the
 // plain game. Nothing of MGE XE goes into the game's code, and nothing is asked of MWSE,
@@ -166,14 +155,10 @@ extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved
         } else if (Configuration.RendererWgpu) {
             startWgpu();
         } else {
-#ifdef MGE_DIRECT3D9
-            startDirect3D9();
-#else
-            // A release has no Direct3D 9 (W326): the key of an older mgeXE.toml does not choose it.
-            LOG::logline("runtime.renderer_wgpu = false is ignored in this build: Direct3D 9 is in developer builds only");
+            // Direct3D 9 is gone (W327): the key of an older mgeXE.toml does not choose it.
+            LOG::logline("runtime.renderer_wgpu = false is ignored: Direct3D 9 is gone");
             Configuration.RendererWgpu = true;
             startWgpu();
-#endif
         }
 
         CrashLog::installUnhandledFilter();
@@ -362,17 +347,10 @@ extern "C" void* _stdcall FakeDirect3DCreate(UINT version) {
         // The plugin did not serve: createStreamedD3D switched to the plain game.
         Session::showPendingBox();
     }
-    // Wrap Morrowind only, not TESCS
-    if (Session::direct3D9()) {
-        Configuration.EnsureSettingsFile();
-        StartupGeneration::launchEarlyHost(true);
-        return CreateD3DWrapper(version);
-    } else {
-        // Use system D3D8
-        typedef void* (_stdcall * D3DProc) (UINT);
-        D3DProc func = (D3DProc)getProc1("d3d8.dll", "Direct3DCreate8");
-        return (func)(version);
-    }
+    // The plain game and the Construction Set: the system's Direct3D 8.
+    typedef void* (_stdcall * D3DProc) (UINT);
+    D3DProc func = (D3DProc)getProc1("d3d8.dll", "Direct3DCreate8");
+    return (func)(version);
 }
 
 extern "C" HRESULT _stdcall FakeDirectInputCreate(HINSTANCE a, DWORD b, REFIID c, void** d, void* e) {
