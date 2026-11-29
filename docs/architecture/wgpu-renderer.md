@@ -177,13 +177,13 @@ flowchart TD
     end
     subgraph main["Main encoder"]
         P0["game pass: sky draws (back buffer + D24S8; multisampled targets resolved into the back buffer with graphics.anti_aliasing)"]
-        P1["before_world: distant land, statics set 0, glows past the far plane of the game"]
+        P1["before_world: distant land, statics set 0, glows and smoke past the far plane of the game"]
         P2["copies: picture before world, depth; game pass reopened, depth cleared"]
         P3["game world draws (game draw shader + extension frame group)"]
         P4["sorted blends of the table, where the engine flushes its queue in the world scene"]
         P5["after_world: grass; then the copy of the world depth for the post chain"]
         P6["blend pass: distant land under the game's picture"]
-        P7["draw_held: glows in the blend, sea caustics, far water, water volumes"]
+        P7["draw_held: glows and smoke in the blend, sea caustics, far water, water volumes"]
         P8["water scene: class 10 replaced by the MGE water plane (dry-space stencil)"]
         P9["sorted blends of the table, at the end of the scene that flushes the queue"]
         P10["first-person draws"]
@@ -208,8 +208,8 @@ flowchart TD
     C -. indirect draws .-> P1
     C -. indirect draws .-> W
     C -. indirect draws .-> S
-    L -. glow list .-> P1
-    L -. glow list .-> P7
+    L -. glow and smoke lists .-> P1
+    L -. glow and smoke lists .-> P7
     P2 -. depth before the world .-> P7
     P2 -. depth before the world .-> P8
     P5 -. world depth .-> P7
@@ -234,13 +234,14 @@ they read the depth, the held draws get the copy of the world depth made for the
 | frame values, ripples | `frame` (first world draw) | deferred | ripples on and game time moved |
 | statics cull | `before_world` -> `Statics::prepare` | deferred compute | GPU culling |
 | lights cull | `before_world` -> `DistantLights::prepare` | deferred compute | night, exterior, `lights.data` loaded |
+| smoke cull | `before_world` -> `DistantLights::prepare_smoke` | deferred compute | day or night, exterior or like an exterior, above the water, smoke sources in the cell's block of `lights.data` |
 | shadow map | `before_world` | deferred ("shadow map", "shadow blur") | shadows on, distant cell |
 | water reflection | `before_world` | deferred ("water reflection", levels) | water in view |
-| land, statics, glows past the far plane | `before_world` | game pass | distant cell |
+| land, statics, glows and smoke past the far plane | `before_world` | game pass | distant cell |
 | sorted blends (P4) | none: the host's table | game pass | the engine flushes its queue in the world scene |
 | grass | `after_world` | game pass | distant cell |
 | blend | `blend` | own pass, colour only | `before_world` drew |
-| glows in the blend, caustics, far water, volumes | `draw_held` | game pass | held shapes, far water, or glows of `before_world` |
+| glows and smoke in the blend, caustics, far water, volumes | `draw_held` | game pass | held shapes, far water, or glows or smoke of `before_world` |
 | water plane | `draw_class` (class 10) | game pass | water cell |
 | sorted blends (P9) | none: the host's table | game pass | the queue open: at the end of the scene that flushes it |
 | volumes in place | `draw_held_in_place` | game pass | a surface with its own stencil, inside the sorted blends |
@@ -343,7 +344,7 @@ the frame, each with its own uniform buffer:
 
 | View | Number | Projection | Pipelines |
 | --- | --- | --- | --- |
-| main | 0 | the land's (far plane at the draw distance) | land, statics set 0, glows |
+| main | 0 | the land's (far plane at the draw distance) | land, statics set 0, glows, smoke |
 | mirror | 1 | the mirror of the water | land and statics in the reflection |
 | shadow 0 to shadow 3 | 2 to 5 | the cascades of the shadow map | land shadow, statics shadow |
 | game | 6 | the game's | grass, water plane, dry spaces, caustics, water volumes |
@@ -431,6 +432,17 @@ main view; group 1: uniform `Glow` (range, point, screen) (VF), glow list (V);
 W449 step 6: it shows only where the lamp's glowing part (the glow radius of its record) is
 under 2 pixels across. The glows are steady: the flags of a source give its glow no flicker
 or pulse (W449 step 4; the lamps' light moves).
+
+**"distant lights, smoke cull"** (compute, `renderer/distant_lights.rs`, W449 step 7): the
+same layout as the glows' cull, over the smoke sources (16 bytes each: the place and the
+strength); a kept column adds its six puffs to the instance count, with its seed (the fork's
+hash of its place) and its fade in over the blend. **"distant lights, smoke"**: group 0 the
+view; group 1: uniform `Smoke` (range: the view range, the simulation's time, the opacity, the
+rise; wind: the wind, the drift, the half width of a puff; clip: the projection's x and y
+scales, the puffs of a column; ash: the colour) (VF), column list (V); `draw_indirect`, no
+vertex buffers, alpha blend, no depth write. The vertex entries and the parts are those of the
+glows, by the distance of the column's source; each part draws its smoke after its glows. The
+smoke has no darkness rule: it is chosen at day and at night, not under water.
 
 ### 4.3 Helper: shadows
 

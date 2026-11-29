@@ -39,6 +39,13 @@
   `volume_point_lights`, `volume_caustics`).
 - The water of a cell can have a colour: the emissive colour of the game's water material,
   which a mod can set from Lua.
+- wgpu renderer: distant lights. At night the lamps of the distant land light the land and the
+  distant buildings around them, as the same lamp lights them near, with the game's own values
+  for each light (a mod that changes a light while the game runs changes its distant light too).
+  The light of a lamp that flickers or pulses moves. A lamp whose glass is too small to see is
+  a small point of light. Grey smoke rises over the distant fires and smoke effects, at day and
+  at night. The first start with a distant land of an earlier build makes the lamps again when
+  the automatic rebuild is on.
 
 ### Changed
 
@@ -49,8 +56,9 @@
   pack.
 - Distant statics use about 23% less video memory and disk space.
 - Interiors with no name are ignored and no longer add their contents to the exterior world spaces.
-- The generator writes `distantland\lights.data`: the placed exterior lights and their light on
-  the land, for the distant lights of the wgpu renderer. Distant land must be generated again
+- The generator writes `distantland\lights.data`: the placed lights and the smoke sources of the
+  exterior and of each interior that behaves like an exterior, for the distant lights of the wgpu
+  renderer. Distant land must be generated again
   (`MGE_DL_VERSION` 22).
 
 ### Fixed

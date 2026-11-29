@@ -24,6 +24,16 @@
 //!   the land. A point is steady; the light of a lamp that flickers or pulses moves on the
 //!   ground ([`super::lamp_grid`]). The rules and numbers are those of the Worldspaces fork
 //!   (the page `distant-lights-from-fork-2026-11-12.md`, section 2.6).
+//! - The smoke: grey columns over the fires and the smoke effects far away. A compute pass
+//!   chooses the smoke sources of the frame's block in the view over the same distances; each
+//!   column has six puffs, quads that face the camera, each in its own place of a cycle of 17 to
+//!   25 s of the simulation's time: it rises, drifts with the wind, grows, and fades in and out.
+//!   A puff is blended over the picture, lit by the sun and the ambient light
+//!   ([`smoke_ash`]), and the fog takes it as it takes the land. A column fades in over the
+//!   blend by its source's distance, so the game's own smoke is used near, and the draws take
+//!   it in the parts of the points, after the points ([`GlowPart`]). The smoke shows at day and
+//!   at night, not under water. The rules and numbers are those of the fork (the page, section
+//!   2.7); the tunables `lights.smoke.*` change four of them.
 //! - The lamps of each block go to [`super::lamp_grid`], which makes the list and the grid of the
 //!   light that the lamps give the distant land and statics.
 
@@ -52,6 +62,11 @@ struct LightsFile {
     source_count: u32,
     /// The place of each block's sources in `sources`, by the key of the block.
     ranges: BTreeMap<Key, SourceRange>,
+    /// The smoke sources of every block, as `sources`: 16 bytes each, the layout of `Source` of
+    /// the smoke's cull shader.
+    smoke: Vec<u8>,
+    smoke_count: u32,
+    smoke_ranges: BTreeMap<Key, SourceRange>,
     /// The lamps of each block, for their light on the distant land and statics.
     lamps: BTreeMap<Key, Arc<FileLamps>>,
     /// The light records of the exterior's lamps, with the values that the file has for them.
@@ -144,9 +159,10 @@ fn point_sources(block: &LightBlock) -> Vec<u8> {
 }
 
 /// Reads `lights.data` through the formats crate, which checks each count and length against
-/// the file's end and gives the reason of a refusal. The glows and the lamps are those of every
-/// block, each in the coordinates of its world space: the exterior's, and those of each interior
-/// that behaves like an exterior (W630). The records of the log are those of the exterior's block.
+/// the file's end and gives the reason of a refusal. The glows, the smoke and the lamps are those
+/// of every block, each in the coordinates of its world space: the exterior's, and those of each
+/// interior that behaves like an exterior (W630). The records of the log are those of the
+/// exterior's block.
 fn read(path: &Path) -> Result<LightsFile, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let lights = parse_lights(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -157,10 +173,19 @@ fn read(path: &Path) -> Result<LightsFile, String> {
             .iter()
             .map(|block| (block.key.clone(), point_sources(block), block.lamps.len() as u32)),
     );
+    let (smoke, smoke_ranges) = join_sources(
+        lights
+            .blocks
+            .iter()
+            .map(|block| (block.key.clone(), block.smoke_bytes(), block.smoke.len() as u32)),
+    );
     Ok(LightsFile {
         source_count: ranges.values().map(|range| range.count).sum(),
         sources,
         ranges,
+        smoke_count: smoke_ranges.values().map(|range| range.count).sum(),
+        smoke,
+        smoke_ranges,
         lamps: lights
             .blocks
             .iter()
@@ -232,8 +257,22 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-/// The points of light in a view: after the view group (`view::wgsl`). The rules and numbers
-/// are those of the Worldspaces fork's `XE Distant Lights.fx` (the page, section 2.6).
+/// The fog of the points and of the smoke: after the view group (`view::wgsl`).
+const FOG_LEFT: &str = "
+// The fog of `fog_of` of the land, without the colour that the air adds: what is left of a
+// light at this distance. `view_range` is the view range of the game, where the exponential
+// fog starts.
+fn fog_left(world: vec3f, view_range: f32) -> f32 {
+    let distance = length(world - u.eye.xyz);
+    let linear = clamp((u.fog.w - distance) / max(u.fog.w - u.fog.z, 1.0), 0.0, 1.0);
+    let exponential = clamp(exp(-(distance - u.fog.x) / max(u.fog.y, 1.0)), 0.0, 1.0);
+    return select(linear, exponential, u.flags.x > 0.5 && distance > view_range);
+}
+";
+
+/// The points of light in a view: after the view group (`view::wgsl`) and [`FOG_LEFT`]. The
+/// rules and numbers are those of the Worldspaces fork's `XE Distant Lights.fx` (the page,
+/// section 2.6).
 const GLOW_SHADER: &str = "
 struct Glow {
     // x: the view range of the game.
@@ -253,15 +292,6 @@ struct Out {
     @location(1) color: vec3f,
     // How much the point shows: the brightness of white at its core.
     @location(2) shown: f32,
-}
-
-// The fog of `fog_of` of the land, without the colour that the air adds: what is left of a
-// light at this distance.
-fn fog_left(world: vec3f) -> f32 {
-    let distance = length(world - u.eye.xyz);
-    let linear = clamp((u.fog.w - distance) / max(u.fog.w - u.fog.z, 1.0), 0.0, 1.0);
-    let exponential = clamp(exp(-(distance - u.fog.x) / max(u.fog.y, 1.0)), 0.0, 1.0);
-    return select(linear, exponential, u.flags.x > 0.5 && distance > g.range.x);
 }
 
 // All the points: a view of its own draws them before its world.
@@ -308,7 +338,7 @@ fn point(vertex: u32, instance: u32, side: f32) -> Out {
     // Never under the least size; a point drawn larger than it is gives the light of its size.
     let wanted = g.point.x * pixels_of_a_unit;
     let pixels = max(wanted, g.point.z);
-    shown *= wanted / pixels * look.w * g.point.y * fog_left(place.xyz);
+    shown *= wanted / pixels * look.w * g.point.y * fog_left(place.xyz, g.range.x);
     // Nothing to show, or a point of the other draw: the quad is collapsed.
     let kept = select(0.0, 1.0, shown > 0.002 && on_side);
     let corner = corners[vertex];
@@ -334,6 +364,173 @@ fn point(vertex: u32, instance: u32, side: f32) -> Out {
 }
 ";
 
+/// The choice of the smoke columns in view: the sources of the frame's block from the start of
+/// the game's blend to the draw distance, each with its seed and its fade in. A kept column adds
+/// [`SMOKE_PUFFS`] instances to the draw.
+const SMOKE_CULL_SHADER: &str = "
+struct Cull {
+    planes: array<vec4f, 6>,
+    eye: vec4f,
+    // x: where a column starts (the start of the game's blend), y: where it is whole (the game's
+    // far plane), z: the draw distance, w: the radius of a sphere about the source that holds
+    // the whole column.
+    range: vec4f,
+    // x: the sources of the cell's block, y: the first of them in `sources`.
+    counts: vec4u,
+}
+struct Source {
+    position: vec3f,
+    // 1 for a smoke effect, 0.5 for a fire.
+    strength: f32,
+}
+@group(0) @binding(0) var<uniform> c: Cull;
+@group(0) @binding(1) var<storage, read> sources: array<Source>;
+@group(0) @binding(2) var<storage, read_write> columns: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> args: array<atomic<u32>, 4>;
+
+// The seed of a column, from its place: `hash` of the fork's distantlights.cpp, so that each
+// column keeps its own cycle and drift.
+fn seed(x: f32, y: f32) -> u32 {
+    var h = (bitcast<u32>(i32(x)) * 73856093u) ^ (bitcast<u32>(i32(y)) * 19349663u);
+    h ^= h >> 13u;
+    h *= 0x5bd1e995u;
+    return h ^ (h >> 15u);
+}
+
+@compute @workgroup_size(256)
+fn cull(@builtin(global_invocation_id) id: vec3u) {
+    let i = id.x;
+    if i >= c.counts.x {
+        return;
+    }
+    let s = sources[c.counts.y + i];
+    let distance = length(s.position - c.eye.xyz);
+    if distance < c.range.x || distance > c.range.z {
+        return;
+    }
+    for (var k = 0u; k < 6u; k++) {
+        let p = c.planes[k];
+        if dot(p.xyz, s.position) + p.w < -c.range.w {
+            return;
+        }
+    }
+    let h = seed(s.position.x, s.position.y);
+    let slot = atomicAdd(&args[1], {puffs}u) / {puffs}u;
+    columns[slot * 2u] = vec4f(s.position, s.strength);
+    // The seed's three bytes, as the fork's vertex colour; the fade in by the source's distance,
+    // as a point's, so that the game's own smoke is used near.
+    let bytes = vec3f(f32(h & 255u), f32((h >> 8u) & 255u), f32((h >> 16u) & 255u)) / 255.0;
+    columns[slot * 2u + 1u] = vec4f(bytes, smoothstep(c.range.x, c.range.y, distance));
+}
+";
+
+/// The smoke over the fires and the smoke effects far away: after the view group
+/// (`view::wgsl`) and [`FOG_LEFT`]. A puff is a quad that faces the camera; each column has
+/// [`SMOKE_PUFFS`] puffs, each in its own place of a cycle of 17 to 25 s: it rises, drifts with
+/// the wind, grows, and fades in and out. Grey, lit by the sun and the ambient light. The rules
+/// and numbers are those of the Worldspaces fork's `XE Distant Lights.fx`, `SmokeVS` and
+/// `SmokePS` (the page, section 2.7).
+const SMOKE_SHADER: &str = "
+struct Smoke {
+    // x: the view range of the game, y: the time of the simulation in seconds, z: the largest
+    // opacity of a puff, w: the rise of a column of strength 1.
+    range: vec4f,
+    // xy: the wind, z: the drift with the wind at its most, w: the half width of a puff at the
+    // end of its cycle.
+    wind: vec4f,
+    // x, y: the scale of the view's x and y in the clip (the projection's first two diagonal
+    // values); z: the puffs of a column.
+    clip: vec4f,
+    // rgb: the colour of the smoke in the light of the frame.
+    ash: vec4f,
+}
+@group(1) @binding(0) var<uniform> s: Smoke;
+@group(1) @binding(1) var<storage, read> columns: array<vec4f>;
+
+struct Out {
+    @builtin(position) position: vec4f,
+    @location(0) corner: vec2f,
+    @location(1) color: vec3f,
+    @location(2) alpha: f32,
+}
+
+// All the puffs: a view of its own draws them before its world.
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
+    return puff(vertex, instance, 0.0);
+}
+
+// The puffs of the columns at and past the game's far plane: the main view draws them before
+// the world, against the depth of the land.
+@vertex fn vs_past(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
+    return puff(vertex, instance, 1.0);
+}
+
+// The puffs of the columns before the game's far plane, in its blend: the main view draws them
+// after the blend, against the depth of the game.
+@vertex fn vs_blend(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
+    return puff(vertex, instance, -1.0);
+}
+
+// The puff `instance`: the column `instance / puffs`, its puff `instance % puffs`. `side` is the
+// side of the game's far plane that the draw keeps, by the distance of the column's source, so
+// that a column is in one draw: 1 at and past it, -1 before it, 0 both.
+fn puff(vertex: u32, instance: u32, side: f32) -> Out {
+    let corners = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
+    let puffs = u32(s.clip.z);
+    let column = instance / puffs;
+    let number = f32(instance % puffs);
+    // xyz: the source, w: its strength; rgb: its seed, w: its fade in over the blend.
+    let place = columns[column * 2u];
+    let seed = columns[column * 2u + 1u];
+    let strength = place.w;
+    let past = length(place.xyz - u.eye.xyz) >= s.range.x;
+    let on_side = side == 0.0 || (side > 0.0) == past;
+    // The cycle: 0.05 turns in a second, from 0.8 to 1.2 times that by the seed.
+    let phase = fract(s.range.y * 0.05 * (0.8 + 0.4 * seed.g) + seed.r + number / s.clip.z);
+    // The wind's way, up to s.wind.z units over the cycle at a wind of 10, and up to 40 units
+    // by the seed.
+    let wind = length(s.wind.xy);
+    let drift = (s.wind.xy / max(wind, 0.001) * s.wind.z * clamp(wind / 10.0, 0.0, 1.0) + (seed.gb - 0.5) * 80.0) * phase;
+    let centre = place.xyz + vec3f(drift, 40.0 + phase * s.range.w * strength);
+    let alpha = sin(phase * 3.14159265) * s.range.z * strength * seed.w * fog_left(centre, s.range.x);
+    // The half width: from a fifth of the end to the end, smaller for a weak column.
+    let size = mix(s.wind.w * 0.2, s.wind.w, phase) * (0.5 + 0.5 * strength);
+    // Nothing to show, or a puff of the other draw: the quad is collapsed.
+    let kept = select(0.0, 1.0, alpha > 0.003 && on_side);
+    let corner = corners[vertex];
+    var clip = clip_of(centre);
+    clip = vec4f(clip.xy + corner * kept * size * s.clip.xy, clip.zw);
+    // In the blend, the far plane of the view is the game's. A puff that drifts past it keeps
+    // its depth at that plane: the clip would take the whole puff away in one frame. Right for
+    // both depth conventions.
+    if side < 0.0 {
+        clip.z = min(max(clip.z, 0.0), clip.w);
+    }
+    var out: Out;
+    out.position = clip;
+    out.corner = corner;
+    out.color = s.ash.rgb;
+    out.alpha = alpha;
+    return out;
+}
+
+// A soft round puff, a little ragged so that no two puffs look alike.
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+    var puff = clamp(1.0 - dot(in.corner, in.corner), 0.0, 1.0);
+    puff *= puff;
+    puff *= 0.75 + 0.25 * sin(in.corner.x * 5.1 + in.corner.y * 3.7 + s.range.y * 0.7);
+    return vec4f(in.color, in.alpha * puff);
+}
+";
+
+/// The puffs of one smoke column: the runtime's six, as the fork has them.
+const SMOKE_PUFFS: u32 = 6;
+
+/// The cull shader of the smoke, with [`SMOKE_PUFFS`].
+fn smoke_cull_source() -> String {
+    SMOKE_CULL_SHADER.replace("{puffs}", &SMOKE_PUFFS.to_string())
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct CullUniforms {
@@ -343,9 +540,14 @@ struct CullUniforms {
     counts: [u32; 4],
 }
 
-/// The shader of the glows: the view group and [`GLOW_SHADER`].
+/// The shader of the glows: the view group, [`FOG_LEFT`] and [`GLOW_SHADER`].
 pub(super) fn glow_source() -> String {
-    format!("{}{GLOW_SHADER}", super::view::wgsl())
+    format!("{}{FOG_LEFT}{GLOW_SHADER}", super::view::wgsl())
+}
+
+/// The shader of the smoke: the view group, [`FOG_LEFT`] and [`SMOKE_SHADER`].
+pub(super) fn smoke_source() -> String {
+    format!("{}{FOG_LEFT}{SMOKE_SHADER}", super::view::wgsl())
 }
 
 /// Group 1 of the glows: `Glow` of [`GLOW_SHADER`].
@@ -374,6 +576,66 @@ pub struct GlowFrame {
     pub point: [f32; 4],
 }
 
+/// Group 1 of the smoke: `Smoke` of [`SMOKE_SHADER`].
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SmokeUniforms {
+    range: [f32; 4],
+    wind: [f32; 4],
+    clip: [f32; 4],
+    ash: [f32; 4],
+}
+
+/// The values of a frame for the smoke. Those of the view (the matrix, the fog) are in the view
+/// group of the view.
+pub struct SmokeFrame {
+    /// The camera, and the view range of the game in w.
+    pub eye: [f32; 4],
+    pub planes: [[f32; 4]; 6],
+    /// Where a column starts and where it is whole, by its source's distance: [`fade_band`].
+    pub fade: [f32; 2],
+    pub draw_distance: f32,
+    /// The time of the simulation of the game, in seconds: the cycle of the puffs stops with it.
+    pub time: f32,
+    /// The wind of the environment record (the smooth wind of the game side).
+    pub wind: [f32; 2],
+    /// The projection's scale of the view's x and of its y (its first two diagonal values).
+    pub clip: [f32; 2],
+    /// The colour of the smoke in the light of the frame: [`smoke_ash`].
+    pub ash: [f32; 3],
+    /// The largest opacity of a puff, the rise of a column of strength 1, the size across of a
+    /// puff at its end, and the drift with the wind at its most (the tunables `lights.smoke.*`).
+    pub opacity: f32,
+    pub rise: f32,
+    pub size: f32,
+    pub drift: f32,
+}
+
+impl SmokeFrame {
+    /// The radius of a sphere about a source that holds its whole column, for the cull: the start
+    /// 40 units up, the rise, the drift with the wind and by the seed (up to 40 units on each of x
+    /// and y, so less than 60), and the half width of a puff at its end.
+    fn reach(&self) -> f32 {
+        40.0 + self.rise + self.drift + 60.0 + self.size * 0.5
+    }
+
+    fn uniforms(&self) -> SmokeUniforms {
+        SmokeUniforms {
+            range: [self.eye[3], self.time, self.opacity, self.rise],
+            wind: [self.wind[0], self.wind[1], self.drift, self.size * 0.5],
+            clip: [self.clip[0], self.clip[1], SMOKE_PUFFS as f32, 0.0],
+            ash: [self.ash[0], self.ash[1], self.ash[2], 0.0],
+        }
+    }
+}
+
+/// The colour of the smoke from the light of a frame: grey ash in half of the sun's light (its
+/// colour times its visibility) and the ambient light, as the fork's `SmokeVS`.
+pub fn smoke_ash(sun_color: [f32; 3], sun_vis: f32, ambient: [f32; 3]) -> [f32; 3] {
+    const GREY: [f32; 3] = [0.42, 0.40, 0.38];
+    std::array::from_fn(|i| (sun_color[i] * sun_vis * 0.5 + ambient[i]) * GREY[i])
+}
+
 /// The buffers of one choice of glows and its draw: the main view's, and one for each view of
 /// its own of a frame (the writes of a frame land before all its commands, so no two views can
 /// share them).
@@ -400,7 +662,88 @@ pub enum GlowPart {
     All,
 }
 
-struct Glows {
+/// What a set of sprites draws: the points of light, or the smoke. Each kind has its shaders,
+/// its values, its blend and the labels of its GPU objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Points,
+    Smoke,
+}
+
+/// The labels of the GPU objects of a kind.
+struct Labels {
+    list: &'static str,
+    args: &'static str,
+    cull: &'static str,
+    values: &'static str,
+    sources: &'static str,
+    /// The stamp of the cull in the GPU time.
+    stamp: &'static str,
+}
+
+impl Kind {
+    fn labels(self) -> Labels {
+        match self {
+            Kind::Points => Labels {
+                list: "distant lights, the glows of a frame",
+                args: "distant lights, the draw",
+                cull: "distant lights, cull",
+                values: "distant lights, glows",
+                sources: "distant lights, the sources",
+                stamp: "distant lights: the glow cull",
+            },
+            Kind::Smoke => Labels {
+                list: "distant lights, the smoke of a frame",
+                args: "distant lights, the smoke draw",
+                cull: "distant lights, smoke cull",
+                values: "distant lights, smoke",
+                sources: "distant lights, the smoke sources",
+                stamp: "distant lights: the smoke cull",
+            },
+        }
+    }
+
+    /// The bytes of the values of a draw: group 1, binding 0.
+    fn values_size(self) -> usize {
+        match self {
+            Kind::Points => size_of::<GlowUniforms>(),
+            Kind::Smoke => size_of::<SmokeUniforms>(),
+        }
+    }
+
+    fn cull_source(self) -> String {
+        match self {
+            Kind::Points => CULL_SHADER.to_owned(),
+            Kind::Smoke => smoke_cull_source(),
+        }
+    }
+
+    fn draw_source(self) -> String {
+        match self {
+            Kind::Points => glow_source(),
+            Kind::Smoke => smoke_source(),
+        }
+    }
+
+    /// The points are added to the picture; the smoke is blended over it.
+    fn blend(self) -> wgpu::BlendState {
+        match self {
+            Kind::Points => {
+                let add = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                wgpu::BlendState { color: add, alpha: add }
+            }
+            Kind::Smoke => wgpu::BlendState::ALPHA_BLENDING,
+        }
+    }
+}
+
+/// The sprites of one kind: the sources of every block, the cull, the draws and the sets.
+struct Sprites {
+    kind: Kind,
     cull: wgpu::ComputePipeline,
     /// The draws of the main view, in the pass of the game: [`GlowPart::PastTheGame`] and
     /// [`GlowPart::InTheBlend`].
@@ -425,23 +768,24 @@ struct Glows {
     ranges: BTreeMap<Key, SourceRange>,
 }
 
-/// The bytes of the buffers of one glow set for `sources` sources.
-fn set_bytes(sources: u32) -> u64 {
-    u64::from(sources.max(1)) * GLOW_WORDS * 4 + 16 + (size_of::<CullUniforms>() + size_of::<GlowUniforms>()) as u64
+/// The bytes of the buffers of one set of `kind` for `sources` sources.
+fn set_bytes(sources: u32, kind: Kind) -> u64 {
+    u64::from(sources.max(1)) * GLOW_WORDS * 4 + 16 + (size_of::<CullUniforms>() + kind.values_size()) as u64
 }
 
-impl Glows {
+impl Sprites {
     /// The buffers of one set for `sources` sources, with the groups that read them.
     fn make_set(&self, device: &wgpu::Device) -> GlowSet {
+        let labels = self.kind.labels();
         let list_bytes = u64::from(self.sources.max(1)) * GLOW_WORDS * 4;
         let list = device.counted_buffer(&wgpu::BufferDescriptor {
-            label: Some("distant lights, the glows of a frame"),
+            label: Some(labels.list),
             size: list_bytes,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
         let args = device.counted_buffer(&wgpu::BufferDescriptor {
-            label: Some("distant lights, the draw"),
+            label: Some(labels.args),
             size: 16,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -454,10 +798,10 @@ impl Glows {
                 mapped_at_creation: false,
             })
         };
-        let cull_uniforms = uniform_buffer("distant lights, cull", size_of::<CullUniforms>());
-        let values = uniform_buffer("distant lights, glows", size_of::<GlowUniforms>());
+        let cull_uniforms = uniform_buffer(labels.cull, size_of::<CullUniforms>());
+        let values = uniform_buffer(labels.values, self.kind.values_size());
         let cull_group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("distant lights, cull"),
+            label: Some(labels.cull),
             layout: &self.cull_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -479,7 +823,7 @@ impl Glows {
             ],
         });
         let draw_group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("distant lights, glows"),
+            label: Some(labels.values),
             layout: &self.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -498,14 +842,103 @@ impl Glows {
             args,
             draw_group,
             values,
-            bytes: set_bytes(self.sources),
+            bytes: set_bytes(self.sources, self.kind),
         }
+    }
+
+    /// Makes the buffers of the set `set` when they are not there. Returns the bytes that this
+    /// call made.
+    fn ensure_set(&mut self, device: &wgpu::Device, set: usize) -> u64 {
+        if self.sets.len() <= set {
+            self.sets.resize_with(set + 1, || None);
+        }
+        if self.sets[set].is_some() {
+            return 0;
+        }
+        let buffers = self.make_set(device);
+        let bytes = buffers.bytes;
+        self.sets[set] = Some(buffers);
+        bytes
+    }
+
+    fn has_set(&self, set: usize) -> bool {
+        self.sets.get(set).is_some_and(Option::is_some)
+    }
+
+    /// Chooses the sprites of the frame among the sources of `block` with the cull's values
+    /// `cull` (its counts are set here) and the draw's `values`, in a command buffer of its own
+    /// before the frame. Answers why it chose nothing: no buffers for `set`, or no sources in
+    /// the block.
+    fn prepare(
+        &self,
+        scene: &SceneView,
+        mut cull: CullUniforms,
+        values: &[u8],
+        set: usize,
+        block: &Key,
+    ) -> Result<(), Skip> {
+        let buffers = self.sets.get(set).and_then(Option::as_ref).ok_or(NO_SET)?;
+        // Six corners for each sprite; the cull adds the sprites. Written before the block's
+        // check, so that the draw of a block without sources draws none, not the sprites of an
+        // earlier frame.
+        scene
+            .queue
+            .write_buffer(&buffers.args, 0, bytemuck::cast_slice(&[6u32, 0, 0, 0]));
+        let range = self.ranges.get(block).ok_or(NO_BLOCK)?;
+        cull.counts = [range.count, range.first, 0, 0];
+        scene.queue.write_buffer(&buffers.cull_uniforms, 0, bytemuck::bytes_of(&cull));
+        scene.queue.write_buffer(&buffers.values, 0, values);
+        let labels = self.kind.labels();
+        let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some(labels.cull),
+        });
+        let at = scene
+            .commands
+            .stamps()
+            .begin(&mut encoder, labels.stamp, nirender_wgpu::stamps::StampKind::Detail);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(labels.cull),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.cull);
+            pass.set_bind_group(0, &buffers.cull_group, &[]);
+            pass.dispatch_workgroups(range.count.div_ceil(256), 1, 1);
+        }
+        scene.commands.stamps().end(&mut encoder, at);
+        scene.commands.defer(encoder.finish());
+        Ok(())
+    }
+
+    /// Draws the `part` of the sprites chosen in `prepare`, as [`DistantLights::draw`].
+    fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'static>,
+        view: &wgpu::BindGroup,
+        set: usize,
+        samples: u32,
+        part: GlowPart,
+    ) -> Result<(), Skip> {
+        let buffers = self.sets.get(set).and_then(Option::as_ref).ok_or(NO_SET)?;
+        pass.set_pipeline(match part {
+            GlowPart::PastTheGame => &self.draw_past,
+            GlowPart::InTheBlend => &self.draw_blend,
+            GlowPart::All if samples == self.samples => &self.draw_all,
+            GlowPart::All => &self.draw_picture,
+        });
+        pass.set_bind_group(0, view, &[]);
+        pass.set_bind_group(1, &buffers.draw_group, &[]);
+        pass.draw_indirect(&buffers.args, 0);
+        Ok(())
     }
 }
 
 pub struct DistantLights {
     loading: Option<Receiver<Result<LightsFile, String>>>,
-    glows: Option<Glows>,
+    /// The points of light, when the file has lamps.
+    glows: Option<Sprites>,
+    /// The smoke, when the file has smoke sources.
+    smoke: Option<Sprites>,
     /// The light records of the file's exterior lamps, once the file is read.
     file_records: Option<Vec<FileLampRecord>>,
     /// The lamps of the file's blocks, once the file is read.
@@ -517,22 +950,18 @@ impl DistantLights {
     /// main view's set: for the tests of the views of their own.
     #[cfg(test)]
     pub fn with_glows(scene: &SceneView, view_layout: &wgpu::BindGroupLayout, sources: u32) -> DistantLights {
-        let file = LightsFile {
-            sources: vec![0; sources as usize * 32],
-            source_count: sources,
-            ranges: BTreeMap::from([(
-                EXTERIOR_KEY,
-                SourceRange {
-                    first: 0,
-                    count: sources,
-                },
-            )]),
-            lamps: BTreeMap::new(),
-            records: Vec::new(),
-        };
+        let ranges = BTreeMap::from([(
+            EXTERIOR_KEY,
+            SourceRange {
+                first: 0,
+                count: sources,
+            },
+        )]);
+        let bytes = vec![0; sources as usize * LIGHT_LAMP_SIZE];
         DistantLights {
             loading: None,
-            glows: Some(make_glows(scene, &file, view_layout)),
+            glows: Some(make_sprites(scene, Kind::Points, &bytes, &ranges, view_layout)),
+            smoke: None,
             file_records: None,
             file_lamps: None,
         }
@@ -548,6 +977,7 @@ impl DistantLights {
         DistantLights {
             loading: Some(receiver),
             glows: None,
+            smoke: None,
             file_records: None,
             file_lamps: None,
         }
@@ -594,9 +1024,19 @@ impl DistantLights {
             file.source_count,
             file.ranges.len()
         );
+        println!(
+            "distant lights: {} smoke sources in {} blocks",
+            file.smoke_count,
+            file.smoke_ranges.len()
+        );
         if file.source_count > 0 {
             self.glows = Some(super::timed("the distant lights' pipeline", || {
-                make_glows(scene, &file, view_layout)
+                make_sprites(scene, Kind::Points, &file.sources, &file.ranges, view_layout)
+            }));
+        }
+        if file.smoke_count > 0 {
+            self.smoke = Some(super::timed("the distant smoke's pipeline", || {
+                make_sprites(scene, Kind::Smoke, &file.smoke, &file.smoke_ranges, view_layout)
             }));
         }
         self.file_records = Some(file.records);
@@ -614,52 +1054,59 @@ impl DistantLights {
         self.file_records.as_deref()
     }
 
-    /// Makes the buffers of the set `set` (0 is the main view's, made with the glows): a view of
-    /// its own, which a frame without them does not pay for. Returns the bytes that this call
-    /// made, 0 when the set was there or there are no glows.
+    /// The kinds that the file has: the points, the smoke, or both.
+    fn kinds(&self) -> impl Iterator<Item = &Sprites> {
+        self.glows.iter().chain(self.smoke.iter())
+    }
+
+    /// Makes the buffers of the set `set` (0 is the main view's, made with the sprites) for the
+    /// points and for the smoke: a view of its own, which a frame without them does not pay for.
+    /// Returns the bytes that this call made, 0 when the set was there or the file has neither.
     pub fn ensure_set(&mut self, device: &wgpu::Device, set: usize) -> u64 {
-        let Some(glows) = self.glows.as_mut() else { return 0 };
-        if glows.sets.len() <= set {
-            glows.sets.resize_with(set + 1, || None);
-        }
-        if glows.sets[set].is_some() {
-            return 0;
-        }
-        let buffers = glows.make_set(device);
-        let bytes = buffers.bytes;
-        glows.sets[set] = Some(buffers);
-        bytes
+        let points = self.glows.as_mut().map_or(0, |glows| glows.ensure_set(device, set));
+        let smoke = self.smoke.as_mut().map_or(0, |smoke| smoke.ensure_set(device, set));
+        points + smoke
     }
 
     /// Frees the buffers of the set `set` of a view of its own.
     pub fn release_set(&mut self, set: usize) {
-        if let Some(buffers) = self.glows.as_mut().and_then(|glows| glows.sets.get_mut(set)) {
-            *buffers = None;
+        for sprites in self.glows.iter_mut().chain(self.smoke.iter_mut()) {
+            if let Some(buffers) = sprites.sets.get_mut(set) {
+                *buffers = None;
+            }
         }
     }
 
-    /// The bytes that a new set takes; 0 without glows.
+    /// The bytes that a new set takes, the points' and the smoke's; 0 with neither.
     pub fn next_set_bytes(&self) -> u64 {
-        self.glows.as_ref().map_or(0, |glows| set_bytes(glows.sources))
+        self.kinds().map(|sprites| set_bytes(sprites.sources, sprites.kind)).sum()
     }
 
     /// The bytes of the sets of the views of their own that exist (all sets but the main view's).
     pub fn views_bytes(&self) -> u64 {
-        self.glows
-            .as_ref()
-            .map_or(0, |glows| glows.sets.iter().skip(1).flatten().map(|set| set.bytes).sum())
+        self.kinds()
+            .map(|sprites| sprites.sets.iter().skip(1).flatten().map(|set| set.bytes).sum::<u64>())
+            .sum()
     }
 
-    /// True when the set `set` has its buffers.
+    /// True when the set `set` has its buffers, for each kind that the file has.
     pub fn has_set(&self, set: usize) -> bool {
-        self.glows
-            .as_ref()
-            .is_some_and(|glows| glows.sets.get(set).is_some_and(Option::is_some))
+        self.has_sprites() && self.kinds().all(|sprites| sprites.has_set(set))
     }
 
-    /// True when the file has glows: a view of its own can have a set.
+    /// True when the file has glows.
     pub fn has_glows(&self) -> bool {
         self.glows.is_some()
+    }
+
+    /// True when the file has smoke sources in `block`.
+    pub fn has_smoke_in(&self, block: &Key) -> bool {
+        self.smoke.as_ref().is_some_and(|smoke| smoke.ranges.contains_key(block))
+    }
+
+    /// True when the file has glows or smoke: a view of its own can have a set.
+    pub fn has_sprites(&self) -> bool {
+        self.glows.is_some() || self.smoke.is_some()
     }
 
     /// Chooses the glows of the frame among the sources of `block`, the block of the cell
@@ -669,47 +1116,32 @@ impl DistantLights {
     /// block.
     pub fn prepare(&mut self, scene: &SceneView, frame: &GlowFrame, set: usize, block: &Key) -> Result<(), Skip> {
         let glows = self.glows.as_ref().ok_or(NO_GLOWS)?;
-        let buffers = glows.sets.get(set).and_then(Option::as_ref).ok_or(NO_SET)?;
-        // Six corners for each glow; the cull adds the glows. Written before the block's check,
-        // so that the draw of a block without sources draws none, not the glows of an earlier
-        // frame.
-        scene
-            .queue
-            .write_buffer(&buffers.args, 0, bytemuck::cast_slice(&[6u32, 0, 0, 0]));
-        let range = glows.ranges.get(block).ok_or(NO_BLOCK)?;
         let cull = CullUniforms {
             planes: frame.planes,
             eye: frame.eye,
             range: [frame.fade[0], frame.fade[1], frame.draw_distance, 0.0],
-            counts: [range.count, range.first, 0, 0],
+            counts: [0; 4],
         };
-        scene.queue.write_buffer(&buffers.cull_uniforms, 0, bytemuck::bytes_of(&cull));
         let values = GlowUniforms {
             range: [frame.eye[3], 0.0, 0.0, 0.0],
             point: frame.point,
             screen: [frame.screen[0], frame.screen[1], frame.screen[2], 0.0],
         };
-        scene.queue.write_buffer(&buffers.values, 0, bytemuck::bytes_of(&values));
-        let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("distant lights, cull"),
-        });
-        let at = scene.commands.stamps().begin(
-            &mut encoder,
-            "distant lights: the glow cull",
-            nirender_wgpu::stamps::StampKind::Detail,
-        );
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("distant lights, cull"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&glows.cull);
-            pass.set_bind_group(0, &buffers.cull_group, &[]);
-            pass.dispatch_workgroups(range.count.div_ceil(256), 1, 1);
-        }
-        scene.commands.stamps().end(&mut encoder, at);
-        scene.commands.defer(encoder.finish());
-        Ok(())
+        glows.prepare(scene, cull, bytemuck::bytes_of(&values), set, block)
+    }
+
+    /// Chooses the smoke columns of the frame among the smoke sources of `block`, as
+    /// [`DistantLights::prepare`] the glows. Answers why it chose nothing: no smoke, no buffers
+    /// for `set`, or no smoke sources in the block.
+    pub fn prepare_smoke(&mut self, scene: &SceneView, frame: &SmokeFrame, set: usize, block: &Key) -> Result<(), Skip> {
+        let smoke = self.smoke.as_ref().ok_or(NO_SMOKE)?;
+        let cull = CullUniforms {
+            planes: frame.planes,
+            eye: frame.eye,
+            range: [frame.fade[0], frame.fade[1], frame.draw_distance, frame.reach()],
+            counts: [0; 4],
+        };
+        smoke.prepare(scene, cull, bytemuck::bytes_of(&frame.uniforms()), set, block)
     }
 
     /// Draws the `part` of the glows chosen in `prepare` into the pass, against the depth of the
@@ -726,30 +1158,44 @@ impl DistantLights {
         part: GlowPart,
     ) -> Result<(), Skip> {
         let glows = self.glows.as_ref().ok_or(NO_GLOWS)?;
-        let buffers = glows.sets.get(set).and_then(Option::as_ref).ok_or(NO_SET)?;
-        pass.set_pipeline(match part {
-            GlowPart::PastTheGame => &glows.draw_past,
-            GlowPart::InTheBlend => &glows.draw_blend,
-            GlowPart::All if samples == glows.samples => &glows.draw_all,
-            GlowPart::All => &glows.draw_picture,
-        });
-        pass.set_bind_group(0, view, &[]);
-        pass.set_bind_group(1, &buffers.draw_group, &[]);
-        pass.draw_indirect(&buffers.args, 0);
-        Ok(())
+        glows.draw(pass, view, set, samples, part)
+    }
+
+    /// Draws the `part` of the smoke chosen in `prepare_smoke`, as [`DistantLights::draw`] the
+    /// glows; a part's smoke goes after its points.
+    pub fn draw_smoke(
+        &self,
+        pass: &mut wgpu::RenderPass<'static>,
+        view: &wgpu::BindGroup,
+        set: usize,
+        samples: u32,
+        part: GlowPart,
+    ) -> Result<(), Skip> {
+        let smoke = self.smoke.as_ref().ok_or(NO_SMOKE)?;
+        smoke.draw(pass, view, set, samples, part)
     }
 }
 
-/// The skips of the glows' calls.
+/// The skips of the glows' and the smoke's calls.
 const NO_GLOWS: Skip = "no glows (the lights' file is not read, or has none)";
+const NO_SMOKE: Skip = "no smoke (the lights' file is not read, or has no smoke sources)";
 const NO_SET: Skip = "no buffers for the set of the view";
 const NO_BLOCK: Skip = "the lights' file has no sources for the cell's block";
 
-fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGroupLayout) -> Glows {
+/// The sprites of `kind` for the `sources` of every block, at the places `ranges`, with the
+/// main view's set. The draw's pipeline takes the view group of `view_layout`.
+fn make_sprites(
+    scene: &SceneView,
+    kind: Kind,
+    sources: &[u8],
+    ranges: &BTreeMap<Key, SourceRange>,
+    view_layout: &wgpu::BindGroupLayout,
+) -> Sprites {
     let device = scene.device;
+    let labels = kind.labels();
     let source_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("distant lights, the sources"),
-        contents: &file.sources,
+        label: Some(labels.sources),
+        contents: sources,
         usage: wgpu::BufferUsages::STORAGE,
     });
     let entry = |binding: u32, stage: wgpu::ShaderStages, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
@@ -764,7 +1210,7 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
     };
     let compute = wgpu::ShaderStages::COMPUTE;
     let cull_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("distant lights, cull"),
+        label: Some(labels.cull),
         entries: &[
             entry(0, compute, wgpu::BufferBindingType::Uniform),
             entry(1, compute, wgpu::BufferBindingType::Storage { read_only: true }),
@@ -773,16 +1219,16 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
         ],
     });
     let cull_module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("distant lights, cull"),
-        source: wgpu::ShaderSource::Wgsl(CULL_SHADER.into()),
+        label: Some(labels.cull),
+        source: wgpu::ShaderSource::Wgsl(kind.cull_source().into()),
     });
     let cull_pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("distant lights, cull"),
+        label: Some(labels.cull),
         bind_group_layouts: &[Some(&cull_layout)],
         immediate_size: 0,
     });
     let cull = device.counted_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("distant lights, cull"),
+        label: Some(labels.cull),
         layout: Some(&cull_pipeline_layout),
         module: &cull_module,
         entry_point: Some("cull"),
@@ -791,7 +1237,7 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
     });
     let draw_stages = wgpu::ShaderStages::VERTEX_FRAGMENT;
     let draw_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("distant lights, glows"),
+        label: Some(labels.values),
         entries: &[
             entry(0, draw_stages, wgpu::BufferBindingType::Uniform),
             entry(
@@ -801,27 +1247,22 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
             ),
         ],
     });
-    let source = glow_source();
     let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("distant lights, glows"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        label: Some(labels.values),
+        source: wgpu::ShaderSource::Wgsl(kind.draw_source().into()),
     });
-    // Group 0: the view group of the view; group 1: the glows.
+    // Group 0: the view group of the view; group 1: the sprites.
     let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("distant lights, glows"),
+        label: Some(labels.values),
         bind_group_layouts: &[Some(view_layout), Some(&draw_layout)],
         immediate_size: 0,
     });
-    let add = wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::One,
-        operation: wgpu::BlendOperation::Add,
-    };
-    // The glows of the frame go into the pass of the game (its samples); a view of its own into
-    // a rendered texture has one sample. The vertex entry chooses the part ([`GlowPart`]).
+    let blend = kind.blend();
+    // The sprites of the frame go into the pass of the game (its samples); a view of its own
+    // into a rendered texture has one sample. The vertex entry chooses the part ([`GlowPart`]).
     let make_draw = |entry: &str, multisample: wgpu::MultisampleState| {
         device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("distant lights, glows"),
+            label: Some(labels.values),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -847,7 +1288,7 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: scene.target_format,
-                    blend: Some(wgpu::BlendState { color: add, alpha: add }),
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
@@ -855,7 +1296,8 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
             cache: None,
         })
     };
-    let mut glows = Glows {
+    let mut sprites = Sprites {
+        kind,
         cull,
         draw_past: make_draw("vs_past", scene.multisample(false)),
         draw_blend: make_draw("vs_blend", scene.multisample(false)),
@@ -866,12 +1308,12 @@ fn make_glows(scene: &SceneView, file: &LightsFile, view_layout: &wgpu::BindGrou
         cull_layout,
         draw_layout,
         sets: Vec::new(),
-        sources: file.ranges.values().map(|range| range.count).max().unwrap_or(0),
-        ranges: file.ranges.clone(),
+        sources: ranges.values().map(|range| range.count).max().unwrap_or(0),
+        ranges: ranges.clone(),
     };
-    let main = glows.make_set(device);
-    glows.sets.push(Some(main));
-    glows
+    let main = sprites.make_set(device);
+    sprites.sets.push(Some(main));
+    sprites
 }
 
 /// Where a point starts and where it is whole, for the view range of the game (its far plane):
@@ -902,6 +1344,7 @@ mod tests {
         let mut lights = DistantLights {
             loading: Some(receiver),
             glows: None,
+            smoke: None,
             file_records: None,
             file_lamps: None,
         };
@@ -981,16 +1424,104 @@ mod tests {
     }
 
     /// The shaders of the distant lights compile as the device checks them: the cull of the
-    /// glows in view, and the glows.
+    /// glows in view, the glows, the cull of the smoke columns in view, and the smoke.
     #[test]
     fn the_shaders_of_the_lights_are_valid() {
         let check = crate::renderer::shader_check::check;
         check("distant lights, cull", CULL_SHADER).unwrap();
-        check(
-            "distant lights, glows",
-            &format!("{}{GLOW_SHADER}", super::super::view::wgsl()),
-        )
-        .unwrap();
+        check("distant lights, glows", &glow_source()).unwrap();
+        check("distant lights, smoke cull", &smoke_cull_source()).unwrap();
+        check("distant lights, smoke", &smoke_source()).unwrap();
+        // The cull adds the puffs of a column, the number of the draw's values.
+        assert!(!smoke_cull_source().contains("{puffs}"));
+        assert!(smoke_cull_source().contains(&format!("atomicAdd(&args[1], {SMOKE_PUFFS}u) / {SMOKE_PUFFS}u")));
+    }
+
+    /// The smoke sources of every block go into one buffer in the file's layout, with the place
+    /// of each, as the lamps' sources: a frame culls the columns of its cell's block only.
+    #[test]
+    fn the_smoke_sources_of_every_block_are_joined_in_the_files_layout() {
+        use distantland::mge_xe::lights::{LIGHT_SMOKE_SIZE, SmokeSource};
+        let interior = distantland::mge_xe::lights::key(b"mournhold, plaza brindisi dorom");
+        let block = |key: Key, smoke: Vec<SmokeSource>| LightBlock {
+            key,
+            records: Vec::new(),
+            lamps: Vec::new(),
+            smoke,
+        };
+        let fire = SmokeSource {
+            position: [10.0, -20.0, 30.0],
+            strength: 0.5,
+        };
+        let chimney = SmokeSource {
+            position: [-4096.5, 8192.25, 512.0],
+            strength: 1.0,
+        };
+        let blocks = [
+            block(EXTERIOR_KEY, vec![fire, chimney]),
+            block(distantland::mge_xe::lights::key(b"mournhold, royal palace"), Vec::new()),
+            block(interior.clone(), vec![fire]),
+        ];
+        let (bytes, ranges) = join_sources(
+            blocks
+                .iter()
+                .map(|block| (block.key.clone(), block.smoke_bytes(), block.smoke.len() as u32)),
+        );
+        assert_eq!(bytes.len(), 3 * LIGHT_SMOKE_SIZE);
+        assert_eq!(ranges.get(&EXTERIOR_KEY), Some(&SourceRange { first: 0, count: 2 }));
+        assert_eq!(ranges.get(&interior), Some(&SourceRange { first: 2, count: 1 }));
+        assert_eq!(ranges.len(), 2);
+        let words: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f32::from_le_bytes(*word))
+            .collect();
+        assert_eq!(
+            words,
+            [10.0, -20.0, 30.0, 0.5, -4096.5, 8192.25, 512.0, 1.0, 10.0, -20.0, 30.0, 0.5]
+        );
+    }
+
+    /// The smoke is grey ash in half of the sun's light and the ambient light: dark at night,
+    /// light grey at noon, and none of the sun when it is not visible.
+    #[test]
+    fn the_smoke_takes_half_of_the_sun_and_the_ambient_light() {
+        let noon = smoke_ash([1.0, 1.0, 1.0], 1.0, [0.5, 0.5, 0.5]);
+        assert_eq!(noon, [0.42, 0.40, 0.38]);
+        let hidden = smoke_ash([1.0, 1.0, 1.0], 0.0, [0.5, 0.5, 0.5]);
+        assert_eq!(hidden, [0.21, 0.20, 0.19]);
+        let night = smoke_ash([0.23, 0.38, 0.69], 1.0, [0.1, 0.1, 0.15]);
+        assert!(night.iter().zip(noon).all(|(night, noon)| *night < noon * 0.5));
+    }
+
+    /// The cull's sphere about a source holds the whole column of the fork's numbers: the start
+    /// 40 units up, the rise of 700, the drift of 250 and 40 by the seed on each axis, and the
+    /// half width 150 at the end. The uniforms carry the numbers in the shader's places.
+    #[test]
+    fn the_cull_sphere_holds_a_whole_column() {
+        let frame = SmokeFrame {
+            eye: [0.0, 0.0, 0.0, 7168.0],
+            planes: [[0.0; 4]; 6],
+            fade: fade_band(7168.0),
+            draw_distance: 40960.0,
+            time: 12.5,
+            wind: [3.0, -4.0],
+            clip: [1.2, 1.6],
+            ash: [0.1, 0.2, 0.3],
+            opacity: 0.35,
+            rise: 700.0,
+            size: 300.0,
+            drift: 250.0,
+        };
+        let highest: f32 = 40.0 + 700.0 + 150.0;
+        let widest = (250.0f32 + 40.0).hypot(40.0) + 150.0;
+        assert!(frame.reach() >= highest.hypot(widest));
+        let values = frame.uniforms();
+        assert_eq!(values.range, [7168.0, 12.5, 0.35, 700.0]);
+        assert_eq!(values.wind, [3.0, -4.0, 250.0, 150.0]);
+        assert_eq!(values.clip, [1.2, 1.6, SMOKE_PUFFS as f32, 0.0]);
+        assert_eq!(values.ash, [0.1, 0.2, 0.3, 0.0]);
     }
 
     /// The band of the points is the game's blend: a point starts 512 units before the game's

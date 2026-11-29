@@ -15,7 +15,7 @@
 //! `MGE_XE_SKIP`, as before, and the cull runs every test.
 
 /// The parts that a test can leave out, by the word of `MGE_XE_SKIP` and of the command `skip`.
-pub const PARTS: [&str; 7] = ["water", "terrain", "statics", "grass", "blend", "glows", "lamps"];
+pub const PARTS: [&str; 8] = ["water", "terrain", "statics", "grass", "blend", "glows", "lamps", "smoke"];
 
 /// The tests of the cull of the distant statics that the command `nocull` can leave out in the
 /// main view: the band of the tier of a place (its distance and the end of the fog), the planes

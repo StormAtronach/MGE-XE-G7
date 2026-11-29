@@ -302,8 +302,15 @@ change. That start can take some minutes. With an older file, set it below
   its light (the tunables `lights.point.*`), at the place of its light in the model (its glass
   or its flame). The point fades in over the last 512 units of the game's view range, where the
   game's lamp goes into the distant land, and is whole past it. The land and the distant statics get the light of the lamps near
-  them when the sky is dark, as a near light of the same record lights an object. An interior
-  that is like an exterior has the lamps of its own cell. They come from the file `distantland\lights.data`, which the generator of this build
+  them when the sky is dark, as a near light of the same record lights an object. The light of a
+  lamp whose record flickers or pulses moves as the game's does (the tunable
+  `lights.lamps.flicker`); the points are steady. Grey smoke rises over the distant fires and
+  smoke effects, at day and at night: six puffs a column, which rise, drift with the wind and
+  fade, lit by the sun and the ambient light (the tunables `lights.smoke.*`). A smoke source is
+  a placed object whose model's path has "smoke" and not "nosmoke", or a lit fire light with a
+  radius of 256 or more whose model can smoke. The smoke fades in over the same 512 units, where
+  the game's own smoke ends, and is not drawn with the camera under the water. An interior
+  that is like an exterior has the lamps and the smoke of its own cell. They come from the file `distantland\lights.data`, which the generator of this build
   writes; distant land made by an earlier build is refused (see below), so generate it again.
   Without the file, `nirender-host.log` has the line `distant lights: none`. The MGE XE GUI
   has no option for them yet; to turn them off, set `distant_lights = false` under
@@ -608,10 +615,10 @@ Never for a game. Each is an environment variable of the game process or of a re
 by MGE XE's part of `numidium.exe`. The helper's other switches are in the README of the
 `nirender` plugin.
 
-- `MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps`: the parts named are not
+- `MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke`: the parts named are not
   drawn, for a replay that tests one suspect at a time. `glows` leaves out the glows of the
   distant lights; `lamps` leaves out the light of the distant lamps on the land and the
-  distant statics. While the game runs, `nirender.tune("skip water,grass")` changes the set,
+  distant statics; `smoke` leaves out the distant smoke. While the game runs, `nirender.tune("skip water,grass")` changes the set,
   `nirender.tune("skip none")` leaves nothing out, and `nirender.tune("reset skip")` gives
   back the switch's set. `nirender.tune("a2c off")` (or `on`) turns the alpha to coverage of
   the grass and the distant statics off or on; `nirender.tune("reset a2c")` gives back the

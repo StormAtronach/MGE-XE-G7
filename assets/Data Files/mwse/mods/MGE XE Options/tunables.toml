@@ -113,6 +113,42 @@ most = 1.0
 step = 0.05
 
 [[parameter]]
+name = "lights.smoke.strength"
+label = "Distant smoke: opacity"
+about = "The largest opacity of a puff of the smoke over the distant fires and smoke effects. 0 has no smoke."
+start = 0.35
+least = 0.0
+most = 1.0
+step = 0.05
+
+[[parameter]]
+name = "lights.smoke.rise"
+label = "Distant smoke: rise"
+about = "How high a column of distant smoke rises over its source, in world units. A fire's column rises half of it."
+start = 700.0
+least = 0.0
+most = 3000.0
+step = 50.0
+
+[[parameter]]
+name = "lights.smoke.size"
+label = "Distant smoke: puff size"
+about = "The size across of a puff of distant smoke at the top of its column, in world units. A puff starts at a fifth of it."
+start = 300.0
+least = 20.0
+most = 1500.0
+step = 10.0
+
+[[parameter]]
+name = "lights.smoke.drift"
+label = "Distant smoke: wind drift"
+about = "How far the wind takes a puff of distant smoke over its rise, in world units, at a wind of 10 or more."
+start = 250.0
+least = 0.0
+most = 1500.0
+step = 10.0
+
+[[parameter]]
 name = "statics.margin"
 label = "Distant statics: request margin"
 about = "The whole cells beyond the draw distance within which a distant static is asked for, so that it is on the GPU before it comes into view. More cells read the statics earlier and hold more of them."
