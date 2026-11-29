@@ -25,31 +25,6 @@ static void setupBorderlessWindow() {
     }
 }
 
-// Override UI scaling callback: set new UI scaling and mouse bounds, setup borderless window
-static void _stdcall onUIScaleInit() {
-    setupBorderlessWindow();
-    MWBridge::get()->setUIScale(Configuration.UIScale);
-}
-
-void MWInitPatch::patch() {
-    if (Configuration.OnlyProxyD3D8To9) {
-        // User interface still needs to be scaled, normally done by the D3DDevice proxy
-        // Without the proxy, patch Morrowind UI creation instead
-        MWPatches::patchUIConfigure(onUIScaleInit);
-    }
-
-    // Patch texture loading to reduce process memory footprint
-    MWTextureLoader::patchLoadTexture2D();
-    // The reader of BC7 DDS textures, for both renderers (the owner's D17: listed in the hook
-    // plan for a later move into an MWSE request).
-    MWTextureLoader::patchDDSReader();
-
-    HighResolutionTimer::init();
-
-    patchEarlyEngineChanges();
-    patchDirect3D9EngineChanges();
-}
-
 void MWInitPatch::patchWgpuStart() {
     // Before the frame timer's claim in patchWgpu: the clock reads its start here.
     HighResolutionTimer::init();
@@ -57,11 +32,6 @@ void MWInitPatch::patchWgpuStart() {
     // into an MWSE request). The game has no Direct3D device here, and the game code loads
     // the textures: no texture loader patch.
     MWTextureLoader::patchDDSReader();
-}
-
-void MWInitPatch::patchDirect3D9EngineChanges() {
-    // Patch engine issue with light emissive particle material that affects particle rendering
-    MWPatches::patchLightParticleMaterialModifier();
 }
 
 void MWInitPatch::patchEarlyEngineChanges() {
