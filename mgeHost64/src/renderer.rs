@@ -44,6 +44,8 @@ mod core_mods;
 mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
+mod facts;
+use facts::{FogRanges, FrameFacts, ViewFacts};
 mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
@@ -756,16 +758,6 @@ pub fn run(mut arguments: Vec<String>) {
         land.debug_view = debug_view;
         Some(Box::new(land))
     });
-}
-
-/// The fog distances of a frame ([`DistantLand::fog_ranges`]).
-struct FogRanges {
-    start: f32,
-    end: f32,
-    exp_start: f32,
-    exp_divisor: f32,
-    near_start: f32,
-    near_end: f32,
 }
 
 /// The light of the game's world draw that the land, the statics, the grass and the post
@@ -6074,38 +6066,9 @@ impl DistantLand {
         self.pictures.iter().any(|request| !request.with_ui)
     }
 
-    /// The fog distances of the frame: those of distant land in a cell with distant land, else
-    /// the fog of the game, as `DistantLand::adjustFog` of the Direct3D 9 path has them (its
-    /// condition is distant land on and a distant cell). The environment always has those
-    /// of distant land. This holds for the water too: with distant water and no distant land
-    /// its fog is the game's.
+    /// The fog distances of the call of `scene` ([`FogRanges::of_scene`]).
     fn fog_ranges(&self, e: &Environment, scene: &SceneView) -> FogRanges {
-        if self.facts.on && self.facts.cell {
-            return FogRanges {
-                start: e.fog_start,
-                end: e.fog_end,
-                exp_start: e.fog_exp_start,
-                exp_divisor: e.fog_exp_divisor,
-                near_start: e.fog_near_start,
-                near_end: e.fog_near_end,
-            };
-        }
-        // The game's fog off: its start and end are 0, full fog in these formulas. Distances
-        // that no pixel reaches give no fog.
-        let (start, end) = if scene.fog_on {
-            (scene.fog_start, scene.fog_end)
-        } else {
-            (1.0e9, 2.0e9)
-        };
-        let exp_start = start / 4.4;
-        FogRanges {
-            start,
-            end,
-            exp_start,
-            exp_divisor: (end - exp_start) / 4.4,
-            near_start: start,
-            near_end: end,
-        }
+        FogRanges::of_scene(scene, e, self.facts)
     }
 
     /// The chain of post shaders into `target`, with the values of the frame. False without
@@ -6221,76 +6184,72 @@ impl DistantLand {
     }
 
     /// The values of the post chain for a scene: its variables, the flags of the environment and the
-    /// terms of the distant stage's depth. Without the environment, the reason.
+    /// terms of the distant stage's depth. Without the environment, the reason. The facts are
+    /// those of this call ([`facts`]): a newer record can come after `frame`, and the post of a
+    /// view of its own can come before it.
     fn post_inputs(&self, scene: &SceneView) -> Result<(post::Variables, u32, Option<[f32; 2]>), Skip> {
         let land_terms = nirender_wgpu::depth::terms(&self.land_projection(scene));
-        let e = self.environment.ok_or(part::NO_ENVIRONMENT)?;
-        let FogRanges {
-            start: fog_start,
-            end: fog_end,
-            exp_start: fog_exp_start,
-            exp_divisor: fog_exp_divisor,
-            near_start: fog_near_start,
-            near_end: fog_near_end,
-        } = self.fog_ranges(&e, scene);
-        let eye = scene.eye.map(|v| v as f32);
+        let environment = self.environment.ok_or(part::NO_ENVIRONMENT)?;
+        let frame = FrameFacts::of(&environment);
+        let view = ViewFacts::of(scene, &environment, self.facts);
         let rows = |m: &[f32; 16]| -> [[f32; 4]; 4] {
             core::array::from_fn(|r| [m[r * 4], m[r * 4 + 1], m[r * 4 + 2], m[r * 4 + 3]])
         };
         // `sun_pos` of the environment is the `sunPos` of the Direct3D 9 path: the game side
         // turned it at the horizon when the sun is not visible. The direction of the light is
         // the opposite of the direction before that turn.
-        let sun_pos = e.sun_pos;
+        let sun_pos = frame.sun_pos;
         let mut light_source = sun_pos;
-        if e.sun_vis == 0.0 {
+        if frame.sun_vis == 0.0 {
             light_source[2] = -light_source[2];
         }
         let sunvec = scene.sun_direction.unwrap_or(light_source.map(|v| -v));
-        let exponential = e.flags & 1 != 0;
-        let underwater = e.flags & 2 != 0;
+        let exponential = frame.record_exponential_fog;
         // An exterior, or an interior cell with the flag "behaves like exterior" of the game
         // (`Cell::isExteriorInterior`), from the plugin's scene record: `IntLikeExterior(true)`
         // of MGE XE. `isInterior` of a shader is its opposite.
         let like_exterior = scene.like_exterior;
-        let sunvis = e.sun_vis + (1.0 - e.sun_vis) * 0.333 * e.nice_weather;
+        let sunvis = frame.sun_vis + (1.0 - frame.sun_vis) * 0.333 * frame.nice_weather;
         let fov = 2.0 * (1.0 / scene.projection[0].max(1e-6)).atan().to_degrees();
         let variables = Variables {
             mview: rows(&scene.view),
             mproj: rows(&scene.projection),
             eyevec: [scene.view[2], scene.view[6], scene.view[10], sunvis],
-            eyepos: [eye[0], eye[1], eye[2], fov],
-            sunvec: [sunvec[0], sunvec[1], sunvec[2], e.time],
+            eyepos: [view.eye[0], view.eye[1], view.eye[2], fov],
+            sunvec: [sunvec[0], sunvec[1], sunvec[2], frame.time],
             suncol: [
-                scene.sun_color[0],
-                scene.sun_color[1],
-                scene.sun_color[2],
-                if e.has_water != 0 { e.surface_level() } else { -1.0e9 },
+                view.sun_raw[0],
+                view.sun_raw[1],
+                view.sun_raw[2],
+                if frame.has_water { frame.water_level } else { -1.0e9 },
             ],
-            sunamb: {
-                let ambient = SceneLight::of(scene).ambient(1.0);
-                [ambient[0], ambient[1], ambient[2], if like_exterior { 0.0 } else { 1.0 }]
-            },
-            sunpos: [sun_pos[0], sun_pos[1], sun_pos[2], if underwater { 1.0 } else { 0.0 }],
+            sunamb: [
+                view.ambient_raw[0],
+                view.ambient_raw[1],
+                view.ambient_raw[2],
+                if like_exterior { 0.0 } else { 1.0 },
+            ],
+            sunpos: [sun_pos[0], sun_pos[1], sun_pos[2], if frame.under_water { 1.0 } else { 0.0 }],
             hdr: [1.0; 4],
             fogcol: [
-                e.fog_col_far[0],
-                e.fog_col_far[1],
-                e.fog_col_far[2],
-                if exponential { fog_exp_start } else { fog_start },
+                frame.record_far_fog[0],
+                frame.record_far_fog[1],
+                frame.record_far_fog[2],
+                if exponential { view.fog.exp_start } else { view.fog.start },
             ],
             fognearcol: [
-                scene.fog_color[0],
-                scene.fog_color[1],
-                scene.fog_color[2],
-                if exponential { fog_exp_divisor } else { fog_end },
+                view.near_fog[0],
+                view.near_fog[1],
+                view.near_fog[2],
+                if exponential { view.fog.exp_divisor } else { view.fog.end },
             ],
             fog_near: [
-                fog_near_start,
-                fog_near_end,
+                view.fog.near_start,
+                view.fog.near_end,
                 1.0 / scene.target_size.0.max(1) as f32,
                 1.0 / scene.target_size.1.max(1) as f32,
             ],
-            switches: [if exponential { 1.0 } else { 0.0 }, e.night, e.precipitation, 0.0],
+            switches: [if exponential { 1.0 } else { 0.0 }, frame.night, frame.precipitation, 0.0],
             weather: Weather::uniform(self.weather),
         };
         // The flags of the environment, as `postProcess` of the Direct3D 9 path sets them: 1
@@ -6299,13 +6258,13 @@ impl DistantLand {
         let flags = (if like_exterior { 0 } else { 1 })
             | (if scene.interior { 0 } else { 2 })
             | (if scene.interior && like_exterior { 4 } else { 0 })
-            | (if underwater { 8 } else { 16 })
-            | (if e.sun_vis >= 0.001 { 32 } else { 64 });
+            | (if frame.under_water { 8 } else { 16 })
+            | (if frame.sun_vis >= 0.001 { 32 } else { 64 });
         // The depth of the distant land and the distant statics is a part of the depth frame
         // above the water only, as `DistantLand::renderDepth` of the Direct3D 9 path has
         // it. The numbers are those of the projection of `before_world`. With distant land
         // off there is no distant stage, and the depth of the game stands in for it.
-        let distant = (self.facts.on && !underwater).then_some(land_terms);
+        let distant = (self.facts.on && !frame.under_water).then_some(land_terms);
         Ok((variables, flags, distant))
     }
 
