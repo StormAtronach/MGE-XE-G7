@@ -163,11 +163,7 @@ impl Lights {
                 bytes.extend_from_slice(&record.glow_radius.to_le_bytes());
             }
             bytes.extend_from_slice(&block.lamp_bytes());
-            for smoke in &block.smoke {
-                for value in smoke.position.iter().chain([&smoke.strength]) {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-            }
+            bytes.extend_from_slice(&block.smoke_bytes());
         }
         bytes
     }
@@ -187,6 +183,18 @@ impl LightBlock {
             put_word(&mut bytes, lamp.flags);
             put_word(&mut bytes, lamp.record);
             put_word(&mut bytes, 0);
+        }
+        bytes
+    }
+
+    /// The smoke sources in the file's layout, [`LIGHT_SMOKE_SIZE`] bytes each: what the
+    /// renderer's shaders read.
+    pub fn smoke_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.smoke.len() * LIGHT_SMOKE_SIZE);
+        for smoke in &self.smoke {
+            for value in smoke.position.iter().chain([&smoke.strength]) {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
         }
         bytes
     }

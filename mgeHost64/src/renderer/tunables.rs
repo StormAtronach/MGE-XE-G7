@@ -44,6 +44,15 @@ pub const LAMP_HAZE: &str = "lights.lamps.haze";
 /// The flicker and pulse of the distant lamps' light: its depth; 0 has none. The switch
 /// `MGE_XE_LAMP_FLICKER` sets its start for a replay ([`super::lamp_grid::flicker_switch`]).
 pub const LAMP_FLICKER: &str = "lights.lamps.flicker";
+/// The smoke over the distant fires and smoke effects: the largest opacity of a puff; 0 has no
+/// smoke.
+pub const SMOKE_STRENGTH: &str = "lights.smoke.strength";
+/// The same: the rise of a column of strength 1, in world units.
+pub const SMOKE_RISE: &str = "lights.smoke.rise";
+/// The same: the size across of a puff at the end of its cycle, in world units.
+pub const SMOKE_SIZE: &str = "lights.smoke.size";
+/// The same: the drift with the wind at its most, in world units.
+pub const SMOKE_DRIFT: &str = "lights.smoke.drift";
 /// The distant statics: the margin of the requested ring, in whole cells beyond the draw
 /// distance.
 pub const STATICS_MARGIN: &str = "statics.margin";
