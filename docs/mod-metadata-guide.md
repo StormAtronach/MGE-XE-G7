@@ -37,9 +37,15 @@ plugin metadata of this guide for new mods.
 The distant lights need no rules: with `[generation.settings] distant_lights = true` (the
 default) the generator writes every placed light of the exterior, and of each interior that
 behaves like an exterior (its light record's colour, radius and flags, from the load order), to
-`distantland\lights.data`. The renderer draws a glow for each light with a mesh beyond the cells
-that the game has loaded. A light that is off by default, a negative light, a light with no
-radius or a black colour, or a light that a script disables is left out.
+`distantland\lights.data`. Beyond the cells that the game has loaded, the wgpu renderer lights the
+distant land and buildings with these lights at night, and draws a small point for a light with a
+mesh whose glass is too small to see. A light that is off by default, a negative light, a light
+with no radius or a black colour, or a light that a script disables is left out.
+
+The file also has the smoke sources, over which the renderer draws grey smoke far away: each
+placed object whose model's path has "smoke" and not "nosmoke", and each such fire light (the
+fire flag) with a radius of 256 or more whose model's path has no "nosmoke". To keep a mesh's
+distant smoke away, put "nosmoke" in its file name.
 
 ### Global Override TOML
 
