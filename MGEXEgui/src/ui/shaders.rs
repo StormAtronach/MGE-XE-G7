@@ -5,15 +5,20 @@
 //! *derived* from the chain rather than stored beside it. Changing one changes
 //! only the shaders of its own effect.
 
+use std::collections::BTreeMap;
+
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, RichText, ScrollArea, Ui, Vec2,
-    ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, Response, RichText, ScrollArea,
+    Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
 };
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
-    shaders::{CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, effect_selections, matching_preset, preset_labels},
+    shaders::{
+        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderProblem, chain_problems, effect_selections, matching_preset,
+        preset_labels,
+    },
     style,
 };
 
@@ -34,7 +39,8 @@ const BTN_W: f32 = 86.0;
 /// both fit without scrolling.
 const AVAIL_H: f32 = 168.0;
 const ACTIVE_H: f32 = 156.0;
-/// Name-column width of the active-chain rows (legacy `lvActive` column 0).
+/// Name-column width of the active-chain rows (legacy `lvActive` column 0) and
+/// of the rows with a warning.
 const NAME_COL_W: f32 = 180.0;
 /// Inner margin between a list box's border and its rows.
 const LIST_MARGIN: f32 = 2.0;
@@ -43,9 +49,10 @@ const LIST_MARGIN: f32 = 2.0;
 /// between. They differ in height as well as width: the modding pane is the
 /// taller of the two, and denser egui rows would otherwise leave the collapsed
 /// state with dead air above its buttons. The collapsed width is wide enough
-/// for Polish and Russian effect labels beside their combo boxes.
+/// for Polish and Russian effect labels beside their combo boxes. The expanded
+/// width has room for a warning beside a name of the active chain.
 const COLLAPSED_SIZE: [f32; 2] = [382.0, 344.0];
-const EXPANDED_SIZE: [f32; 2] = [776.0, 456.0];
+const EXPANDED_SIZE: [f32; 2] = [856.0, 456.0];
 
 /// Combo ids, one per entry of `EFFECT_OPTIONS`. The combo helper wants a
 /// `&'static str` salt, so these cannot be generated from the loop index.
@@ -75,6 +82,8 @@ pub(crate) struct ShaderDialogs {
 
 pub struct ShaderSetupState {
     pub active: Vec<String>,
+    /// The problems of the chain's shaders when the window opened, by name.
+    pub problems: BTreeMap<String, ShaderProblem>,
     /// Draft exposure time, committed to the settings by `Save` only, so
     /// `Cancel` discards it along with the chain.
     pub hdr_time: f32,
@@ -94,9 +103,15 @@ enum Act {
 }
 
 impl GuiApp {
+    /// Opens the window. It reads the shader files now, so both lists show the
+    /// files and their problems of this moment.
     pub(crate) fn open_shader_setup(&mut self) {
+        let root = self.store.root();
+        let active = self.settings.mge.shaders.chain.clone();
+        self.ui.shaders.catalog = ShaderCatalog::scan(root);
         self.ui.shaders.setup = Some(ShaderSetupState {
-            active: self.settings.mge.shaders.chain.clone(),
+            problems: chain_problems(root, &active),
+            active,
             hdr_time: self.settings.mge.render.hdr_reaction_time,
             selected_available: None,
             selected_active: None,
@@ -313,7 +328,11 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
         list_box(ui, "available_shaders", list_w, AVAIL_H, |ui| {
             // Every shader stays listed, active or not.
             for (index, shader) in catalog.shaders.iter().enumerate() {
-                let response = selectable_label(ui, state.selected_available == Some(index), shader.name.as_str());
+                let selected = state.selected_available == Some(index);
+                let response = match &shader.problem {
+                    Some(problem) => warning_row(ui, selected, &shader.name, problem),
+                    None => selectable_label(ui, selected, shader.name.as_str()),
+                };
                 if response.clicked() {
                     state.selected_available = Some(index);
                 }
@@ -331,10 +350,17 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             let mut remove = None;
             list_box(ui, "active_shaders", list_w, ACTIVE_H, |ui| {
                 for (index, name) in state.active.iter().enumerate() {
-                    // Two columns: name, then category, as the legacy
-                    // `SysListView32` had, with its headers hidden.
-                    let job = preview_job(ui, name, catalog.category_of(name), NAME_COL_W);
-                    let response = selectable_label(ui, state.selected_active == Some(index), job);
+                    // Two columns: name, then category or warning. The legacy
+                    // `SysListView32` had name and category, with its headers
+                    // hidden.
+                    let selected = state.selected_active == Some(index);
+                    let response = match state.problems.get(name) {
+                        Some(problem) => warning_row(ui, selected, name, problem),
+                        None => {
+                            let job = preview_job(ui, name, catalog.category_of(name), NAME_COL_W);
+                            selectable_label(ui, selected, job)
+                        }
+                    };
                     if response.clicked() {
                         state.selected_active = Some(index);
                     }
@@ -388,6 +414,23 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
     });
 
     style::hint(ui, t!("shaders.setup.double_click_hint"));
+}
+
+/// A row with the name of a shader and a warning beside it. The tooltip gives
+/// the reason.
+fn warning_row(ui: &mut Ui, selected: bool, name: &str, problem: &ShaderProblem) -> Response {
+    let (warning, reason) = match problem {
+        ShaderProblem::NotFound => (t!("shaders.warnings.not_found"), t!("shaders.warnings.not_found_tip")),
+        ShaderProblem::BadHeader(reason) => (
+            t!("shaders.warnings.bad_header"),
+            t!("shaders.warnings.bad_header_tip", reason = reason),
+        ),
+    };
+    let mut job = preview_job(ui, name, &warning, NAME_COL_W);
+    if let Some(section) = job.sections.last_mut() {
+        section.format.color = style::WARN;
+    }
+    tooltip(selectable_label(ui, selected, job), reason)
 }
 
 /// A bordered, fixed-size scrolling list, standing in for the WinForms `ListBox`

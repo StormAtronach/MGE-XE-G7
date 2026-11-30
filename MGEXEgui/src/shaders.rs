@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 use mge_config::post_header::{self, Header};
 
@@ -8,16 +8,33 @@ const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
 /// Category shown for a shader whose header has no category.
 pub const UNCATEGORIZED: &str = "custom";
 
+/// What is wrong with the file of a shader. A shader without a problem can still fail: only the
+/// game compiles it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShaderProblem {
+    /// There is no file here that can be read. Outside Mod Organizer, this is also so for a file
+    /// of its mods.
+    NotFound,
+    /// The game does not accept the header, for this reason.
+    BadHeader(String),
+}
+
 #[derive(Clone, Debug)]
 pub struct ShaderInfo {
     pub name: String,
     pub category: String,
     /// The place in the order of the chain, as the game computes it ([`Header::priority`]).
     pub priority: i64,
+    /// A shader with a problem is listed, but it cannot be added to the chain.
+    pub problem: Option<ShaderProblem>,
 }
 
 impl ShaderInfo {
-    fn new(name: String, header: &Header) -> Self {
+    fn new(name: String, header: Result<Header, ShaderProblem>) -> Self {
+        let (header, problem) = match header {
+            Ok(header) => (header, None),
+            Err(problem) => (Header::default(), Some(problem)),
+        };
         let category = if header.category.is_empty() {
             UNCATEGORIZED
         } else {
@@ -27,6 +44,7 @@ impl ShaderInfo {
             name,
             category: category.to_owned(),
             priority: header.priority(),
+            problem,
         }
     }
 
@@ -38,11 +56,24 @@ impl ShaderInfo {
     }
 }
 
-/// Reads the header of a shader file. As in the game and the renderer, the file does not have to
-/// be valid UTF-8.
-fn read_header(path: &Path) -> Result<Header, String> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    post_header::parse(&String::from_utf8_lossy(&bytes))
+/// Reads the header of the shader `name`. As in the game and the renderer, the name is a part of
+/// the path, so it can have a subfolder. The file does not have to be valid UTF-8.
+fn read_header(root: &Path, name: &str) -> Result<Header, ShaderProblem> {
+    let path = root.join(format!("{SHADER_FOLDER}/{name}.wgsl"));
+    let bytes = fs::read(path).map_err(|_| ShaderProblem::NotFound)?;
+    post_header::parse(&String::from_utf8_lossy(&bytes)).map_err(ShaderProblem::BadHeader)
+}
+
+/// The problems of the shaders of `chain`, by name. This reads their files, so do not call it in
+/// each frame.
+///
+/// It does not use the catalog. The catalog does not have the files of subfolders, and it needs
+/// the exact upper and lower case of a name, but the game does not.
+pub fn chain_problems(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderProblem> {
+    chain
+        .iter()
+        .filter_map(|name| Some((name.clone(), read_header(root, name).err()?)))
+        .collect()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -51,7 +82,7 @@ pub struct ShaderCatalog {
 }
 
 impl ShaderCatalog {
-    /// Lists the `.wgsl` files that are directly in the shader folder and have a valid header.
+    /// Lists the `.wgsl` files that are directly in the shader folder.
     pub fn scan(root: &Path) -> Self {
         let mut shaders = Vec::new();
         if let Ok(entries) = fs::read_dir(root.join(SHADER_FOLDER)) {
@@ -63,9 +94,8 @@ impl ShaderCatalog {
                 if !is_wgsl || !path.is_file() {
                     continue;
                 }
-                let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_owned();
-                if let Ok(header) = read_header(&path) {
-                    shaders.push(ShaderInfo::new(name, &header));
+                if let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    shaders.push(ShaderInfo::new(name.to_owned(), read_header(root, name)));
                 }
             }
         }
@@ -73,8 +103,11 @@ impl ShaderCatalog {
         Self { shaders }
     }
 
+    /// The shader `name`, if it has no problem.
     pub fn get(&self, name: &str) -> Option<&ShaderInfo> {
-        self.shaders.iter().find(|shader| shader.name == name)
+        self.shaders
+            .iter()
+            .find(|shader| shader.name == name && shader.problem.is_none())
     }
 
     /// Category shown beside a chain entry; empty when the shader is not in the catalog.
@@ -353,7 +386,7 @@ mod tests {
 
     /// A shader whose header has `lines` after the two lines that each file needs.
     fn shader(name: &str, lines: &str) -> ShaderInfo {
-        ShaderInfo::new(name.to_owned(), &post_header::parse(&shader_text(lines)).unwrap())
+        ShaderInfo::new(name.to_owned(), Ok(post_header::parse(&shader_text(lines)).unwrap()))
     }
 
     /// A new game folder with `files` in its shader folder. The test removes it.
@@ -370,8 +403,8 @@ mod tests {
 
     /// W700: the list has the `.wgsl` files that are directly in the folder, with the category
     /// and the place of their headers. An `.fx` does not count, also not one with the same name.
-    /// A file that is not valid UTF-8 is read as in the game. A file with a wrong header is not
-    /// in the list.
+    /// A file that is not valid UTF-8 is read as in the game. A file with a wrong header is in
+    /// the list with a warning, but it cannot be added to the chain.
     #[test]
     fn the_scan_lists_the_wgsl_files_of_the_folder() {
         let tone = shader_text("//! category: tone\n//! priority_adjust: 5\n");
@@ -393,8 +426,9 @@ mod tests {
         let catalog = ShaderCatalog::scan(&root);
         fs::remove_dir_all(root).unwrap();
 
-        let listed: Vec<(&str, &str, i64)> = catalog
-            .shaders
+        let (wrong, usable): (Vec<&ShaderInfo>, Vec<&ShaderInfo>) =
+            catalog.shaders.iter().partition(|shader| shader.problem.is_some());
+        let listed: Vec<(&str, &str, i64)> = usable
             .iter()
             .map(|shader| (shader.name.as_str(), shader.category.as_str(), shader.priority))
             .collect();
@@ -406,6 +440,64 @@ mod tests {
                 ("Tone", "tone", 5_000_005),
             ]
         );
+
+        assert_eq!(wrong.len(), 1);
+        assert_eq!(wrong[0].name, "Wrong");
+        let reason = "the category `sky` is not known".to_owned();
+        assert_eq!(wrong[0].problem, Some(ShaderProblem::BadHeader(reason)));
+        assert!(catalog.get("Wrong").is_none());
+        assert_eq!(catalog.category_of("Wrong"), "");
+        let mut active = vec!["Tone".to_owned()];
+        catalog.insert_sorted(&mut active, "Wrong");
+        assert_eq!(active, ["Tone"]);
+    }
+
+    /// W700: the warnings of the chain. A shader with a good file has none, also when its name
+    /// has a subfolder or another upper and lower case, as in the game. The others have their
+    /// reason. A full path as a name does not leave the shader folder.
+    #[test]
+    fn the_chain_warnings_follow_the_paths_of_the_files() {
+        let good = shader_text("");
+        let root = game_folder(
+            "shader-warnings",
+            &[
+                ("Good.wgsl", good.as_bytes()),
+                ("Only Fx.fx", b"technique T0 { }"),
+                ("Wrong.wgsl", b"// no header\n"),
+                ("pack/Inside.wgsl", good.as_bytes()),
+                ("pack/Wrong.wgsl", shader_text("//! category: sky\n").as_bytes()),
+            ],
+        );
+        let outside = root.join("Outside");
+        fs::write(outside.with_extension("wgsl"), &good).unwrap();
+        let outside = outside.to_str().unwrap().to_owned();
+        let chain = [
+            "Good",
+            "gOOD",
+            "pack/Inside",
+            "pack\\inside",
+            "Wrong",
+            "pack/Wrong",
+            "Missing",
+            "pack/Missing",
+            "Only Fx",
+            &outside,
+        ]
+        .map(str::to_owned);
+        let problems = chain_problems(&root, &chain);
+        fs::remove_dir_all(root).unwrap();
+
+        let bad_header = |reason: &str| ShaderProblem::BadHeader(reason.to_owned());
+        let no_interface = format!("no line `//! interface: {}` at its start", post_header::INTERFACE);
+        let expected = BTreeMap::from([
+            ("Wrong".to_owned(), bad_header(&no_interface)),
+            ("pack/Wrong".to_owned(), bad_header("the category `sky` is not known")),
+            ("Missing".to_owned(), ShaderProblem::NotFound),
+            ("pack/Missing".to_owned(), ShaderProblem::NotFound),
+            ("Only Fx".to_owned(), ShaderProblem::NotFound),
+            (outside, ShaderProblem::NotFound),
+        ]);
+        assert_eq!(problems, expected);
     }
 
     /// W700: MGE XE ships a `.wgsl` file for each name of the presets, the effect choices and

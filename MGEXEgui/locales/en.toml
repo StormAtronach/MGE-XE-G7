@@ -469,6 +469,12 @@ high = "High"
 very_high = "Very High"
 custom = "Custom"
 
+[shaders.warnings]
+not_found = "not found from here"
+not_found_tip = "MGEXEgui cannot find or read the .wgsl file of this shader from here. It can be the file of a mod that MGEXEgui sees only when it starts from Mod Organizer. The name stays in the list."
+bad_header = "wrong first lines"
+bad_header_tip = "The game does not accept the first lines of this shader's .wgsl file. So it skips the shader, and you cannot add it to the active list. Reason: %{reason}"
+
 [shaders.messages]
 chain_applied = "Shader chain applied."
 
