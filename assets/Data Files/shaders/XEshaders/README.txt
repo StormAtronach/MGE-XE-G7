@@ -4,9 +4,21 @@ This directory contains post-processing shader mods.
 Creating new shaders
 --------------------
 
-New shaders should have a single technique tagged with an MGEinterface annotation like this:
+A shader is a WGSL file in this folder. Its file name is the name of the shader, for example "My Shader.wgsl". MGE XE does not run .fx files.
 
-technique T0 < string MGEinterface = "MGE XE 0"; >
+The file must start with lines such as these. "passes" names the fragment functions of the shader in their order, one for each pass:
+
+//! interface: mge-xe-wgsl 1
+//! passes: tint
+
+@fragment fn tint(in: Quad) -> @location(0) vec4f {
+    let c = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0);
+    return vec4f(c.b, c.g, c.r, 1.0);
+}
+
+The first line that does not start with "//!" ends this part. If one of these lines is wrong, the game skips the shader, and the "Set active shaders" window of MGEXEgui shows a warning beside its name. MGEXEgui does not compile the shaders, so a shader without a warning can still fail. While the game runs, the file mgeXE-shaders.txt in the game folder has the result of each shader. MGEXEgui lists only the .wgsl files that are directly in this folder, and not those in a subfolder.
+
+mgeHost64/POST_SHADERS.md in the source code of MGE XE describes all the lines and everything that a shader can read.
 
 
 Shader ordering
@@ -14,10 +26,10 @@ Shader ordering
 
 Shaders (since v0.14) are auto-sorted by category when added to the active shader list. This allows adding shaders without having to follow an ordering guide, and also adding shaders at runtime without manual intervention. Existing shaders without a category stay in their assigned place.
 
-The category is specified by name in the shader annotation. 
+The category is specified by name in a "//!" line at the start of the file.
 
-Category annotation example from a bloom shader:
-technique T0 < string MGEinterface = "MGE XE 0"; string category = "sensor"; >
+Category example from a bloom shader:
+//! category: sensor
 
 
 The category sort ordering is:
@@ -29,10 +41,11 @@ The category sort ordering is:
 	     final - Any effects that need to run last.
 
 
-Tuning relative ordering within a category is also possible with priorityAdjust.
+Tuning relative ordering within a category is also possible with priority_adjust.
 
 An example from a SSAO shader, to avoid applying darkening on top of any other shader:
-technique T0 < string MGEinterface = "MGE XE 0"; string category = "scene"; int priorityAdjust = -10000; >
+//! category: scene
+//! priority_adjust: -10000
 
 Using these in your shaders is recommended to improve ease of use.
 

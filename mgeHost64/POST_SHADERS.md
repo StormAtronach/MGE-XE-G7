@@ -7,18 +7,17 @@ A name with no such file is skipped, also when a file `<name>.fx` is there: the 
 line `post: no file <name>.wgsl; skipped`, and `mgeXE-shaders.txt` has "The wgpu renderer has
 no file <name>.wgsl." The renderer has no copy of a shader of its own.
 
-MGE XE's package has these files in `Data Files/shaders/XEshaders`, beside the `.fx` files of
-the same names:
+MGE XE's package has these files in `Data Files/shaders/XEshaders`. It has no `.fx` files
+there:
 - the nine stock shaders: `Bloom Fine.wgsl`, `Bloom Soft.wgsl`, `Depth of Field.wgsl`,
   `Eye Adaptation (HDR).wgsl`, `SSAO Fast.wgsl`, `SSAO HQ.wgsl`, `Sunshafts.wgsl`,
   `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
-  the numbers of its `.fx` as it ships (for example the quality 3 of Bloom Soft);
+  the numbers of the `.fx` that older packages had (for example the quality 3 of Bloom Soft);
 - three shaders of the renderer, with methods that the pass model of Direct3D 9 did not
   allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014), `SSAO S_A.wgsl`
   (ground-truth ambient occlusion at half size, after Jimenez 2016) and
   `Depth of Field S_A.wgsl` (a thin lens with the near and the far field apart, at half size).
-  A chain names them like any other; MGE XE on Direct3D 9 has no file of these names and
-  skips them.
+  A chain names them like any other.
 
 The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu shaders` with the
 `.wgsl` files of the mod's shaders (the folders of `ports/` in the repository), installed after
@@ -55,8 +54,8 @@ none (the torch of the player in first person).
 The log lines start with `post:`. A shader without a category stays where the chain has it, as
 on Direct3D 9: it takes the place of the shader with a category before it.
 
-So a mod can ship a `.wgsl` file beside its `.fx` file, with the same name: MGE XE on
-Direct3D 9 uses the `.fx`, the wgpu renderer uses the `.wgsl`.
+A mod needs a `.wgsl` file for each shader. It can also have an `.fx` file with the same name,
+for an older MGE XE on Direct3D 9. This MGE XE does not read the `.fx`.
 
 ## The file
 
