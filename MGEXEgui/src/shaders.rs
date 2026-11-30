@@ -73,15 +73,11 @@ impl ShaderCatalog {
         Self { shaders }
     }
 
-    pub fn contains(&self, name: &str) -> bool {
-        self.shaders.iter().any(|shader| shader.name == name)
-    }
-
     pub fn get(&self, name: &str) -> Option<&ShaderInfo> {
         self.shaders.iter().find(|shader| shader.name == name)
     }
 
-    /// Category shown beside a chain entry; empty when the shader is not on disk.
+    /// Category shown beside a chain entry; empty when the shader is not in the catalog.
     pub fn category_of(&self, name: &str) -> &str {
         self.get(name).map_or("", |shader| shader.category.as_str())
     }
@@ -94,8 +90,9 @@ impl ShaderCatalog {
     /// manual ordering of same-priority entries alone, which the runtime's
     /// `stable_sort` then preserves.
     ///
-    /// Shaders absent from the catalog are ignored; a chain loaded from TOML is
-    /// pruned against the catalog at startup.
+    /// A `name` that is not in the catalog is not added. Entries of `active` that
+    /// are not in the catalog stay in their order, and the search for the
+    /// position skips them.
     pub fn insert_sorted(&self, active: &mut Vec<String>, name: &str) {
         if active.iter().any(|entry| entry == name) {
             return;
@@ -549,6 +546,52 @@ mod tests {
         catalog.insert_sorted(&mut active, "Sunshafts");
         catalog.insert_sorted(&mut active, "Not A Shader");
         assert_eq!(active, vec!["Sunshafts"]);
+    }
+
+    /// W699: a chain can have names that the catalog does not list. They stay in their places
+    /// when a shader is added, and they do not change where it goes.
+    #[test]
+    fn sorted_insert_keeps_unlisted_names_in_place() {
+        let catalog = stock_catalog();
+        let mut active = ["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]
+            .map(str::to_owned)
+            .to_vec();
+        for name in ["Bloom Fine", "SSAO Fast"] {
+            catalog.insert_sorted(&mut active, name);
+        }
+        assert_eq!(
+            active,
+            [
+                "First",
+                "SSAO Fast",
+                "Sunshafts",
+                "Middle",
+                "Bloom Fine",
+                "Eye Adaptation (HDR)",
+                "Last"
+            ]
+        );
+
+        let mut only_unlisted = vec!["First".to_owned()];
+        catalog.insert_sorted(&mut only_unlisted, "Sunshafts");
+        assert_eq!(only_unlisted, ["First", "Sunshafts"]);
+    }
+
+    /// W699: a name that the catalog does not list has no category. It makes the preset
+    /// "Custom", and the effect choices still show the other shaders of the chain.
+    #[test]
+    fn an_unlisted_name_reads_as_custom_and_keeps_the_effect_choices() {
+        let catalog = stock_catalog();
+        let selections = |active: &[String]| -> Vec<usize> {
+            EFFECT_OPTIONS.iter().map(|effect| effect_selection(active, effect)).collect()
+        };
+        let preset = catalog.preset_chain(1);
+        let mut active = preset.clone();
+        active.insert(1, "Unlisted".to_owned());
+
+        assert_eq!(catalog.category_of("Unlisted"), "");
+        assert_eq!(matching_preset(&active), CUSTOM_PRESET);
+        assert_eq!(selections(&active), selections(&preset));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -44,7 +44,7 @@ pub struct GuiApp {
 impl GuiApp {
     pub fn new(creation: &eframe::CreationContext<'_>, root: PathBuf) -> Result<Self> {
         style::install(&creation.egui_ctx);
-        let (store, mut settings) = SettingsStore::load(root.clone())?;
+        let (store, mut settings, shader_catalog) = load_settings(&root)?;
         let config_diagnostic = store.diagnostic().map(str::to_owned);
         let mut load_warnings = store
             .warnings()
@@ -52,8 +52,6 @@ impl GuiApp {
             .map(|warning| format!("{}: {}", warning.path, warning.message))
             .collect::<Vec<_>>();
         localization::apply_saved_locale(&mut settings.mge.gui.language);
-        let shader_catalog = ShaderCatalog::scan(&root);
-        settings.mge.shaders.chain.retain(|shader| shader_catalog.contains(shader));
 
         // The stored tick is only meaningful when the generated set is usable:
         // without this the tab opens fully enabled over data the runtime will
@@ -300,6 +298,16 @@ impl GuiApp {
     }
 }
 
+/// Loads the settings and scans the shaders for the window.
+///
+/// The shader chain stays as it is in the file. The catalog has only the `.fx` files, but the
+/// renderer reads the `.wgsl` files. So a shader that is not in the catalog can still work.
+fn load_settings(root: &Path) -> Result<(SettingsStore, AppSettings, ShaderCatalog)> {
+    let (store, settings) = SettingsStore::load(root)?;
+    let shader_catalog = ShaderCatalog::scan(root);
+    Ok((store, settings, shader_catalog))
+}
+
 impl eframe::App for GuiApp {
     // No `logic` pass: distant-land generation pumps its own worker channel from
     // `show_generator`, and the key remapper polls its own `KeyCapture` from
@@ -321,5 +329,86 @@ impl eframe::App for GuiApp {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         style::APP_BG.to_normalized_gamma_f32()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        env, fs,
+        process::Command,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use mge_config::{ConfigDocument, DEFAULT_DOCUMENT, FILE_NAME};
+
+    use super::*;
+
+    const CHAIN_ROOT_VARIABLE: &str = "MGE_XE_TEST_SHADER_CHAIN_ROOT";
+    const DEFAULT_CHAIN: &str = r#"chain = ["SSAO Fast", "Sunshafts", "Bloom Fine"]"#;
+
+    /// W699: the chain has a shader with only a `.wgsl` file and a shader with no file. Both
+    /// stay in their places when the settings load, the player adds a shader and the settings
+    /// are saved.
+    #[test]
+    fn shaders_without_an_fx_file_stay_in_the_saved_chain() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = env::temp_dir().join(format!("mge-gui-shader-chain-{nonce}"));
+        let shaders = root.join("Data Files").join("shaders").join("XEshaders");
+        fs::create_dir_all(&shaders).unwrap();
+        for (name, category) in [
+            ("Sunshafts", "atmosphere"),
+            ("Depth of Field", "lens"),
+            ("Bloom Fine", "sensor"),
+        ] {
+            let source = format!("technique T0 < string category = \"{category}\"; > {{ }}");
+            fs::write(shaders.join(format!("{name}.fx")), source).unwrap();
+        }
+        fs::write(shaders.join("Only Wgsl.wgsl"), "").unwrap();
+
+        let chain = r#"chain = ["Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]"#;
+        assert!(DEFAULT_DOCUMENT.contains(DEFAULT_CHAIN));
+        let config_path = root.join(FILE_NAME);
+        fs::write(&config_path, DEFAULT_DOCUMENT.replace(DEFAULT_CHAIN, chain)).unwrap();
+        fs::write(root.join("Morrowind.ini"), "[General]\n").unwrap();
+
+        // The save writes `.\Morrowind.ini`, so it runs in a process of its own in `root`.
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::tests::shaders_without_an_fx_file_stay_in_the_saved_chain_child",
+            ])
+            .arg("--nocapture")
+            .env(CHAIN_ROOT_VARIABLE, &root)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // The child adds "Depth of Field", so this also shows that the child ran.
+        assert_eq!(
+            ConfigDocument::open(&config_path).settings().shaders.chain,
+            ["Only Wgsl", "Sunshafts", "No File", "Depth of Field", "Bloom Fine"]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn shaders_without_an_fx_file_stay_in_the_saved_chain_child() {
+        let Some(root) = env::var_os(CHAIN_ROOT_VARIABLE).map(PathBuf::from) else {
+            return;
+        };
+        let (mut store, mut settings, shader_catalog) = load_settings(&root).unwrap();
+        let chain = &mut settings.mge.shaders.chain;
+        assert_eq!(*chain, ["Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]);
+        assert!(shader_catalog.get("Only Wgsl").is_none());
+        assert!(shader_catalog.get("No File").is_none());
+
+        shader_catalog.insert_sorted(chain, "Depth of Field");
+        store.save(&settings).toml.unwrap();
     }
 }
