@@ -1,5 +1,10 @@
 # Native depth capture
 
+**MGE XE no longer has this path.** W327 removed its code, and W693 removed MGE XE's copy of
+the interop header, `dxvk_morrowind_interop.h`. The setting `distant_land.native_depth_capture`
+is still read from mgeXE.toml, but no other C++ code reads its value. The page describes the
+old code.
+
 MGE XE needs a full-scene depth texture for water, caustics, post-processing, and
 the near/distant-land blend. Historically it produced that texture by recording
 Morrowind's z-writing draw calls and replaying their geometry through `XE Depth.fx`.
@@ -180,8 +185,8 @@ conservative. A false positive costs performance by using replay, not correctnes
 
 ## 5. Private DXVK interop
 
-The COM declaration is duplicated, byte-identically, in the independent
-repositories:
+The COM declaration was duplicated, byte-identically, in the independent
+repositories (W693 removed MGE XE's copy):
 
 ```text
 MGE-XE/d3d8/cpp/mge/dxvk_morrowind_interop.h
@@ -350,7 +355,7 @@ MGE XE:
 
 | File | Responsibility |
 | --- | --- |
-| `d3d8/cpp/mge/dxvk_morrowind_interop.h` | private COM ABI |
+| `d3d8/cpp/mge/dxvk_morrowind_interop.h` (removed in W693) | private COM ABI |
 | `d3d8/cpp/mge/distantland.h` | backend, interface, resources, stage state |
 | `d3d8/cpp/mge/distantinit.cpp` | resource creation, backend selection, teardown |
 | `d3d8/cpp/mge/distantland.cpp` | stage routing, projection/provenance policy |

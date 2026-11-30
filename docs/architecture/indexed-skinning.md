@@ -1,5 +1,9 @@
 # Indexed matrix-palette skinning
 
+**MGE XE no longer has this path.** W327 removed its code, and W693 removed the header of its
+capability interface, `mgeindexedskinning.h`. The setting `render.indexed_skinning` is still
+read from mgeXE.toml, but no other C++ code reads its value. The page describes the old code.
+
 Morrowind's NetImmerse renderer uses fixed-function hardware skinning for animated NPC
 and creature geometry. Before rendering, `NiSkinPartition` divides each skinned geometry
 into partitions whose vertices the matrix-blending hardware of the era could process.
@@ -84,8 +88,8 @@ must validate and rebuild incompatible existing partitions.
 
 ### Palette size: unresolved
 
-The current implementation constant is `MGE_INDEXED_SKINNING_PALETTE_SIZE = 8`, in
-`d3d8/cpp/mge/mgeindexedskinning.h`.
+The last implementation constant was `MGE_INDEXED_SKINNING_PALETTE_SIZE = 8`, in
+`d3d8/cpp/mge/mgeindexedskinning.h` (removed in W693).
 
 Profiling originally selected 16 because 8 leaves 4.66% of geometry samples above the
 palette (most of it the 9-bone bucket alone, 3.31%) while 16 covers 99.39%. A later change
@@ -94,9 +98,8 @@ source comments nor commit messages record why. The 1.906 aggregate multiplier a
 from 16 and does not describe the shipped build.
 
 In-game tests validated the 8-bone build. Treat it as deliberate but unexplained, not an
-oversight to correct. Before changing it, re-profile, and update `mgeindexedskinning.h`,
-the DXVK build, and this document together. All three must agree, or the capability
-handshake in §5 will refuse to enable the feature.
+oversight. The header, the DXVK build, and this document had to agree, or the capability
+handshake in section 5 did not enable the feature.
 
 ## 3. Data flow
 
