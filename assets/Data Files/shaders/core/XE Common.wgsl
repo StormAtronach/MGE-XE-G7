@@ -36,6 +36,23 @@ fn clip_with(relative: mat4x4f, world: vec3f) -> vec4f {
 fn clip_of(world: vec3f) -> vec4f {
     return clip_with(u.relative, world);
 }
+//! part: scattering
+
+// The scattering of fogColourScatter: the light that the air adds in `direction` from the eye.
+// The fog, the water and the sky share this formula. It reads no binding, because the sky in
+// the world shader has no view group. Each caller has its own test, its own values and its own
+// mix. `depth` is the depth of the air from 0 to 1, and 1 for the sky. `sky` has the far
+// scatter colour in it. `altitude` has the three values of the height of the sun.
+fn air_scattering(direction: vec3f, depth: f32, sun: vec3f, sky: vec3f, outscatter: vec3f, inscatter: vec3f, altitude: vec3f) -> vec3f {
+    let sun_cos = dot(direction, sun);
+    let mie = (1.58 / (1.24 - sun_cos)) * altitude.z;
+    let rayleigh = 1.0 - 0.09 * mie;
+    let air = 1.33 * exp(-2.0 * clamp(direction.z, 0.0, 1.0));
+    let sun_scatter = mix(inscatter, outscatter, 0.5 * (1.0 + sun_cos));
+    var lost = air * sun_scatter * (altitude.x + 0.7 * mie);
+    lost = (1.0 - exp(-depth * lost)) / lost;
+    return (0.125 * mie + sky * rayleigh) * lost * (1.17 * air + 0.89) * altitude.y;
+}
 //! part: fog
 
 fn fog_of(lit: vec3f, world: vec3f, lamp_air: vec3f) -> vec3f {
@@ -61,14 +78,7 @@ fn fog_with(lit: vec3f, world: vec3f, scatter: bool, lamp_air: vec3f) -> vec3f {
     if scatter && u.sky.w > 0.5 && u.sun_pos.w > 0.001 && u.eye.z > u.flags.w {
         let direction = to_pixel / max(distance, 1.0);
         let depth = clamp(0.224 * fog_distance, 0.0, 1.0);
-        let sun_cos = dot(direction, u.sun_pos.xyz);
-        let mie = (1.58 / (1.24 - sun_cos)) * u.sun_altitude.z;
-        let rayleigh = 1.0 - 0.09 * mie;
-        let air = 1.33 * exp(-2.0 * clamp(direction.z, 0.0, 1.0));
-        let sun_scatter = mix(u.inscatter.rgb, u.outscatter.rgb, 0.5 * (1.0 + sun_cos));
-        var lost = air * sun_scatter * (u.sun_altitude.x + 0.7 * mie);
-        lost = (1.0 - exp(-depth * lost)) / lost;
-        let scattered = (0.125 * mie + u.sky.rgb * rayleigh) * lost * (1.17 * air + 0.89) * u.sun_altitude.y;
+        let scattered = air_scattering(direction, depth, u.sun_pos.xyz, u.sky.rgb, u.outscatter.rgb, u.inscatter.rgb, u.sun_altitude.xyz);
         added = mix(added, scattered, u.sun_pos.w);
     }
     return fog * lit + added + (1.0 - fog) * lamp_haze(lamp_air, fog, distance);

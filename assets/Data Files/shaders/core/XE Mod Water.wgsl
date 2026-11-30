@@ -48,14 +48,7 @@ fn fog_water(direction: vec3f, distance: f32) -> vec4f {
     fog_distance = clamp(0.224 * fog_distance, 0.0, 1.0);
     var added = u.fog_color.rgb * (1.0 - fog);
     if u.sky.w > 0.5 && water.sky_col.w > 0.001 && u.eye.z > u.flags.w {
-        let sun_cos = dot(direction, water.sun_pos.xyz);
-        let mie = (1.58 / (1.24 - sun_cos)) * u.sun_altitude.z;
-        let rayleigh = 1.0 - 0.09 * mie;
-        let air = 1.33 * exp(-2.0 * clamp(direction.z, 0.0, 1.0));
-        let sun_scatter = mix(u.inscatter.rgb, u.outscatter.rgb, 0.5 * (1.0 + sun_cos));
-        var lost = air * sun_scatter * (u.sun_altitude.x + 0.7 * mie);
-        lost = (1.0 - exp(-fog_distance * lost)) / lost;
-        let scattered = (0.125 * mie + u.sky.rgb * rayleigh) * lost * (1.17 * air + 0.89) * u.sun_altitude.y;
+        let scattered = air_scattering(direction, fog_distance, water.sun_pos.xyz, u.sky.rgb, u.outscatter.rgb, u.inscatter.rgb, u.sun_altitude.xyz);
         added = mix(added, scattered, water.sky_col.w);
     }
     return vec4f(added, fog);
@@ -208,14 +201,7 @@ fn sky_color(direction: vec3f) -> vec3f {
     let up = 1.0 - pow(clamp(1.0 - 2.22 * clamp(direction.z - 0.075, 0.0, 1.0), 0.0, 1.0), 1.15);
     var color = mix(u.fog_color.rgb, water.sky_col.rgb, up);
     if u.sky.w > 0.5 && water.sky_col.w > 0.001 && u.eye.z > u.flags.w {
-        let sun_cos = dot(direction, water.sun_pos.xyz);
-        let mie = (1.58 / (1.24 - sun_cos)) * u.sun_altitude.z;
-        let rayleigh = 1.0 - 0.09 * mie;
-        let air = 1.33 * exp(-2.0 * clamp(direction.z, 0.0, 1.0));
-        let sun_scatter = mix(u.inscatter.rgb, u.outscatter.rgb, 0.5 * (1.0 + sun_cos));
-        var lost = air * sun_scatter * (u.sun_altitude.x + 0.7 * mie);
-        lost = (1.0 - exp(-lost)) / lost;
-        let scattered = (0.125 * mie + u.sky.rgb * rayleigh) * lost * (1.17 * air + 0.89) * u.sun_altitude.y;
+        let scattered = air_scattering(direction, 1.0, water.sun_pos.xyz, u.sky.rgb, u.outscatter.rgb, u.inscatter.rgb, u.sun_altitude.xyz);
         color = mix(color, scattered, water.sky_col.w);
     }
     return color;

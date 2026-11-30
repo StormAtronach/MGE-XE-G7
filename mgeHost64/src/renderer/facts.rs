@@ -157,6 +157,48 @@ fn weather_multipliers(per_pixel: Option<PerPixel>) -> (f32, f32) {
     per_pixel.map_or((1.0, 1.0), |p| (p.sun, p.ambient))
 }
 
+/// The scattering of a view of the land, and of the water that reads the view: flag 8 of the
+/// record, in a scene like an exterior. The flag says that distant land, the scattering and a
+/// place like an exterior are on in the game. This does not need distant land in the frame. The
+/// other rule is [`sky_scattering`].
+pub(super) fn view_scattering(environment: &Environment, scene_like_exterior: bool) -> bool {
+    environment.flags & 8 != 0 && scene_like_exterior
+}
+
+/// The scattering of the sky, which is also the rule for the sky of MGE XE: flag 8 of the record,
+/// in a frame with distant land, with its terrain on the GPU, in a place like an exterior
+/// (`renderStage0` of the Direct3D 9 path). The other rule is [`view_scattering`].
+pub(super) fn sky_scattering(environment: &Environment, distant: DistantFacts) -> bool {
+    environment.flags & 8 != 0 && distant.distant() && distant.like_exterior
+}
+
+/// The numbers that the scattering takes from a record. A reader makes them only after its own
+/// test ([`view_scattering`] or [`sky_scattering`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ScatteringNumbers {
+    /// The sky colour with the far scatter colour in it.
+    pub sky: [f32; 3],
+    /// The three values of the height of the sun.
+    pub altitude: [f32; 3],
+}
+
+impl ScatteringNumbers {
+    pub fn of(environment: &Environment) -> ScatteringNumbers {
+        let sky_col = environment.sky_col;
+        let far = environment.sky_scatter_far;
+        let sun_height = environment.sun_pos[2];
+        let altitude = (1.0 + sun_height).powi(10);
+        ScatteringNumbers {
+            sky: core::array::from_fn(|i| sky_col[i] + (far[i] - sky_col[i]) * far[3]),
+            altitude: [
+                2.8 + 4.3 / altitude.max(1e-6),
+                (1.0 - (-1.9 * altitude).exp2()).clamp(0.0, 1.0),
+                (-4.0 * sun_height).exp().clamp(0.0, 1.0) * altitude.clamp(0.0, 1.0),
+            ],
+        }
+    }
+}
+
 /// The fog distances of a call.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FogRanges {
@@ -418,6 +460,51 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The two answers have one common input, flag 8. The scene decides the one of the view. The
+    /// frame's distant land, its terrain on the GPU and its place decide the one of the sky. So
+    /// each can be on without the other.
+    #[test]
+    fn the_scattering_of_the_view_and_of_the_sky_are_two_answers() {
+        for flags in [0, 1 | 2 | 4 | 16, 8, 1 | 2 | 8 | 16] {
+            let environment = Environment { flags, ..record() };
+            let flag_8 = flags == 8 || flags == 1 | 2 | 8 | 16;
+            for scene_like_exterior in [true, false] {
+                assert_eq!(
+                    view_scattering(&environment, scene_like_exterior),
+                    flag_8 && scene_like_exterior,
+                    "the view: flags {flags}, scene {scene_like_exterior}"
+                );
+            }
+            for case in 0..16 {
+                let facts = DistantFacts {
+                    on: case & 1 != 0,
+                    cell: case & 2 != 0,
+                    terrain: case & 4 != 0,
+                    like_exterior: case & 8 != 0,
+                };
+                assert_eq!(
+                    sky_scattering(&environment, facts),
+                    flag_8 && case == 15,
+                    "the sky: flags {flags}, {facts:?}"
+                );
+            }
+        }
+    }
+
+    /// The sky colour takes the far scatter colour by its fourth number. With the sun straight
+    /// down, the altitude is 0: its limit holds the first value, and the other two are 0.
+    #[test]
+    fn the_numbers_of_the_scattering_are_those_of_the_record() {
+        let numbers = ScatteringNumbers::of(&Environment {
+            sun_pos: [0.0, 0.0, -1.0],
+            sky_col: [0.0, 0.5, 1.0],
+            sky_scatter_far: [1.0, 0.25, 0.5, 0.25],
+            ..record()
+        });
+        assert_eq!(numbers.sky, [0.25, 0.4375, 0.875]);
+        assert_eq!(numbers.altitude, [2.8 + 4.3 / 1e-6, 0.0, 0.0]);
     }
 
     /// The fog distances are the record's only with distant land on in a cell that has it. In the

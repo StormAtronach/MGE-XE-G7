@@ -13,14 +13,7 @@ fn sky_fog_color(direction: vec3f) -> vec4f {
     let up = 1.0 - pow(clamp(1.0 - 2.22 * clamp(direction.z - 0.075, 0.0, 1.0), 0.0, 1.0), 1.15);
     var color = mix(e[0].rgb, e[1].rgb, up);
     if e[1].w > 0.001 && e[2].w > 0.5 {
-        let sun_cos = dot(direction, e[3].xyz);
-        let mie = (1.58 / (1.24 - sun_cos)) * e[6].z;
-        let rayleigh = 1.0 - 0.09 * mie;
-        let air = 1.33 * exp(-2.0 * clamp(direction.z, 0.0, 1.0));
-        let sun_scatter = mix(e[5].rgb, e[4].rgb, 0.5 * (1.0 + sun_cos));
-        var lost = air * sun_scatter * (e[6].x + 0.7 * mie);
-        lost = (1.0 - exp(-lost)) / lost;
-        let scattered = (0.125 * mie + e[2].rgb * rayleigh) * lost * (1.17 * air + 0.89) * e[6].y;
+        let scattered = air_scattering(direction, 1.0, e[3].xyz, e[2].rgb, e[4].rgb, e[5].rgb, e[6].xyz);
         color = mix(color, scattered, e[1].w);
     }
     // The alpha is the fog amount of fogColourScatter: 0 for the sky.
