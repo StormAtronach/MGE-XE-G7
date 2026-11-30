@@ -1,6 +1,5 @@
 
 #include "mged3d8device.h"
-#include "dxvk_morrowind_interop.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,7 +12,6 @@
 #include "configuration.h"
 #include "distantland.h"
 #include "distantlandready.h"
-#include "gammaramp.h"
 #include "mgedinput.h"
 #include "mwbridge.h"
 #include "postshaders.h"

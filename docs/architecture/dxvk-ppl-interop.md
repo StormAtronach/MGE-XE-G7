@@ -1,5 +1,10 @@
 # DXVK Morrowind interop
 
+**MGE XE no longer has these interfaces.** W327 removed the code that used them. W693 removed
+MGE XE's copies of the two headers, and the test of the packet version in `lightFadeActive`.
+The page describes the old code. `MWBridge::pointLightRadius` and the light attach radius, which
+"Light fade (version 3)" describes, are still in the code.
+
 The private COM ABI between MGE XE and its DXVK fork (`Greatness7/dxvk`, branch `mge-xe`):
 native per-pixel lighting, MSAA depth resolve, and the device-local memory budget used by
 merged-static streaming. Compatibility rule for the whole surface: a new service gets its own
@@ -7,15 +12,14 @@ versioned IID, never a method appended to an existing interface.
 
 ## The contract
 
-Two headers are shared source, copied into both trees:
+Two headers were shared source, copied into both trees (W693 removed those on the left):
 
 ```
 d3d8/cpp/mge/dxvk_morrowind_interop.h   <->  dxvk/src/d3d9/dxvk_morrowind_interop.h
 d3d8/cpp/mge/dxvk_morrowind_limits.h    <->  dxvk/src/d3d9/dxvk_morrowind_limits.h
 ```
 
-They must stay byte-identical. Nothing in either build checks this. Compare SHA-256 hashes after
-every edit; a mismatch is an ABI deployment error even when both repositories compile.
+They had to stay byte-identical. Nothing in either build checked this.
 
 ## File map
 
@@ -136,8 +140,8 @@ and a frame of fast movement. An unattached light then contributes nothing, so a
 detaching it is invisible. OpenMW gets the same property by testing the fade radius every frame.
 The test stores the radius it used in the light's specular colour, and the retest in
 `DataHandler::updateDynamicLightingForReference` reads it back, so that call needs no patch. The
-wider radius is only used while every renderer drawing lit objects fades
-(`FixedFunctionShader::lightAttachRadius`), and only for lights whose radius MGE can recover.
+wider radius is only used while the light fade and per-pixel lighting are on for the current cell
+(`FixedFunctionShader::lightFadeActive`), and only for lights whose radius MGE can recover.
 More lights reach each object, so the per-node limit matters more; `expanded_light_limit` is
 recommended.
 
