@@ -1,8 +1,6 @@
 #pragma once
 
 #include "proxydx/d3d8header.h"
-#include "mgeindexedskinning.h"
-#include "dxvk_morrowind_interop.h"
 
 #include <unordered_map>
 #include <vector>
@@ -123,10 +121,6 @@ class FixedFunctionShader {
         ID3DXEffect* effect;
         FixedFunctionShader::ShaderKey last_sk;
     };
-
-    static IDxvkMorrowindPplInterop1* m_morrowindInterop;
-    // The renderer accepts version 3 packets, which carry the light fade.
-    static bool m_nativePplFade;
 
     static bool lightFadeActive();
 

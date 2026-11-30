@@ -12,7 +12,6 @@
 #include "mwbridge.h"
 #include "mwpatches.h"
 #include "mgeversion.h"
-#include "dxvk_morrowind_interop.h"
 
 #include "statusoverlay.h"
 #include "ipc/dlshare.h"

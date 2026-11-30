@@ -31,8 +31,6 @@ static constexpr int kLightAttachMargin = 160;
 // lightAttachRadius or from lighting the whole cell.
 static constexpr float kMaxFadeRadius = 8192.0f;
 
-IDxvkMorrowindPplInterop1* FixedFunctionShader::m_morrowindInterop = nullptr;
-bool FixedFunctionShader::m_nativePplFade = false;
 bool FixedFunctionShader::lightDebug = false;
 
 float FixedFunctionShader::lightFadeCutoff(float recoveredRadius) {
@@ -51,14 +49,9 @@ float FixedFunctionShader::lightFadeCutoff(float recoveredRadius) {
     return fadeRadius > 0 ? std::min(fadeRadius, kMaxFadeRadius) : 0.0f;
 }
 
-// Whether every renderer currently drawing lit objects fades the lights.
+// Whether the light fade and per-pixel lighting are on for the current cell.
 bool FixedFunctionShader::lightFadeActive() {
     if (!Configuration.PerPixelLightFade || !(Configuration.MGEFlags & USE_FFESHADER)) {
-        return false;
-    }
-
-    // Native packets to a renderer without the version 3 packet do not fade.
-    if (m_morrowindInterop && !m_nativePplFade) {
         return false;
     }
 
