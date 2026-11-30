@@ -8,7 +8,9 @@
 //! `frame`. A view of its own can come before the `frame` of its frame, and then has the newest
 //! record with the [`DistantFacts`] of the last `frame`.
 //!
-//! There is no default for a frame without a record: each reader has its own.
+//! There is no shared default for a frame without a record. A rule for one reader can have that
+//! reader's value, as the far fog of a view has. Else the value is missing, and each reader has
+//! its own.
 
 use nirender_wgpu::SceneView;
 
@@ -17,10 +19,11 @@ use super::{DistantFacts, Environment, SceneLight};
 /// The facts of an environment record that need no scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FrameFacts {
-    /// The fog colour of the weather, as the record has it in each place. The far fog of a view
-    /// of the land is another rule: in a plain interior it is the colour of the scene.
+    /// The fog colour of the weather, as the record has it in each place: for the post chain and
+    /// the sky. The other rules are [`ViewFacts::view_far_fog`] and [`ViewFacts::water_far_fog`].
     pub record_far_fog: [f32; 3],
-    /// Flag 1 of the record alone. A view of the land has another rule for its exponential fog.
+    /// Flag 1 of the record alone, for the post chain. The other rule is
+    /// [`ViewFacts::view_exponential_fog`].
     pub record_exponential_fog: bool,
     pub sun_pos: [f32; 3],
     pub sun_vis: f32,
@@ -52,28 +55,68 @@ impl FrameFacts {
     }
 }
 
-/// The facts of a call that need its scene.
+/// The facts of a call that need its scene. Without a record, a value that needs one is [`None`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ViewFacts {
     pub eye: [f32; 3],
-    /// The fog colour of the game, which MGE XE changes for the scattering.
-    pub near_fog: [f32; 3],
-    pub fog: FogRanges,
+    /// The fog colour of the game, which MGE XE changes for the scattering. The grass takes all
+    /// four values.
+    pub near_fog: [f32; 4],
+    /// The far fog colour of a view of the land ([`view_far_fog`]).
+    pub view_far_fog: [f32; 4],
+    /// The exponential fog of a view of the land ([`view_exponential_fog`]).
+    pub view_exponential_fog: bool,
+    /// The far fog colour of the water ([`water_far_fog`]).
+    pub water_far_fog: Option<[f32; 3]>,
+    pub fog: Option<FogRanges>,
     /// The sun colour and the ambient light without the multipliers of the weather.
     pub sun_raw: [f32; 3],
     pub ambient_raw: [f32; 3],
 }
 
 impl ViewFacts {
-    pub fn of(scene: &SceneView, environment: &Environment, distant: DistantFacts) -> ViewFacts {
-        let [red, green, blue, _] = scene.fog_color;
+    pub fn of(scene: &SceneView, environment: Option<&Environment>, distant: DistantFacts) -> ViewFacts {
+        let near_fog = scene.fog_color;
         ViewFacts {
             eye: scene.eye.map(|v| v as f32),
-            near_fog: [red, green, blue],
-            fog: FogRanges::of_scene(scene, environment, distant),
+            near_fog,
+            view_far_fog: view_far_fog(environment, scene.like_exterior, near_fog),
+            view_exponential_fog: view_exponential_fog(environment, distant),
+            water_far_fog: environment.map(|e| water_far_fog(e, scene.like_exterior, near_fog)),
+            fog: environment.map(|e| FogRanges::of_scene(scene, e, distant)),
             sun_raw: scene.sun_color,
             ambient_raw: SceneLight::of(scene).ambient(1.0),
         }
+    }
+}
+
+/// The far fog colour of a view of the land: that of the weather, with an alpha of 1, in a scene
+/// like an exterior. In a plain interior, and without a record, it is the near fog colour.
+fn view_far_fog(environment: Option<&Environment>, scene_like_exterior: bool, near_fog: [f32; 4]) -> [f32; 4] {
+    match environment {
+        Some(e) if scene_like_exterior => {
+            let [red, green, blue] = e.fog_col_far;
+            [red, green, blue, 1.0]
+        }
+        _ => near_fog,
+    }
+}
+
+/// The exponential fog of a view of the land: flag 1, above the water (no flag 2), in a frame in
+/// a place like an exterior. A plain interior cell has the linear fog of the game on the statics
+/// (`StaticInteriorVS`), not the exponential curve. Without a record the fog is linear.
+fn view_exponential_fog(environment: Option<&Environment>, distant: DistantFacts) -> bool {
+    environment.is_some_and(|e| e.flags & 1 != 0 && e.flags & 2 == 0) && distant.like_exterior
+}
+
+/// The far fog colour of the water: that of the weather in a scene like an exterior. In a plain
+/// interior it is the near fog colour, the colour of the horizon of the game.
+fn water_far_fog(environment: &Environment, scene_like_exterior: bool, near_fog: [f32; 4]) -> [f32; 3] {
+    if scene_like_exterior {
+        environment.fog_col_far
+    } else {
+        let [red, green, blue, _] = near_fog;
+        [red, green, blue]
     }
 }
 
@@ -90,7 +133,7 @@ pub(super) struct FogRanges {
 
 impl FogRanges {
     /// The fog distances of the call of `scene` ([`FogRanges::of`]).
-    pub fn of_scene(scene: &SceneView, environment: &Environment, distant: DistantFacts) -> FogRanges {
+    fn of_scene(scene: &SceneView, environment: &Environment, distant: DistantFacts) -> FogRanges {
         let game_fog = scene.fog_on.then_some((scene.fog_start, scene.fog_end));
         FogRanges::of(distant, environment, game_fog)
     }
@@ -215,6 +258,75 @@ mod tests {
                 (has_water != 0, level),
                 "flags {flags}, water {has_water}"
             );
+        }
+    }
+
+    /// The near fog colour of the tests. Its alpha is not 1, and none of its values is one of the
+    /// far fog colour of [`record`].
+    const NEAR_FOG: [f32; 4] = [0.5, 0.625, 0.75, 0.25];
+
+    /// The far fog of a view is the record's, with an alpha of 1, only in a scene like an
+    /// exterior. In a plain interior, and without a record, it is all four near values.
+    #[test]
+    fn the_far_fog_of_a_view_is_the_records_in_a_scene_like_an_exterior() {
+        let record = record();
+        for (environment, like_exterior, expected) in [
+            (Some(&record), true, [0.125, 0.25, 0.375, 1.0]),
+            (Some(&record), false, NEAR_FOG),
+            (None, true, NEAR_FOG),
+            (None, false, NEAR_FOG),
+        ] {
+            assert_eq!(
+                view_far_fog(environment, like_exterior, NEAR_FOG),
+                expected,
+                "a record: {}, like an exterior: {like_exterior}",
+                environment.is_some()
+            );
+        }
+    }
+
+    /// The far fog of the water is the record's in a scene like an exterior, else the first three
+    /// near values.
+    #[test]
+    fn the_far_fog_of_the_water_is_the_records_in_a_scene_like_an_exterior() {
+        for (like_exterior, expected) in [(true, [0.125, 0.25, 0.375]), (false, [0.5, 0.625, 0.75])] {
+            assert_eq!(
+                water_far_fog(&record(), like_exterior, NEAR_FOG),
+                expected,
+                "like an exterior: {like_exterior}"
+            );
+        }
+    }
+
+    /// A view has the exponential fog with flag 1 and without flag 2, in a frame like an exterior.
+    /// The other flags, distant land and its cell do not count, and without a record the fog is
+    /// linear.
+    #[test]
+    fn the_exponential_fog_of_a_view_needs_flag_1_above_the_water_in_a_frame_like_an_exterior() {
+        let records = [
+            (0, false),
+            (1, true),
+            (2, false),
+            (1 | 2, false),
+            (1 | 8 | 16, true),
+            (2 | 8 | 16, false),
+        ];
+        for like_exterior in [true, false] {
+            for (on, cell) in [(false, false), (false, true), (true, false), (true, true)] {
+                let facts = DistantFacts {
+                    like_exterior,
+                    ..distant(on, cell)
+                };
+                let case = format!("frame {like_exterior}, distant land on: {on}, a cell with it: {cell}");
+                assert!(!view_exponential_fog(None, facts), "{case}: without a record");
+                for (flags, above_water_with_flag_1) in records {
+                    assert_eq!(
+                        view_exponential_fog(Some(&Environment { flags, ..record() }), facts),
+                        above_water_with_flag_1 && like_exterior,
+                        "{case}, flags {flags}"
+                    );
+                }
+            }
         }
     }
 
