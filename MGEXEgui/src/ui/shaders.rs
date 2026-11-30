@@ -2,24 +2,22 @@
 //!
 //! A preset-and-feature pane on the left and the manual chain editor on the
 //! right behind the `Modding >>>` toggle. The seven feature dropdowns are
-//! *derived* from the chain rather than stored beside it, so changing one
-//! rebuilds the whole chain from the seven values.
-//!
-//! The modding pane's `Editor` / `New` / `Open` buttons open the shader source
-//! editor (a separate window in [`editor`]).
+//! *derived* from the chain rather than stored beside it. Changing one changes
+//! only the shaders of its own effect.
 
-mod editor;
+use std::collections::BTreeMap;
 
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, RichText, ScrollArea, Ui, Vec2,
-    ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, Response, RichText, ScrollArea,
+    Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
 };
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
     shaders::{
-        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderEditor, effect_selection, matching_preset, preset_labels,
+        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderProblem, chain_problems, effect_selections, matching_preset,
+        preset_labels,
     },
     style,
 };
@@ -27,7 +25,6 @@ use crate::{
 use super::widgets::{
     combo_index_localized_sized, labeled_row, preview_job, right_aligned, selectable_label, spinner_width, tooltip,
 };
-use editor::ShaderEditorState;
 
 /// Left pane width, sized for translated effect names beside the fixed-width
 /// combos.
@@ -42,7 +39,8 @@ const BTN_W: f32 = 86.0;
 /// both fit without scrolling.
 const AVAIL_H: f32 = 168.0;
 const ACTIVE_H: f32 = 156.0;
-/// Name-column width of the active-chain rows (legacy `lvActive` column 0).
+/// Name-column width of the active-chain rows (legacy `lvActive` column 0) and
+/// of the rows with a warning.
 const NAME_COL_W: f32 = 180.0;
 /// Inner margin between a list box's border and its rows.
 const LIST_MARGIN: f32 = 2.0;
@@ -51,9 +49,10 @@ const LIST_MARGIN: f32 = 2.0;
 /// between. They differ in height as well as width: the modding pane is the
 /// taller of the two, and denser egui rows would otherwise leave the collapsed
 /// state with dead air above its buttons. The collapsed width is wide enough
-/// for Polish and Russian effect labels beside their combo boxes.
+/// for Polish and Russian effect labels beside their combo boxes. The expanded
+/// width has room for a warning beside a name of the active chain.
 const COLLAPSED_SIZE: [f32; 2] = [382.0, 344.0];
-const EXPANDED_SIZE: [f32; 2] = [776.0, 456.0];
+const EXPANDED_SIZE: [f32; 2] = [856.0, 456.0];
 
 /// Combo ids, one per entry of `EFFECT_OPTIONS`. The combo helper wants a
 /// `&'static str` salt, so these cannot be generated from the loop index.
@@ -79,11 +78,12 @@ const EFFECT_TIP_KEYS: &[&str] = &[
 pub(crate) struct ShaderDialogs {
     pub(crate) catalog: ShaderCatalog,
     pub(crate) setup: Option<ShaderSetupState>,
-    pub(crate) editor: Option<ShaderEditorState>,
 }
 
 pub struct ShaderSetupState {
     pub active: Vec<String>,
+    /// The problems of the chain's shaders when the window opened, by name.
+    pub problems: BTreeMap<String, ShaderProblem>,
     /// Draft exposure time, committed to the settings by `Save` only, so
     /// `Cancel` discards it along with the chain.
     pub hdr_time: f32,
@@ -102,17 +102,16 @@ enum Act {
     Close,
 }
 
-/// A source-editor request raised from the modding pane.
-enum EditorRequest {
-    Catalog(usize),
-    New,
-    Browse,
-}
-
 impl GuiApp {
+    /// Opens the window. It reads the shader files now, so both lists show the
+    /// files and their problems of this moment.
     pub(crate) fn open_shader_setup(&mut self) {
+        let root = self.store.root();
+        let active = self.settings.mge.shaders.chain.clone();
+        self.ui.shaders.catalog = ShaderCatalog::scan(root);
         self.ui.shaders.setup = Some(ShaderSetupState {
-            active: self.settings.mge.shaders.chain.clone(),
+            problems: chain_problems(root, &active),
+            active,
             hdr_time: self.settings.mge.render.hdr_reaction_time,
             selected_available: None,
             selected_active: None,
@@ -164,9 +163,7 @@ impl GuiApp {
         }
 
         let mut act = None;
-        let mut request = None;
         let mut toggled = false;
-        let editor_busy = self.ui.shaders.editor.is_some();
 
         let row_h = ui.spacing().interact_size.y;
         // The `ui.horizontal` wrapper is load-bearing here; see pitfall 23.
@@ -202,7 +199,7 @@ impl GuiApp {
                     let width = ui.available_width();
                     ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                         ui.set_min_width(width);
-                        request = modding_pane(ui, &self.ui.shaders.catalog, &mut state, editor_busy);
+                        modding_pane(ui, &self.ui.shaders.catalog, &mut state);
                     });
                 }
             });
@@ -215,36 +212,6 @@ impl GuiApp {
             // for explicitly.
             let size = if state.expanded { EXPANDED_SIZE } else { COLLAPSED_SIZE };
             ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(Vec2::from(size)));
-        }
-
-        // Native file dialogs and filesystem reads stay outside the render pass.
-        match request {
-            Some(EditorRequest::New) => self.ui.shaders.editor = Some(ShaderEditorState::new(ShaderEditor::new())),
-            Some(EditorRequest::Catalog(index)) => {
-                if let Some(shader) = self.ui.shaders.catalog.shaders.get(index).cloned() {
-                    match ShaderEditor::open(&shader) {
-                        Ok(doc) => self.ui.shaders.editor = Some(ShaderEditorState::new(doc)),
-                        Err(error) => {
-                            self.set_error(t!("shaders.messages.open_failed", error = format!("{error:#}")).into_owned())
-                        }
-                    }
-                }
-            }
-            Some(EditorRequest::Browse) => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_directory(self.store.root().join("Data Files").join("shaders").join("XEshaders"))
-                    .add_filter(t!("shaders.file.effect").as_ref(), &["fx"])
-                    .pick_file()
-                {
-                    match ShaderEditor::open_path(path) {
-                        Ok(doc) => self.ui.shaders.editor = Some(ShaderEditorState::new(doc)),
-                        Err(error) => {
-                            self.set_error(t!("shaders.messages.open_failed", error = format!("{error:#}")).into_owned())
-                        }
-                    }
-                }
-            }
-            None => {}
         }
 
         match act {
@@ -265,8 +232,8 @@ impl GuiApp {
 ///
 /// Neither the preset nor the feature selections are stored: both are read back
 /// out of the chain every frame, so a chain edited by hand on the right is
-/// described correctly here without a sync step. A changed dropdown rebuilds
-/// the chain from all seven values and drops anything else that was in it.
+/// described correctly here without a sync step. A preset replaces the whole
+/// chain. A changed dropdown changes only the shaders of its own effect.
 fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) -> bool {
     style::card(ui, t!("shaders.setup.options"), |ui| {
         let labels = preset_labels();
@@ -285,10 +252,7 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
 
         ui.add_space(8.0);
 
-        let mut selections: Vec<usize> = EFFECT_OPTIONS
-            .iter()
-            .map(|effect| effect_selection(&state.active, effect))
-            .collect();
+        let mut selections = effect_selections(&state.active);
         let shown_selections = selections.clone();
 
         for (index, effect) in EFFECT_OPTIONS.iter().enumerate() {
@@ -330,9 +294,11 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             }
         }
 
-        if selections != shown_selections {
-            state.active = catalog.chain_from_effects(&selections);
-            state.selected_active = None;
+        for (index, (&selected, &shown)) in selections.iter().zip(&shown_selections).enumerate() {
+            if selected != shown {
+                catalog.set_effect(&mut state.active, index, selected);
+                state.selected_active = None;
+            }
         }
     });
 
@@ -352,67 +318,29 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
     toggled
 }
 
-/// The right pane: the available-shader list, the active chain, and their
-/// command buttons. Returns a source-editor request, which the caller services
-/// after the render pass.
-fn modding_pane(
-    ui: &mut Ui,
-    catalog: &ShaderCatalog,
-    state: &mut ShaderSetupState,
-    editor_busy: bool,
-) -> Option<EditorRequest> {
-    let mut request = None;
+/// The right pane: the available-shader list, the active chain, and the
+/// command buttons of the chain.
+fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) {
     let row_h = ui.spacing().interact_size.y;
 
     style::card(ui, t!("shaders.setup.available"), |ui| {
-        ui.horizontal_top(|ui| {
-            let list_w = ui.available_width() - BTN_W - ui.spacing().item_spacing.x * 2.0;
-            list_box(ui, "available_shaders", list_w, AVAIL_H, |ui| {
-                // Every shader stays listed, active or not: hiding active ones
-                // would put the `Editor` button out of reach of exactly the
-                // shaders in use.
-                for (index, shader) in catalog.shaders.iter().enumerate() {
-                    let response = selectable_label(ui, state.selected_available == Some(index), shader.name.as_str());
-                    if response.clicked() {
-                        state.selected_available = Some(index);
-                    }
-                    if response.double_clicked() {
-                        state.selected_available = Some(index);
-                        catalog.insert_sorted(&mut state.active, &shader.name);
-                    }
+        let list_w = ui.available_width();
+        list_box(ui, "available_shaders", list_w, AVAIL_H, |ui| {
+            // Every shader stays listed, active or not.
+            for (index, shader) in catalog.shaders.iter().enumerate() {
+                let selected = state.selected_available == Some(index);
+                let response = match &shader.problem {
+                    Some(problem) => warning_row(ui, selected, &shader.name, problem),
+                    None => selectable_label(ui, selected, shader.name.as_str()),
+                };
+                if response.clicked() {
+                    state.selected_available = Some(index);
                 }
-            });
-            ui.vertical(|ui| {
-                let selected = state.selected_available.filter(|index| *index < catalog.shaders.len());
-                if ui
-                    .add_enabled(
-                        !editor_busy && selected.is_some(),
-                        Button::new(t!("shaders.setup.editor")).min_size(vec2(BTN_W, row_h)),
-                    )
-                    .clicked()
-                    && let Some(index) = selected
-                {
-                    request = Some(EditorRequest::Catalog(index));
+                if response.double_clicked() {
+                    state.selected_available = Some(index);
+                    catalog.insert_sorted(&mut state.active, &shader.name);
                 }
-                if ui
-                    .add_enabled(
-                        !editor_busy,
-                        Button::new(t!("common.actions.new")).min_size(vec2(BTN_W, row_h)),
-                    )
-                    .clicked()
-                {
-                    request = Some(EditorRequest::New);
-                }
-                if ui
-                    .add_enabled(
-                        !editor_busy,
-                        Button::new(t!("common.actions.open")).min_size(vec2(BTN_W, row_h)),
-                    )
-                    .clicked()
-                {
-                    request = Some(EditorRequest::Browse);
-                }
-            });
+            }
         });
     });
 
@@ -422,10 +350,17 @@ fn modding_pane(
             let mut remove = None;
             list_box(ui, "active_shaders", list_w, ACTIVE_H, |ui| {
                 for (index, name) in state.active.iter().enumerate() {
-                    // Two columns: name, then category, as the legacy
-                    // `SysListView32` had, with its headers hidden.
-                    let job = preview_job(ui, name, catalog.category_of(name), NAME_COL_W);
-                    let response = selectable_label(ui, state.selected_active == Some(index), job);
+                    // Two columns: name, then category or warning. The legacy
+                    // `SysListView32` had name and category, with its headers
+                    // hidden.
+                    let selected = state.selected_active == Some(index);
+                    let response = match state.problems.get(name) {
+                        Some(problem) => warning_row(ui, selected, name, problem),
+                        None => {
+                            let job = preview_job(ui, name, catalog.category_of(name), NAME_COL_W);
+                            selectable_label(ui, selected, job)
+                        }
+                    };
                     if response.clicked() {
                         state.selected_active = Some(index);
                     }
@@ -479,7 +414,23 @@ fn modding_pane(
     });
 
     style::hint(ui, t!("shaders.setup.double_click_hint"));
-    request
+}
+
+/// A row with the name of a shader and a warning beside it. The tooltip gives
+/// the reason.
+fn warning_row(ui: &mut Ui, selected: bool, name: &str, problem: &ShaderProblem) -> Response {
+    let (warning, reason) = match problem {
+        ShaderProblem::NotFound => (t!("shaders.warnings.not_found"), t!("shaders.warnings.not_found_tip")),
+        ShaderProblem::BadHeader(reason) => (
+            t!("shaders.warnings.bad_header"),
+            t!("shaders.warnings.bad_header_tip", reason = reason),
+        ),
+    };
+    let mut job = preview_job(ui, name, &warning, NAME_COL_W);
+    if let Some(section) = job.sections.last_mut() {
+        section.format.color = style::WARN;
+    }
+    tooltip(selectable_label(ui, selected, job), reason)
 }
 
 /// A bordered, fixed-size scrolling list, standing in for the WinForms `ListBox`
@@ -489,7 +440,7 @@ fn modding_pane(
 /// well as `set_max_size`, because an allocation is only an upper bound and a
 /// short list would otherwise collapse the box to its contents (pitfall 21).
 /// The layout is re-established as `top_down_justified` rather than inherited:
-/// these lists sit inside a `horizontal_top` row, so without it the rows lay out
+/// the active list sits inside a `horizontal_top` row, so without it the rows lay out
 /// left to right. The `_justified` variant is what makes a selected row highlight the
 /// full width, as the `ListView`'s `FullRowSelect` did.
 fn list_box(ui: &mut Ui, id: &'static str, width: f32, height: f32, contents: impl FnOnce(&mut Ui)) {

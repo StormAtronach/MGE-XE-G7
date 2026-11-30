@@ -1,44 +1,79 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
+use std::{collections::BTreeMap, fs, path::Path};
 
-use anyhow::{Context, Result, bail};
-use regex::Regex;
-use rust_i18n::t;
+use mge_config::post_header::{self, Header};
 
-/// Category reported for a shader whose technique carries no `category`
-/// annotation. The runtime gives these a neutral priority and the dialog keeps
-/// them at the end of the chain.
+/// The folder of the post shaders, in the game folder.
+const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
+
+/// Category shown for a shader whose header has no category.
 pub const UNCATEGORIZED: &str = "custom";
 
-/// Sort priority of an uncategorized shader.
-pub const DEFAULT_PRIORITY: i32 = 6_000_000;
-
-/// Category → sort priority, mirroring `ShaderPriorityValue` in
-/// `d3d8/cpp/mge/postshaders.cpp`. The runtime re-sorts the chain on
-/// every load, so this table decides only what the dialog *shows*; keeping it
-/// equal to the runtime's is what makes the shown order honest.
-pub fn category_priority(category: &str) -> i32 {
-    match category {
-        "scene" => 1_000_000,
-        "atmosphere" => 2_000_000,
-        "lens" => 3_000_000,
-        "sensor" => 4_000_000,
-        "tone" => 5_000_000,
-        "final" => 9_000_000,
-        _ => DEFAULT_PRIORITY,
-    }
+/// What is wrong with the file of a shader. A shader without a problem can still fail: only the
+/// game compiles it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShaderProblem {
+    /// There is no file here that can be read. Outside Mod Organizer, this is also so for a file
+    /// of its mods.
+    NotFound,
+    /// The game does not accept the header, for this reason.
+    BadHeader(String),
 }
 
 #[derive(Clone, Debug)]
 pub struct ShaderInfo {
     pub name: String,
-    pub path: PathBuf,
     pub category: String,
-    /// `category_priority(category) + priorityAdjust`, as the runtime computes it.
-    pub priority: i32,
+    /// The place in the order of the chain, as the game computes it ([`Header::priority`]).
+    pub priority: i64,
+    /// A shader with a problem is listed, but it cannot be added to the chain.
+    pub problem: Option<ShaderProblem>,
+}
+
+impl ShaderInfo {
+    fn new(name: String, header: Result<Header, ShaderProblem>) -> Self {
+        let (header, problem) = match header {
+            Ok(header) => (header, None),
+            Err(problem) => (Header::default(), Some(problem)),
+        };
+        let category = if header.category.is_empty() {
+            UNCATEGORIZED
+        } else {
+            &header.category
+        };
+        Self {
+            name,
+            category: category.to_owned(),
+            priority: header.priority(),
+            problem,
+        }
+    }
+
+    /// The game reads exactly this priority as "no category": it does not sort the shader, which
+    /// keeps its place behind the one before it. With a `priority_adjust`, a shader without a
+    /// category is sorted too.
+    fn is_uncategorized(&self) -> bool {
+        self.priority == Header::default().priority()
+    }
+}
+
+/// Reads the header of the shader `name`. As in the game and the renderer, the name is a part of
+/// the path, so it can have a subfolder. The file does not have to be valid UTF-8.
+fn read_header(root: &Path, name: &str) -> Result<Header, ShaderProblem> {
+    let path = root.join(format!("{SHADER_FOLDER}/{name}.wgsl"));
+    let bytes = fs::read(path).map_err(|_| ShaderProblem::NotFound)?;
+    post_header::parse(&String::from_utf8_lossy(&bytes)).map_err(ShaderProblem::BadHeader)
+}
+
+/// The problems of the shaders of `chain`, by name. This reads their files, so do not call it in
+/// each frame.
+///
+/// It does not use the catalog. The catalog does not have the files of subfolders, and it needs
+/// the exact upper and lower case of a name, but the game does not.
+pub fn chain_problems(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderProblem> {
+    chain
+        .iter()
+        .filter_map(|name| Some((name.clone(), read_header(root, name).err()?)))
+        .collect()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -47,34 +82,32 @@ pub struct ShaderCatalog {
 }
 
 impl ShaderCatalog {
+    /// Lists the `.wgsl` files that are directly in the shader folder.
     pub fn scan(root: &Path) -> Self {
-        let directory = root.join("Data Files").join("shaders").join("XEshaders");
         let mut shaders = Vec::new();
-        if let Ok(entries) = fs::read_dir(directory) {
+        if let Ok(entries) = fs::read_dir(root.join(SHADER_FOLDER)) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("fx")) {
+                let is_wgsl = path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"));
+                if !is_wgsl || !path.is_file() {
                     continue;
                 }
-                let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_owned();
-                let source = fs::read_to_string(&path).unwrap_or_default();
-                let (category, adjust) = parse_annotations(&source);
-                let category = category.unwrap_or_else(|| UNCATEGORIZED.to_owned());
-                let priority = category_priority(&category) + adjust;
-                shaders.push(ShaderInfo {
-                    name,
-                    path,
-                    category,
-                    priority,
-                });
+                if let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    shaders.push(ShaderInfo::new(name.to_owned(), read_header(root, name)));
+                }
             }
         }
         shaders.sort_by(|left, right| left.name.cmp(&right.name));
         Self { shaders }
     }
 
+    /// The shader `name`, if it has no problem.
     pub fn get(&self, name: &str) -> Option<&ShaderInfo> {
-        self.shaders.iter().find(|shader| shader.name == name)
+        self.shaders
+            .iter()
+            .find(|shader| shader.name == name && shader.problem.is_none())
     }
 
     /// Category shown beside a chain entry; empty when the shader is not in the catalog.
@@ -100,7 +133,7 @@ impl ShaderCatalog {
         let Some(shader) = self.get(name) else {
             return;
         };
-        if shader.category == UNCATEGORIZED {
+        if shader.is_uncategorized() {
             active.push(name.to_owned());
             return;
         }
@@ -110,7 +143,7 @@ impl ShaderCatalog {
             let Some(other) = self.get(entry) else {
                 continue;
             };
-            if other.category == UNCATEGORIZED {
+            if other.is_uncategorized() {
                 continue;
             }
             if shader.priority < other.priority {
@@ -132,7 +165,58 @@ impl ShaderCatalog {
         active
     }
 
-    /// The chain the seven feature dropdowns describe, rebuilt from scratch.
+    /// Changes one feature dropdown to `selected` (0 is "Off") in the chain `active`.
+    ///
+    /// Only the shaders of this effect change. "Off" removes them. A new shader takes the place
+    /// of the first one, and the others go. If the effect has no shader in the chain, the new
+    /// one goes next to the same shader as in the chain that the dropdowns describe: directly
+    /// before the next one of that chain that is active, else directly after the previous one.
+    /// If neither is active, it goes where [`Self::insert_sorted`] puts it.
+    ///
+    /// A shader that is not in the catalog cannot be selected: then nothing changes.
+    pub fn set_effect(&self, active: &mut Vec<String>, index: usize, selected: usize) {
+        let Some(effect) = EFFECT_OPTIONS.get(index) else {
+            return;
+        };
+        let is_of_effect = |entry: &str| effect.shaders.contains(&entry);
+        if selected == 0 {
+            active.retain(|entry| !is_of_effect(entry));
+            return;
+        }
+        let Some(&name) = effect.shaders.get(selected - 1) else {
+            return;
+        };
+        if self.get(name).is_none() {
+            return;
+        }
+
+        if let Some(first) = active.iter().position(|entry| is_of_effect(entry)) {
+            let mut rest = active.split_off(first + 1);
+            rest.retain(|entry| !is_of_effect(entry));
+            active[first] = name.to_owned();
+            active.append(&mut rest);
+            return;
+        }
+
+        let mut selections = effect_selections(active);
+        selections[index] = selected;
+        let described = self.chain_from_effects(&selections);
+        let place_of = |entry: &String| active.iter().position(|other| other == entry);
+        let place = described.iter().position(|entry| entry == name).and_then(|at| {
+            let next = described[at + 1..].iter().find_map(place_of);
+            next.or_else(|| {
+                let previous = described[..at].iter().rev().find_map(place_of);
+                previous.map(|previous| previous + 1)
+            })
+        });
+        match place {
+            Some(place) => active.insert(place, name.to_owned()),
+            None => self.insert_sorted(active, name),
+        }
+    }
+
+    /// The chain the seven feature dropdowns describe, built from scratch.
+    /// [`Self::set_effect`] takes the place of a new shader from it.
     ///
     /// The rebuild order is the legacy handler's and is load-bearing for one
     /// pair: "Underwater Interior Effects" and "Underwater Effects" are both
@@ -210,13 +294,19 @@ const EFFECT_REBUILD_ORDER: &[usize] = &[1, 6, 5, 4, 3, 2, 0];
 
 /// Which option a feature dropdown shows for the current chain: 0 for "Off",
 /// otherwise one past the index of whichever of its shaders is active.
-pub fn effect_selection(active: &[String], effect: &EffectOption) -> usize {
+fn effect_selection(active: &[String], effect: &EffectOption) -> usize {
     for name in active {
         if let Some(index) = effect.shaders.iter().position(|shader| shader == name) {
             return index + 1;
         }
     }
     0
+}
+
+/// The option that each feature dropdown shows for the current chain, in the order of
+/// [`EFFECT_OPTIONS`].
+pub fn effect_selections(active: &[String]) -> Vec<usize> {
+    EFFECT_OPTIONS.iter().map(|effect| effect_selection(active, effect)).collect()
 }
 
 /// Index of the preset this chain reproduces exactly, or [`CUSTOM_PRESET`].
@@ -241,131 +331,6 @@ pub fn preset_labels() -> Vec<&'static str> {
         .map(|(name, _)| *name)
         .chain(std::iter::once("shaders.presets.custom"))
         .collect()
-}
-
-/// Read the `category` and `priorityAdjust` annotations off the first
-/// `technique` declaration, the way `PostShaders::initShader` does.
-fn parse_annotations(source: &str) -> (Option<String>, i32) {
-    static TECHNIQUE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\btechnique\b[^\r\n<]*<([^>]*)>"#).unwrap());
-    static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bcategory\s*=\s*"(\w+)""#).unwrap());
-    static PRIORITY_ADJUST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bpriorityAdjust\s*=\s*(-?\d+)").unwrap());
-
-    let Some(annotations) = TECHNIQUE.captures(source).and_then(|captures| captures.get(1)) else {
-        return (None, 0);
-    };
-    let annotations = annotations.as_str();
-
-    let category = CATEGORY
-        .captures(annotations)
-        .and_then(|captures| captures.get(1))
-        .map(|value| value.as_str().to_owned());
-    let adjust = PRIORITY_ADJUST
-        .captures(annotations)
-        .and_then(|captures| captures.get(1))
-        .and_then(|value| value.as_str().parse().ok())
-        .unwrap_or(0);
-
-    (category, adjust)
-}
-
-/// Name a document carries until it is saved somewhere.
-pub const NEW_FILE_NAME: &str = "shaders.editor.new_file";
-
-#[derive(Clone, Debug)]
-pub struct ShaderEditor {
-    pub name: String,
-    pub path: Option<PathBuf>,
-    pub source: String,
-    pub dirty: bool,
-    /// Contents of the message pane below the source. Carries save and flag
-    /// results, and is deliberately persistent: it stays until the next
-    /// operation replaces it rather than expiring like the main window's toast.
-    pub message: String,
-}
-
-impl ShaderEditor {
-    pub fn new() -> Self {
-        Self {
-            name: t!(NEW_FILE_NAME).into_owned(),
-            path: None,
-            source: String::new(),
-            dirty: false,
-            message: String::new(),
-        }
-    }
-
-    pub fn open(shader: &ShaderInfo) -> Result<Self> {
-        Self::open_path(shader.path.clone())
-    }
-
-    pub fn open_path(path: PathBuf) -> Result<Self> {
-        let source = fs::read_to_string(&path).with_context(|| format!("read shader {}", path.display()))?;
-        let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("shader").to_owned();
-        Ok(Self {
-            name,
-            // Trim CR/LF here and re-add one trailing newline on save so a file
-            // does not grow a blank line per round trip.
-            source: source.trim_matches(['\r', '\n']).to_owned(),
-            path: Some(path),
-            dirty: false,
-            message: String::new(),
-        })
-    }
-
-    /// Window title in `<filename>[*] - Shader Editor` format; the asterisk is
-    /// the dirty indicator.
-    pub fn title(&self) -> String {
-        let mark = if self.dirty { "*" } else { "" };
-        t!("shaders.editor.title", name = &self.name, mark = mark).into_owned()
-    }
-
-    pub fn save(&mut self) -> Result<()> {
-        let Some(path) = &self.path else {
-            bail!("{}", t!("shaders.messages.choose_name"));
-        };
-        fs::write(path, self.on_disk_source()).with_context(|| format!("write shader {}", path.display()))?;
-        self.dirty = false;
-        Ok(())
-    }
-
-    pub fn save_as(&mut self, mut path: PathBuf) -> Result<()> {
-        if path.extension().is_none() {
-            path.set_extension("fx");
-        }
-        fs::write(&path, self.on_disk_source()).with_context(|| format!("write shader {}", path.display()))?;
-        self.name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("shader").to_owned();
-        self.path = Some(path);
-        self.dirty = false;
-        Ok(())
-    }
-
-    /// The source as written to disk: the buffer plus the single trailing
-    /// newline the legacy editor appended.
-    fn on_disk_source(&self) -> String {
-        format!("{}\n", self.source.trim_end_matches(['\r', '\n']))
-    }
-
-    pub fn flags(&self) -> u32 {
-        flags_regex()
-            .captures(&self.source)
-            .and_then(|captures| captures.get(1))
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0)
-    }
-
-    pub fn set_flags(&mut self, flags: u32) {
-        let regex = flags_regex();
-        if regex.is_match(&self.source) {
-            self.source = regex.replace(&self.source, format!("int mgeflags = {flags}")).into_owned();
-        } else {
-            self.source = format!("int mgeflags = {flags};\n{}", self.source);
-        }
-        self.dirty = true;
-    }
-}
-
-fn flags_regex() -> Regex {
-    Regex::new(r"int[ \t]+mgeflags[ \t]*=[ \t]*([0-9]+)").unwrap()
 }
 
 pub const PRESETS: &[(&str, &[&str])] = &[
@@ -399,134 +364,199 @@ pub const PRESETS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The seven `mgeflags` bits and their captions. The two parenthesised
-/// captions are why the dialog is as wide as it is.
-pub const SHADER_FLAGS: &[(u32, &str)] = &[
-    (1, "shaders.flags.interiors"),
-    (2, "shaders.flags.exteriors"),
-    (4, "shaders.flags.interior_exteriors"),
-    (8, "shaders.flags.underwater"),
-    (16, "shaders.flags.above_water"),
-    (32, "shaders.flags.sun_visible"),
-    (64, "shaders.flags.sun_hidden"),
-];
-
 #[cfg(test)]
 mod tests {
+    use std::{
+        env,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
     use super::*;
 
-    fn editor_with(source: &str) -> ShaderEditor {
-        ShaderEditor {
-            name: "test".to_owned(),
-            path: Some(PathBuf::from("test.fx")),
-            source: source.to_owned(),
-            dirty: false,
-            message: String::new(),
-        }
-    }
-
-    #[test]
-    fn shader_flags_update_in_place() {
-        let mut editor = editor_with("int mgeflags = 3;\ntechnique main {}");
-        assert_eq!(editor.flags(), 3);
-        editor.set_flags(65);
-        assert!(editor.source.contains("int mgeflags = 65"));
-        assert!(editor.dirty);
-    }
-
-    /// A source with no declaration reads as zero and gains one on acceptance,
-    /// prepended. These are the two halves of the legacy `bOK` handler.
-    #[test]
-    fn missing_shader_flags_read_as_zero_and_are_prepended() {
-        let mut editor = editor_with("technique main {}");
-        assert_eq!(editor.flags(), 0);
-        editor.set_flags(6);
-        assert!(editor.source.starts_with("int mgeflags = 6;\n"));
-        assert!(editor.source.ends_with("technique main {}"));
-        assert_eq!(editor.flags(), 6);
-    }
-
-    /// The seven bits are the powers of two the runtime tests, in order.
-    #[test]
-    fn shader_flag_bits_are_the_seven_runtime_conditions() {
-        let bits: Vec<u32> = SHADER_FLAGS.iter().map(|(bit, _)| *bit).collect();
-        assert_eq!(bits, vec![1, 2, 4, 8, 16, 32, 64]);
-    }
-
-    /// Titles carry the filename and the legacy asterisk, and nothing else.
-    #[test]
-    fn the_title_marks_a_dirty_document() {
-        let mut editor = editor_with("");
-        assert_eq!(editor.title(), "test - Shader Editor");
-        editor.dirty = true;
-        assert_eq!(editor.title(), "test* - Shader Editor");
-        assert_eq!(
-            ShaderEditor::new().title(),
-            "New file - Shader Editor",
-            "an unnamed document uses the legacy placeholder name"
-        );
-    }
-
-    /// Open trims the surrounding blank lines and save re-adds exactly one, so a
-    /// file does not grow a newline per open/save round trip.
-    #[test]
-    fn open_save_round_trips_without_growing_trailing_newlines() {
-        let directory = std::env::temp_dir().join("mge_gui_shader_round_trip");
-        fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("round_trip.fx");
-        fs::write(&path, "technique main {}\n").unwrap();
-
-        for _ in 0..3 {
-            let mut editor = ShaderEditor::open_path(path.clone()).unwrap();
-            assert_eq!(editor.source, "technique main {}");
-            editor.save().unwrap();
-            assert!(!editor.dirty);
-        }
-        assert_eq!(fs::read_to_string(&path).unwrap(), "technique main {}\n");
-        fs::remove_dir_all(&directory).ok();
-    }
-
-    fn shader(name: &str, category: &str, adjust: i32) -> ShaderInfo {
-        ShaderInfo {
-            name: name.to_owned(),
-            path: PathBuf::from(format!("{name}.fx")),
-            category: category.to_owned(),
-            priority: category_priority(category) + adjust,
-        }
-    }
-
-    /// The catalog as the shipped `XEshaders` directory produces it.
+    /// The catalog of the shader files that ship with MGE XE.
     fn stock_catalog() -> ShaderCatalog {
-        ShaderCatalog {
-            shaders: vec![
-                shader("Bloom Fine", "sensor", 0),
-                shader("Bloom Soft", "sensor", 0),
-                shader("Depth of Field", "lens", 0),
-                shader("Eye Adaptation (HDR)", "tone", 0),
-                shader("SSAO Fast", "scene", -10_000),
-                shader("SSAO HQ", "scene", -10_000),
-                shader("Sunshafts", "atmosphere", 0),
-                shader("Underwater Effects", "scene", 0),
-                shader("Underwater Interior Effects", "scene", 0),
+        ShaderCatalog::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets"))
+    }
+
+    /// The text of a shader file: the two lines that each file needs, then `lines`.
+    fn shader_text(lines: &str) -> String {
+        format!("//! interface: mge-xe-wgsl 1\n//! passes: main\n{lines}")
+    }
+
+    /// A shader whose header has `lines` after the two lines that each file needs.
+    fn shader(name: &str, lines: &str) -> ShaderInfo {
+        ShaderInfo::new(name.to_owned(), Ok(post_header::parse(&shader_text(lines)).unwrap()))
+    }
+
+    /// A new game folder with `files` in its shader folder. The test removes it.
+    fn game_folder(test: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = env::temp_dir().join(format!("mge-gui-{test}-{nonce}"));
+        for (name, contents) in files {
+            let path = root.join(SHADER_FOLDER).join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        root
+    }
+
+    /// W700: the list has the `.wgsl` files that are directly in the folder, with the category
+    /// and the place of their headers. An `.fx` does not count, also not one with the same name.
+    /// A file that is not valid UTF-8 is read as in the game. A file with a wrong header is in
+    /// the list with a warning, but it cannot be added to the chain.
+    #[test]
+    fn the_scan_lists_the_wgsl_files_of_the_folder() {
+        let tone = shader_text("//! category: tone\n//! priority_adjust: 5\n");
+        let lens = shader_text("//! category: lens\n");
+        let not_utf8 = [lens.as_bytes(), b"// caf\xE9\n"].concat();
+        let effect = b"technique T0 < string category = \"scene\"; > { }";
+        let root = game_folder(
+            "shader-scan",
+            &[
+                ("Tone.wgsl", tone.as_bytes()),
+                ("Tone.fx", effect),
+                ("Only Fx.fx", effect),
+                ("Not UTF-8.WGSL", &not_utf8),
+                ("Plain.wgsl", shader_text("").as_bytes()),
+                ("Wrong.wgsl", shader_text("//! category: sky\n").as_bytes()),
+                ("pack/Inside.wgsl", lens.as_bytes()),
             ],
+        );
+        let catalog = ShaderCatalog::scan(&root);
+        fs::remove_dir_all(root).unwrap();
+
+        let (wrong, usable): (Vec<&ShaderInfo>, Vec<&ShaderInfo>) =
+            catalog.shaders.iter().partition(|shader| shader.problem.is_some());
+        let listed: Vec<(&str, &str, i64)> = usable
+            .iter()
+            .map(|shader| (shader.name.as_str(), shader.category.as_str(), shader.priority))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Not UTF-8", "lens", 3_000_000),
+                ("Plain", UNCATEGORIZED, 6_000_000),
+                ("Tone", "tone", 5_000_005),
+            ]
+        );
+
+        assert_eq!(wrong.len(), 1);
+        assert_eq!(wrong[0].name, "Wrong");
+        let reason = "the category `sky` is not known".to_owned();
+        assert_eq!(wrong[0].problem, Some(ShaderProblem::BadHeader(reason)));
+        assert!(catalog.get("Wrong").is_none());
+        assert_eq!(catalog.category_of("Wrong"), "");
+        let mut active = vec!["Tone".to_owned()];
+        catalog.insert_sorted(&mut active, "Wrong");
+        assert_eq!(active, ["Tone"]);
+    }
+
+    /// W700: the warnings of the chain. A shader with a good file has none, also when its name
+    /// has a subfolder or another upper and lower case, as in the game. The others have their
+    /// reason. A full path as a name does not leave the shader folder.
+    #[test]
+    fn the_chain_warnings_follow_the_paths_of_the_files() {
+        let good = shader_text("");
+        let root = game_folder(
+            "shader-warnings",
+            &[
+                ("Good.wgsl", good.as_bytes()),
+                ("Only Fx.fx", b"technique T0 { }"),
+                ("Wrong.wgsl", b"// no header\n"),
+                ("pack/Inside.wgsl", good.as_bytes()),
+                ("pack/Wrong.wgsl", shader_text("//! category: sky\n").as_bytes()),
+            ],
+        );
+        let outside = root.join("Outside");
+        fs::write(outside.with_extension("wgsl"), &good).unwrap();
+        let outside = outside.to_str().unwrap().to_owned();
+        let chain = [
+            "Good",
+            "gOOD",
+            "pack/Inside",
+            "pack\\inside",
+            "Wrong",
+            "pack/Wrong",
+            "Missing",
+            "pack/Missing",
+            "Only Fx",
+            &outside,
+        ]
+        .map(str::to_owned);
+        let problems = chain_problems(&root, &chain);
+        fs::remove_dir_all(root).unwrap();
+
+        let bad_header = |reason: &str| ShaderProblem::BadHeader(reason.to_owned());
+        let no_interface = format!("no line `//! interface: {}` at its start", post_header::INTERFACE);
+        let expected = BTreeMap::from([
+            ("Wrong".to_owned(), bad_header(&no_interface)),
+            ("pack/Wrong".to_owned(), bad_header("the category `sky` is not known")),
+            ("Missing".to_owned(), ShaderProblem::NotFound),
+            ("pack/Missing".to_owned(), ShaderProblem::NotFound),
+            ("Only Fx".to_owned(), ShaderProblem::NotFound),
+            (outside, ShaderProblem::NotFound),
+        ]);
+        assert_eq!(problems, expected);
+    }
+
+    /// W700: MGE XE ships a `.wgsl` file for each name of the presets, the effect choices and
+    /// the default chain. The catalog has all 12 files that it ships.
+    #[test]
+    fn the_shipped_files_have_each_name_of_the_presets_and_choices() {
+        let catalog = stock_catalog();
+        let names: Vec<&str> = catalog.shaders.iter().map(|shader| shader.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Bloom Fine",
+                "Bloom S_A",
+                "Bloom Soft",
+                "Depth of Field",
+                "Depth of Field S_A",
+                "Eye Adaptation (HDR)",
+                "SSAO Fast",
+                "SSAO HQ",
+                "SSAO S_A",
+                "Sunshafts",
+                "Underwater Effects",
+                "Underwater Interior Effects",
+            ]
+        );
+
+        let has = |name: &str| assert!(catalog.get(name).is_some(), "{name}");
+        for name in PRESETS.iter().flat_map(|(_, names)| *names) {
+            has(name);
+        }
+        for name in EFFECT_OPTIONS.iter().flat_map(|effect| effect.shaders) {
+            has(name);
+        }
+        for name in &mge_config::Settings::default().shaders.chain {
+            has(name);
         }
     }
 
+    /// W700: as in the game, only the priority 6,000,000 means "no category". So a shader
+    /// without a category is sorted when it has a `priority_adjust`.
     #[test]
-    fn annotations_are_read_off_the_technique() {
-        let source = "technique T0 < string MGEinterface = \"MGE XE 0\"; \
-             string category = \"scene\"; int priorityAdjust = -10000; > { }";
-        let (category, adjust) = parse_annotations(source);
-        assert_eq!(category.as_deref(), Some("scene"));
-        assert_eq!(adjust, -10_000);
-    }
-
-    #[test]
-    fn unannotated_shaders_are_uncategorized() {
-        let (category, adjust) = parse_annotations("technique T0 { pass p0 { } }");
-        assert_eq!(category, None);
-        assert_eq!(adjust, 0);
-        assert_eq!(category_priority(UNCATEGORIZED), DEFAULT_PRIORITY);
+    fn a_shader_without_a_category_is_sorted_by_its_priority_adjust() {
+        let catalog = ShaderCatalog {
+            shaders: vec![
+                shader("Adjusted", "//! priority_adjust: -1\n"),
+                shader("Final", "//! category: final\n"),
+                shader("None", "//! category: none\n"),
+                shader("Plain", ""),
+                shader("Tone", "//! category: tone\n"),
+            ],
+        };
+        let mut active = Vec::new();
+        for name in ["Final", "Plain", "None", "Adjusted", "Tone"] {
+            catalog.insert_sorted(&mut active, name);
+        }
+        assert_eq!(active, ["Tone", "Adjusted", "Final", "Plain", "None"]);
+        for name in ["Adjusted", "None", "Plain"] {
+            assert_eq!(catalog.category_of(name), UNCATEGORIZED, "{name}");
+        }
     }
 
     #[test]
@@ -582,16 +612,137 @@ mod tests {
     #[test]
     fn an_unlisted_name_reads_as_custom_and_keeps_the_effect_choices() {
         let catalog = stock_catalog();
-        let selections = |active: &[String]| -> Vec<usize> {
-            EFFECT_OPTIONS.iter().map(|effect| effect_selection(active, effect)).collect()
-        };
         let preset = catalog.preset_chain(1);
         let mut active = preset.clone();
         active.insert(1, "Unlisted".to_owned());
 
         assert_eq!(catalog.category_of("Unlisted"), "");
         assert_eq!(matching_preset(&active), CUSTOM_PRESET);
-        assert_eq!(selections(&active), selections(&preset));
+        assert_eq!(effect_selections(&active), effect_selections(&preset));
+    }
+
+    /// The place in [`EFFECT_OPTIONS`] and the option of an effect's shader.
+    fn option_of(name: &str) -> (usize, usize) {
+        EFFECT_OPTIONS
+            .iter()
+            .enumerate()
+            .find_map(|(index, effect)| {
+                let at = effect.shaders.iter().position(|shader| *shader == name)?;
+                Some((index, at + 1))
+            })
+            .unwrap()
+    }
+
+    /// W700: an effect choice changes only the shaders of its own effect. All the other names
+    /// stay in their order, also the names that are not in the catalog.
+    #[test]
+    fn an_effect_choice_keeps_the_other_shaders_in_order() {
+        let catalog = stock_catalog();
+        let choose = |catalog: &ShaderCatalog, chain: &[&str], name: &str| {
+            let mut active: Vec<String> = chain.iter().map(|entry| (*entry).to_owned()).collect();
+            let (index, selected) = option_of(name);
+            catalog.set_effect(&mut active, index, selected);
+            active
+        };
+        let turn_off = |catalog: &ShaderCatalog, chain: &[&str], name: &str| {
+            let mut active: Vec<String> = chain.iter().map(|entry| (*entry).to_owned()).collect();
+            catalog.set_effect(&mut active, option_of(name).0, 0);
+            active
+        };
+
+        // This is not the order of the game.
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "SSAO Fast", "Bloom S_A", "Sunshafts"];
+        // Another shader of the effect takes the place of the old one.
+        assert_eq!(
+            choose(&catalog, &chain, "SSAO HQ"),
+            ["Eye Adaptation (HDR)", "Unlisted", "SSAO HQ", "Bloom S_A", "Sunshafts"]
+        );
+        assert_eq!(
+            turn_off(&catalog, &chain, "SSAO HQ"),
+            ["Eye Adaptation (HDR)", "Unlisted", "Bloom S_A", "Sunshafts"]
+        );
+        // A new effect goes directly before the next active shader of the choices.
+        assert_eq!(
+            choose(&catalog, &chain, "Depth of Field"),
+            [
+                "Depth of Field",
+                "Eye Adaptation (HDR)",
+                "Unlisted",
+                "SSAO Fast",
+                "Bloom S_A",
+                "Sunshafts",
+            ]
+        );
+        // Without a next one, it goes directly after the previous one.
+        assert_eq!(
+            choose(&catalog, &["Sunshafts", "Unlisted"], "Bloom Fine"),
+            ["Sunshafts", "Bloom Fine", "Unlisted"]
+        );
+        // Without both, it goes where the sorted insert puts it.
+        assert_eq!(
+            choose(&catalog, &["Unlisted", "Bloom S_A", "Other"], "Sunshafts"),
+            ["Unlisted", "Sunshafts", "Bloom S_A", "Other"]
+        );
+
+        // With two shaders of one effect, only a choice of that effect changes them.
+        let two = ["SSAO HQ", "Unlisted", "SSAO Fast", "Other"];
+        assert_eq!(choose(&catalog, &two, "SSAO Fast"), ["SSAO Fast", "Unlisted", "Other"]);
+        assert_eq!(turn_off(&catalog, &two, "SSAO Fast"), ["Unlisted", "Other"]);
+        assert_eq!(
+            choose(&catalog, &two, "Sunshafts"),
+            ["SSAO HQ", "Sunshafts", "Unlisted", "SSAO Fast", "Other"]
+        );
+
+        // A shader without a file cannot be chosen, but it can be turned off.
+        let mut without_hq = catalog.clone();
+        without_hq.shaders.retain(|listed| listed.name != "SSAO HQ");
+        for chain in [&["SSAO Fast", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
+            assert_eq!(choose(&without_hq, chain, "SSAO HQ"), chain);
+        }
+        assert_eq!(turn_off(&without_hq, &["SSAO HQ", "Unlisted"], "SSAO HQ"), ["Unlisted"]);
+    }
+
+    /// W700: with only the shaders of the choices in the chain, each change of one choice gives
+    /// the chain that a rebuild from all seven choices gives. This is so from each of the 288
+    /// combinations, so it is also so for many changes in any order. It is shown for the files
+    /// that ship with MGE XE, and for four shaders of mod packs that have no category.
+    #[test]
+    fn one_effect_choice_at_a_time_gives_the_chain_of_all_the_choices() {
+        let stock = stock_catalog();
+        let mut packs = stock_catalog();
+        for name in ["Sunshafts", "SSAO HQ", "Eye Adaptation (HDR)", "Underwater Effects"] {
+            let listed = packs.shaders.iter_mut().find(|listed| listed.name == name).unwrap();
+            *listed = shader(name, "");
+        }
+
+        let mut combinations: Vec<Vec<usize>> = vec![Vec::new()];
+        for effect in EFFECT_OPTIONS {
+            combinations = combinations
+                .iter()
+                .flat_map(|start| (0..effect.options.len()).map(move |option| [start.as_slice(), &[option]].concat()))
+                .collect();
+        }
+        assert_eq!(combinations.len(), 288);
+
+        for (files, catalog) in [("stock", stock), ("packs", packs)] {
+            for selections in &combinations {
+                let chain = catalog.chain_from_effects(selections);
+                assert_eq!(effect_selections(&chain), *selections, "{files}");
+                for (index, effect) in EFFECT_OPTIONS.iter().enumerate() {
+                    for option in 0..effect.options.len() {
+                        let mut changed = selections.clone();
+                        changed[index] = option;
+                        let mut active = chain.clone();
+                        catalog.set_effect(&mut active, index, option);
+                        assert_eq!(
+                            active,
+                            catalog.chain_from_effects(&changed),
+                            "{files}: {selections:?} to {changed:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -607,7 +758,7 @@ mod tests {
         let catalog = stock_catalog();
         for (index, (_, _)) in PRESETS.iter().enumerate() {
             let chain = catalog.preset_chain(index);
-            let selections: Vec<usize> = EFFECT_OPTIONS.iter().map(|effect| effect_selection(&chain, effect)).collect();
+            let selections = effect_selections(&chain);
             assert_eq!(catalog.chain_from_effects(&selections), chain, "preset {index}");
             assert_eq!(matching_preset(&chain), index);
         }

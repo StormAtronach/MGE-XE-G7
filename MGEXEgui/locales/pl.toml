@@ -25,22 +25,16 @@ continue = "Kontynuuj"
 default = "Domyśl."
 move_down = "W dół"
 move_up = "W górę"
-new = "Nowy…"
 ok = "OK"
-open = "Otwórz…"
 add = "Dodaj…"
 remove = "Usunąć"
 reset = "Resetuj"
 save = "Zapisz"
-save_as = "Zapisz jako…"
-save_as_plain = "Zapisz jako"
 select_all = "Zaznacz wszystko"
 
 [common.choices]
 off = "Wyłączony"
 on = "Włączone"
-no = "NIE"
-yes = "Tak"
 
 [weather]
 clear = "Jasne"
@@ -456,7 +450,6 @@ modding_collapse = "<<< Modowanie"
 modding_expand = "Modowanie >>>"
 available = "Dostępne shadery"
 active = "Aktywne shadery"
-editor = "Edytor"
 double_click_hint = "Kliknij podwójnie aby dodać lub usunąć shader z aktywnej listy."
 
 quality_preset_tip = "Zastępuje aktywny łańcuch wybranym ustawieniem. Ręczne zmiany są pokazywane jako Własne."
@@ -493,48 +486,14 @@ high = "Wysokie"
 very_high = "Bardzo wysokie"
 custom = "Własne"
 
-[shaders.editor]
-title = "%{name}%{mark} - Edytor shaderów"
-new_file = "Nowy plik"
-edit_flags = "Edytuj flagi shadera"
-modified = "Zmodyfikowany"
-save_prompt = "Zapisać aktualny plik shadera?"
-
-[shaders.editor.menu]
-file = "Plik"
-edit = "Edytuj"
-show_in_explorer = "Pokaż w Eksploratorze"
-exit = "Wyjdź"
-undo = "Cofnij"
-redo = "Powtórz"
-cut = "Wytnij"
-copy = "Kopiuj"
-paste = "Wklej"
-select_all = "Zaznacz wszystko"
-
-[shaders.flags]
-title = "Flagi shaderów"
-interiors = "Wyłączony we wnętrzach"
-exteriors = "Wyłączony na zewnątrz"
-interior_exteriors = "Wyłączony we wnętrzach zachowujących się jak na zewnątrz (jak Mournhold)"
-underwater = "Wyłączony pod wodą"
-above_water = "Wyłączony nad wodą"
-sun_visible = "Wyłączony, gdy widać słońce"
-sun_hidden = "Wyłączony, gdy słońca nie widać (tzn. przezroczystość słońca wynosi zero)"
-
-[shaders.file]
-effect = "Efekt shadera"
-effect_fx = "Plik efektu shadera (fx)"
+[shaders.warnings]
+not_found = "nie znaleziono stąd"
+not_found_tip = "MGEXEgui nie może stąd znaleźć lub odczytać pliku .wgsl tego shadera. Może to być plik moda, który MGEXEgui widzi tylko po uruchomieniu z Mod Organizera. Nazwa pozostaje na liście."
+bad_header = "błędne pierwsze linie"
+bad_header_tip = "Gra nie akceptuje pierwszych linii pliku .wgsl tego shadera. Dlatego pomija ten shader i nie można go dodać do aktywnej listy. Powód (po angielsku): %{reason}"
 
 [shaders.messages]
-open_failed = "Nie można otworzyć shadera: %{error}"
-explorer_failed = "Nie można otworzyć Eksploratora: %{error}"
-save_failed = "Nie można zapisać shadera: %{error}"
-choose_name = "przed zapisaniem tego shadera wybierz nazwę pliku za pomocą polecenia Zapisz jako"
-saved = "Zapisano %{name}."
-saved_shader = "Zapisano shader %{name}."
 chain_applied = "Zastosowano łańcuch shaderów."
-flags_set = "Flagi środowiska wykonawczego ustawiono na %{flags}."
 
 [generator]
 title = "Generator odległego terenu MGE XE"
@@ -796,7 +755,7 @@ save = "4. Zapisz ustawienia, uruchom Morrowind i dostrój za pomocą funkcji po
 
 [instructions.shaders]
 title = "Shadery"
-management = "Narzędzie konfiguracyjne zarządza aktywnym łańcuchem i może edytować źródło modułu cieniującego oraz flagi."
+management = "Narzędzie konfiguracyjne zarządza aktywnym łańcuchem."
 runtime = "Kompilacja i podgląd odbywają się teraz w Morrowind. Komunikaty w czasie wykonywania zgłaszają błędy kompilatora, a ponowne ładowanie na żywo zapewnia dokładny podgląd w silniku."
 
 [instructions.troubleshooting]
