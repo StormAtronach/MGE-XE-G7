@@ -79,7 +79,6 @@ impl UiState {
             shaders: ShaderDialogs {
                 catalog: shader_catalog,
                 setup: None,
-                editor: None,
             },
             config: ConfigUiState {
                 clear_settings_on_reset: false,
@@ -99,7 +98,6 @@ impl GuiApp {
         self.show_macro_dialog(ctx);
         self.show_remap_dialog(ctx);
         self.show_shader_setup_dialog(ctx);
-        self.show_shader_editor_dialog(ctx);
         self.show_log_viewer(ctx);
         self.show_about_dialog(ctx);
     }

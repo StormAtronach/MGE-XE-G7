@@ -10,8 +10,6 @@ use windows::Win32::Graphics::Dxgi::{
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
     Graphics::Gdi::{DEVMODEW, EnumDisplaySettingsW},
-    System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard},
-    System::Memory::{GlobalLock, GlobalUnlock},
     System::Threading::CreateMutexW,
     UI::Input::KeyboardAndMouse::{GetAsyncKeyState, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW},
     UI::Shell::ShellExecuteW,
@@ -370,46 +368,6 @@ impl KeyCapture {
         None
     }
 }
-
-/// Current clipboard text, or `None` when the clipboard holds no Unicode text.
-///
-/// egui can *write* the clipboard (`Context::copy_text`) but offers no read: the
-/// paste it understands arrives as an `Event::Paste` synthesized by the windowing
-/// backend from a real Ctrl+V. A menu item has no such event behind it, so the
-/// shader editor's **Edit → Paste** reads the clipboard itself.
-pub fn clipboard_text() -> Option<String> {
-    // SAFETY: Each call below is guarded on the previous one succeeding, and the
-    // clipboard is closed on every path out. `GlobalLock` yields a pointer valid
-    // until the matching `GlobalUnlock`, and the data is only read within it.
-    unsafe {
-        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 || OpenClipboard(std::ptr::null_mut()) == 0 {
-            return None;
-        }
-        let handle = GetClipboardData(CF_UNICODETEXT);
-        let text = if handle.is_null() {
-            None
-        } else {
-            let pointer = GlobalLock(handle) as *const u16;
-            if pointer.is_null() {
-                None
-            } else {
-                let mut length = 0;
-                while *pointer.add(length) != 0 {
-                    length += 1;
-                }
-                let text = String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length));
-                GlobalUnlock(handle);
-                Some(text)
-            }
-        };
-        CloseClipboard();
-        text
-    }
-}
-
-/// `CF_UNICODETEXT`. `windows-sys` types the clipboard formats as `u32` but does
-/// not export the constant under the enabled feature set.
-const CF_UNICODETEXT: u32 = 13;
 
 pub fn reveal_path(path: &Path) -> Result<()> {
     if !path.exists() {

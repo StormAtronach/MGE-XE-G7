@@ -1,12 +1,6 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
+use std::{fs, path::Path, sync::LazyLock};
 
-use anyhow::{Context, Result, bail};
 use regex::Regex;
-use rust_i18n::t;
 
 /// Category reported for a shader whose technique carries no `category`
 /// annotation. The runtime gives these a neutral priority and the dialog keeps
@@ -35,7 +29,6 @@ pub fn category_priority(category: &str) -> i32 {
 #[derive(Clone, Debug)]
 pub struct ShaderInfo {
     pub name: String,
-    pub path: PathBuf,
     pub category: String,
     /// `category_priority(category) + priorityAdjust`, as the runtime computes it.
     pub priority: i32,
@@ -63,7 +56,6 @@ impl ShaderCatalog {
                 let priority = category_priority(&category) + adjust;
                 shaders.push(ShaderInfo {
                     name,
-                    path,
                     category,
                     priority,
                 });
@@ -268,106 +260,6 @@ fn parse_annotations(source: &str) -> (Option<String>, i32) {
     (category, adjust)
 }
 
-/// Name a document carries until it is saved somewhere.
-pub const NEW_FILE_NAME: &str = "shaders.editor.new_file";
-
-#[derive(Clone, Debug)]
-pub struct ShaderEditor {
-    pub name: String,
-    pub path: Option<PathBuf>,
-    pub source: String,
-    pub dirty: bool,
-    /// Contents of the message pane below the source. Carries save and flag
-    /// results, and is deliberately persistent: it stays until the next
-    /// operation replaces it rather than expiring like the main window's toast.
-    pub message: String,
-}
-
-impl ShaderEditor {
-    pub fn new() -> Self {
-        Self {
-            name: t!(NEW_FILE_NAME).into_owned(),
-            path: None,
-            source: String::new(),
-            dirty: false,
-            message: String::new(),
-        }
-    }
-
-    pub fn open(shader: &ShaderInfo) -> Result<Self> {
-        Self::open_path(shader.path.clone())
-    }
-
-    pub fn open_path(path: PathBuf) -> Result<Self> {
-        let source = fs::read_to_string(&path).with_context(|| format!("read shader {}", path.display()))?;
-        let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("shader").to_owned();
-        Ok(Self {
-            name,
-            // Trim CR/LF here and re-add one trailing newline on save so a file
-            // does not grow a blank line per round trip.
-            source: source.trim_matches(['\r', '\n']).to_owned(),
-            path: Some(path),
-            dirty: false,
-            message: String::new(),
-        })
-    }
-
-    /// Window title in `<filename>[*] - Shader Editor` format; the asterisk is
-    /// the dirty indicator.
-    pub fn title(&self) -> String {
-        let mark = if self.dirty { "*" } else { "" };
-        t!("shaders.editor.title", name = &self.name, mark = mark).into_owned()
-    }
-
-    pub fn save(&mut self) -> Result<()> {
-        let Some(path) = &self.path else {
-            bail!("{}", t!("shaders.messages.choose_name"));
-        };
-        fs::write(path, self.on_disk_source()).with_context(|| format!("write shader {}", path.display()))?;
-        self.dirty = false;
-        Ok(())
-    }
-
-    pub fn save_as(&mut self, mut path: PathBuf) -> Result<()> {
-        if path.extension().is_none() {
-            path.set_extension("fx");
-        }
-        fs::write(&path, self.on_disk_source()).with_context(|| format!("write shader {}", path.display()))?;
-        self.name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("shader").to_owned();
-        self.path = Some(path);
-        self.dirty = false;
-        Ok(())
-    }
-
-    /// The source as written to disk: the buffer plus the single trailing
-    /// newline the legacy editor appended.
-    fn on_disk_source(&self) -> String {
-        format!("{}\n", self.source.trim_end_matches(['\r', '\n']))
-    }
-
-    pub fn flags(&self) -> u32 {
-        flags_regex()
-            .captures(&self.source)
-            .and_then(|captures| captures.get(1))
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0)
-    }
-
-    pub fn set_flags(&mut self, flags: u32) {
-        let regex = flags_regex();
-        if regex.is_match(&self.source) {
-            self.source = regex.replace(&self.source, format!("int mgeflags = {flags}")).into_owned();
-        } else {
-            self.source = format!("int mgeflags = {flags};\n{}", self.source);
-        }
-        self.dirty = true;
-    }
-}
-
-fn flags_regex() -> Regex {
-    Regex::new(r"int[ \t]+mgeflags[ \t]*=[ \t]*([0-9]+)").unwrap()
-}
-
 pub const PRESETS: &[(&str, &[&str])] = &[
     ("shaders.presets.lowest", &["Bloom Fine"]),
     ("shaders.presets.low", &["Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]),
@@ -399,97 +291,13 @@ pub const PRESETS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The seven `mgeflags` bits and their captions. The two parenthesised
-/// captions are why the dialog is as wide as it is.
-pub const SHADER_FLAGS: &[(u32, &str)] = &[
-    (1, "shaders.flags.interiors"),
-    (2, "shaders.flags.exteriors"),
-    (4, "shaders.flags.interior_exteriors"),
-    (8, "shaders.flags.underwater"),
-    (16, "shaders.flags.above_water"),
-    (32, "shaders.flags.sun_visible"),
-    (64, "shaders.flags.sun_hidden"),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn editor_with(source: &str) -> ShaderEditor {
-        ShaderEditor {
-            name: "test".to_owned(),
-            path: Some(PathBuf::from("test.fx")),
-            source: source.to_owned(),
-            dirty: false,
-            message: String::new(),
-        }
-    }
-
-    #[test]
-    fn shader_flags_update_in_place() {
-        let mut editor = editor_with("int mgeflags = 3;\ntechnique main {}");
-        assert_eq!(editor.flags(), 3);
-        editor.set_flags(65);
-        assert!(editor.source.contains("int mgeflags = 65"));
-        assert!(editor.dirty);
-    }
-
-    /// A source with no declaration reads as zero and gains one on acceptance,
-    /// prepended. These are the two halves of the legacy `bOK` handler.
-    #[test]
-    fn missing_shader_flags_read_as_zero_and_are_prepended() {
-        let mut editor = editor_with("technique main {}");
-        assert_eq!(editor.flags(), 0);
-        editor.set_flags(6);
-        assert!(editor.source.starts_with("int mgeflags = 6;\n"));
-        assert!(editor.source.ends_with("technique main {}"));
-        assert_eq!(editor.flags(), 6);
-    }
-
-    /// The seven bits are the powers of two the runtime tests, in order.
-    #[test]
-    fn shader_flag_bits_are_the_seven_runtime_conditions() {
-        let bits: Vec<u32> = SHADER_FLAGS.iter().map(|(bit, _)| *bit).collect();
-        assert_eq!(bits, vec![1, 2, 4, 8, 16, 32, 64]);
-    }
-
-    /// Titles carry the filename and the legacy asterisk, and nothing else.
-    #[test]
-    fn the_title_marks_a_dirty_document() {
-        let mut editor = editor_with("");
-        assert_eq!(editor.title(), "test - Shader Editor");
-        editor.dirty = true;
-        assert_eq!(editor.title(), "test* - Shader Editor");
-        assert_eq!(
-            ShaderEditor::new().title(),
-            "New file - Shader Editor",
-            "an unnamed document uses the legacy placeholder name"
-        );
-    }
-
-    /// Open trims the surrounding blank lines and save re-adds exactly one, so a
-    /// file does not grow a newline per open/save round trip.
-    #[test]
-    fn open_save_round_trips_without_growing_trailing_newlines() {
-        let directory = std::env::temp_dir().join("mge_gui_shader_round_trip");
-        fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("round_trip.fx");
-        fs::write(&path, "technique main {}\n").unwrap();
-
-        for _ in 0..3 {
-            let mut editor = ShaderEditor::open_path(path.clone()).unwrap();
-            assert_eq!(editor.source, "technique main {}");
-            editor.save().unwrap();
-            assert!(!editor.dirty);
-        }
-        assert_eq!(fs::read_to_string(&path).unwrap(), "technique main {}\n");
-        fs::remove_dir_all(&directory).ok();
-    }
-
     fn shader(name: &str, category: &str, adjust: i32) -> ShaderInfo {
         ShaderInfo {
             name: name.to_owned(),
-            path: PathBuf::from(format!("{name}.fx")),
             category: category.to_owned(),
             priority: category_priority(category) + adjust,
         }

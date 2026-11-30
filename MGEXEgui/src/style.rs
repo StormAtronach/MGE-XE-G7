@@ -78,9 +78,8 @@ pub fn install(ctx: &egui::Context) {
         TextStyle::Body,
         FontId::new(12.0, FontFamily::Proportional), //
     );
-    // The shader source editor is the only monospaced surface. 12.0 is the same
-    // 9 pt-at-96-DPI baseline as `Body`, which is what the legacy editor used
-    // (Courier New 9 pt). See `install_font` for the face itself.
+    // The log viewer is the only monospaced surface. 12.0 is the same
+    // 9 pt-at-96-DPI baseline as `Body`. See `install_font` for the face itself.
     style
         .text_styles
         .insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
@@ -126,10 +125,10 @@ fn install_font(ctx: &egui::Context) {
     };
     let has_ui = load("Segoe UI", "segoeui.ttf");
     let has_symbol = load("Segoe UI Symbol", "seguisym.ttf");
-    // The shader editor's source pane. Consolas first because it is the face
-    // Windows itself codes in; Courier New behind it is what the legacy editor
-    // used, and is present on every Windows install. Both are prepended, so
-    // egui's bundled monospace remains the tail and the family is never empty.
+    // The log viewer's text. Consolas first because it is the face Windows
+    // itself codes in; Courier New behind it is present on every Windows
+    // install. Both are prepended, so egui's bundled monospace remains the tail
+    // and the family is never empty.
     let has_courier = load("Courier New", "cour.ttf");
     let has_consolas = load("Consolas", "consola.ttf");
 

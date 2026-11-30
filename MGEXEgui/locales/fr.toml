@@ -25,22 +25,16 @@ continue = "Continuer"
 default = "Défaut"
 move_down = "Descendre"
 move_up = "Monter"
-new = "Nouveau…"
 ok = "OK"
-open = "Ouvrir…"
 add = "Ajouter…"
 remove = "Retirer"
 reset = "Réinitialiser"
 save = "Enregistrer"
-save_as = "Enregistrer sous…"
-save_as_plain = "Enregistrer sous"
 select_all = "Tout sélectionner"
 
 [common.choices]
 off = "Désactivé"
 on = "Activé"
-no = "Non"
-yes = "Oui"
 
 [weather]
 clear = "Clair"
@@ -456,7 +450,6 @@ modding_collapse = "<<< Modding"
 modding_expand = "Modding >>>"
 available = "Shaders disponibles"
 active = "Shaders actifs"
-editor = "Éditeur"
 double_click_hint = "Double-cliquez pour ajouter ou retirer un shader de la liste active. Respectez l'ordre des shaders : le premier shader en haut de la liste sera chargé en premier, et le dernier, à la fin de la liste, sera chargé en dernier, mais il agira sur tous les shaders précédemment chargés."
 
 quality_preset_tip = "Remplace la chaîne active par le préréglage choisi. Les modifications manuelles apparaissent comme Personnalisé."
@@ -493,48 +486,8 @@ high = "Haute"
 very_high = "Très haute"
 custom = "Personnalisée"
 
-[shaders.editor]
-title = "%{name}%{mark} - Éditeur de shaders"
-new_file = "Nouveau fichier"
-edit_flags = "Éditer les réglages de shader"
-modified = "Modifié"
-save_prompt = "Enregistrer le fichier actuel de shader ?"
-
-[shaders.editor.menu]
-file = "Fichier"
-edit = "Édition"
-show_in_explorer = "Afficher dans l'Explorateur"
-exit = "Quitter"
-undo = "Annuler"
-redo = "Rétablir"
-cut = "Couper"
-copy = "Copier"
-paste = "Coller"
-select_all = "Sélectionner tout"
-
-[shaders.flags]
-title = "Indicateurs de shader"
-interiors = "Désactivé dans les intérieurs"
-exteriors = "Désactivé en extérieur"
-interior_exteriors = "Désactivé dans les intérieurs se comportant comme des extérieurs (comme Mournhold)"
-underwater = "Désactivé sous l'eau"
-above_water = "Désactivé au-dessus de l'eau"
-sun_visible = "Désactivé lorsque le soleil est visible"
-sun_hidden = "Désactivé lorsque le soleil n'est pas visible (c.-à-d. opacité du soleil nulle)"
-
-[shaders.file]
-effect = "Effet shader"
-effect_fx = "Fichier d'effet shader (fx)"
-
 [shaders.messages]
-open_failed = "Impossible d'ouvrir le shader : %{error}"
-explorer_failed = "Impossible d'ouvrir l'Explorateur : %{error}"
-save_failed = "Impossible d'enregistrer le shader : %{error}"
-choose_name = "choisissez un nom de fichier avec Enregistrer sous avant de sauvegarder ce shader"
-saved = "%{name} enregistré."
-saved_shader = "Shader %{name} enregistré."
 chain_applied = "Chaîne de shader appliquée."
-flags_set = "Indicateurs d’exécution définis sur %{flags}."
 
 [generator]
 title = "Générateur de paysages distants MGE XE"
@@ -796,7 +749,7 @@ save = "4. Enregistrez les paramètres, lancez Morrowind et réglez à l'aide du
 
 [instructions.shaders]
 title = "Shaders"
-management = "L'utilitaire de configuration gère la chaîne active et peut modifier la source et les indicateurs du shader."
+management = "L'utilitaire de configuration gère la chaîne active."
 runtime = "La compilation et l'aperçu s'effectuent désormais dans Morrowind. Les messages d'exécution signalent les erreurs du compilateur et le rechargement en direct donne un aperçu précis dans le moteur."
 
 [instructions.troubleshooting]

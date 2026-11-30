@@ -25,22 +25,16 @@ continue = "Continue"
 default = "Default"
 move_down = "Move down"
 move_up = "Move up"
-new = "New…"
 ok = "OK"
-open = "Open…"
 add = "Add…"
 remove = "Remove"
 reset = "Reset"
 save = "Save"
-save_as = "Save As…"
-save_as_plain = "Save As"
 select_all = "Select all"
 
 [common.choices]
 off = "Off"
 on = "On"
-no = "No"
-yes = "Yes"
 
 [weather]
 clear = "Clear"
@@ -443,7 +437,6 @@ modding_collapse = "<<< Modding"
 modding_expand = "Modding >>>"
 available = "Available shaders"
 active = "Active shaders"
-editor = "Editor"
 double_click_hint = "Double-click to add or remove shaders from the active list."
 
 [shaders.effects]
@@ -476,48 +469,8 @@ high = "High"
 very_high = "Very High"
 custom = "Custom"
 
-[shaders.editor]
-title = "%{name}%{mark} - Shader Editor"
-new_file = "New file"
-edit_flags = "Edit shader flags"
-modified = "Modified"
-save_prompt = "Save current shader file?"
-
-[shaders.editor.menu]
-file = "File"
-edit = "Edit"
-show_in_explorer = "Show in Explorer"
-exit = "Exit"
-undo = "Undo"
-redo = "Redo"
-cut = "Cut"
-copy = "Copy"
-paste = "Paste"
-select_all = "Select All"
-
-[shaders.flags]
-title = "Shader flags"
-interiors = "Disabled in interiors"
-exteriors = "Disabled in exteriors"
-interior_exteriors = "Disabled in interiors acting like exteriors (like Mournhold)"
-underwater = "Disabled when underwater"
-above_water = "Disabled when above water"
-sun_visible = "Disabled when sun is visible"
-sun_hidden = "Disabled when sun is not visible (i.e. sun opacity is zero)"
-
-[shaders.file]
-effect = "Shader effect"
-effect_fx = "Shader effect file (fx)"
-
 [shaders.messages]
-open_failed = "Could not open shader: %{error}"
-explorer_failed = "Could not open Explorer: %{error}"
-save_failed = "Could not save shader: %{error}"
-choose_name = "choose a file name with Save As before saving this shader"
-saved = "Saved %{name}."
-saved_shader = "Saved shader %{name}."
 chain_applied = "Shader chain applied."
-flags_set = "Runtime flags set to %{flags}."
 
 [generator]
 title = "MGE XE Distant Land Generator"
@@ -774,7 +727,7 @@ save = "4. Save settings, launch Morrowind, and tune using MGE XE live reload."
 
 [instructions.shaders]
 title = "Shaders"
-management = "The configuration utility manages the active chain and can edit shader source and flags."
+management = "The configuration utility manages the active chain."
 runtime = "Compilation and preview now happen in Morrowind. Runtime messages report compiler errors, and live reload gives an accurate in-engine preview."
 
 [instructions.troubleshooting]
