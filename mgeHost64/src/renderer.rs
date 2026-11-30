@@ -71,7 +71,7 @@ use distantland::mge_xe::distant_terrain::{
     TERRAIN_ATLAS_FILE_NAME, TERRAIN_BLEND_PATTERNS_FILE_NAME, TERRAIN_FILE_NAME, TERRAIN_MATERIAL_FILE_NAME,
     TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME, TerrainFile, load_terrain_file,
 };
-use mge_config::{ConfigDocument, FILE_NAME};
+use mge_config::{ConfigDocument, FILE_NAME, ReflectionResolution};
 use nirender_wgpu::pass_report::{self, Skip};
 use nirender_wgpu::wgpu;
 
@@ -1489,6 +1489,9 @@ pub struct DistantLand {
     /// of the Direct3D 9 path.
     blur_reflections: bool,
     blur_contact: bool,
+    /// The size of the reflection in the water (`distant_land.water.reflection_resolution`),
+    /// the same for the whole session.
+    reflection_resolution: ReflectionResolution,
     /// The parts of the reflection in the water of the sea, as `renderWaterReflection` of the
     /// Direct3D 9 path has them: the land of an exterior (`distant_land.water.reflect_land`),
     /// the statics (`reflect_near_statics`) to the end of the near statics
@@ -2159,6 +2162,7 @@ impl DistantLand {
             ripples: None,
             blur_reflections: settings.water.blur_reflections,
             blur_contact: settings.water.blur_contact_hardening,
+            reflection_resolution: settings.water.reflection_resolution,
             reflect_land: settings.water.reflect_land,
             reflect_statics: settings.water.reflect_near_statics,
             reflect_sky: settings.water.reflect_sky,
@@ -3869,7 +3873,7 @@ impl Extension for DistantLand {
             if let Some(waves) = self.waves.get(|| wave_file(root)) {
                 let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
                 match timed("the water's pipelines", || {
-                    Water::new(scene, waves, &views.layout, &self.core_mods)
+                    Water::new(scene, waves, &views.layout, &self.core_mods, self.reflection_resolution)
                 }) {
                     Ok(water) => self.water = Some(water),
                     Err(problem) => {

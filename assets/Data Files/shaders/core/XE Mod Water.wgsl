@@ -146,7 +146,7 @@ fn reflection_soft(uv: vec2f, w: f32, stretch: f32) -> vec3f {
     let radius = widest * (way / (w + way));
     // The level of the reflection whose pixels are as wide as the radius, and four reads
     // around the place at half of the radius: a smooth disc, not a square.
-    let level = clamp(log2(max(radius.x * f32(textureDimensions(reflection).x), 1.0)), 0.0, 5.0);
+    let level = clamp(log2(max(radius.x * f32(textureDimensions(reflection).x), 1.0)), 0.0, water.projection.w);
     var color = textureSampleLevel(reflection, clamp_sampler, uv, level).rgb * 2.0;
     color += textureSampleLevel(reflection, clamp_sampler, uv + radius * vec2f(0.5, 0.25), level).rgb;
     color += textureSampleLevel(reflection, clamp_sampler, uv + radius * vec2f(-0.5, -0.25), level).rgb;

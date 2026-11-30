@@ -27,8 +27,8 @@ pub(in crate::renderer) struct Uniforms {
     /// (`water_is_interior` of the water hooks).
     pub modes: [f32; 4],
     /// The two numbers of the depth of the projection of the game, for the distance of a
-    /// pixel from its depth; then the most height for its width of the blur that is sharp
-    /// at the waterline.
+    /// pixel from its depth; then, for the blur that is sharp at the waterline, the most
+    /// height for its width and the last level of the reflection.
     pub projection: [f32; 4],
     /// The size of the picture, the view depth where the plane ends (0 for no end), and
     /// the blur of the reflection: 0 for none, 1 for the six reads of MGE XE, 2 for the
