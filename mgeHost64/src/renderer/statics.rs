@@ -1780,14 +1780,15 @@ struct SetUniforms {
 
 /// The statics in a view: after the view group and [`set_wgsl`].
 /// The source of the shader of the distant statics: the view group, the light of the distant
-/// lamps, the values of the set, the statics and the fog.
+/// lamps, the values of the set, the statics, and the fog with its scattering.
 pub(super) fn shader_source() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         super::view::wgsl(),
         super::lamp_grid::light_wgsl(),
         set_wgsl(),
         STATICS.part("statics"),
+        super::scattering_function(),
         super::fog_function()
     )
 }

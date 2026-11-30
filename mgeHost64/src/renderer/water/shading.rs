@@ -72,7 +72,8 @@ pub(in crate::renderer) fn caustic_strength(intensity: f32, sun_vis: f32, fog_co
 }
 
 /// The WGSL of the shared shading: the values and the textures of the frame for the water in
-/// group 1, and the functions. The shader starts with the view group (`view::wgsl`).
+/// group 1, and the functions. The shader starts with the view group (`view::wgsl`), and has
+/// the scattering (`scattering_function`).
 pub(super) fn common() -> &'static str {
     WATER.part("common")
 }

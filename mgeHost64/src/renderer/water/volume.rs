@@ -301,9 +301,10 @@ const SLOT: u64 = 512;
 /// (`core_mods.rs`).
 fn shader_with(water: &str, shadow_hooks: &str) -> String {
     format!(
-        "{}{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}{}",
         super::super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
+        super::super::scattering_function(),
         shading::common(),
         shading::water_normal(),
         shading::caustics(),

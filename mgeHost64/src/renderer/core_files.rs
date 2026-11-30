@@ -118,8 +118,9 @@ pub(crate) static LANDSCAPE: CoreFile = core_file!("XE Mod Landscape.wgsl", &["l
 /// The sky (`XE Mod Sky.fx`): the sky dome, and the built-in clouds hook.
 pub(crate) static SKY: CoreFile = core_file!("XE Mod Sky.wgsl", &["sky", "clouds_color"]);
 
-/// The parts that the other core files share (`XE Common.fx`): the view group, and the fog.
-pub(crate) static COMMON: CoreFile = core_file!("XE Common.wgsl", &["view", "fog"]);
+/// The parts that the other core files share (`XE Common.fx`): the view group, the formula of
+/// the scattering, and the fog.
+pub(crate) static COMMON: CoreFile = core_file!("XE Common.wgsl", &["view", "scattering", "fog"]);
 
 /// Every core file.
 static FILES: [&CoreFile; 12] = [
@@ -406,7 +407,8 @@ mod tests {
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x1b2f_cbb0_6159_7102);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0xbbf3_bfe5_8a90_495b);
         // W299: the last level of the reflection is `water.projection.w`, not 5.0.
-        assert_eq!(fnv(WATER.part("common")), 0xc25a_5269_05a6_e2b6);
+        // W341 C4: the water, the sky and the fog call the one formula of the scattering.
+        assert_eq!(fnv(WATER.part("common")), 0x4f07_85e3_a4e9_b887);
         assert_eq!(fnv(WATER.part("caustics")), 0x7c9f_798d_fb1b_82ac);
         assert_eq!(fnv(WATER.part("water_normal")), 0xc7fa_1ed7_c273_59f8);
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
@@ -422,10 +424,11 @@ mod tests {
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         assert_eq!(fnv(STATICS.part("statics")), 0x69a9_edab_d438_69b5);
         assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x0235_f973_da6d_5c95);
-        assert_eq!(fnv(SKY.part("sky")), 0x2a1d_c750_6184_cb71);
+        assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         assert_eq!(fnv(COMMON.part("view")), 0x3c1f_60c5_8e41_40d5);
-        assert_eq!(fnv(COMMON.part("fog")), 0x8133_c9e5_a8f4_8522);
+        assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);
+        assert_eq!(fnv(COMMON.part("fog")), 0x2ce2_782a_44d4_8d9f);
     }
 
     #[test]

@@ -45,7 +45,7 @@ mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
 mod facts;
-use facts::{FrameFacts, LightFacts, ViewFacts};
+use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
 mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
@@ -977,6 +977,8 @@ struct Environment {
     light_sun_mult: f32,
     light_amb_mult: f32,
     wind_scaling: f32,
+    /// The eye of the game when it wrote this record. Nothing reads it: the eye of a call is that
+    /// of its scene.
     eye: [f32; 3],
     /// Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
     /// direction to the sun, turned at the horizon when the sun is not visible, as `sunPos`
@@ -1067,34 +1069,24 @@ impl Environment {
         self.surface_level()
     }
 
-    /// The values of the sky of MGE XE ([`sky_shader`] has their places), when the record has
-    /// the scattering (the flag 8). The record does not say if the cell is like an exterior
-    /// (the scene says it): the caller checks that. The clouds hook has the sun colour and the
-    /// ambient light of the land from `light`, which has the multipliers of the weather already.
-    fn sky(&self, light: &LightFacts) -> Option<[[f32; 4]; 8]> {
-        if self.flags & 8 == 0 {
-            return None;
-        }
-        let far = self.sky_scatter_far;
-        let sky: [f32; 3] = core::array::from_fn(|i| self.sky_col[i] + (far[i] - self.sky_col[i]) * far[3]);
-        let altitude = (1.0 + self.sun_pos[2]).powi(10);
+    /// The values of the sky of MGE XE ([`sky_shader`] has their places). The caller checks
+    /// [`sky_scattering`] first. The clouds hook has the sun colour and the ambient light of the
+    /// land from `light`, which has the multipliers of the weather already. `eye` is the eye of
+    /// the scene: the dome has the scattering only with the eye above the sea.
+    fn sky(&self, light: &LightFacts, eye: [f32; 3]) -> [[f32; 4]; 8] {
+        let ScatteringNumbers { sky, altitude } = ScatteringNumbers::of(self);
         let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let far_fog = FrameFacts::of(self).record_far_fog;
-        Some([
+        [
             [far_fog[0], far_fog[1], far_fog[2], self.sun_vis],
             [self.sky_col[0], self.sky_col[1], self.sky_col[2], self.nice_weather],
-            [sky[0], sky[1], sky[2], if self.eye[2] > self.sea_plane() { 1.0 } else { 0.0 }],
+            [sky[0], sky[1], sky[2], if eye[2] > self.sea_plane() { 1.0 } else { 0.0 }],
             [self.sun_pos[0], self.sun_pos[1], self.sun_pos[2], ambient[0]],
             [self.outscatter[0], self.outscatter[1], self.outscatter[2], ambient[1]],
             [self.inscatter[0], self.inscatter[1], self.inscatter[2], ambient[2]],
-            [
-                2.8 + 4.3 / altitude.max(1e-6),
-                (1.0 - (-1.9 * altitude).exp2()).clamp(0.0, 1.0),
-                (-4.0 * self.sun_pos[2]).exp().clamp(0.0, 1.0) * altitude.clamp(0.0, 1.0),
-                0.0,
-            ],
+            [altitude[0], altitude[1], altitude[2], 0.0],
             [sun_color[0], sun_color[1], sun_color[2], self.time],
-        ])
+        ]
     }
 }
 
@@ -1915,13 +1907,14 @@ fn water_homes() -> [core_mods::Home; 1] {
 }
 
 /// The shader of the distant land: the view group, the light of the distant lamps, the land
-/// (`XE Mod Landscape.fx`) and the fog.
+/// (`XE Mod Landscape.fx`) and the fog with its scattering.
 fn land_source() -> String {
     format!(
-        "{}{}{}{}",
+        "{}{}{}{}{}",
         view::wgsl(),
         lamp_grid::light_wgsl(),
         core_files::LANDSCAPE.part("landscape"),
+        scattering_function(),
         fog_function()
     )
 }
@@ -1935,10 +1928,18 @@ fn land_shadow_source() -> String {
 /// `fogColour` and `fogApply` of `XE Common.fx` for a shader of this module: the colour of a
 /// pixel at a place in the world with the fog on it. The uniforms `u` of the shader must
 /// have `eye`, `fog_color`, `fog`, `flags`, `sun_pos`, `sky`, `outscatter`, `inscatter` and
-/// `sun_altitude`, and the shader a function `fog_range()`, the view range of the game. The
-/// fog takes the haze of the distant lamps too (D498), from `lamp_values` of the view group.
+/// `sun_altitude`, and the shader a function `fog_range()`, the view range of the game, and
+/// [`scattering_function`]. The fog takes the haze of the distant lamps too (D498), from
+/// `lamp_values` of the view group.
 fn fog_function() -> &'static str {
     core_files::COMMON.part("fog")
+}
+
+/// `air_scattering`: the one formula of the scattering (`fogColourScatter` of `XE Common.fx`),
+/// for the fog, the water and the sky. It reads no binding. A shader with the fog, with the
+/// shared shading of the water or with the sky must have it.
+fn scattering_function() -> &'static str {
+    core_files::COMMON.part("scattering")
 }
 
 impl DistantLand {
@@ -3694,14 +3695,15 @@ fn sky_color_value() -> vec3f { return draw.extension[1].rgb; }
 fn sky_fog_far_color() -> vec3f { return draw.extension[0].rgb; }
 ";
 
-/// The sky part of the world shader: [`sky_shader`], and with the clouds hook of a core mod
-/// (`core_mods.rs`) its library and `extension_clouds_color`, which calls the hook.
+/// The sky part of the world shader: [`scattering_function`] and [`sky_shader`], and with the
+/// clouds hook of a core mod (`core_mods.rs`) its library and `extension_clouds_color`, which
+/// calls the hook.
 fn sky_shader_text(sky_hooks: Option<&str>) -> String {
+    let sky = format!("{}{}", scattering_function(), sky_shader());
     match sky_hooks {
-        None => sky_shader().to_string(),
+        None => sky,
         Some(hooks) => format!(
-            "{}{SKY_LIBRARY_BODIES}{hooks}\nfn extension_clouds_color(p: CloudPixel) -> vec4f {{ return clouds_color(p); }}\n",
-            sky_shader()
+            "{sky}{SKY_LIBRARY_BODIES}{hooks}\nfn extension_clouds_color(p: CloudPixel) -> vec4f {{ return clouds_color(p); }}\n"
         ),
     }
 }
@@ -6478,26 +6480,15 @@ impl DistantLand {
         let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
         let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let mut scattering = [[0.0f32; 4]; 5];
-        if let Some(e) = self.environment.filter(|_| scene.like_exterior) {
-            // The record's flag: distant land, the scattering and a place like an exterior in
-            // this frame. Without the land the water has the fog of the game's scene.
-            if e.flags & 8 != 0 {
-                let far = e.sky_scatter_far;
-                let sky: [f32; 3] = core::array::from_fn(|i| e.sky_col[i] + (far[i] - e.sky_col[i]) * far[3]);
-                let altitude = (1.0 + e.sun_pos[2]).powi(10);
-                scattering = [
-                    [e.sun_pos[0], e.sun_pos[1], e.sun_pos[2], e.nice_weather],
-                    [sky[0], sky[1], sky[2], 1.0],
-                    [e.outscatter[0], e.outscatter[1], e.outscatter[2], 0.0],
-                    [e.inscatter[0], e.inscatter[1], e.inscatter[2], 0.0],
-                    [
-                        2.8 + 4.3 / altitude.max(1e-6),
-                        (1.0 - (-1.9 * altitude).exp2()).clamp(0.0, 1.0),
-                        (-4.0 * e.sun_pos[2]).exp().clamp(0.0, 1.0) * altitude.clamp(0.0, 1.0),
-                        0.0,
-                    ],
-                ];
-            }
+        if let Some(e) = self.environment.filter(|e| view_scattering(e, scene.like_exterior)) {
+            let ScatteringNumbers { sky, altitude } = ScatteringNumbers::of(&e);
+            scattering = [
+                [e.sun_pos[0], e.sun_pos[1], e.sun_pos[2], e.nice_weather],
+                [sky[0], sky[1], sky[2], 1.0],
+                [e.outscatter[0], e.outscatter[1], e.outscatter[2], 0.0],
+                [e.inscatter[0], e.inscatter[1], e.inscatter[2], 0.0],
+                [altitude[0], altitude[1], altitude[2], 0.0],
+            ];
         }
         view::View {
             view_projection,
@@ -6605,15 +6596,11 @@ impl DistantLand {
         (self.ripples_enabled && self.ripples.is_some()).then_some(self.wave_height)
     }
 
-    /// The sky of MGE XE is for a cell with a world space that is like an exterior, with the
-    /// scattering on and the distant land in the frame, as `renderStage0` of the Direct3D 9
-    /// path has it.
+    /// The values of the sky of MGE XE, in a frame that has it ([`sky_scattering`]).
     fn sky(&mut self, scene: &SceneView) -> Option<[[f32; 4]; 8]> {
-        if !(self.facts.distant() && self.facts.like_exterior) {
-            return None;
-        }
+        let environment = self.environment.filter(|e| sky_scattering(e, self.facts))?;
         let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
-        self.environment.as_ref()?.sky(&light)
+        Some(environment.sky(&light, scene.eye.map(|v| v as f32)))
     }
 
     /// The light for each pixel, by the setting `distant_land.per_pixel_lighting` and its
@@ -7995,8 +7982,9 @@ mod environment_tests {
         assert_eq!((e.surface_level(), e.mirror_level()), (0.0, 0.0));
     }
 
-    /// The sky needs the scattering (the flag 8) only. Since version 10 the record has no flag
-    /// for "like an exterior" (W84): a gate on the flags 4 and 8 together lost the sky.
+    /// Of the record's flags, the sky needs the scattering (the flag 8) only. Since version 10 the
+    /// record has no flag for "like an exterior" (W84): a gate on the flags 4 and 8 together lost
+    /// the sky.
     #[test]
     fn the_sky_needs_the_scattering_flag_only() {
         let mut e: Environment = bytemuck::Zeroable::zeroed();
@@ -8008,10 +7996,16 @@ mod environment_tests {
             grass_sun: [0.75, 0.625, 0.5],
             lit_ambient: [0.5, 0.5, 0.5],
         };
-        let sky = e.sky(&light).expect("a sky with the scattering");
-        assert_eq!(sky[0], [0.5, 0.6, 0.7, 0.0]);
+        let facts = DistantFacts {
+            on: true,
+            cell: true,
+            terrain: true,
+            like_exterior: true,
+        };
+        assert!(sky_scattering(&e, facts), "a sky with the scattering");
+        assert_eq!(e.sky(&light, [0.0; 3])[0], [0.5, 0.6, 0.7, 0.0]);
         e.flags = 0;
-        assert!(e.sky(&light).is_none(), "no sky without the scattering");
+        assert!(!sky_scattering(&e, facts), "no sky without the scattering");
     }
 
     /// The values of the clouds hook in the free places of the sky's values: the sun colour
@@ -8033,13 +8027,37 @@ mod environment_tests {
             grass_sun: [3.0, 2.5, 2.0],
             lit_ambient: [0.25, 0.3125, 0.5],
         };
-        let sky = e.sky(&light).unwrap();
+        let sky = e.sky(&light, [0.0; 3]);
         assert_eq!(sky[7], [1.5, 1.25, 1.0, 12.5]);
         assert_eq!(sky[0][3], 0.75);
         assert_eq!([sky[3][3], sky[4][3], sky[5][3]], [0.25, 0.3125, 0.5]);
         assert_eq!(&sky[3][..3], &[0.0, 0.6, 0.8]);
         assert_eq!(&sky[4][..3], &[0.125, 0.25, 0.375]);
         assert_eq!(&sky[5][..3], &[0.5, 0.625, 0.75]);
+    }
+
+    /// The sky is above the water only with the eye of the scene above the engine's plane, not on
+    /// it. The eye of the record, on the other side of the plane, changes nothing. In a water
+    /// volume, the plane stays the engine's, not the top of the volume.
+    #[test]
+    fn the_sky_is_above_the_water_by_the_eye_of_its_scene() {
+        let mut e: Environment = bytemuck::Zeroable::zeroed();
+        e.version = Environment::VERSION;
+        e.water_plane = 64.0;
+        e.water_level = 300.0;
+        let light = LightFacts {
+            land_sun: [0.0; 3],
+            grass_sun: [0.0; 3],
+            lit_ambient: [0.0; 3],
+        };
+        for flags in [8, 8 | 16] {
+            e.flags = flags;
+            for (height, record_height, above) in [(65.0, 63.0, 1.0), (64.0, 65.0, 0.0), (63.0, 65.0, 0.0)] {
+                e.eye = [0.0, 0.0, record_height];
+                let sky = e.sky(&light, [0.0, 0.0, height]);
+                assert_eq!(sky[2][3], above, "flags {flags}, the scene's eye at {height}");
+            }
+        }
     }
 }
 
@@ -10160,6 +10178,115 @@ mod frame_value_tests {
             assert_eq!(sky[0][..3], DAY_VALUES.far_fog, "{case}: the far fog");
             land.facts.like_exterior = false;
             assert!(land.sky(&scene).is_none(), "{case}: a frame in a plain interior");
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// W341 step C, piece C4: the view and the sky each take their own answer for the scattering,
+    /// also where only one of them is on. Where both are on, they have the same numbers. With the
+    /// scattering off, the view has only zeros in its five values.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_view_and_the_sky_take_their_own_scattering_answers() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-scattering");
+        // The scene is like an exterior, the terrain is on the GPU, the frame is like an exterior.
+        let cases = [
+            (true, true, true),
+            (true, false, true),
+            (true, true, false),
+            (false, true, true),
+        ];
+        for flags in [0, 8] {
+            feed(
+                &mut land,
+                &Environment {
+                    flags,
+                    sky_col: [0.25, 0.5, 0.75],
+                    sky_scatter_far: [0.75, 0.25, 0.5, 0.5],
+                    outscatter: [0.125, 0.25, 0.375],
+                    inscatter: [0.5, 0.625, 0.75],
+                    ..day_record()
+                },
+            );
+            for (scene_like_exterior, terrain, frame_like_exterior) in cases {
+                scene.like_exterior = scene_like_exterior;
+                land.facts = DistantFacts {
+                    on: true,
+                    cell: true,
+                    terrain,
+                    like_exterior: frame_like_exterior,
+                };
+                let case =
+                    format!("flags {flags}, scene {scene_like_exterior}, terrain {terrain}, frame {frame_like_exterior}");
+                let view = land.frame_view(&scene, &scene.projection);
+                let values = [view.sun_pos, view.sky, view.outscatter, view.inscatter, view.sun_altitude];
+                let sky = land.sky(&scene);
+                let view_on = flags == 8 && scene_like_exterior;
+                let sky_on = flags == 8 && terrain && frame_like_exterior;
+                assert_eq!(view.sky[3], if view_on { 1.0 } else { 0.0 }, "{case}: the view");
+                assert_eq!(sky.is_some(), sky_on, "{case}: the sky");
+                if !view_on {
+                    assert_eq!(values, [[0.0; 4]; 5], "{case}: the values of the view");
+                }
+                if let Some(sky) = sky.filter(|_| view_on) {
+                    assert_eq!(view.sky[..3], sky[2][..3], "{case}: the sky colour");
+                    assert_eq!(view.sun_pos[..3], sky[3][..3], "{case}: the sun");
+                    assert_eq!(view.outscatter[..3], sky[4][..3], "{case}: the first scatter colour");
+                    assert_eq!(view.inscatter[..3], sky[5][..3], "{case}: the second scatter colour");
+                    assert_eq!(view.sun_altitude, sky[6], "{case}: the altitude");
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// W341 step C, piece C5: the sky is above the water by the eye of its scene, also with the
+    /// eye of the record on the other side of the plane. The next scene, with the same record, has
+    /// its own answer: nothing is stored.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_sky_takes_the_eye_of_its_scene_for_the_water() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-sky-eye");
+        land.facts = DistantFacts {
+            on: true,
+            cell: true,
+            terrain: true,
+            like_exterior: true,
+        };
+        // The plane of the record is at 64.
+        for (record_height, heights) in [(63.0, [(65.0, 1.0), (64.5, 1.0)]), (65.0, [(64.0, 0.0), (63.0, 0.0)])] {
+            feed(
+                &mut land,
+                &Environment {
+                    flags: 8,
+                    eye: [1.0, 2.0, record_height],
+                    ..day_record()
+                },
+            );
+            for (height, above) in heights {
+                scene.eye = [4.0, 5.0, height];
+                let sky = land.sky(&scene).expect("a sky with the scattering");
+                assert_eq!(
+                    sky[2][3], above,
+                    "the record's eye at {record_height}, the scene's eye at {height}"
+                );
+            }
+        }
+        // One record, and scenes on both sides of the plane.
+        for (height, above) in [(65.0, 1.0), (63.0, 0.0), (65.0, 1.0)] {
+            scene.eye = [4.0, 5.0, height];
+            let sky = land.sky(&scene).expect("a sky with the scattering");
+            assert_eq!(sky[2][3], above, "one record, the scene's eye at {height}");
         }
         drop(land);
         std::fs::remove_dir_all(&root).ok();

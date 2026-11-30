@@ -69,9 +69,10 @@ pub(super) fn volume_source(shadow_hooks: &str) -> String {
 /// (`core_mods.rs`).
 pub(super) fn plane_source(water_hooks: &str) -> String {
     format!(
-        "{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}",
         super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
+        super::scattering_function(),
         shading::common(),
         super::core_mods::WATER_INTERFACE,
         WATER.part("plane"),

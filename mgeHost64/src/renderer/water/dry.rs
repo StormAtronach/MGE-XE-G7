@@ -38,9 +38,10 @@ pub(super) fn outside() -> wgpu::StencilState {
 
 pub(super) fn shader() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         super::super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
+        super::super::scattering_function(),
         shading::common(),
         shading::water_normal(),
         WATER_VOLUME.part("dry")
