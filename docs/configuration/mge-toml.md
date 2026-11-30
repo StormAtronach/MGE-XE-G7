@@ -267,13 +267,12 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   water and its blur grows with distance from the water. `false` gives the even blur of
   Direct3D 9.
 - `distant_land.water.reflection_resolution` (default `"full"`): the size of the reflection
-  in the water. `"full"` is 1024 x 1024 pixels, as on Direct3D 9, `"half"` is 512 x 512 and
-  `"quarter"` is 256 x 256. A smaller reflection is softer. A change acts at the next start
+  in the water. `"full"` is 1024 x 1024 pixels, as on Direct3D 9, and `"half"` is
+  512 x 512. A smaller reflection is softer. A change acts at the next start
   of the game. A file without the key reads `"full"`. A build that does not know the key
   removes it when it saves the file. The last level of the reflection for
   `blur_contact_hardening` is in `water.projection.w` of `XE Mod Water.wgsl`. With an edited
-  file that has the fixed level 5.0 in its place, `"half"` and `"quarter"` read their last
-  level at most.
+  file that has the fixed level 5.0 in its place, `"half"` reads its last level at most.
 
 The host-only horizon setting with no obsolete C++ binding is
 `distant_land.horizon.rebuild_eye_threshold`.

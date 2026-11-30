@@ -301,10 +301,9 @@ pub const PPL_VALUES: [(PerPixelMode, &str); 2] = [
     (PerPixelMode::Always, "distant.lighting.always"),
     (PerPixelMode::InteriorsOnly, "distant.lighting.interiors_only"),
 ];
-pub const REFLECTION_RESOLUTION_VALUES: [(ReflectionResolution, &str); 3] = [
+pub const REFLECTION_RESOLUTION_VALUES: [(ReflectionResolution, &str); 2] = [
     (ReflectionResolution::Full, "distant.water.resolution_full"),
     (ReflectionResolution::Half, "distant.water.resolution_half"),
-    (ReflectionResolution::Quarter, "distant.water.resolution_quarter"),
 ];
 
 #[cfg(test)]

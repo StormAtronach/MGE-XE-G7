@@ -275,7 +275,7 @@ change. That start can take some minutes. With an older file, set it below
   with it, a new blur that stays sharp where an object meets the water
   (`blur_contact_hardening`, on by default).
 - The size of the reflection in the water (`reflection_resolution`): full (the default, as on
-  Direct3D 9), half or quarter. A change acts at the next start of the game.
+  Direct3D 9) or half. A change acts at the next start of the game.
 - Parameters of a shader: the shader list of the MGE XE options has a Parameters button on
   each row. It opens an editor for each number of that shader, a slider where a mod gives
   the range in `Data Files/shaders/XEshaders/<name>.toml` (see

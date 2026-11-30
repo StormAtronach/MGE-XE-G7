@@ -436,7 +436,7 @@ mod tests {
         }
     }
 
-    /// W299: the three values of `distant_land.water.reflection_resolution` read as they are and
+    /// W299: the two values of `distant_land.water.reflection_resolution` read as they are and
     /// a save keeps them. A file without the key reads "full", and a save adds it. A value that is
     /// not known reads as "full" with a warning of its path, and a save writes "full".
     #[test]
@@ -447,12 +447,6 @@ mod tests {
             ("none", "", ReflectionResolution::Full, "full"),
             ("full", default_line, ReflectionResolution::Full, "full"),
             ("half", "reflection_resolution = \"half\"", ReflectionResolution::Half, "half"),
-            (
-                "quarter",
-                "reflection_resolution = \"quarter\"",
-                ReflectionResolution::Quarter,
-                "quarter",
-            ),
             (
                 "wrong",
                 "reflection_resolution = \"eighth\"",

@@ -409,8 +409,6 @@ pub enum ReflectionResolution {
     Full,
     /// 512 x 512 pixels.
     Half,
-    /// 256 x 256 pixels.
-    Quarter,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

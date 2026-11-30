@@ -30,7 +30,6 @@ impl ReflectionSize {
         let (side, levels) = match resolution {
             ReflectionResolution::Full => (1024, 6),
             ReflectionResolution::Half => (512, 5),
-            ReflectionResolution::Quarter => (256, 4),
         };
         Self { side, levels }
     }
@@ -1543,7 +1542,6 @@ mod tests {
         for (resolution, side, levels, last_level) in [
             (ReflectionResolution::Full, 1024, 6, 5.0),
             (ReflectionResolution::Half, 512, 5, 4.0),
-            (ReflectionResolution::Quarter, 256, 4, 3.0),
         ] {
             let size = ReflectionSize::of(resolution);
             assert_eq!(size, ReflectionSize { side, levels });
