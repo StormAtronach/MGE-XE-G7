@@ -336,7 +336,7 @@ non-indexed draws would reuse the same cached shader.
   full projective matrix (not `float4x3`) because the same shared parameter also carries
   projective shadow-debug matrices that need `w`. The build must compile the shared effect
   pool together because shared parameters need identical type and size everywhere.
-- **Depth and shadow replay.** Records carry `skinPaletteOffset`/`skinPaletteCount` into
+- **Depth and shadow replay.** Records carry the offset and the count of their palette in
   a per-frame matrix arena, which MGE resets with `recordMW`. MGE cannot reliably infer
   the active palette count from the undelimited `SetTransform` stream, so it copies a fixed
   `N` matrices per skinned draw. `XE Depth.fx` gains indexed weighted position;

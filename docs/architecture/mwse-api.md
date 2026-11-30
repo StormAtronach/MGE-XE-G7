@@ -163,7 +163,7 @@ reads by member offset, so it is not a local edit.
 
 ## On the wgpu renderer
 
-With `[runtime] renderer_wgpu = true`, MGE XE makes no Direct3D device. The `nirender` MWSE
+MGE XE makes no Direct3D device. The `nirender` MWSE
 plugin gives the game its Direct3D 8, and `numidium.exe` draws the picture (see
 [RENDERER.md](../../RENDERER.md)). The API object is still pushed to MWSE, and MWSE binds the
 whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Deviceless`
@@ -196,7 +196,7 @@ the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the di
 | `distantLandRenderConfig`: farStaticMinSize, veryFarStaticMinSize | read when the land loads only, as on Direct3D 9 |
 | `camera`: fov, zoom (all calls), shake, thirdPersonOffset, nearRenderDistance | work (`Deviceless::transform`, `updateFrameLogic`) |
 | `shaders.hdrReactionSpeed` | followed |
-| `shaders.find`, `list`, `load` | placeholders parsed from the `.fx` of the chain, or from the `//!` header of the `.wgsl` for a shader without a `.fx`; the helper runs the WGSL; nil if neither file is there, or if the `.wgsl` header is not one the helper accepts (the log says why) |
+| `shaders.find`, `list`, `load` | placeholders parsed from the `//!` header of the `.wgsl`; the helper runs the WGSL; nil if there is no `.wgsl` file, or if its header is not right (the log says why) |
 | shader `enabled`, `orderPriority`, number variables (bool, int, float, vector, matrix, arrays), `reload()` | work (shader record; `reload()` makes the helper reload its WGSL) |
 | shader string variables | work (the store keeps the text; the helper does not get it) |
 | old calls `enableShader`, `disableShader`, `setShaderFloat`, `setShaderLong` (opcodes 0x3AB0-0x3AB4) | write to the placeholder store |
@@ -211,13 +211,12 @@ the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the di
 | `macros.toggleCrosshair` | runs without a fault; a screenshot with the UI shows the crosshair before and after it (open) |
 | the camera macros of the third person view | work (tested 2026-10-15) |
 | HUD calls | do nothing (no device). MWSE master does not bind them (nil). Our MWSE test line (`test/abi-fixes-23`, W475) binds the 15 HUD names in the new table: each does nothing, and the first call writes one warning with a stack trace (`LegacyInterface::warnHUDOnce`, `MGEApiLua.cpp`) |
-| legacy `mge.*` opcode wrappers (`mge.log`, the HUD calls, `stopZoom`, the camera shake and screen rotation calls) | in our MWSE test line (`test/abi-fixes-23`, W471, W473, W474): `mge.log` is in the new table and runs MGE XE's script function `MGEOutputDebugString`; the renamed old names (`stopZoom`, the camera shake calls, `setShaderVector4`) call the new forms; the five screen-rotation names run MGE XE's script functions, and `startScreenRotation()` with no rate is a stop (`MGEUtilLua.cpp`, `bindMGEUtil`). In MWSE master they are not bound when the MGE API is present: `LuaManager.cpp` calls `bindLegacyMGEScriptUtil` only when `isMGEAPIAvailable()` is false, so each is nil. `tes3.runLegacyScript` does not run MGE's function names either (run 20261112-183552-w423-d397). The same on Direct3D 9: MGE's API is present on both renderers (not in the proxy-only mode, see [Direction](#direction)). A plugin's compiled script still reaches MGE's functions through MWSE's script machine; this path is not tested on the new renderer (`XE Sky Variations.esp` of Morrowind Refreshed calls `XSetWeatherScattering` and `XSetWeatherFog` that way) |
+| legacy `mge.*` opcode wrappers (`mge.log`, the HUD calls, `stopZoom`, the camera shake and screen rotation calls) | in our MWSE test line (`test/abi-fixes-23`, W471, W473, W474): `mge.log` is in the new table and runs MGE XE's script function `MGEOutputDebugString`; the renamed old names (`stopZoom`, the camera shake calls, `setShaderVector4`) call the new forms; the five screen-rotation names run MGE XE's script functions, and `startScreenRotation()` with no rate is a stop (`MGEUtilLua.cpp`, `bindMGEUtil`). In MWSE master they are not bound when the MGE API is present: `LuaManager.cpp` calls `bindLegacyMGEScriptUtil` only when `isMGEAPIAvailable()` is false, so each is nil. `tes3.runLegacyScript` does not run MGE's function names either (run 20261112-183552-w423-d397). A plugin's compiled script still reaches MGE's functions through MWSE's script machine; this path is not tested on the new renderer (`XE Sky Variations.esp` of Morrowind Refreshed calls `XSetWeatherScattering` and `XSetWeatherFog` that way) |
 | `viewOptionsSet`, `viewOptionsGet` (v4) | the plugin keeps the options (the exports `nirender_view_options` and `nirender_view_options_get`, which `main.cpp` finds) and drops them when the key's object is freed. On Direct3D 9, `api.cpp` keeps a copy by the key's address that nothing draws from; an address that the engine reuses keeps the old options. MWSE master does not call them. Our MWSE test branches call both from `MGEApiLua.cpp` and bind `mge.camera.setViewOptions` and `getViewOptions` only when `apiVersion >= 4` (`MGEUtilLua.cpp`) |
 
-The FFI exports outside the vtable (`MGE_HorizonGet/SetParam`, `MGE_WaterVolumesSet`,
-`MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet`, `MGE_DistantLandReadyNext`, in
-`mge/apiffi.cpp` and `exports.def`) work on both renderers; the water ones reach the helper
-as records 6 and 7.
+These FFI exports are outside the vtable: `MGE_HorizonGet/SetParam`, `MGE_WaterVolumesSet`,
+`MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet` and `MGE_DistantLandReadyNext`
+(`mge/apiffi.cpp` and `exports.def`). The water ones reach the helper as records 6 and 7.
 
 ## When MGE XE's renderer is not in use
 
@@ -269,7 +268,7 @@ overrides all 89 distinct methods of `MGEApi.h` (it declares 91 virtuals:
 
 ## The event distantLandReady
 
-MGE XE triggers the MWSE event `distantLandReady` on both renderers (since 2026-10-15):
+MGE XE triggers the MWSE event `distantLandReady` (since 2026-10-15):
 
 ```lua
 event.register("distantLandReady", function(e)
@@ -280,9 +279,8 @@ event.register("distantLandReady", function(e)
 end)
 ```
 
-The renderer queues the reasons in `d3d8.dll` (`mge/distantlandready.h`): Direct3D 9 when
-its upload pump is done and when the residency is quiet after a load or a jump; the wgpu
-renderer through message 1 of its helper ([wgpu-renderer.md](wgpu-renderer.md), "Messages").
+The renderer queues the reasons in `d3d8.dll` (`mge/distantlandready.h`) through message 1 of
+its helper ([wgpu-renderer.md](wgpu-renderer.md), "Messages").
 `MGE XE Options/events.lua` polls `MGE_DistantLandReadyNext` at `enterFrame` and triggers the
 event, so it needs that mod. A "loaded" before a mod registers its handler is not given
 again. The event is not an MWSE event: it has no entry in the MWSE documentation.

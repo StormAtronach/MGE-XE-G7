@@ -241,7 +241,7 @@ f32   min_static_size                     end of file; readers reject trailing b
   variable value, or object-disabled flag), re-resolves on every save load, scans for
   changes on cell change, and sends toggles to the host (`UpdateDynVis`). Group index 0 is
   reserved; `visIndex` on each placement links instances to groups.
-- With the wgpu renderer (`runtime.renderer_wgpu`) there is no IPC host and no device:
+- With the wgpu renderer there is no IPC host and no device:
   `Deviceless` in `mged3d8device.cpp` reads the group definitions from `usage.data` on each
   save load, scans them on cell change with the same test (`isVisGroupShown`), and sends the
   state of all groups as the kept stream record 8 (a byte for each group, 0 = hidden). The

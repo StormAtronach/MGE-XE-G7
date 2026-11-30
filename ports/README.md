@@ -5,8 +5,8 @@ wgpu renderer. The name of a pack is `<Mod> - wgpu shaders`. Its folders are tho
 `Data Files`, so a pack installs as a mod of its own (in Mod Organizer, a mod placed after the
 mod that it ports), or by a copy of its folders into `Data Files`.
 
-A pack holds only `.wgsl` files. Direct3D 9 reads the mod's own `.fx` files; the wgpu renderer
-reads the `.wgsl` file of the same name:
+The shader files of a pack are `.wgsl` files. The wgpu renderer does not read the mod's own
+`.fx` files. It reads the `.wgsl` file of the same name:
 
 - a post shader: `shaders/XEshaders/<name>.wgsl` (POST_SHADERS.md of mgeHost64);
 - a core mod: `shaders/core-mods/XE Mod <name>.wgsl` (docs/core-mods.md);

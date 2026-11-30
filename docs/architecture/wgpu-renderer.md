@@ -1,8 +1,8 @@
 # The wgpu renderer
 
-With `[runtime] renderer_wgpu = true` (the default) MGE XE makes no Direct3D device. The game's
-draws go as records through shared memory to `numidium.exe --live`, which draws them with
-wgpu (Vulkan or Direct3D 12) together with everything MGE XE adds. This page is the
+MGE XE makes no Direct3D device. The game's draws go as records through shared memory to
+`numidium.exe --live`, which draws them with wgpu (Vulkan or Direct3D 12) together with
+everything MGE XE adds. This page is the
 architecture of that renderer: the processes, the frame, every pipeline with its bind groups,
 and the conventions that a change must keep. The player's view is in
 [`RENDERER.md`](../../RENDERER.md).
@@ -98,7 +98,7 @@ holds its load only with `distant_land.wait_on_load` (on for a new file since 20
 owner's D581). Without it the helper's wait is open in world frames:
 `statics report` counts the subsets that arrive in it apart ("arrivals during a wait").
 
-`d3d8.dll` queues the reasons (`distantlandready.h`, also filled by the Direct3D 9 path); the
+`d3d8.dll` queues the reasons (`distantlandready.h`); the
 Lua of MGE XE (`MGE XE Options/events.lua`) takes them through the FFI export
 `MGE_DistantLandReadyNext` and triggers the MWSE event `distantLandReady { reason }`.
 

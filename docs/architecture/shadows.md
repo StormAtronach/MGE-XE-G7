@@ -1,5 +1,10 @@
 # Sun shadows
 
+**The shadow code on this page is that of the old Direct3D 9 path, which W327 removed.**
+`rendershadow.cpp` and the `.fx` files that the page names are not in the repository any more.
+The renderer of today is in [wgpu-renderer.md](wgpu-renderer.md), and its core mods are in
+[core-mods.md](../core-mods.md).
+
 MGE XE casts sun shadows from distant-land geometry onto Morrowind's own geometry.
 Two cascades, an orthographic light camera per cascade, and an exponential shadow map
 (ESM) packed side by side into one R16F texture.

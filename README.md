@@ -186,9 +186,9 @@ The wgpu renderer does not read `.fx` core mods. It reads WGSL hook files
 (`Data Files/shaders/core-mods/XE Mod <name>.wgsl`) that replace named
 functions of its shaders: see [docs/core-mods.md](docs/core-mods.md).
 
-Custom "core-mods" shader overrides are most likely not compatible. Uninstalling
-them first is recommended. Check your `mgeXE.log` after running the game for
-errors. Post-process shaders should be fine.
+It does not read `.fx` post-process shaders either. A post-process shader needs
+the file `Data Files/shaders/XEshaders/<name>.wgsl`. Check your `mgeXE.log` after
+running the game for errors.
 
 ## Uninstall
 

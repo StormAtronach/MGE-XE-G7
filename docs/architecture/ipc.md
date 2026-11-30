@@ -1,5 +1,9 @@
 # IPC: d3d8.dll ↔ numidium.exe
 
+**`d3d8.dll` no longer has the RPC client (`client.*`), and it starts no IPC host.** W327
+removed them. The text about the client and its calls describes the old code. The wire types
+and the shared-vector views in `d3d8/cpp/ipc/` and the host's side are still in the code.
+
 The 32-bit runtime offloads distant-land state and visibility culling to the 64-bit host
 over shared memory. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §6.
 

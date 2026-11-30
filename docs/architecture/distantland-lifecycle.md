@@ -1,5 +1,9 @@
 # Distant-land initialization lifecycle
 
+**`d3d8.dll` no longer uploads distant land.** W327 removed its upload pump. The text about the
+pump and its device resources describes the old code. The helper loads the distant land now:
+see [wgpu-renderer.md](wgpu-renderer.md).
+
 This document describes the landed startup, upload, readiness, and failure
 lifecycle for distant land. Rendering details are in
 [render-pipeline.md](render-pipeline.md); generated payloads are in
