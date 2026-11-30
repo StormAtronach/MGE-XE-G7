@@ -99,7 +99,7 @@ public:
     static bool isLoadedForSession();
     static bool staticsUploaded;
 
-    static D3DXVECTOR4 eyeVec, eyePos, sunVec, sunPos;
+    static D3DXVECTOR4 eyeVec;
     static RGBVECTOR atmOutscatter, atmInscatter;
     static D3DXVECTOR4 atmSkylightScatter;
 

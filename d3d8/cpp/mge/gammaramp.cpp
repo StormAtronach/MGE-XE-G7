@@ -10,12 +10,6 @@
 static D3DGAMMARAMP ramp;
 static bool rampSet = false;
 static bool rampIdentity = true;
-static bool tableStale = true;
-
-// The first pass after a new ramp writes its effect on the centre pixel to the log.
-static bool logNext = false;
-
-static ID3DXEffect* effect = nullptr;
 
 // True when the ramp gives each 8-bit value back. The engine's ramp for gamma 1 truncates
 // i / 255 * 65535, so a value can be i * 257 - 1.
@@ -38,8 +32,6 @@ void GammaRamp::set(const D3DGAMMARAMP* r) {
     ramp = *r;
     rampSet = true;
     rampIdentity = isIdentity(ramp);
-    tableStale = true;
-    logNext = !rampIdentity;
     if (rampIdentity) {
         LOG::logline("-- Gamma ramp: the identity; no pass");
     }

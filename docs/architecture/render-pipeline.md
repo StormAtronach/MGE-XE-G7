@@ -429,7 +429,7 @@ No device readback. `renderMorrowind` uses the shadowed state in §2 for the eff
 texture bindings, texgen matrix, and ambient-white check, not
 `GetTexture`/`GetTransform`/`GetRenderState`. This is safe because the proxy alone writes
 those states on the real device. `ProxyDevice::SetTexture`/`SetTransform` are the sole
-translation points; the D3D8 state-block entry points are `UnusedFunction()` stubs, so
+translation points; the D3D8 state-block entry points were stubs that returned `D3DERR_INVALIDCALL`, so
 Morrowind cannot restore state behind the proxy. MGE wraps every owned texture-rebinding
 pass in `CreateStateBlock(D3DSBT_ALL)`/`Apply()` (§9). Any unwrapped device-side
 `SetTexture`/`SetTransform` breaks this invariant. In-game validation

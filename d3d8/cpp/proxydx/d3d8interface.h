@@ -2,8 +2,6 @@
 
 #include "d3d8header.h"
 
-#define UnusedFunction() D3DERR_INVALIDCALL
-
 DECLARE_INTERFACE_(IDirect3DSurface8, IUnknown) {
     STDMETHOD(QueryInterface)(REFIID riid, void** ppvObj) PURE;
     STDMETHOD_(ULONG,AddRef)() PURE;
