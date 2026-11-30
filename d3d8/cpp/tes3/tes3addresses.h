@@ -83,9 +83,6 @@ inline constexpr uintptr_t patch_ripples = 0x51C2D4;
 // Raycast site patched to use the UI viewport size instead of the D3D one.
 inline constexpr uintptr_t patch_uiScaleRaycast = 0x6F5157;
 
-// `jz short` made unconditional, freeing the key for MGE's own screenshot.
-inline constexpr uintptr_t patch_screenshotKey = 0x41B08A;
-
 // `jz short` nopped out, disabling the engine sunglare.
 inline constexpr uintptr_t patch_sunglare = 0x4404FB;
 
@@ -93,43 +90,13 @@ inline constexpr uintptr_t patch_sunglare = 0x4404FB;
 inline constexpr uintptr_t patch_bethesdaLogoMovie = 0x418EF0;
 inline constexpr uintptr_t patch_introMovieCheck = 0x5FC8F7;
 
-// A call is inserted before the epilogue at the first; the second is an existing
-// call retargeted. Together they cover game load and renderer restart.
-inline constexpr uintptr_t patch_gameLoadingEnd = 0x41A052;
-inline constexpr uintptr_t patch_afterRendererRestart = 0x41AA31;
-
 // Call retargeted away from NI::Camera::click for the menu background.
 inline constexpr uintptr_t patch_menuBackgroundCameraClick = 0x4589FB;
-
-// Call in the main scene render loop, retargeted to split alpha accumulation.
-inline constexpr uintptr_t patch_mainSceneRenderLoop = 0x41C654;
-
-// Trampoline over the engine's UI configuration and scaling block.
-inline constexpr uintptr_t patch_uiConfigure = 0x40E554;
-
-// Splash-screen quad vertex coordinates, taking a half-pixel offset. The write
-// offset within each instruction differs, so the sites are listed individually.
-inline constexpr uintptr_t patch_splashQuad[8] = {
-    0x458E89, 0x458E93, 0x458EA4, 0x458EAB, 0x458EB9, 0x458EC0, 0x458ECE, 0x458ED5,
-};
-inline constexpr uintptr_t patch_splashTextureWrapMode = 0x4595E1;
-
-// `jmp short` over the code that affects the particle emissive material.
-inline constexpr uintptr_t patch_particleEmissiveMaterial = 0x4D2789;
 
 // timeGetTime call sites, retargeted to MGE's frame timer.
 inline constexpr uintptr_t patch_frameTimer[4] = {
     0x403B52, 0x4535FD, 0x453615, 0x453638,
 };
-
-// Calls to WorldController::resolveScriptInternalIDs, retargeted to a shim.
-inline constexpr uintptr_t patch_resolveDuringInit[4] = {
-    0x419AC4, 0x4C601D, 0x5FB11A, 0x5FE929,
-};
-
-// The `cmp ebp, 7` guarding NiNode::PushLocalEffects's per-node light counter.
-// Only the signed imm8 operand is rewritten, which caps the limit at 127.
-inline constexpr uintptr_t patch_localEffectsLimit = 0x6C8FF0;
 
 // Every call that passes a light's record radius on to game_dynamicLightTest,
 // which attaches the light to objects within that radius. The retest in
@@ -150,7 +117,6 @@ inline constexpr uintptr_t NI_Camera_click = 0x6CC7B0;
 inline constexpr uintptr_t NI_Camera_updateWorldData = 0x6CC940;
 inline constexpr uintptr_t game_updateDynamicLightingForPointLight = 0x4D2C20;
 inline constexpr uintptr_t game_updateLightHelper2 = 0x4D32F0;
-inline constexpr uintptr_t WorldController_resolveScriptInternalIDs = 0x40FC40;
 
 inline constexpr uintptr_t AudioController_setMusicVolume = 0x403A10;
 inline constexpr uintptr_t Game_renderNextFrame = 0x41BE90;

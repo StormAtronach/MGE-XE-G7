@@ -454,10 +454,6 @@ struct DX8VertexBufferManager {
 };
 static_assert(sizeof(DX8VertexBufferManager) == 0xC, "NI::DX8VertexBufferManager failed size validation");
 
-// Guards NiDX8VertexBufferManager's buffer creation. Opaque; only ever passed
-// back to the engine's own lock and unlock.
-struct CriticalSection;
-
 // NiDX8Renderer. MWSE splits an abstract `Renderer` base out of this; MGE only
 // ever holds the concrete DX8 one, so the base is folded in.
 struct DX8Renderer : Object {

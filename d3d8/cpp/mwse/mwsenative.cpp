@@ -274,12 +274,6 @@ namespace MwseNative {
         return request(MWSE_NATIVE_REQUEST_INTRO_MOVIES, &packet, "the intro movies");
     }
 
-    bool requestLightParticlesFix() {
-        MwseNativeLightParticlesFixRequestV1 packet = {};
-        packet.structSize = sizeof(packet);
-        return request(MWSE_NATIVE_REQUEST_LIGHT_PARTICLES_FIX, &packet, "the light particles fix");
-    }
-
     bool requestSunGlareOff() {
         MwseNativeSunGlareRequestV1 packet = {};
         packet.structSize = sizeof(packet);

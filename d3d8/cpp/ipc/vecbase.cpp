@@ -23,10 +23,6 @@ namespace IPC {
 		m_shared = nullptr;
 	}
 
-	void VecBase::start_write() {
-		m_writing = true;
-	}
-
 	bool VecBase::update_write() {
 		return SetEvent(ARCH(m_shared->updateEvent));
 	}
@@ -50,14 +46,6 @@ namespace IPC {
 				return WakeReason::Error;
 			}
 		}
-	}
-
-	bool VecBase::end_write() {
-		if (m_writing) {
-			m_writing = false;
-			return SetEvent(ARCH(m_shared->completeEvent));
-		}
-		return false;
 	}
 
 	void VecBase::start_read() {

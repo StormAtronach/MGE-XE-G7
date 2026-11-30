@@ -23,15 +23,7 @@ public:
 	const RenderMesh& first();
 	const RenderMesh& next();
 
-	void start_read();
-
-	void end_read();
-
-	bool at_end();
-
 	std::uint32_t size() const;
 
 	void clear();
-
-	void truncate(std::uint32_t count);
 };

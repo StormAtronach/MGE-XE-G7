@@ -29,11 +29,6 @@ bool follows(const NI::Camera* camera);
 // camera.
 void atClick(NI::Camera* camera);
 
-// The same for the camera whose world translation the renderer received. NiCamera::Click passes
-// &camera->worldTransform.translation, and the renderer slot has no other caller in the
-// engine. The pointer is only compared until a camera of the game has matched it.
-void atClickOfLocation(const float* worldLocation);
-
 // Whether the camera of the last atClick follows. True until the first call.
 bool lastClickFollows();
 

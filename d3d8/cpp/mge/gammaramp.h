@@ -15,8 +15,4 @@ public:
     static void set(const _D3DGAMMARAMP* ramp);
     // The ramp: the last one set, else the identity.
     static void get(_D3DGAMMARAMP* ramp);
-    // Draws the back buffer through the look-up table. Call it after the last draw of the
-    // frame and before Present.
-    static void apply(IDirect3DDevice9* device);
-    static void release();
 };
