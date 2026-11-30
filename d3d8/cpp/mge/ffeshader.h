@@ -131,8 +131,7 @@ public:
     static int __cdecl lightAttachRadius(const NI::PointLight* light, int radius);
 
     // The distance at which a light's fade reaches zero, or 0 when it does not
-    // fade. The one definition the shader reciprocal, the attach radius and the
-    // fixed-function D3D Range all come from.
+    // fade. Only the attach radius comes from it here (lightAttachRadius).
     static float lightFadeCutoff(float recoveredRadius);
 
     // The debug view of the light (mge.render.lightDebug): a draw lit for each

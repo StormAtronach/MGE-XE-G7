@@ -185,14 +185,14 @@ static UINT (__cdecl * viewOptionsExport)(UINT kind, void* key, UINT parts, UINT
 static UINT (__cdecl * viewOptionsGetExport)(UINT kind, void* key, UINT* parts) = nullptr;
 
 // Asks the plugin for the options of a view: 1 and the parts, 0 when the key has none (also when its
-// object was freed), -1 when there is no plugin to ask (the Direct3D 9 renderer).
+// object was freed), -1 when there is no function of the plugin to ask.
 int queryViewOptions(UINT kind, void* key, UINT* parts) {
     return viewOptionsGetExport ? static_cast<int>(viewOptionsGetExport(kind, key, parts)) : -1;
 }
 
 // Gives the plugin the options of a view: the parts, or null to clear them. False only when the
-// plugin refuses the key (a key kind that it does not take). Without the plugin's function (the
-// Direct3D 9 renderer) the call does nothing and gives true: the caller keeps its own copy then.
+// plugin refuses the key (a key kind that it does not take). Without the plugin's function the
+// call does nothing and gives true.
 bool sendViewOptions(UINT kind, void* key, const UINT* parts) {
     if (!viewOptionsExport) {
         return true;

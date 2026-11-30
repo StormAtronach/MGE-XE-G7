@@ -3980,8 +3980,9 @@ impl Extension for DistantLand {
         let chain = self.chain_skip();
         let post = chain.is_none();
         // The glare of the sun of the game (class 8) goes when a shader draws its own sun.
-        // The engine's glare code still runs: this mode does not apply the patch at 0x4404FB
-        // of the Direct3D 9 path, so the picks and the full-screen glare fader stay.
+        // This is apart from the engine's own glare (the jump at 0x4404FB): d3d8.dll asks MWSE
+        // to turn it off when its chain at the start has such a shader
+        // (`MWPatches::disableSunglare`).
         let no_glare = post && self.post.as_ref().is_some_and(|post| post.no_sun_glare);
         // The shadow map: its matrices from the camera and the sun of this frame.
         let mut values = [[0.0f32; 4]; 32];

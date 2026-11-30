@@ -31,8 +31,8 @@ static D3DXMATRIX camEffectsMatrix;
 static float crosshairTimeout;
 
 // The logic of a frame that is not drawing: third-person camera, crosshair, zoom, mouse
-// sensitivity, screen rotation and shake. The proxy device runs it at each Present. Without
-// a device, the stream of the nirender plugin runs it (Deviceless::present).
+// sensitivity, screen rotation and shake. The stream of the nirender plugin runs it
+// (Deviceless::present).
 static void updateFrameLogic(MWBridge* mwBridge) {
     if (Configuration.Force3rdPerson && (DistantLand::canRenderDistantLand() || Deviceless::active())) {
         // Set 3rd person camera
@@ -115,8 +115,8 @@ static void updateFrameLogic(MWBridge* mwBridge) {
 
 //-----------------------------------------------------------------------------
 // Without a device: the wgpu renderer of the helper draws the picture, and the nirender
-// plugin gives the game its Direct3D 8 (runtime.renderer_wgpu). No proxy device exists, so
-// the plugin calls these functions at the same points of a frame.
+// plugin gives the game its Direct3D 8. No proxy device exists, so the plugin calls these
+// functions at the same points of a frame.
 
 // In main.cpp: sends data to the wgpu renderer in the helper.
 void sendToRenderer(UINT id, const void* data, UINT length);
@@ -1149,8 +1149,8 @@ namespace Deviceless {
 
         auto mwBridge = MWBridge::get();
         if (!mwBridge->IsLoaded() && mwBridge->CanLoad()) {
-            // The patches of the first Present of the proxy device prepare its drawing
-            // (distant land, alpha scenes, water mark, light limit). None is for this mode.
+            // The old proxy device had patches at its first Present for its drawing (distant
+            // land, alpha scenes, water mark, light limit). None was for this mode.
             mwBridge->Load();
             LOG::logline("-- wgpu renderer: the game is loaded, the frame logic of MGE XE runs from the stream");
             // The wgpu renderer takes all lights of a node, with no capability of the device:
@@ -1182,7 +1182,7 @@ namespace Deviceless {
             if (Configuration.PerPixelLightFade) {
                 MWPatches::patchLightAttachRadius(&FixedFunctionShader::lightAttachRadius);
             }
-            // As the proxy device at its first scene of the loaded game.
+            // As the old proxy device did at its first scene of the loaded game.
             StatusOverlay::setStatus(XE_VERSION_STRING);
             if (Configuration.UIScale != 1.0f) {
                 mwBridge->setUIScale(Configuration.UIScale);
@@ -1190,7 +1190,7 @@ namespace Deviceless {
         }
         if (mwBridge->IsLoaded()) {
             updateFrameLogic(mwBridge);
-            // The menu background video, as the proxy device's Present runs it; its frames
+            // The menu background video, as the old proxy device's Present ran it; its frames
             // go to the helper as the game's films do.
             VideoPatch::monitorStreamed(width, height);
             scanVisGroups(mwBridge);
@@ -1218,7 +1218,7 @@ namespace Deviceless {
     }
 
     // The game sets its view or its projection. The matrix is changed in place, as the
-    // proxy device changes it in SetTransform: the camera effects on the view of the world,
+    // old proxy device did in SetTransform: the camera effects on the view of the world,
     // and the zoom on the projection of the world.
     void transform(unsigned state, D3DMATRIX* matrix, bool targetIsBackBuffer) {
         prepare();
@@ -1249,7 +1249,7 @@ namespace Deviceless {
     void sceneBegin(MgeLinkSceneV2* scene) {
         const unsigned kind = scene->kind;
         // The plugin calls this from its own hook of SetCameraData, so the frustum is written
-        // here before the renderer reads it, as the hook of the Direct3D 9 path does.
+        // here before the renderer reads it, as the hook of the Direct3D 9 path did.
         const auto niCamera = reinterpret_cast<NI::Camera*>(uintptr_t(scene->camera));
         CameraFov::atClick(niCamera);
         mainView = niCamera && CameraFov::lastClickFollows();

@@ -7,8 +7,8 @@
 			-- statics around the camera are there, or the wait of 10 s ended).
 		end)
 
-	The renderer gives each reason to d3d8.dll (the Direct3D 9 path itself, the wgpu renderer
-	through a message of its helper). This file takes them through LuaJIT's FFI, as gui.lua
+	The wgpu renderer gives each reason to d3d8.dll through a message of its helper. This
+	file takes them through LuaJIT's FFI, as gui.lua
 	does for the horizon parameters, and triggers the event. A build of MGE XE without
 	MGE_DistantLandReadyNext gives no event.
 ]]--
