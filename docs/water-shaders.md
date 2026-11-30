@@ -51,8 +51,10 @@ fn water_shader(surface: WaterSurface) -> vec4f {
 Each water shader is a shader module of its own, so the names of a file do not meet those of
 another file, and there is no limit of registers: two calls of the standard shading are only
 slower. The renderer checks the file when a look first names it; a file that fails has the
-standard look, and `nirender-host.log` in the game folder has the line `water shader <name>:`
-with the message of the compiler.
+standard look. So does a look that names a shader whose file is not there. Then
+`nirender-host.log` in the game folder has the line
+`water shader <name>: the standard look in its place: <reason>`. The reason can be the message
+of the compiler.
 
 | Name | What it is |
 | --- | --- |
@@ -75,6 +77,7 @@ with the message of the compiler.
 The rest of the shared shading can be used too (`u` for the view of the frame: the camera,
 the fog, the sun and the scattering; `water` for the values of the water; `reflect_scene`,
 `sky_color`), but it can change; the names above are the interface.
+[shader-mod-reference.md](shader-mod-reference.md) lists the names, also those that are taken.
 
 `textureSample` needs uniform control flow in WGSL. Read the textures before a branch that
 depends on the pixel, or use `textureSampleLevel` in it, and use `select` for a choice of

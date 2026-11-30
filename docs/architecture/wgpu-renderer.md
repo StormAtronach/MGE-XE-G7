@@ -536,6 +536,7 @@ Alpha blending, colour only.
   Mod shaders are `.wgsl` files: post shaders (see
   [`mgeHost64/POST_SHADERS.md`](../../mgeHost64/POST_SHADERS.md)) and water shaders (see
   [`water-shaders.md`](../water-shaders.md)).
+  [`shader-mod-reference.md`](../shader-mod-reference.md) lists what they can use.
 - **Features**: ask only for what the adapter has, and keep a fallback.
 - **Switches**: an environment switch `MGE_XE_<NAME>` for an A/B and a fallback; GPU times
   with `MGE_XE_GPU_TIME=1`.

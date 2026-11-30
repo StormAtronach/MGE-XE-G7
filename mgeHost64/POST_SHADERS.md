@@ -104,6 +104,9 @@ each picture in 8 bits and has no dither.
 
 ## What a shader has
 
+In the source code of MGE XE, `docs/shader-mod-reference.md` lists in short form what a shader
+can read.
+
 The renderer puts a common part before the file. A shader does not declare these:
 
 - `struct Quad` with `position` and `tex` (the texture coordinate of the pixel, 0 to 1, the
@@ -117,7 +120,8 @@ The renderer puts a common part before the file. A shader does not declare these
   water, 3D), `tex1` to `tex10` (the textures of the shader, white without one).
 - The samplers: `point_clamp`, `linear_clamp`, `linear_wrap`, `linear_mirror`,
   `point_wrap`, `point_mirror`. Read a texture with `textureSampleLevel(texture, sampler, coordinate, 0.0)`.
-  `depthframe` takes `point_clamp` or `point_wrap` only (32-bit floats take no filter);
+  `depthframe` takes `point_clamp`, `point_wrap` or `point_mirror` only (32-bit floats take no
+  filter);
   `textureLoad(depthframe, vec2i, 0)` reads one texel.
 - `target_size()` and `target_rcpres()`: the size of the target of this pass and 1 over it
   (`rcpres()` is always 1 over the size of the picture).
@@ -159,7 +163,8 @@ size and format.
 
 ## A shader that a mod drives from Lua
 
-A mod can load a shader and set its variables with the MWSE functions of MGE XE:
+A mod can load a shader and set its variables with the MWSE functions of MGE XE. In the source
+code of MGE XE, `docs/shader-mod-reference.md` has a list of these functions.
 
 ```lua
 local shader = mge.shaders.load({ name = "my_shader" })

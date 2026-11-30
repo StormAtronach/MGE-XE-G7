@@ -18,8 +18,10 @@ exports `MGEInterface`, `MWSEGetVM`, `MWSEAddInstruction` (the `extern "C"` bloc
 (`MWSE_MGEPlugin::init` in `mwse/mgebridge.cpp`).
 
 MGE XE loads MWSE.dll itself in `DllMain` (`main.cpp`), before distant land exists. It calls
-`MWSE_MGEPlugin::init` only when the wgpu renderer starts (`startWgpu`). So the plain game gives
-MWSE no API object; the wgpu renderer does (see [On the wgpu renderer](#on-the-wgpu-renderer)).
+`MWSE_MGEPlugin::init` only when the wgpu renderer starts (`startWgpu`). So a session that is
+the plain game from its start gives MWSE no API object; the wgpu renderer does (see
+[On the wgpu renderer](#on-the-wgpu-renderer)). If a session changes to the plain game after
+that, MWSE already has the object, and `MWSE_MGEPlugin::toPlainGame` withdraws it.
 
 ## File map
 
@@ -212,7 +214,7 @@ the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the di
 | the camera macros of the third person view | work (tested 2026-10-15) |
 | HUD calls | do nothing (no device). MWSE master does not bind them (nil). Our MWSE test line (`test/abi-fixes-23`, W475) binds the 15 HUD names in the new table: each does nothing, and the first call writes one warning with a stack trace (`LegacyInterface::warnHUDOnce`, `MGEApiLua.cpp`) |
 | legacy `mge.*` opcode wrappers (`mge.log`, the HUD calls, `stopZoom`, the camera shake and screen rotation calls) | in our MWSE test line (`test/abi-fixes-23`, W471, W473, W474): `mge.log` is in the new table and runs MGE XE's script function `MGEOutputDebugString`; the renamed old names (`stopZoom`, the camera shake calls, `setShaderVector4`) call the new forms; the five screen-rotation names run MGE XE's script functions, and `startScreenRotation()` with no rate is a stop (`MGEUtilLua.cpp`, `bindMGEUtil`). In MWSE master they are not bound when the MGE API is present: `LuaManager.cpp` calls `bindLegacyMGEScriptUtil` only when `isMGEAPIAvailable()` is false, so each is nil. `tes3.runLegacyScript` does not run MGE's function names either (run 20261112-183552-w423-d397). A plugin's compiled script still reaches MGE's functions through MWSE's script machine; this path is not tested on the new renderer (`XE Sky Variations.esp` of Morrowind Refreshed calls `XSetWeatherScattering` and `XSetWeatherFog` that way) |
-| `viewOptionsSet`, `viewOptionsGet` (v4) | the plugin keeps the options (the exports `nirender_view_options` and `nirender_view_options_get`, which `main.cpp` finds) and drops them when the key's object is freed. On Direct3D 9, `api.cpp` keeps a copy by the key's address that nothing draws from; an address that the engine reuses keeps the old options. MWSE master does not call them. Our MWSE test branches call both from `MGEApiLua.cpp` and bind `mge.camera.setViewOptions` and `getViewOptions` only when `apiVersion >= 4` (`MGEUtilLua.cpp`) |
+| `viewOptionsSet`, `viewOptionsGet` (v4) | the plugin keeps the options (the exports `nirender_view_options` and `nirender_view_options_get`, which `main.cpp` finds) and drops them when the key's object is freed. Without the plugin's function `nirender_view_options_get`, `api.cpp` keeps a copy by the key's address that nothing draws from; an address that the engine reuses keeps the old options. MWSE master does not call them. Our MWSE test branches call both from `MGEApiLua.cpp` and bind `mge.camera.setViewOptions` and `getViewOptions` only when `apiVersion >= 4` (`MGEUtilLua.cpp`) |
 
 These FFI exports are outside the vtable: `MGE_HorizonGet/SetParam`, `MGE_WaterVolumesSet`,
 `MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet` and `MGE_DistantLandReadyNext`

@@ -72,7 +72,7 @@ A configured installation runs up to three processes:
 | --- | --- | --- | --- |
 | `d3d8.dll` | `d3d8` — empty `cdylib` shim; `build.rs` compiles the C++ in crate-local `cpp/` via `cc` | Win32 | The runtime. Loaded by Morrowind in place of the system d3d8.dll. All rendering, game-memory patching, input, and scripting support. |
 | `dinput8.dll` | `dinput8` — same pattern, one C++ file | Win32 | Tiny shim: forwards `DirectInput8Create` to `d3d8.dll`, which hosts the real input wrapper. |
-| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. The IPC host mode (visibility culling and automatic startup distant-land generation) is still in the code, but `d3d8.dll` no longer starts it. With `--live`: the wgpu renderer, drawing into the game's window. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
+| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. The IPC host mode (visibility culling and automatic startup distant-land generation) is still in the code, but `d3d8.dll` no longer starts it. With `--live`: the wgpu renderer, drawing into the game's window; it can also run the startup distant-land generation. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
 | `MGEXEgui.exe` | `MGEXEgui` cargo crate (Rust/egui) | x64 | Configuration GUI. Edits game-root `mgeXE.toml`, structured input macros, and the shader chain through `mge-config`; uses targeted native profile calls for selected `Morrowind.ini` preferences; and owns distant-land configuration and generation in-process via `distantland`. |
 
 The first diagram above shows the game and the helper of the old Direct3D 9 path, which W327
@@ -94,7 +94,7 @@ process must remain Win32.
 | `mgeXE.toml` | MGEXEgui (and `MGEAPI::saveConfig`) | d3d8.dll and mgeHost64 through `mge-config`; distantland loader for the owned job table | Versioned MGE XE settings plus the independently versioned `[generation]` job. Parseable documents load known values tolerantly and normalize on save; malformed TOML remains read-only. Every existing save also completes the owned schema: entries the file omits are inserted from the embedded template with its comments, existing entries keep their comments, values, and order, and `[generation]` plus unknown root tables are untouched. Opening a document never writes. Restore Defaults preserves the raw generation table; exported copies omit it. The old `MGE3\MGE.ini` is ignored and never migrated, overwritten, or deleted. |
 | `MGE3\MGE XE Default Statics Classifiers.toml` | shipped assets | generator | Default global distant-land overrides, enabled in new generation jobs and written as a commented example of the mod-metadata schema. External GUI localization files are intentionally not supported in this schema revision. |
 | `Data Files\distantland\…` | MGEXEgui, or mgeHost64 startup generation (committed in place, one exclusive writer) | d3d8.dll + mgeHost64 host | Generated distant-land data set. See [distantland-data.md](docs/architecture/distantland-data.md). |
-| `Data Files\shaders\core` / `core-mods` / `XEshaders` | shipped assets / users | d3d8.dll | Core HLSL effects, core shader-mod overlays, and user post-process shaders. Compiled at runtime, not into the DLL. |
+| `Data Files\shaders\core` / `core-mods` / `XEshaders` | shipped assets / users | `numidium.exe --live`; d3d8.dll also reads the `//!` lines and the values files in `XEshaders` | WGSL shaders: the renderer's core files (also built into `numidium.exe`), the hook files of core mods, and post-process shaders. |
 | `mgeXE.log` (and `mgeXE.log.1`, the run before), `mgeHost64*.log` | runtime / host | users, MGEXEgui log viewer | Diagnostics. |
 
 ---
@@ -312,22 +312,19 @@ See [render-pipeline.md](docs/architecture/render-pipeline.md).
 
 ### 4.7 Shaders
 
-Three shader systems coexist:
+`d3d8.dll` compiles no shader. The wgpu renderer (`numidium.exe`) has the shaders, in WGSL:
 
-- **Core effects** (`assets/Data Files/shaders/core/*.fx`): `XE Main.fx` (distant land,
-  statics, grass, water, shadows, blend passes — pass IDs in `distantshader.h`),
-  `XE Depth.fx`, `XE Shadowmap.fx`, `XE FixedFuncEmu.fx`, `XE HUD.fx`, sharing parameters
-  via an `ID3DXEffectPool`. Users can drop overlays into `shaders/core-mods/`; they are
-  composed at compile time by `createCoreEffectWithMods` (`CoreModInclude` include handler).
-- **Fixed-function emulation** (`d3d8/cpp/mge/ffeshader.cpp`): when per-pixel lighting is on,
-  `inspectIndexedPrimitive` routes Morrowind's fixed-function draws to generated shader
-  permutations keyed by a packed `ShaderKey` (texture stages, skinning, fog mode, lighting),
-  cached per key.
-- **Post-process chain** (`d3d8/cpp/mge/postshaders.cpp`, user shaders in
-  `Data Files/shaders/XEshaders/`): double-buffered fullscreen passes ordered by priority,
-  with standard variables (`EV_*`: depth frame, eye/sun vectors, fog, time, HDR, and an
-  optional frame-local list of up to 32 world-space point lights) bound per frame, async
-  initial load, and live reload support via the API.
+- **Core files** (`assets/Data Files/shaders/core/*.wgsl`,
+  `mgeHost64/src/renderer/core_files.rs`): the renderer's own shaders. They are built into
+  `numidium.exe`, and the package has the same files. Core mods (`shaders/core-mods/`) replace
+  named functions of them: see [`core-mods.md`](docs/core-mods.md).
+- **Post-process chain** (`mgeHost64/src/renderer/post.rs`, shaders in
+  `Data Files/shaders/XEshaders/`): see [`POST_SHADERS.md`](mgeHost64/POST_SHADERS.md). In
+  `d3d8.dll`, `postshaders.cpp` keeps the names, the order and the variables of the shaders
+  for the API, and sends their state to the renderer.
+
+`d3d8/cpp/mge/ffeshader.cpp` makes no shaders any more. The functions at its start decide how
+far the engine attaches a light (`lightAttachRadius`).
 
 ### 4.8 MWSE integration and the public API
 
@@ -370,13 +367,14 @@ Three shader systems coexist:
 
 ## 5. mgeHost64 (the 64-bit host)
 
-Rust crate `mgeHost64/`. One binary, three modes (`main` in `mgeHost64/src/main.rs`):
+Rust crate `mgeHost64/`. One binary, four modes (`main` in `mgeHost64/src/main.rs`):
 
 | Invocation | Behaviour |
 | --- | --- |
 | four hex handles as the whole command line | **IPC host** (`d3d8.dll` no longer starts it): services RPC commands from `d3d8.dll` until the game exits. A worker thread runs the startup-generation policy alongside it (may regenerate distant land or disable it for the session). |
 | `--live <name>` | **wgpu renderer**: launched by the `nirender` MWSE plugin; draws the stream of the shared memory with that name into the game's window until the stream ends. Logs to `nirender-host.log`. See [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md). |
 | `--replay <capture> <picture.png> [--frame N]` | Draws a capture file into a picture with the distant land of the current folder: the same picture each time, for tests. |
+| `--distant-land-key --config <mgeXE.toml>` | Prints the key of a distant land and ends: no window, no log. |
 | anything else, including no arguments | Rejected by `win::parse_startup_handles` with a message naming the likely cause, logged to `mgeHost64.log`; exits 1. The host is not meant to be run by hand. |
 
 The native Win32 configuration wizard that used to live here behind `--configure` was deleted
@@ -569,6 +567,7 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | Doc | What it is |
 | --- | --- |
 | [`mod-metadata-guide.md`](docs/mod-metadata-guide.md) | Per-plugin `-metadata.toml` files that steer distant-land generation. |
+| [`shader-mod-reference.md`](docs/shader-mod-reference.md) | A short reference for shader mods: what post shaders, water shaders and core mods can use, and the names that are taken. |
 | [`water-shaders.md`](docs/water-shaders.md) | The WGSL interface of mod water shaders for the wgpu renderer. |
 | [`POST_SHADERS.md`](mgeHost64/POST_SHADERS.md) | Post shaders on the wgpu renderer: the `.wgsl` files, the packs and the interface for mod shaders. |
 

@@ -185,10 +185,13 @@ Your old settings will not carry over. We do not migrate `MGE.ini` into
 The wgpu renderer does not read `.fx` core mods. It reads WGSL hook files
 (`Data Files/shaders/core-mods/XE Mod <name>.wgsl`) that replace named
 functions of its shaders: see [docs/core-mods.md](docs/core-mods.md).
+[docs/shader-mod-reference.md](docs/shader-mod-reference.md) lists what the
+shaders of mods can use.
 
 It does not read `.fx` post-process shaders either. A post-process shader needs
-the file `Data Files/shaders/XEshaders/<name>.wgsl`. Check your `mgeXE.log` after
-running the game for errors.
+the file `Data Files/shaders/XEshaders/<name>.wgsl`. After running the game, check
+`mgeXE.log` for errors. `mgeXE-shaders.txt` in the Morrowind folder says whether each
+post-process shader compiled.
 
 ## Uninstall
 
