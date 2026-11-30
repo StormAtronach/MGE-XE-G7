@@ -1,7 +1,8 @@
 # Core mods on the wgpu renderer (WGSL hook files)
 
-On Direct3D 9, a core mod is a file `Data Files/shaders/core-mods/XE Mod <name>.fx` that
-replaces the core shader file of that name, whole. The wgpu renderer does not read `.fx`
+With the old Direct3D 9 renderer, a core mod was a file
+`Data Files/shaders/core-mods/XE Mod <name>.fx` that replaced the core shader file of that
+name, whole. Below, "Direct3D 9" means this old renderer. The wgpu renderer does not read `.fx`
 files. It reads `XE Mod <name>.wgsl` files from the same folder. Such a file replaces named
 functions of the renderer's shaders (the hooks). The renderer keeps everything else: the
 passes, the bindings, the entry points and the code around the hooks.
@@ -9,12 +10,14 @@ passes, the bindings, the entry points and the code around the hooks.
 This page describes interface 1 (`mge-xe-core 1`). The source is
 `mgeHost64/src/renderer/core_mods.rs`. Interface 1 has the shadow hooks, the water hooks, the
 clouds hook, the particle hook and the grass hooks.
+[shader-mod-reference.md](shader-mod-reference.md) lists the hooks and what they can call in
+short form.
 
 ## The rules of a file
 
 - **The folder and the name.** `Data Files/shaders/core-mods/XE Mod <name>.wgsl`, with the
-  same name as the `.fx` file of Direct3D 9. A mod can ship both files side by side: Direct3D 9
-  reads the `.fx`, wgpu reads the `.wgsl`.
+  same name as the `.fx` file of Direct3D 9. A mod can also have the `.fx` file beside it, for
+  an older MGE XE on Direct3D 9. This MGE XE does not read the `.fx`.
 - **The header.** The file starts with the line `//! interface: mge-xe-core 1`. A file
   without this line, or with another number, is not used. All the `//!` lines of a file come
   first. Blank lines before and between them are allowed. A `//!` line after the first line
@@ -314,11 +317,10 @@ it stands for:
 | `water_wave_height() -> f32` | `waveHeight` | The height of the dynamic waves; 0 without them. |
 | `water_is_interior() -> bool` | none | True in a plain interior. False in an exterior and in an interior that behaves as an exterior. |
 
-The light multipliers of the weather. `water_sun_color()` and `water_ambient_color()` always
-have the weather's light multipliers in them. Direct3D 9 applies these multipliers to `sunCol`
-and `sunAmb` only when per-pixel lighting is active in this cell. Per-pixel lighting is on by
-default, so the values are usually equal. They differ when per-pixel lighting is off, and in
-an exterior when per-pixel lighting is set to interiors only.
+The light multipliers of the weather. `water_sun_color()` and `water_ambient_color()` have the
+weather's light multipliers in them only while per-pixel lighting is on in this cell. It is on
+by default. The multipliers are 1 when per-pixel lighting is off, and in an exterior when it is
+set to interiors only, as on Direct3D 9. They are also 1 in a plain interior.
 
 A value that the built-in derives from these values (the sunlight factor, the wind factor) is
 not in the library. Tell an interior by `water_is_interior()`, not by a test of the sun colour
@@ -383,8 +385,8 @@ The library of the clouds hook. Each value is the Direct3D 9 variable that it st
 | `sky_color_value() -> vec3f` | The sky colour. | `skyCol` |
 | `sky_fog_far_color() -> vec3f` | The far fog colour. | `fogColFar` |
 
-The sun colour and the ambient light have the light multipliers of the weather in them, as
-those of the water do.
+The sun colour and the ambient light have the light multipliers of the weather in them by the
+same rule as those of the water.
 
 An example: a file that gives the clouds of Direct3D 9's built-in `CloudsPS`, the colour of
 the vertex times the texture. `cloud_texture` reads the texture's largest level, and
