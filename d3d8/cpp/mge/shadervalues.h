@@ -8,8 +8,9 @@
 // In that mode there is no Direct3D device, so there is no effect object that knows the
 // variables of a shader. A mod loads a shader and sets its variables through the API of
 // MGE XE (the MWSE functions mge.shaders.load, shader.name = value). The variables come from
-// the text of the effect file; the values that the mod sets are kept here and go to the
-// renderer in the helper, which runs the WGSL port of the shader.
+// the header of the WGSL file, or from the text of the effect file when the shader has no
+// WGSL file. The values that the mod sets are kept here and go to the renderer in the helper.
+// It runs the WGSL file, and does not run a shader without one.
 
 struct ShaderVariable {
     std::string name;

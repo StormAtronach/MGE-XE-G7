@@ -6,7 +6,6 @@
 
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
-struct ID3DXEffect;
 
 class MGEhud {
 private:
@@ -15,8 +14,7 @@ private:
         float x, y, w, h;
         float xscale, yscale;
         IDirect3DTexture9* texture;
-        ID3DXEffect* effect;
-        std::string textureFilename, effectFilename;
+        std::string textureFilename;
     };
 
     static IDirect3DDevice9* device;

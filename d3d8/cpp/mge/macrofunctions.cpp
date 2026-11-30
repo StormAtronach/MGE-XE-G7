@@ -7,7 +7,6 @@
 #include "statusoverlay.h"
 #include "distantland.h"
 #include "mged3d8device.h"
-#include "postshaders.h"
 #include "session.h"
 #include "support/pngsave.h"
 
@@ -212,7 +211,6 @@ void MacroFunctions::ToggleShaders() {
     if (Session::plain()) {
         return;
     }
-    PostShaders::updateShaderChain();
     Configuration.MGEFlags ^= USE_HW_SHADER;
     displayFlag(USE_HW_SHADER, "Shaders enabled", "Shaders disabled");
 }

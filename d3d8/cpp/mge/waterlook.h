@@ -25,7 +25,7 @@ struct WaterLook {
     float opacity;
     // Free parameters p0 to p3, for a water shader of the mod's own
     float params[4][4];
-    // The name of the water shader of a mod, the file Data Files\shaders\water\<name>.fx,
+    // The name of the water shader of a mod, the file Data Files\shaders\water\<name>.wgsl,
     // NUL terminated; empty for the standard shading. A name that MGE has no shader for
     // gives the standard shading.
     char shader[32];

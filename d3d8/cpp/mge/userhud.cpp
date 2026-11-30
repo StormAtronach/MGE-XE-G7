@@ -2,9 +2,7 @@
 #include "userhud.h"
 #include "morrowindbsa.h"
 #include "proxydx/d3d8header.h"
-#include "support/log.h"
 
-#include <cstdio>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -68,8 +66,6 @@ MGEhud::hud_id MGEhud::load(const char* name, const char* texture) {
     e->x = e->y = 0;
     e->xscale = e->yscale = 1.0;
     e->texture = 0;
-    e->effect = 0;
-    e->effectFilename.clear();
 
     setTexture(hud, texture);
     return hud;
@@ -91,15 +87,9 @@ void MGEhud::free(hud_id hud) {
         e->texture->Release();
     }
 
-    if (e->effect) {
-        e->effect->Release();
-    }
-
     e->enabled = false;
     e->texture = 0;
     e->textureFilename.clear();
-    e->effect = 0;
-    e->effectFilename.clear();
 }
 
 bool MGEhud::getEnabled(hud_id hud) {
@@ -136,72 +126,16 @@ void MGEhud::setTexture(hud_id, const char*) {
     // No device: the wgpu renderer mode loads no HUD texture here, and Direct3D 9 is gone (W327).
 }
 
-void MGEhud::setEffect(hud_id hud, const char* effectPath) {
-    if (!device || hud == MGEhud::invalid_hud_id) {
-        return;
-    }
-    Element* e = &elements[hud];
-    char path[MAX_PATH];
-    ID3DXBuffer* errors;
-
-    if (e->effect) {
-        e->effect->Release();
-    }
-
-    e->effect = 0;
-    e->effectFilename.clear();
-
-    if (*effectPath) {
-        std::snprintf(path, sizeof(path), "Data Files\\shaders\\%s.fx", effectPath);
-        HRESULT hr = D3DXCreateEffectFromFile(device, path, 0, 0, D3DXFX_LARGEADDRESSAWARE, 0, &e->effect, &errors);
-
-        if (hr == D3D_OK) {
-            LOG::logline("-- HUD shader %s loaded", path);
-            e->effectFilename = effectPath;
-        } else {
-            e->effect = 0;
-
-            LOG::logline("!! HUD shader %s failed to load/compile", path);
-            if (errors) {
-                LOG::write("!! Shader compile errors:\n");
-                LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-                LOG::write("\n");
-                errors->Release();
-            }
-            LOG::flush();
-        }
-    }
+// The API and the script instructions still call the functions of the HUD effects. Each does
+// nothing: no HUD element has an effect (W700).
+void MGEhud::setEffect(hud_id, const char*) {
 }
 
-void MGEhud::setEffectInt(hud_id hud, const char* varName, int x) {
-    ID3DXEffect* effect = elements[hud].effect;
-
-    if (effect) {
-        D3DXHANDLE ehVar = effect->GetParameterByName(0, varName);
-        if (ehVar) {
-            effect->SetInt(ehVar, x);
-        }
-    }
+void MGEhud::setEffectInt(hud_id, const char*, int) {
 }
 
-void MGEhud::setEffectFloat(hud_id hud, const char* varName, float x) {
-    ID3DXEffect* effect = elements[hud].effect;
-
-    if (effect) {
-        D3DXHANDLE ehVar = effect->GetParameterByName(0, varName);
-        if (ehVar) {
-            effect->SetFloat(ehVar, x);
-        }
-    }
+void MGEhud::setEffectFloat(hud_id, const char*, float) {
 }
 
-void MGEhud::setEffectVec4(hud_id hud, const char* varName, const float* v) {
-    ID3DXEffect* effect = elements[hud].effect;
-
-    if (effect) {
-        D3DXHANDLE ehVar = effect->GetParameterByName(0, varName);
-        if (ehVar) {
-            effect->SetFloatArray(ehVar, v, 4);
-        }
-    }
+void MGEhud::setEffectVec4(hud_id, const char*, const float*) {
 }

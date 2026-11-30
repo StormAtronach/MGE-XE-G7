@@ -9,31 +9,13 @@
 #include <thread>
 #include <atomic>
 
-enum EffectVariableID {
-    EV_lastshader, EV_lastpass, EV_depthframe, EV_watertexture,
-    EV_eyevec, EV_eyepos, EV_sunvec, EV_suncol, EV_sunamb, EV_sunpos, EV_sunvis, EV_HDR,
-    EV_mview, EV_mproj, EV_fogcol, EV_fognearcol, EV_fogstart, EV_fogrange, EV_fognearstart, EV_fognearrange,
-    EV_rcpres, EV_fov, EV_time, EV_waterlevel, EV_isinterior, EV_isunderwater,
-    EV_pointlightcount, EV_pointlightpos, EV_pointlightcol
-};
-
 struct MGEShader {
-    ID3DXEffect* effect;
     bool enabled;
     int disableFlags;
     int priority;
-    DWORD timestamp;
     std::string name;
-    D3DXHANDLE ehVars[32];
-    // The variables of the shader in the wgpu renderer mode, where `effect` is null.
+    // The variables of the shader in the wgpu renderer mode.
     std::unique_ptr<ShaderValues> values;
-
-    void SetTexture(EffectVariableID id, LPDIRECT3DBASETEXTURE9 tex);
-    void SetMatrix(EffectVariableID id, const D3DXMATRIX* m);
-    void SetFloatArray(EffectVariableID id, const float* x, int n);
-    void SetFloat(EffectVariableID id, float x);
-    void SetInt(EffectVariableID id, int x);
-    void SetBool(EffectVariableID id, bool b);
 };
 
 class PostShaders {
@@ -41,9 +23,7 @@ class PostShaders {
     static std::vector<std::unique_ptr<MGEShader>> shaders;
 
 public:
-    static bool initShaderChain();
     static bool loadNewShader(const char* name);
-    static bool updateShaderChain();
     static void orderShaders();
     // The wgpu renderer mode: sends the state of each shader that changed to the renderer.
     static void sendShaderStates();
