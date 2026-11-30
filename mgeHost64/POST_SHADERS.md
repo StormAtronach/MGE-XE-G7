@@ -278,7 +278,7 @@ settings) have the list of the loaded post shaders on the page Rendering.
   second. When you save that file, the shader is loaded
   again. A shader that compiles shows "shader reloaded"; a shader that does not compile
   shows the error of the compiler with the line of your file, and the full text goes into
-  `MWSE.log`. With Direct3D 9, the error is in `mgeXE.log`.
+  `MWSE.log`.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
   variable of the shader that a mod can set (the variables of its header; not
   the variables that MGE XE sets itself, such as `time` or `eyepos`). A change is in the

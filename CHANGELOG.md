@@ -19,7 +19,7 @@
   what is under it), and a tint from the vertex
   colours of the mesh, which the mod that owns the volume reports through `MGE_WaterLookSet`.
   A mod can also ship a water shader of its own for its surfaces
-  (`Data Files\shaders\water\<name>.fx`); see `docs/water-shaders.md`. The look and the
+  (`Data Files\shaders\water\<name>.wgsl`); see `docs/water-shaders.md`. The look and the
   shader of a mesh apply in distant land too. The `wv` key of a mesh entry in plugin
   metadata gives a look to a mesh that cannot be edited. A water shader also gets the second
   texture of the mesh (a decal, a detail or a dark map). In an interior a water volume
