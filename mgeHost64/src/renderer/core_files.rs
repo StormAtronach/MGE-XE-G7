@@ -405,7 +405,8 @@ mod tests {
         assert_eq!(fnv(SHADOWMAP.part("blur")), 0x43b7_4db6_2d00_892d);
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x1b2f_cbb0_6159_7102);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0xbbf3_bfe5_8a90_495b);
-        assert_eq!(fnv(WATER.part("common")), 0xb3a9_9136_d140_4fc6);
+        // W299: the last level of the reflection is `water.projection.w`, not 5.0.
+        assert_eq!(fnv(WATER.part("common")), 0xc25a_5269_05a6_e2b6);
         assert_eq!(fnv(WATER.part("caustics")), 0x7c9f_798d_fb1b_82ac);
         assert_eq!(fnv(WATER.part("water_normal")), 0xc7fa_1ed7_c273_59f8);
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);

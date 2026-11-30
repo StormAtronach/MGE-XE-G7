@@ -46,6 +46,9 @@
   a small point of light. Grey smoke rises over the distant fires and smoke effects, at day and
   at night. The first start with a distant land of an earlier build makes the lamps again when
   the automatic rebuild is on.
+- wgpu renderer: the size of the reflection in the water can be full (the default, as before)
+  or half (`distant_land.water.reflection_resolution`). A smaller reflection is softer.
+  A change acts at the next start of the game.
 
 ### Changed
 

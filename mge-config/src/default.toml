@@ -194,6 +194,10 @@ blur_reflections = false
 # water, and its blur grows with the distance of the thing from the water. false gives the
 # even blur of the Direct3D 9 renderer.
 blur_contact_hardening = true
+# The wgpu renderer: the size of the reflection in the water. "full" is 1024 x 1024 pixels, as on
+# Direct3D 9, and "half" is 512 x 512. A smaller one is softer. A change
+# acts at the next start of the game.
+reflection_resolution = "full"
 # Wave and caustics percentages, clamped to 0..250 and 0..100.
 wave_height = 50
 caustics_intensity = 50

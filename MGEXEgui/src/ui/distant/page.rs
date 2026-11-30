@@ -168,6 +168,18 @@ fn water_card(ui: &mut Ui, settings: &mut WaterSettings, enablement: DistantEnab
                 );
             },
         );
+        tooltip(
+            labeled_row(ui, t!("distant.water.reflection_resolution").as_ref(), |ui| {
+                combo_value_localized_sized(
+                    ui,
+                    "reflection_resolution",
+                    &mut settings.reflection_resolution,
+                    &config::REFLECTION_RESOLUTION_VALUES,
+                    Some(110.0),
+                );
+            }),
+            t!("distant.water.reflection_resolution_tip"),
+        );
         ui.separator();
         tooltip(
             ui.checkbox(&mut settings.dynamic_ripples, t!("distant.water.dynamic_ripples")),

@@ -114,6 +114,13 @@ pub const FACTS: &[Fact] = &[
         "blur_contact_hardening",
         Wgpu,
     ),
+    // mgeHost64 renderer.rs (DistantLand::start); not in d3d8's inidata.h.
+    fact(
+        "distant_land.water.reflection_resolution",
+        DISTANT,
+        "reflection_resolution",
+        Wgpu,
+    ),
     fact(
         "distant_land.water.reflect_near_statics",
         DISTANT,

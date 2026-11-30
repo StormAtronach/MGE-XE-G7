@@ -436,6 +436,56 @@ mod tests {
         }
     }
 
+    /// W299: the two values of `distant_land.water.reflection_resolution` read as they are and
+    /// a save keeps them. A file without the key reads "full", and a save adds it. A value that is
+    /// not known reads as "full" with a warning of its path, and a save writes "full".
+    #[test]
+    fn reflection_resolution_reads_and_saves_its_values_and_defaults_the_rest() {
+        let default_line = "reflection_resolution = \"full\"";
+        assert!(DEFAULT_DOCUMENT.contains(default_line));
+        for (name, line, read, saved) in [
+            ("none", "", ReflectionResolution::Full, "full"),
+            ("full", default_line, ReflectionResolution::Full, "full"),
+            ("half", "reflection_resolution = \"half\"", ReflectionResolution::Half, "half"),
+            (
+                "wrong",
+                "reflection_resolution = \"eighth\"",
+                ReflectionResolution::Full,
+                "full",
+            ),
+        ] {
+            let root = test_root(&format!("reflection-resolution-{name}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(&path, DEFAULT_DOCUMENT.replace(default_line, line)).unwrap();
+
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(
+                document.settings().distant_land.water.reflection_resolution,
+                read,
+                "{name}: {:?}",
+                document.warnings()
+            );
+            assert_eq!(
+                document
+                    .warnings()
+                    .iter()
+                    .any(|warning| warning.path == "distant_land.water.reflection_resolution"),
+                name == "wrong",
+                "{name}: {:?}",
+                document.warnings()
+            );
+
+            document.save().unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert_eq!(text.matches("reflection_resolution = ").count(), 1, "{name}");
+            assert!(text.contains(&format!("reflection_resolution = \"{saved}\"")), "{name}");
+            let reopened = ConfigDocument::open(&path);
+            assert_eq!(reopened.settings().distant_land.water.reflection_resolution, read, "{name}");
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     #[test]
     fn texture_slots_keep_a_room_in_range_and_default_one_out_of_it() {
         // A value out of 256 to 1048576 (0 is automatic) is not valid in the file: the

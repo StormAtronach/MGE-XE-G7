@@ -7,6 +7,7 @@
 //! normal. The shading that each surface of water shares is in `water/shading.rs`; this file
 //! has the frame's resources (the reflection, the waves) and the plane.
 
+use mge_config::ReflectionResolution;
 use nirender_wgpu::gpu::KeptGroup;
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::{Replay, ReplayView, SceneView, wgpu};
@@ -14,10 +15,30 @@ use nirender_wgpu::{Replay, ReplayView, SceneView, wgpu};
 use super::core_files::WATER;
 use super::multiply;
 
-/// The size of the reflection, as the Direct3D 9 path has it.
-const REFLECTION_SIZE: u32 = 1024;
-/// The levels of the reflection, for the blur that is sharp at the waterline: 1024 to 32.
-const REFLECTION_LEVELS: u32 = 6;
+/// The size of the textures of the reflection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ReflectionSize {
+    /// The width and the height of the colour and the depth, in pixels.
+    side: u32,
+    /// The levels of the colour, for the blur that is sharp at the waterline.
+    levels: u32,
+}
+
+impl ReflectionSize {
+    /// Full is the size of the Direct3D 9 path. The last level of each size is 32 x 32.
+    fn of(resolution: ReflectionResolution) -> Self {
+        let (side, levels) = match resolution {
+            ReflectionResolution::Full => (1024, 6),
+            ReflectionResolution::Half => (512, 5),
+        };
+        Self { side, levels }
+    }
+
+    /// The last level, which the blur does not go past (`water.projection.w`).
+    fn last_level(self) -> f32 {
+        (self.levels - 1) as f32
+    }
+}
 
 /// The near plane of the distant land, as the Direct3D 9 path has it.
 const NEAR: f32 = 4.0;
@@ -348,6 +369,8 @@ pub struct Water {
     waves: wgpu::TextureView,
     clamp_sampler: wgpu::Sampler,
     wave_sampler: wgpu::Sampler,
+    /// The size of the reflection textures that were made.
+    reflection_size: ReflectionSize,
     /// The reflection with its levels, for the water shader.
     reflection_view: wgpu::TextureView,
     /// Each level of the reflection alone: the first is the target of the mirror pass.
@@ -378,11 +401,13 @@ impl Water {
     /// (`view.rs`), group 0 of each pipeline of the water.
     /// `core_mods`: the core mods of the session, the water hooks for the plane and the shadow
     /// hooks for the surfaces of the water volumes, each taken at the first build of its home.
+    /// `resolution`: the size of the reflection.
     pub fn new(
         scene: &SceneView,
         waves: &[u8],
         view_layout: &wgpu::BindGroupLayout,
         core_mods: &super::core_mods::Shared,
+        resolution: ReflectionResolution,
     ) -> Result<Water, String> {
         let device = scene.device;
         let waves = wave_texture(scene, waves)?;
@@ -546,12 +571,13 @@ impl Water {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let wanted = ReflectionSize::of(resolution);
         let target = |format, levels| {
             device.counted_texture(&wgpu::TextureDescriptor {
                 label: Some("water reflection"),
                 size: wgpu::Extent3d {
-                    width: REFLECTION_SIZE,
-                    height: REFLECTION_SIZE,
+                    width: wanted.side,
+                    height: wanted.side,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: levels,
@@ -562,9 +588,19 @@ impl Water {
                 view_formats: &[],
             })
         };
-        let reflection = target(scene.target_format, REFLECTION_LEVELS);
+        let reflection = target(scene.target_format, wanted.levels);
+        let reflection_size = ReflectionSize {
+            side: reflection.width(),
+            levels: reflection.mip_level_count(),
+        };
+        println!(
+            "water reflection: {} x {}, {} levels",
+            reflection.width(),
+            reflection.height(),
+            reflection.mip_level_count()
+        );
         let reflection_view = reflection.counted_view(&Default::default());
-        let reflection_levels: Vec<wgpu::TextureView> = (0..REFLECTION_LEVELS)
+        let reflection_levels: Vec<wgpu::TextureView> = (0..reflection_size.levels)
             .map(|level| {
                 reflection.counted_view(&wgpu::TextureViewDescriptor {
                     base_mip_level: level,
@@ -705,6 +741,7 @@ impl Water {
             waves,
             clamp_sampler,
             wave_sampler,
+            reflection_size,
             reflection_view,
             reflection_levels,
             level_groups,
@@ -963,32 +1000,47 @@ impl Water {
             return;
         }
         nirender_wgpu::pass_report::note_ran(super::part::REFLECTED_SKY);
-        let mirror = Self::sky_mirror(scene.eye[2]);
-        replay.replay(
-            pass,
-            &ReplayView {
-                world: Some(mirror),
-                view: None,
-                projection: Some(Self::far_projection(scene, frame.draw_distance)),
-                target_size: (REFLECTION_SIZE, REFLECTION_SIZE),
-                // The reflection is a texture of this program, with one sample.
-                samples: 1,
-                flip_cull: true,
-                // With the dynamic waves the plane can be lower by half of the wave height.
-                clip_plane: Some([
-                    0.0,
-                    0.0,
-                    1.0,
-                    -(frame.mirror_level as f64) + 0.5 * frame.wave_height.unwrap_or(0.0) as f64,
-                ]),
-                opaque_only: false,
-                translucent_only: false,
-                // The sky is first on the cleared depth, so the test changes nothing here; it
-                // keeps each draw's write flag (no write for the sky).
-                force_depth_test: true,
-                classes: ReplayView::SKY,
-            },
+        let projection = Self::far_projection(scene, frame.draw_distance);
+        let view = Self::sky_view(
+            self.reflection_size,
+            scene.eye[2],
+            projection,
+            frame.mirror_level,
+            frame.wave_height,
         );
+        replay.replay(pass, &view);
+    }
+
+    /// How [`Water::reflect_sky`] draws the sky again, into a reflection of the size `size`.
+    fn sky_view(
+        size: ReflectionSize,
+        eye_height: f64,
+        projection: [f32; 16],
+        mirror_level: f32,
+        wave_height: Option<f32>,
+    ) -> ReplayView {
+        ReplayView {
+            world: Some(Self::sky_mirror(eye_height)),
+            view: None,
+            projection: Some(projection),
+            target_size: (size.side, size.side),
+            // The reflection is a texture of this program, with one sample.
+            samples: 1,
+            flip_cull: true,
+            // With the dynamic waves the plane can be lower by half of the wave height.
+            clip_plane: Some([
+                0.0,
+                0.0,
+                1.0,
+                -(mirror_level as f64) + 0.5 * wave_height.unwrap_or(0.0) as f64,
+            ]),
+            opaque_only: false,
+            translucent_only: false,
+            // The sky is first on the cleared depth, so the test changes nothing here; it
+            // keeps each draw's write flag (no write for the sky).
+            force_depth_test: true,
+            classes: ReplayView::SKY,
+        }
     }
 
     /// The 3D wave texture, for the post-processing shaders.
@@ -1039,7 +1091,7 @@ impl Water {
             modes: modes(self.debug, frame.underwater, frame.like_exterior),
             projection: {
                 let [a, b] = nirender_wgpu::depth::terms(&scene.projection);
-                [a, b, frame.blur_tune[2], 0.0]
+                [a, b, frame.blur_tune[2], self.reflection_size.last_level()]
             },
             size: [
                 scene.target_size.0 as f32,
@@ -1481,6 +1533,32 @@ mod tests {
         assert_eq!(apply(&sky, [10.0, -20.0, e + 100.0]), [10.0, -20.0, e - 100.0]);
         let water = Water::mirror(0.0).map(f64::from);
         assert_ne!(apply(&water, [10.0, -20.0, e]), [10.0, -20.0, e]);
+    }
+
+    /// W299: each value of `reflection_resolution` has its size, its levels and the value of
+    /// the shader, and its last level is 32 x 32. The sky goes into a target of that size.
+    #[test]
+    fn each_reflection_resolution_has_its_size_levels_and_sky_target() {
+        for (resolution, side, levels, last_level) in [
+            (ReflectionResolution::Full, 1024, 6, 5.0),
+            (ReflectionResolution::Half, 512, 5, 4.0),
+        ] {
+            let size = ReflectionSize::of(resolution);
+            assert_eq!(size, ReflectionSize { side, levels });
+            assert_eq!(size.last_level(), last_level);
+            assert_eq!(size.side >> (size.levels - 1), 32);
+            let sky = Water::sky_view(size, 0.0, [0.0; 16], 0.0, None);
+            assert_eq!(sky.target_size, (side, side));
+        }
+    }
+
+    /// W299: the blur that is sharp at the waterline stops at the last level that was made
+    /// (`water.projection.w`), and no more at a fixed level.
+    #[test]
+    fn the_blur_stops_at_the_last_level_that_was_made() {
+        let level = "let level = clamp(log2(max(radius.x * f32(textureDimensions(reflection).x), 1.0)), 0.0,";
+        assert!(WATER.part("common").contains(&format!("{level} water.projection.w);")));
+        assert!(!WATER.part("common").contains(&format!("{level} 5.0);")));
     }
 
     /// A view of Direct3D (row vectors) from `eye`, turned up from the horizon by `pitch`

@@ -399,6 +399,18 @@ pub enum SkyMapFilter {
     Area,
 }
 
+/// The wgpu renderer: the size of the reflection in the water
+/// (`distant_land.water.reflection_resolution`, W299). A change acts at the next start of the game.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReflectionResolution {
+    /// 1024 x 1024 pixels, the size of the Direct3D 9 path.
+    #[default]
+    Full,
+    /// 512 x 512 pixels.
+    Half,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GraphicsSettings {
@@ -657,6 +669,7 @@ pub struct WaterSettings {
     /// meets the water, and its blur grows with the distance of the thing from the water.
     /// Off gives the even blur of the Direct3D 9 path.
     pub blur_contact_hardening: bool,
+    pub reflection_resolution: ReflectionResolution,
     pub wave_height: u8,
     pub caustics_intensity: u8,
     /// How far from the eye, in cells, distant water volumes reflect what is on screen.
@@ -679,6 +692,7 @@ impl Default for WaterSettings {
             dynamic_ripples: false,
             blur_reflections: false,
             blur_contact_hardening: true,
+            reflection_resolution: ReflectionResolution::Full,
             wave_height: 50,
             caustics_intensity: 50,
             volume_reflection_cells: 8.0,
