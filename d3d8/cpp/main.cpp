@@ -360,7 +360,7 @@ extern "C" HRESULT _stdcall FakeDirectInputCreate(HINSTANCE a, DWORD b, REFIID c
 
     if (hr == S_OK) {
         // The plain game's input is not wrapped.
-        if (Session::wgpu() || Session::direct3D9()) {
+        if (Session::wgpu()) {
             *d = CreateInputWrapper(dinput);
         } else {
             *d = dinput;

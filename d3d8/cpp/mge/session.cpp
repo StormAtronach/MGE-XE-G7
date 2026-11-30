@@ -145,10 +145,6 @@ bool Session::wgpu() {
     return currentPath == Path::Wgpu;
 }
 
-bool Session::direct3D9() {
-    return currentPath == Path::Direct3D9;
-}
-
 bool Session::plain() {
     return currentPath == Path::Plain;
 }
@@ -158,9 +154,6 @@ void Session::choose(Path path) {
     switch (path) {
     case Path::Wgpu:
         writeLastStart("wgpu", "");
-        break;
-    case Path::Direct3D9:
-        writeLastStart("direct3d9", "");
         break;
     case Path::Plain:
         writeLastStart("plain", "");
