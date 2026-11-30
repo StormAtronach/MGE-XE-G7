@@ -15,34 +15,20 @@
 
 
 
-// Must match enum EffectVariableID in postshaders.h
-const char* effectVariableList[] = {
-    "lastshader", "lastpass", "depthframe", "watertexture",
-    "eyevec", "eyepos", "sunvec", "suncol", "sunamb", "sunpos", "sunvis", "HDR",
-    "mview", "mproj", "fogcol", "fognearcol", "fogstart", "fogrange", "fognearstart", "fognearrange",
-    "rcpres", "fov", "time", "waterlevel", "isInterior", "isUnderwater",
-    "pointlightcount", "pointlightpos", "pointlightcol"
-};
-
-const int effectVariableCount = sizeof(effectVariableList) / sizeof(const char*);
-static_assert(
-    effectVariableCount <= sizeof(((MGEShader*)nullptr)->ehVars) / sizeof(D3DXHANDLE),
-    "Post-shader variable handles exhausted");
-
 IDirect3DDevice9* PostShaders::device;
 std::vector<std::unique_ptr<MGEShader>> PostShaders::shaders;
 
-// The wgpu renderer mode (see loadNewShader): a shader without an effect.
+// The wgpu renderer mode (see loadNewShader): the object of a shader.
 static std::unique_ptr<MGEShader> placeholderShader(const char* name);
 static void placeholderFileState(MGEShader& shader);
 
 
 
 bool PostShaders::loadNewShader(const char* name) {
-    // The wgpu renderer mode. The renderer in the helper has the shader, as a WGSL file or a
-    // port. A mod that loads a shader gets an object with the variables of the header of the
-    // WGSL file, or of the effect file when the shader has no WGSL file; what the mod sets goes
-    // to the renderer (see sendShaderStates).
+    // The wgpu renderer mode. The renderer in the helper runs the WGSL file of the shader. A
+    // mod that loads a shader gets an object with the variables of the header of that file;
+    // what the mod sets goes to the renderer (see sendShaderStates). A shader without a WGSL
+    // file does not load.
     initShaderChainPlaceholders();
     auto placeholder = placeholderShader(name);
     if (!placeholder) {
@@ -56,11 +42,6 @@ bool PostShaders::loadNewShader(const char* name) {
                            });
     shaders.insert(it, std::move(placeholder));
     return true;
-}
-
-bool PostShaders::updateShaderChain() {
-    // The renderer in the helper reloads its own shaders; Direct3D 9 is gone (W327).
-    return false;
 }
 
 // Determine priority from category string
@@ -84,58 +65,49 @@ static ShaderPriorityValue getShaderPriority(const std::string& s) {
     return ShaderPriorityValue::Default;
 }
 
-// The wgpu renderer mode: the priority and the environment flags of a shader, from its
-// effect file (initShader reads them from the effect).
+// The wgpu renderer mode: the priority and the environment flags of a shader, from the
+// header of its WGSL file.
 static void placeholderFileState(MGEShader& shader) {
     shader.priority = int(getShaderPriority(shader.values->category)) + shader.values->priorityAdjust;
     float flags = 0;
     shader.disableFlags = shader.values->get("mgeflags", &flags, 1) ? int(flags) : 0;
 }
 
-// The folder of the effect files, and of the values files of the ports' settings.
+// The folder of the WGSL files and of the values files of their settings.
 static const char* const ShaderFolder = "Data Files\\shaders\\XEshaders";
 
-// The wgpu renderer mode: the variables and the annotations of a shader. They come from the
-// `//!` lines of its WGSL file, the file that the renderer runs, with the values of its
-// settings from its values file. A shader without a WGSL file gives them in its effect file,
-// as the renderer then runs its port. False when neither file gives the variables.
+// The wgpu renderer mode: the variables, the place in the chain and the flags of a shader.
+// They come from the `//!` lines of its WGSL file, the file that the renderer runs, with the
+// values of its settings from its values file. False when there is no WGSL file, and when its
+// header is not right.
 static bool placeholderValues(const char* name, ShaderValues* values) {
     char wgsl[MAX_PATH];
     std::snprintf(wgsl, sizeof(wgsl), "%s\\%s.wgsl", ShaderFolder, name);
-    if (GetFileAttributesA(wgsl) != INVALID_FILE_ATTRIBUTES) {
-        std::string error;
-        if (!ShaderValues::parseWgslHeader(wgsl, values, &error)) {
-            LOG::logline("!! Post shader %s: %s", wgsl, error.c_str());
-            return false;
-        }
-        values->readSettings(ShaderFolder, name);
-        return true;
-    }
-    char path[MAX_PATH];
-    std::snprintf(path, sizeof(path), "%s\\%s.fx", ShaderFolder, name);
-    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
-        LOG::logline("!! Post shader %s missing, and %s too", wgsl, path);
+    if (GetFileAttributesA(wgsl) == INVALID_FILE_ATTRIBUTES) {
+        LOG::logline("!! Post shader %s missing", wgsl);
         return false;
     }
-    *values = ShaderValues::parse(path);
+    std::string error;
+    if (!ShaderValues::parseWgslHeader(wgsl, values, &error)) {
+        LOG::logline("!! Post shader %s: %s", wgsl, error.c_str());
+        return false;
+    }
+    values->readSettings(ShaderFolder, name);
     return true;
 }
 
-// The wgpu renderer mode: a shader without an effect, with the variables of its effect
-// file or of the header of its WGSL file. Null for a name without a file.
+// The wgpu renderer mode: the object of a shader, with the variables of the header of its
+// WGSL file. Null when placeholderValues gives none.
 static std::unique_ptr<MGEShader> placeholderShader(const char* name) {
     ShaderValues values;
     if (!placeholderValues(name, &values)) {
         return nullptr;
     }
     auto shader = std::make_unique<MGEShader>();
-    shader->effect = nullptr;
     // A shader that a mod loads is on, as with a device.
     shader->enabled = true;
     shader->values = std::make_unique<ShaderValues>(std::move(values));
-    shader->timestamp = 0;
     shader->name = name;
-    std::memset(shader->ehVars, 0, sizeof(shader->ehVars));
     placeholderFileState(*shader);
     return shader;
 }
@@ -154,9 +126,8 @@ void PostShaders::initShaderChainPlaceholders() {
         // The helper has the chain already: a record goes when a mod changes the shader, or
         // now when the values file of the shader set some of its settings.
         shader->values->changed = shader->values->anySet();
-        // The flags of the chain, as initShader sets them from the effect: the API reads
-        // them, and the settings record carries them. The helper also skips the draw of
-        // the glare.
+        // The flags of the chain, from the headers of the WGSL files: the API reads them, and
+        // the settings record carries them. The helper also skips the draw of the glare.
         if (shader->values->requiresHDR) {
             Configuration.MGEFlags |= USE_HDR;
         }
@@ -180,10 +151,10 @@ bool PostShaders::reloadPlaceholder(MGEShader* shader) {
     if (!shader->values) {
         return false;
     }
-    // The variables come from the header of the WGSL file (or the effect file) again, as a
-    // new effect has them; the renderer reads the files of the shader again (its WGSL file,
-    // its textures). A file that no longer gives them leaves no variables, as an effect file
-    // that cannot be read.
+    // The variables come from the header of the WGSL file again; the renderer reads the
+    // files of the shader again (its WGSL file, its textures). The object stays also when the
+    // file is gone or its header is not right. It then has no variables until a reload finds
+    // a right file.
     const unsigned reloads = shader->values->reloads + 1;
     ShaderValues values;
     placeholderValues(shader->name.c_str(), &values);
@@ -297,19 +268,9 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool
     if (!shader) {
         return false;
     }
-    if (!shader->effect) {
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        const float value = b ? 1.0f : 0.0f;
-        return shader->values && shader->values->set(varName, &value, 1);
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetBool(ehVar, b);
-    return true;
+    // The wgpu renderer mode: the variable is in the store of the shader.
+    const float value = b ? 1.0f : 0.0f;
+    return shader->values && shader->values->set(varName, &value, 1);
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, int x) {
@@ -317,19 +278,9 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, int 
     if (!shader) {
         return false;
     }
-    if (!shader->effect) {
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        const float value = static_cast<float>(x);
-        return shader->values && shader->values->set(varName, &value, 1);
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetInt(ehVar, x);
-    return true;
+    // The wgpu renderer mode: the variable is in the store of the shader.
+    const float value = static_cast<float>(x);
+    return shader->values && shader->values->set(varName, &value, 1);
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float x) {
@@ -337,18 +288,8 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, floa
     if (!shader) {
         return false;
     }
-    if (!shader->effect) {
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->set(varName, &x, 1);
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetFloat(ehVar, x);
-    return true;
+    // The wgpu renderer mode: the variable is in the store of the shader.
+    return shader->values && shader->values->set(varName, &x, 1);
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float* v) {
@@ -356,18 +297,8 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, floa
     if (!shader) {
         return false;
     }
-    if (!shader->effect) {
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->set(varName, v, 4);
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetFloatArray(ehVar, v, 4);
-    return true;
+    // The wgpu renderer mode: the variable is in the store of the shader.
+    return shader->values && shader->values->set(varName, v, 4);
 }
 
 bool PostShaders::setShaderEnable(const char* shaderName, bool enable) {
@@ -375,55 +306,11 @@ bool PostShaders::setShaderEnable(const char* shaderName, bool enable) {
     if (!shader) {
         return false;
     }
-    if (!shader->effect) {
-        // The wgpu renderer mode: the renderer gets the state with the frame.
-        if (!shader->values) {
-            return false;
-        }
-        shader->enabled = enable;
-        shader->values->changed = true;
-        return true;
+    // The wgpu renderer mode: the renderer gets the state with the frame.
+    if (!shader->values) {
+        return false;
     }
-
     shader->enabled = enable;
+    shader->values->changed = true;
     return true;
-}
-
-
-
-// Effect helpers, silently ignores attempts to set non-existing shader variables
-void MGEShader::SetTexture(EffectVariableID id, LPDIRECT3DBASETEXTURE9 tex) {
-    if (ehVars[id]) {
-        effect->SetTexture(ehVars[id], tex);
-    }
-}
-
-void MGEShader::SetMatrix(EffectVariableID id, const D3DXMATRIX* m) {
-    if (ehVars[id]) {
-        effect->SetMatrix(ehVars[id], m);
-    }
-}
-
-void MGEShader::SetFloatArray(EffectVariableID id, const float* x, int n) {
-    if (ehVars[id]) {
-        effect->SetFloatArray(ehVars[id], x, n);
-    }
-}
-
-void MGEShader::SetFloat(EffectVariableID id, float x) {
-    if (ehVars[id]) {
-        effect->SetFloat(ehVars[id], x);
-    }
-}
-
-void MGEShader::SetInt(EffectVariableID id, int x) {
-    if (ehVars[id]) {
-        effect->SetInt(ehVars[id], x);
-    }
-}
-
-void MGEShader::SetBool(EffectVariableID id, bool b) {
-    if (ehVars[id]) {
-        effect->SetBool(ehVars[id], b);
-    }
 }

@@ -283,7 +283,7 @@ change. That start can take some minutes. With an older file, set it below
   "water (renderer)" has the numbers of the blur of the reflection. A change lasts until the
   game ends.
 - Reload of a shader when its file changes (an option of the MGE XE options, off at the
-  start): for an author who edits a `.fx` or a `.wgsl` beside the game. The result, with the
+  start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in
   `mgeXE-shaders.txt` in the Morrowind folder.
 - The post shaders run also when the distant land is off. Outside the distant land they get

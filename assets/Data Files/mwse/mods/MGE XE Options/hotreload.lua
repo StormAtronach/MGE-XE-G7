@@ -2,10 +2,9 @@
 	A shader is loaded again when its file changes, so that an author can edit a shader in
 	an editor beside the game and see the result at once.
 
-	The files: <name>.fx and, with the wgpu renderer, <name>.wgsl in
-	Data Files\shaders\XEshaders. While the setting is on, the mod looks at the change time
-	of the files of the loaded shaders two times in a second. The setting is off at the
-	start: then no timer runs.
+	The file: <name>.wgsl in Data Files\shaders\XEshaders. While the setting is on, the mod
+	looks at the change time of the file of each loaded shader two times in a second. The
+	setting is off at the start: then no timer runs.
 
 	The result of a load:
 	- With the wgpu renderer, the renderer writes it into the file mgeXE-shaders.txt in the
@@ -125,8 +124,9 @@ function this.reload(shader)
 	}
 end
 
--- The files that are watched, by the name of the shader: the shader, its two paths, and
--- the change time of each (`false` for a file that is not there).
+-- The files that are watched, by the name of the shader: the shader, the path of its WGSL
+-- file, and the change time of the file (`false` for a file that is not there). A loaded
+-- shader stays watched while its file is not there.
 local watched = {}
 local tick = 0
 
@@ -142,8 +142,8 @@ local function refresh()
 		local name = shader.name
 		seen[name] = true
 		if not watched[name] then
-			local paths = { shaderFolder .. name .. ".fx", shaderFolder .. name .. ".wgsl" }
-			watched[name] = { shader = shader, paths = paths, times = { changeTime(paths[1]), changeTime(paths[2]) } }
+			local path = shaderFolder .. name .. ".wgsl"
+			watched[name] = { shader = shader, path = path, time = changeTime(path) }
 		end
 	end
 	for name in pairs(watched) do
@@ -156,17 +156,13 @@ local function check()
 	tick = tick + 1
 	if tick % 10 == 1 then refresh() end
 	for _, entry in pairs(watched) do
-		local changed = false
-		for i = 1, 2 do
-			local now = changeTime(entry.paths[i])
-			if now ~= entry.times[i] then
-				entry.times[i] = now
-				-- A file that went away for a moment (an editor that saves with a new file)
-				-- counts when it is there again.
-				changed = changed or now ~= false
-			end
+		local now = changeTime(entry.path)
+		if now ~= entry.time then
+			entry.time = now
+			-- A file that went away for a moment (an editor that saves with a new file)
+			-- counts when it is there again.
+			if now ~= false then this.reload(entry.shader) end
 		end
-		if changed then this.reload(entry.shader) end
 	end
 end
 
@@ -179,7 +175,7 @@ function this.start()
 	local mine = started
 	if not this.config.hotReload then return end
 	for _, entry in pairs(watched) do
-		entry.times[1], entry.times[2] = changeTime(entry.paths[1]), changeTime(entry.paths[2])
+		entry.time = changeTime(entry.path)
 	end
 	timer.start{ type = timer.real, duration = 0.5, iterations = -1, callback = function(e)
 		if mine ~= started then
