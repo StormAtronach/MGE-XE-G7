@@ -198,6 +198,10 @@ Sources: `d3d8/cpp/mge/api.cpp`, `macrofunctions.cpp`, `postshaders.cpp` and
 [mge.shaders](https://mwse.github.io/MWSE/apis/mge.shaders/) and
 [mgeShaderHandle](https://mwse.github.io/MWSE/types/mgeShaderHandle/).
 
+This section describes the `MWSE.dll` of this build. The public MWSE can have fewer of these
+calls, and its documentation can differ. [RENDERER.md](../RENDERER.md) says how to install
+the one of this build.
+
 | Name | Description |
 | --- | --- |
 | `mge.shaders.load({ name = "..." })` | Loads a shader and returns its handle, or nil. A shader that a mod loads starts on. Without `name`, it raises an error. |
@@ -207,6 +211,8 @@ Sources: `d3d8/cpp/mge/api.cpp`, `macrofunctions.cpp`, `postshaders.cpp` and
 | `mge.shaders.hdrReactionSpeed` | The HDR reaction time, in seconds. |
 | `mge.render.shaders` | True while the chain of post shaders is on. Lua can set it. |
 | `mge.macros.toggleShaders()` | Changes `mge.render.shaders` to its other value, and sets a status text. |
+| `mge.camera.setViewOptions(key, { shaders = true }, flags)` | Turns on the post shaders for a view that a mod draws itself. `key` is its `niRenderedTexture` or its `niCamera`, but not the world camera. The table names all the parts of MGE XE that the view gets, and each call for the same view replaces the whole table. With nil in its place, the view has no options. `mge.render.shaders` must be true too, and `full_tier_max` under `[views]` in `mgeXE.toml` limits how many of these views a frame can have. It returns false if MGE XE refuses the key. [RENDERER.md](../RENDERER.md) has the other parts and `flags`. |
+| `mge.camera.getViewOptions(key, flags)` | Returns a table with the options that were set for the key, or nil if it has none. |
 | `mge.render.updateHDR` | True while the HDR measure is on (see `u.hdr`). Lua can set it. |
 | `handle.enabled` | True while the shader is on. Lua can set it. |
 | `handle.name` | The name of the shader. Read only. |
@@ -217,6 +223,7 @@ Sources: `d3d8/cpp/mge/api.cpp`, `macrofunctions.cpp`, `postshaders.cpp` and
 | `mge.enableShader({ shader = "..." })`, `mge.disableShader({ shader = "..." })` | Old calls that turn a shader on or off. |
 | `mge.setShaderFloat({ shader = "...", variable = "...", value = 1.0 })` | An old call that sets a variable to a number. |
 | `mge.setShaderLong({ shader = "...", variable = "...", value = 1 })` | An old call that sets a whole number. In the header of a WGSL file, only `mgeflags` is a whole number. See the notes below. |
+| `mge.setShaderVector4({ shader = "...", variable = "...", value = { 1.0, 1.0, 1.0, 1.0 } })` | An old call that sets a variable from a list of exactly 4 numbers. Numbers that have no place in the variable are not used. It returns false if it does not find the shader or the variable, or if the list does not have exactly 4 items. |
 
 The type letters, and the Lua values that set them:
 
@@ -225,7 +232,7 @@ The type letters, and the Lua values that set them:
 | `f` | `f32` | A number. |
 | `F` | `f32[N]` | A list of numbers. |
 | `2`, `3`, `4` | `vec2`, `vec3`, `vec4` | A vector object of MWSE with that size, or a list of its numbers. Reading it gives the vector object. |
-| `V` | `vec2[N]`, `vec3[N]`, `vec4[N]` | A list of vector objects with 4 numbers, also for `vec2` and `vec3`. Lua cannot read it back and gets nil. MWSE skips items of any other type. The shader can then get old numbers in their places, so use only these vector objects. |
+| `V` | `vec2[N]`, `vec3[N]`, `vec4[N]` | A list of vector objects with 4 numbers, also for `vec2` and `vec3`. Reading it gives a list of the same kind. When Lua sets it, MWSE skips items of any other type. The shader can then get old numbers in their places, so use only these vector objects. |
 | `i` | `mgeflags`, if the header has it | A whole number. |
 
 - Setting `mgeflags` from Lua does not change when the shader runs. The renderer uses the
