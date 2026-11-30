@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mge_config::{
-    Anisotropy, AntiAliasing, ConfigDocument, DRAW_DISTANCE_RANGE, FogMode, PerPixelMode, STATIC_MIN_SIZE_RANGE,
-    ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
+    Anisotropy, AntiAliasing, ConfigDocument, DRAW_DISTANCE_RANGE, FogMode, PerPixelMode, ReflectionResolution,
+    STATIC_MIN_SIZE_RANGE, ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
 };
 use rust_i18n::t;
 
@@ -300,6 +300,11 @@ pub const SS_SUFFIX_PREVIEWS: [&str; 4] = ["2020-07-04 12.50.11.808", "0048", "P
 pub const PPL_VALUES: [(PerPixelMode, &str); 2] = [
     (PerPixelMode::Always, "distant.lighting.always"),
     (PerPixelMode::InteriorsOnly, "distant.lighting.interiors_only"),
+];
+pub const REFLECTION_RESOLUTION_VALUES: [(ReflectionResolution, &str); 3] = [
+    (ReflectionResolution::Full, "distant.water.resolution_full"),
+    (ReflectionResolution::Half, "distant.water.resolution_half"),
+    (ReflectionResolution::Quarter, "distant.water.resolution_quarter"),
 ];
 
 #[cfg(test)]
