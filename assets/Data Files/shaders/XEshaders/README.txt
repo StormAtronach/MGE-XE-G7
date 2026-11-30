@@ -18,7 +18,7 @@ The file must start with lines such as these. "passes" names the fragment functi
 
 The first line that does not start with "//!" ends this part. If one of these lines is wrong, the game skips the shader, and the "Set active shaders" window of MGEXEgui shows a warning beside its name. MGEXEgui does not compile the shaders, so a shader without a warning can still fail. While the game runs, the file mgeXE-shaders.txt in the game folder has the result of each shader. MGEXEgui lists only the .wgsl files that are directly in this folder, and not those in a subfolder.
 
-mgeHost64/POST_SHADERS.md in the source code of MGE XE describes all the lines and everything that a shader can read.
+mgeHost64/POST_SHADERS.md in the source code of MGE XE describes all the lines and everything that a shader can read. docs/shader-mod-reference.md there lists in short form what a shader can read.
 
 
 Shader ordering

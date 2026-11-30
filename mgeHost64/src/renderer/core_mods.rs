@@ -3,12 +3,13 @@
 //! the renderer's shaders, as `XE Mod <name>.fx` replaces the core file of that name on
 //! Direct3D 9. The design: `moreFPS/docs/Numidium Project/designs/core-mod-hooks-2026-11-10.md`.
 //!
-//! The files are read once, when the helper starts. A file starts with the line
-//! `//! interface: mge-xe-core 1`. It holds only hook functions with their exact signatures,
-//! and helpers, constants and structs of its own whose names start with `mod_`: no binding, no
-//! entry point, no variable outside a function. A hook may call the library of its file: the
-//! functions that every home of the hook (each shader that calls it) gives in the same form.
-//! So one hook text joins every home, and the renderer can change all that is outside the hooks.
+//! The files are read when the helper starts, and again at each `mge.reloadDistantLand()`. A
+//! file starts with the line `//! interface: mge-xe-core 1`. It holds only hook functions with
+//! their exact signatures, and helpers, constants and structs of its own whose names start
+//! with `mod_`: no binding, no entry point, no variable outside a function. A hook may call
+//! the library of its file: the functions that every home of the hook (each shader that calls
+//! it) gives in the same form. So one hook text joins every home, and the renderer can change
+//! all that is outside the hooks.
 //!
 //! A file that breaks a rule, or that makes one of its homes fail the device's check, is
 //! dropped alone: its hooks take the built-ins, and the log names the file and the reason.
@@ -25,7 +26,7 @@
 //!   shadow of the cascades (`cascades` of `XE Mod Shadow.wgsl`, not a hook), which chooses
 //!   the cascade of a pixel and calls `shadow_esm`. The library: `shadow_map_depth(cascade:
 //!   u32, uv: vec2f) -> f32` (the map at level 0, cascade 0 to 3, `uv` 0 to 1 over the
-//!   cascade), `shadow_texel() -> f32` (1 over the resolution of the atlas),
+//!   cascade), `shadow_texel() -> f32` (1 over the resolution of a cascade),
 //!   `shadow_esm_scale() -> f32` (the scale of the map's depth), `shadow_esm_values() ->
 //!   vec2f` (`esm_c` and `esm_bias` of `XE Mod Shadow Data`), `shadow_depth_range(cascade:
 //!   u32) -> f32` (the cascade's depth range / 16384), `shadow_slice_end(cascade: u32) -> f32`
@@ -252,9 +253,9 @@ struct WaterPixel {
 ///   the far fog colour (`fogColFar`), the place of the eye (`eyePos`), the ambient light
 ///   (`sunAmb`: the sun's ambient and the scene's together), 1 over the size of the picture
 ///   (`rcpRes`), and the height of the dynamic waves (`waveHeight`, 0 without them). The sun
-///   colour and the ambient light have the light multipliers of the weather in them. Direct3D 9
-///   applies these multipliers only with per-pixel lighting on (the default); the wgpu
-///   renderer applies them always. A value that the built-in derives from these (the sunlight
+///   colour and the ambient light have the light multipliers of the weather in them while
+///   per-pixel lighting is on in the cell (the default). Else, and in a plain interior, the
+///   multipliers are 1. A value that the built-in derives from these (the sunlight
 ///   factor, the wind factor) is not in the library.
 /// - `water_is_interior()`: true in a plain interior, false in an exterior and in an interior
 ///   that behaves like one. A mod tells an interior by this fact, not by `sunCol > 0.003`;
@@ -530,7 +531,7 @@ impl Default for ShadowValues {
 
 impl ShadowValues {
     /// The ESM vector of the shaders: c, the bias, the scale of the map's depth, and `rcp` (1
-    /// over the resolution of a layer).
+    /// over the resolution of a cascade).
     pub fn esm(&self, rcp: f32) -> [f32; 4] {
         [self.esm_c, self.esm_bias, shadow::ESM_SCALE, rcp]
     }
@@ -2081,8 +2082,8 @@ pub(crate) fn library_differences(library: &str, home_source: &str) -> Vec<Strin
     differences
 }
 
-/// The name of every hook that a core mod may replace: the shadow's, the water's and the sky's.
-/// For the test that a shader without hooks names none of them.
+/// The names of the hooks of the shadow, the water, the sky and the grass, without the particle
+/// hook. For the test that a shader without hooks names none of them.
 #[cfg(test)]
 pub(crate) fn hook_names() -> Vec<&'static str> {
     SHADOW_HOOKS

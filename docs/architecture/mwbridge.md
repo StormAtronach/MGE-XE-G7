@@ -14,7 +14,7 @@ binary.
 | `d3d8/cpp/tes3/tes3addresses.h` | Every absolute address, grouped by kind |
 | `d3d8/cpp/mge/mwbridge.*` | Engine-state access, node tagging, loading-bar calls |
 | `d3d8/cpp/mge/mwpatches.*` | Fixed-address executable patches and their callbacks/trampolines |
-| `d3d8/cpp/mge/mwtextureloader.*` | NetImmerse DDS/BC7 hooks and staging-to-default-pool texture upload |
+| `d3d8/cpp/mge/mwtextureloader.*` | NetImmerse DDS/BC7 hooks |
 
 ## Where addresses live
 
@@ -32,9 +32,9 @@ assertions are the transcription test** — they are what catches a mis-sized pa
 compile time, so a new member always arrives with one. They prove the header is self-consistent,
 not that it matches the engine; that still takes the IDB.
 
-`NI::Pointer<T>` is an owning intrusive-refcount handle, not a view. Its ownership is
-load-bearing in `morrowindskinning.cpp`, where assigning `nullptr` to a skin partition is what
-releases it back to the engine. `NI::PickRecord` and `TES3::Game::worldRoot` deliberately use
+`NI::Pointer<T>` is an owning intrusive-refcount handle, not a view. (The old
+`morrowindskinning.cpp` needed this ownership: it released a skin partition to the engine by
+assigning `nullptr`. That file is gone.) `NI::PickRecord` and `TES3::Game::worldRoot` deliberately use
 raw pointers where MWSE uses `Pointer<T>`, because MGE never owns pick results or the scene, and
 `funcphysics.cpp` copies a whole `PickRecord` by value into a static on every raycast.
 

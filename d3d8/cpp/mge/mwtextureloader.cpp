@@ -108,11 +108,11 @@ static bool __fastcall patchDDSReaderDecodeHeader(
         return false;
     }
 
-    // The wgpu renderer takes BC7 while it is in use. On Direct3D 9 the texture-create patch
-    // must be installed and the runtime must support the format: else the engine would make
-    // a DXT5 texture of BC7 blocks.
+    // The wgpu renderer takes BC7 while it is in use. Without it, a BC7 texture is refused
+    // (nothing sets the two variables to true): else the engine would make a DXT5 texture of
+    // BC7 blocks.
     if (!Session::wgpu() && !(loadTexturePatched && bc7TextureSupported)) {
-        LOG::logline("BC7 DDS texture rejected: the active D3D9 runtime does not support MGE XE's BC7 format.");
+        LOG::logline("BC7 DDS texture rejected: the wgpu renderer is not in use.");
         return false;
     }
 

@@ -405,6 +405,7 @@ nirender:
 | `shadow_cascade_amount(cascade: u32, p: vec4f) -> f32` | The shadow in one cascade, 0 to 1. `p` is the point for `shadow_place`. |
 | `shadow_of_cascades(z: f32, p: vec4f) -> f32` | The shadow, 0 to 1, at a distance `z` along the view axis. |
 | `fog_view_on() -> bool` | True while the debug view `fog` is on. |
+| `air_scattering(direction: vec3f, depth: f32, sun: vec3f, sky: vec3f, outscatter: vec3f, inscatter: vec3f, altitude: vec3f) -> vec3f` | The light that the air adds in a direction. `depth` is the depth of the air, 0 to 1, with 1 for the sky. Test first that the scattering is on (`u.sky.w > 0.5`). |
 | `clip_with(relative: mat4x4f, world: vec3f) -> vec4f` | The clip position of a place in the world. The matrix must be relative to the camera. |
 | `clip_of(world: vec3f) -> vec4f` | The same with `u.relative`. |
 | `depth_empty(d: f32) -> bool` | True if a value from a depth texture means that nothing was drawn. |
@@ -766,7 +767,8 @@ Water shaders. Each shader is joined with the shared code in the sections above:
 - Structs: `View`, `Water`, `Surface`, `Light`, `Clusters`, `Lighting`, `Lit`, `Lamp`,
   `LampValues`, `Refraction`, `Out`, `WaterSurface`, `WaterLook` and `WaterShade`.
 - Entry points: `vs`, `vs_far`, `fs_depth` and `fs`.
-- Each function in the water shader tables. Only `water_shader` is yours.
+- Each function in the water shader tables, with `air_scattering`. Only `water_shader` is
+  yours.
 - Each name in the installed `XE Mod Shadow.wgsl` core mod, which starts with `mod_`. So do not
   use this prefix in a water shader.
 

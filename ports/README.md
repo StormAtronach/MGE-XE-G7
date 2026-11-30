@@ -12,6 +12,8 @@ The shader files of a pack are `.wgsl` files. The wgpu renderer does not read th
 - a core mod: `shaders/core-mods/XE Mod <name>.wgsl` (docs/core-mods.md);
 - a water look: `shaders/water/<name>.wgsl`, the name of the look line's `shader=`.
 
+[shader-mod-reference.md](../docs/shader-mod-reference.md) lists what these shaders can use.
+
 | Pack | Its mod |
 | --- | --- |
 | Enhanced Water Shader - wgpu shaders | Enhanced Water Shader 2.2 Green-Blue by Krokantor, updated for MGE XE 0.13.0 by Hrnchamd |

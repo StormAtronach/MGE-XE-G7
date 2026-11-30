@@ -91,9 +91,9 @@ pub const FACTS: &[Fact] = &[
     fact("Morrowind.ini [General] Max FPS", GRAPHICS, "fps_limit", Both),
     // d3d8 mwinitpatch.cpp:84 (requestUIScale), mged3d8device.cpp:2250-2251.
     fact("render.ui_scale", GRAPHICS, "ui_scale", Both),
-    // Read only where d3d8 makes the Direct3D 9 device (mgedirect3d8.cpp:113-117); a wgpu
-    // session makes none. The host's own fog_mode is the game's draw state (nirender
-    // host/src/material.rs:182), not this setting.
+    // Only the old Direct3D 9 device read it. d3d8 still loads it with its settings
+    // (inidata.h), and no other code of d3d8 uses it. The host's own fog_mode is the game's
+    // draw state (nirender host/src/material.rs:182), not this setting.
     fact("render.fog_mode", GRAPHICS, "fog_mode", Direct3D9),
     // d3d8 macrofunctions.cpp:38-45, 108-170 (the screenshot path of the wgpu branch).
     fact("render.screenshot_name", GRAPHICS, "screenshot_name", Both),

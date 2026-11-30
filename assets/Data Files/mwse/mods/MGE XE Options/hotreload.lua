@@ -10,7 +10,8 @@
 	- With the wgpu renderer, the renderer writes it into the file mgeXE-shaders.txt in the
 	  folder of the game (the game has no other way to know it). This mod reads the file
 	  and shows the error of a shader that does not compile.
-	- With Direct3D 9, the error is in mgeXE.log only.
+	- When this mod does not find the wgpu renderer (this.wgpu() is false), it only has what
+	  shader:reload() returns. It then has no error of the compiler.
 ]]--
 
 local this = {}
@@ -94,7 +95,7 @@ function this.reload(shader)
 	local i18n = this.i18n
 	local name = shader.name
 	if not this.wgpu() then
-		-- Direct3D 9 compiles at once: true for a shader that was made again.
+		-- No answer of the renderer comes here: only what shader:reload() returns.
 		if shader:reload() then
 			report(name, true)
 		else

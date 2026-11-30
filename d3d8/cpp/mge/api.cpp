@@ -818,9 +818,10 @@ namespace api {
             }
         };
 
-        // The options of the views for the Direct3D 9 renderer, by the key's address. Nothing here
-        // sees the key's object freed, so an address that the engine reuses gives its new object
-        // the old options to a getViewOptions; nothing draws from them.
+        // The options of the views while there is no function of the plugin to ask
+        // (queryViewOptions gives -1), by the key's address. Nothing here sees the key's object
+        // freed, so an address that the engine reuses gives its new object the old options to a
+        // getViewOptions; nothing draws from them.
         std::unordered_map<ViewKey, uint32_t, ViewKeyHash> viewOptions;
     }
 
@@ -830,8 +831,8 @@ namespace api {
         if (!known || key == nullptr || (camera && key == worldCamera())) {
             return false;
         }
-        // With the wgpu renderer the plugin keeps the options (viewOptionsGet asks it); this copy
-        // is for the Direct3D 9 renderer.
+        // The plugin keeps the options (viewOptionsGet asks it). This copy is only for when there
+        // is no function of the plugin to ask.
         UINT unused = 0;
         const bool renderer = queryViewOptions(static_cast<UINT>(kind), key, &unused) >= 0;
         if (options == nullptr) {
@@ -848,13 +849,13 @@ namespace api {
             viewOptions[ViewKey{ kind, key }] = parts;
         }
         // False when the plugin refuses the key: a plugin from before a key kind draws nothing for
-        // it. With no plugin (the Direct3D 9 renderer) the copy above is kept, and the call is true.
+        // it. Without the plugin's function to set them (sendViewOptions), the call is true.
         return sendViewOptions(static_cast<UINT>(kind), key, &parts);
     }
 
     bool MGEAPIv4::viewOptionsGet(ViewKeyKind kind, void* key, ViewOptions* options) {
-        // With the wgpu renderer the plugin has the options, and drops them when the key's object is
-        // freed; the stored copy only serves the Direct3D 9 renderer, which cannot see a free.
+        // The plugin has the options, and drops them when the key's object is freed. The stored
+        // copy is only for when there is no function of the plugin to ask. It cannot see a free.
         UINT fromPlugin = 0;
         const int asked = queryViewOptions(static_cast<UINT>(kind), key, &fromPlugin);
         if (asked >= 0) {

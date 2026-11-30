@@ -232,9 +232,10 @@ namespace IPC {
         IN float farStaticEnd;
     };
 
-    // Live terrain horizon-culling tuning, pushed to the host by Command::SetHorizonConfig.
-    // Mirrors SetHorizonConfigParameters in mgeHost64/src/abi/protocol.rs; the host clamps
-    // every field to the config.rs ranges before applying.
+    // Live terrain horizon-culling tuning, for Command::SetHorizonConfig. No C++ code sends
+    // this command to the host any more. Mirrors SetHorizonConfigParameters in
+    // mgeHost64/src/abi/protocol.rs; the host clamps every field to the config.rs ranges
+    // before applying.
     struct SetHorizonConfigParameters {
         IN std::uint32_t enabled;
         IN float biasZ;

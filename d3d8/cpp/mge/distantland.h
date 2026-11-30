@@ -81,10 +81,11 @@ public:
     static bool visGroupsDeferred;
     static bool isDistantLandLoaded;
     // The wgpu renderer mode: the helper said that the land of the session is loaded
-    // (DistantLandReady::Loaded). isDistantLandLoaded stays for the objects of Direct3D 9.
+    // (DistantLandReady::Loaded). Nothing sets isDistantLandLoaded to true: the Direct3D 9
+    // path did.
     static bool helperLandLoaded;
     // The land of the session is loaded, so that USE_DISTANT_LAND may go on: on wgpu after
-    // the helper's message, on Direct3D 9 after its own load.
+    // the helper's message.
     static bool isLoadedForSession();
     static bool staticsUploaded;
 
