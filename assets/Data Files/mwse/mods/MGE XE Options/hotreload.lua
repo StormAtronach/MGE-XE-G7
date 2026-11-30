@@ -125,8 +125,8 @@ function this.reload(shader)
 end
 
 -- The files that are watched, by the name of the shader: the shader, the path of its WGSL
--- file, and the change time of the file (`false` for a file that is not there). A shader
--- without the file is watched too, so that its first WGSL file counts.
+-- file, and the change time of the file (`false` for a file that is not there). A loaded
+-- shader stays watched while its file is not there.
 local watched = {}
 local tick = 0
 

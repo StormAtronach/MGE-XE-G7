@@ -60,6 +60,7 @@
   exterior and of each interior that behaves like an exterior, for the distant lights of the wgpu
   renderer. Distant land must be generated again
   (`MGE_DL_VERSION` 22).
+- A post shader needs a `.wgsl` file: MGE XE does not read its `.fx` file any more.
 
 ### Fixed
 

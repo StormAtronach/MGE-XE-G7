@@ -18,7 +18,7 @@
 IDirect3DDevice9* PostShaders::device;
 std::vector<std::unique_ptr<MGEShader>> PostShaders::shaders;
 
-// The wgpu renderer mode (see loadNewShader): a shader without an effect.
+// The wgpu renderer mode (see loadNewShader): the object of a shader.
 static std::unique_ptr<MGEShader> placeholderShader(const char* name);
 static void placeholderFileState(MGEShader& shader);
 
@@ -26,9 +26,9 @@ static void placeholderFileState(MGEShader& shader);
 
 bool PostShaders::loadNewShader(const char* name) {
     // The wgpu renderer mode. The renderer in the helper runs the WGSL file of the shader. A
-    // mod that loads a shader gets an object with the variables of the header of the WGSL
-    // file, or of the effect file when the shader has no WGSL file (the renderer then does not
-    // run the shader); what the mod sets goes to the renderer (see sendShaderStates).
+    // mod that loads a shader gets an object with the variables of the header of that file;
+    // what the mod sets goes to the renderer (see sendShaderStates). A shader without a WGSL
+    // file does not load.
     initShaderChainPlaceholders();
     auto placeholder = placeholderShader(name);
     if (!placeholder) {
@@ -65,46 +65,39 @@ static ShaderPriorityValue getShaderPriority(const std::string& s) {
     return ShaderPriorityValue::Default;
 }
 
-// The wgpu renderer mode: the priority and the environment flags of a shader, from its
-// effect file (initShader reads them from the effect).
+// The wgpu renderer mode: the priority and the environment flags of a shader, from the
+// header of its WGSL file.
 static void placeholderFileState(MGEShader& shader) {
     shader.priority = int(getShaderPriority(shader.values->category)) + shader.values->priorityAdjust;
     float flags = 0;
     shader.disableFlags = shader.values->get("mgeflags", &flags, 1) ? int(flags) : 0;
 }
 
-// The folder of the WGSL files, the effect files and the values files of the settings.
+// The folder of the WGSL files and of the values files of their settings.
 static const char* const ShaderFolder = "Data Files\\shaders\\XEshaders";
 
-// The wgpu renderer mode: the variables and the annotations of a shader. They come from the
-// `//!` lines of its WGSL file, the file that the renderer runs, with the values of its
-// settings from its values file. A shader without a WGSL file gives them in its effect file;
-// the renderer does not run such a shader. False when the header of the WGSL file is not
-// right, and when neither file is there.
+// The wgpu renderer mode: the variables, the place in the chain and the flags of a shader.
+// They come from the `//!` lines of its WGSL file, the file that the renderer runs, with the
+// values of its settings from its values file. False when there is no WGSL file, and when its
+// header is not right.
 static bool placeholderValues(const char* name, ShaderValues* values) {
     char wgsl[MAX_PATH];
     std::snprintf(wgsl, sizeof(wgsl), "%s\\%s.wgsl", ShaderFolder, name);
-    if (GetFileAttributesA(wgsl) != INVALID_FILE_ATTRIBUTES) {
-        std::string error;
-        if (!ShaderValues::parseWgslHeader(wgsl, values, &error)) {
-            LOG::logline("!! Post shader %s: %s", wgsl, error.c_str());
-            return false;
-        }
-        values->readSettings(ShaderFolder, name);
-        return true;
-    }
-    char path[MAX_PATH];
-    std::snprintf(path, sizeof(path), "%s\\%s.fx", ShaderFolder, name);
-    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
-        LOG::logline("!! Post shader %s missing, and %s too", wgsl, path);
+    if (GetFileAttributesA(wgsl) == INVALID_FILE_ATTRIBUTES) {
+        LOG::logline("!! Post shader %s missing", wgsl);
         return false;
     }
-    *values = ShaderValues::parse(path);
+    std::string error;
+    if (!ShaderValues::parseWgslHeader(wgsl, values, &error)) {
+        LOG::logline("!! Post shader %s: %s", wgsl, error.c_str());
+        return false;
+    }
+    values->readSettings(ShaderFolder, name);
     return true;
 }
 
-// The wgpu renderer mode: a shader without an effect, with the variables of its effect
-// file or of the header of its WGSL file. Null for a name without a file.
+// The wgpu renderer mode: the object of a shader, with the variables of the header of its
+// WGSL file. Null when placeholderValues gives none.
 static std::unique_ptr<MGEShader> placeholderShader(const char* name) {
     ShaderValues values;
     if (!placeholderValues(name, &values)) {
@@ -133,9 +126,8 @@ void PostShaders::initShaderChainPlaceholders() {
         // The helper has the chain already: a record goes when a mod changes the shader, or
         // now when the values file of the shader set some of its settings.
         shader->values->changed = shader->values->anySet();
-        // The flags of the chain, as initShader sets them from the effect: the API reads
-        // them, and the settings record carries them. The helper also skips the draw of
-        // the glare.
+        // The flags of the chain, from the headers of the WGSL files: the API reads them, and
+        // the settings record carries them. The helper also skips the draw of the glare.
         if (shader->values->requiresHDR) {
             Configuration.MGEFlags |= USE_HDR;
         }
@@ -159,10 +151,10 @@ bool PostShaders::reloadPlaceholder(MGEShader* shader) {
     if (!shader->values) {
         return false;
     }
-    // The variables come from the header of the WGSL file (or the effect file) again, as a
-    // new effect has them; the renderer reads the files of the shader again (its WGSL file,
-    // its textures). A file that no longer gives them leaves no variables, as an effect file
-    // that cannot be read.
+    // The variables come from the header of the WGSL file again; the renderer reads the
+    // files of the shader again (its WGSL file, its textures). The object stays also when the
+    // file is gone or its header is not right. It then has no variables until a reload finds
+    // a right file.
     const unsigned reloads = shader->values->reloads + 1;
     ShaderValues values;
     placeholderValues(shader->name.c_str(), &values);

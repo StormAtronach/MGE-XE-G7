@@ -174,16 +174,16 @@ renderer runs, keeps what the mod sets, and sends it to the renderer. With
 number, `f32[N]` a list of N numbers, `vec2` to `vec4` a vector, and `vecK[N]` a list of N
 vectors), with the values after `=` before a mod sets them, and `mgeflags` when the header
 has it; the category, `priority_adjust`, `requires_hdr` and `disable_sunglare` come from
-the header too. Without a `.wgsl` file, the Lua object has the variables of the effect file
-`my_shader.fx` (its names and types, as on Direct3D 9). When both files are there, the
-`.wgsl` file gives the Lua object, as the renderer runs it; a mod's set of a variable that
-only the effect file has does nothing. The renderer loads the shader of that name
+the header too. Without a `.wgsl` file, the shader does not load: `mge.shaders.load` and
+`mge.shaders.find` give `nil`, also when a file `my_shader.fx` is there. MGE XE does not
+read the `.fx` file. The renderer loads the shader of that name
 when a mod loads it: the file `my_shader.wgsl`. A shader that a mod loaded is
 on until the mod turns it off, and has its place in the chain by its category, as on
 Direct3D 9.
 
-The shaders of the chain of the settings are there too: `mge.shaders.find` and
-`mge.shaders.list` give them, and the old calls (`mge.enableShader`, `mge.disableShader`,
+The shaders of the chain of the settings that have a right `.wgsl` file are there too:
+`mge.shaders.find` and `mge.shaders.list` give them, and the old calls
+(`mge.enableShader`, `mge.disableShader`,
 `mge.setShaderFloat`, `mge.setShaderLong`) work on them, as the mod Heat Haze uses them. A
 shader of the chain runs as the settings have it until a mod changes it.
 
@@ -280,7 +280,7 @@ settings) have the list of the loaded post shaders on the page Rendering.
   shows the error of the compiler with the line of your file, and the full text goes into
   `MWSE.log`. With Direct3D 9, the error is in `mgeXE.log`.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
-  variable of the shader that a mod can set (`extern` variables of the effect file; not
+  variable of the shader that a mod can set (the variables of its header; not
   the variables that MGE XE sets itself, such as `time` or `eyepos`). A change is in the
   picture at once. The values are not saved: they are for a look by eye. The button
   "Reload" of the window loads the shader again by hand.
@@ -291,7 +291,7 @@ slider:
 
 ```toml
 [[parameter]]
-name = "strength"       # the name of the variable in the effect file
+name = "strength"       # the name of the variable in the header
 label = "Strength"      # the text of its row; the name without it
 about = "How much of the tint is in the picture."
 start = 0.5             # the value of the button "Reset"; the first value without it
