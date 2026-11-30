@@ -6,7 +6,8 @@
 //! [`DistantFacts`] of that moment, and with the scene of its own call. So two calls in one frame
 //! can get different values. A second world scene in a frame brings a new record and no new
 //! `frame`. A view of its own can come before the `frame` of its frame, and then has the newest
-//! record with the [`DistantFacts`] of the last `frame`.
+//! record with the [`DistantFacts`] of the last `frame`. The light with the multipliers of the
+//! weather takes the light for each pixel of that moment too, and never the one that `frame` stored.
 //!
 //! There is no shared default for a frame without a record. A rule for one reader can have that
 //! reader's value, as the far fog of a view has. Else the value is missing, and each reader has
@@ -14,7 +15,7 @@
 
 use nirender_wgpu::SceneView;
 
-use super::{DistantFacts, Environment, SceneLight};
+use super::{DistantFacts, Environment, PerPixel, SceneLight};
 
 /// The facts of an environment record that need no scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,8 +70,10 @@ pub(super) struct ViewFacts {
     /// The far fog colour of the water ([`water_far_fog`]).
     pub water_far_fog: Option<[f32; 3]>,
     pub fog: Option<FogRanges>,
-    /// The sun colour and the ambient light without the multipliers of the weather.
+    /// The sun colour without the multiplier of the weather, for the post chain and the water in
+    /// a plain interior. The other rules are those of [`LightFacts`].
     pub sun_raw: [f32; 3],
+    /// The ambient light without the multiplier of the weather, for the post chain.
     pub ambient_raw: [f32; 3],
 }
 
@@ -118,6 +121,40 @@ fn water_far_fog(environment: &Environment, scene_like_exterior: bool, near_fog:
         let [red, green, blue, _] = near_fog;
         [red, green, blue]
     }
+}
+
+/// The light of a call with the multipliers of the weather ([`weather_multipliers`]). With a sun
+/// direction, the two suns are equal, but they are two rules.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LightFacts {
+    /// The sun colour of a view of the land and of the clouds in the sky. Without a sun
+    /// direction it is 0.
+    pub land_sun: [f32; 3],
+    /// The sun colour of the grass, and of the water in a scene like an exterior, also without a
+    /// sun direction.
+    pub grass_sun: [f32; 3],
+    /// The ambient light of a view of the land, the clouds and the grass.
+    pub lit_ambient: [f32; 3],
+}
+
+impl LightFacts {
+    /// `per_pixel` is the light for each pixel at the call of the reader.
+    pub fn of(light: &SceneLight, per_pixel: Option<PerPixel>) -> LightFacts {
+        let (sun_mult, ambient_mult) = weather_multipliers(per_pixel);
+        let (land_sun, lit_ambient) = light.land(sun_mult, ambient_mult);
+        LightFacts {
+            land_sun,
+            grass_sun: light.sun_color.map(|c| c * sun_mult),
+            lit_ambient,
+        }
+    }
+}
+
+/// The weather's multipliers of the sun and the ambient light: those of the light for each pixel
+/// while it is on in the cell, else 1 and 1. Direct3D 9 puts them into SunCol and SunAmb only
+/// `if (isPPLActive)` (`DistantLand::setupCommonEffect`).
+fn weather_multipliers(per_pixel: Option<PerPixel>) -> (f32, f32) {
+    per_pixel.map_or((1.0, 1.0), |p| (p.sun, p.ambient))
 }
 
 /// The fog distances of a call.
@@ -326,6 +363,59 @@ mod tests {
                         "{case}, flags {flags}"
                     );
                 }
+            }
+        }
+    }
+
+    /// A light for each pixel with the multipliers 2 and 1/2, and an end of the point lights that
+    /// is neither of them.
+    const PER_PIXEL: PerPixel = PerPixel {
+        sun: 2.0,
+        ambient: 0.5,
+        fade: 1.75,
+        original: false,
+    };
+
+    /// The multipliers are the two numbers of the light for each pixel, and 1 and 1 without it.
+    /// Its other values do not count.
+    #[test]
+    fn the_multipliers_are_one_without_the_light_for_each_pixel() {
+        assert_eq!(weather_multipliers(None), (1.0, 1.0));
+        for original in [false, true] {
+            assert_eq!(
+                weather_multipliers(Some(PerPixel { original, ..PER_PIXEL })),
+                (2.0, 0.5),
+                "original lights: {original}"
+            );
+        }
+    }
+
+    /// Without a sun direction, the sun of the land is 0, and the sun of the grass stays. The
+    /// ambient light is the sum of both parts in each case. Each has its own multiplier.
+    #[test]
+    fn only_the_land_needs_a_sun_direction_for_its_sun() {
+        let raw_sun = [0.75, 0.625, 0.5];
+        for (per_pixel, sun, lit_ambient) in [
+            (Some(PER_PIXEL), [1.5, 1.25, 1.0], [0.25, 0.3125, 0.5]),
+            (None, raw_sun, [0.5, 0.625, 1.0]),
+        ] {
+            for (sun_direction, land_sun) in [(None, [0.0; 3]), (Some([0.0, 0.6, -0.8]), sun)] {
+                let light = SceneLight {
+                    sun_direction,
+                    sun_color: raw_sun,
+                    sun_ambient: [0.25, 0.375, 0.5],
+                    ambient: [0.25, 0.25, 0.5],
+                };
+                assert_eq!(
+                    LightFacts::of(&light, per_pixel),
+                    LightFacts {
+                        land_sun,
+                        grass_sun: sun,
+                        lit_ambient,
+                    },
+                    "per-pixel light: {}, direction {sun_direction:?}",
+                    per_pixel.is_some()
+                );
             }
         }
     }
