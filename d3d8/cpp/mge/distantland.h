@@ -36,16 +36,6 @@ public:
         std::vector<Range> ranges;
     };
 
-    struct RecordedState : RenderedState {
-        std::uint32_t skinPaletteOffset;
-        std::uint32_t skinPaletteCount;
-
-        RecordedState(const RenderedState&);
-        ~RecordedState();
-        RecordedState(const RecordedState&) = delete;
-        RecordedState(RecordedState&&) noexcept;
-    };
-
     struct ObservedPointLight {
         DWORD id;
         D3DVECTOR position;

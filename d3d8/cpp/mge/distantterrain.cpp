@@ -15,14 +15,3 @@
 #include <vector>
 
 using std::vector;
-
-namespace {
-    struct MeshResources {
-        IDirect3DVertexBuffer9* vb;
-        IDirect3DIndexBuffer9* ib;
-        IDirect3DTexture9* tex;
-
-        MeshResources(IDirect3DVertexBuffer9* _vb, IDirect3DIndexBuffer9* _ib, IDirect3DTexture9* _tex)
-            : vb(_vb), ib(_ib), tex(_tex) {}
-    };
-}
