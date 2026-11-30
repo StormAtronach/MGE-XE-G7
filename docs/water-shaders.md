@@ -3,7 +3,13 @@
 A mod can give the surface of a water volume a pixel shader of its own: foam, lava, ice,
 anything. MGE XE does not ship such looks. It gives the place to plug them in.
 
-## What a mod ships
+A mod ships one file for each shader, `Data Files\shaders\water\<name>.wgsl`. MGE XE does not
+read the `.fx` file. "The wgpu renderer" below has the form of the `.wgsl` file. The HLSL code
+and the HLSL names in the parts before it are for the `.fx` file of the old Direct3D 9
+renderer. "What the shader gets" explains `IN.color` and `IN.uv`, which the table of the
+`.wgsl` file names.
+
+## The `.fx` file of Direct3D 9
 
 One file for each shader, `Data Files\shaders\water\<name>.fx`. The file has a pixel shader
 named `WaterShaderPS`:
@@ -92,10 +98,9 @@ land; MGE XE gives both the same vertex. Far away:
 
 ## The wgpu renderer
 
-The wgpu renderer (`mgeHost64`) cannot run HLSL. A mod ships the same shader in WGSL beside
-the `.fx` file: `Data Files\shaders\water\<name>.wgsl`. A surface whose look names `<name>`
-uses the `.wgsl` file with the wgpu renderer and the `.fx` file with Direct3D 9. The example
-is `tw_lava.wgsl` of the True Water lava pool.
+The wgpu renderer (`mgeHost64`) cannot run HLSL. A mod ships the shader in WGSL:
+`Data Files\shaders\water\<name>.wgsl`. A surface whose look names `<name>` uses this file.
+The example is `tw_lava.wgsl` of the True Water lava pool.
 
 The file starts with the line `//! interface: mge-xe-water-wgsl 1`. The rest is WGSL with one
 function:

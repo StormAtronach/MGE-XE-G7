@@ -1,6 +1,6 @@
 # The wgpu renderer of MGE XE G7 (test build)
 
-This build of MGE XE G7 carries a second renderer. With it on, the game draws nothing with
+This build of MGE XE G7 has a new renderer. With it, the game draws nothing with
 Direct3D: the `nirender` MWSE plugin gives the game a Direct3D 8 of its own, turns each
 draw of the game into a record, and the program `numidium.exe` draws the records with
 wgpu (Vulkan or Direct3D 12) into the window of the game, together with the distant land,
@@ -14,28 +14,18 @@ It is a test build. Read the known issues before you report one.
 
 ## The switch
 
-The new renderer is on by default. With a new settings file, you do not have to set
-anything.
+The new renderer is on by default. You do not have to set anything.
 
-MGE XE does not change a settings file that you have. If you used an earlier test build,
-your `mgeXE.toml` has the line `renderer_wgpu = false`, because those builds wrote it. Then
-the new renderer is off, and a message in the game tells you. To turn it on, change the
-line below `[runtime]` in `mgeXE.toml`:
+If you used an earlier build, your `mgeXE.toml` can have the key `renderer_wgpu`. It has no
+effect in this build, with any value. `mgeXE.log` has a warning about an unknown key, and
+MGE XE removes the key when it saves the file.
 
-```toml
-[runtime]
-renderer_wgpu = true
-```
+You can play without MGE XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`,
+below `[runtime]`, change `disabled = false` to `disabled = true`. To use MGE XE again,
+change `disabled = true` to `disabled = false`.
 
-The line must be below `[runtime]`. Below `[render]` it has no effect, and `mgeXE.log` has
-a warning about an unknown key.
-
-To go back to MGE XE on Direct3D 9, set the line to `false`. The plugin is then idle.
-
-This archive does not have the `d3d9.dll` (DXVK) of MGE XE G7, and the new renderer does
-not use it. MGE XE on Direct3D 9 (`renderer_wgpu = false`) runs with the `d3d9.dll` of
-Windows; for MGE XE G7's own DXVK build, take `d3d9.dll` from the MGE XE G7 archive. Do
-not use an official DXVK release: it runs out of memory.
+This archive does not have the `d3d9.dll` (DXVK) of older MGE XE G7 releases, and the new
+renderer does not need it.
 
 How to know that the new renderer is in use:
 
@@ -135,7 +125,7 @@ yours. Each key goes below its section line.
 
 | Key | Section | Set it to | When |
 | --- | --- | --- | --- |
-| `renderer_wgpu` | `[runtime]` | `true` | a file from an earlier test build has `false`; `false` goes back to Direct3D 9 |
+| `disabled` | `[runtime]` | `true` | to play without MGE XE, with no distant land and no MGE XE graphics |
 | `renderer_backend` | `[runtime]` | `"auto"`, `"vulkan"` or `"dx12"` | to name the backend; a window capture of the game (OBS) needs `"dx12"` |
 | `renderer_texture_slots` | `[runtime]` | `0` (automatic); a larger number only if `nirender-host.log` says the room is full | some textures draw white; see "The switch" above |
 | `automatic_rebuild` | `[distant_land]` | `true` | the distant land is made again at the start when your mods or the data version change; a new file has it |
@@ -151,11 +141,13 @@ yours. Each key goes below its section line.
 - From a build before v0.2.11: the plugin and the renderer had other names. Delete
   `Data Files\MWSE\lib\nirender.dll` and `mgeHost64.exe` from the Morrowind folder (or
   from the mod), then install as above.
-- Your `mgeXE.toml` keeps its values. "The switch" above says what an older file needs.
+- Your `mgeXE.toml` keeps its values. "The switch" above tells you about the old key
+  `renderer_wgpu`.
 
 ### Uninstall
 
-To use MGE XE on Direct3D 9 and keep the files: set `renderer_wgpu = false`.
+To play without MGE XE and keep the files: in `mgeXE.toml`, below `[runtime]`, change
+`disabled = false` to `disabled = true`.
 
 To remove the archive:
 
@@ -210,8 +202,9 @@ change. That start can take some minutes. With an older file, set it below
   that the Code Patch makes in them. At the start it compares the code of each function
   with its database; a change that it does not know turns the renderer off. The plugin has
   changed the game's code by then, so a box says so and the game closes with the exit code
-  12; the reasons are in `mgeXE.log`. Set `renderer_wgpu = false` to play with MGE XE on
-  Direct3D 9 until the cause is known.
+  12; the reasons are in `mgeXE.log`. Until the cause is known, you can play without MGE
+  XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`,
+  change `disabled = false` to `disabled = true`.
 - Another mod that changes the renderer code of the game (not its Lua) has the same effect.
 - A graphics card without the binding arrays of textures draws with texture tier C: each
   draw binds its own textures. The log names the tier (`texture tier: a` or `c`).
@@ -223,8 +216,9 @@ change. That start can take some minutes. With an older file, set it below
   for Direct3D 12 it names each card with its reason, for example "without shader model 6".
   When the graphics driver gives no answer for 30 s at the start, a box names the backend and
   the step, and the game closes when you close it.
-  `nirender-host.log` has the details. Set `renderer_wgpu = false` under `[runtime]` to play
-  with MGE XE on Direct3D 9.
+  `nirender-host.log` has the details. You can play without MGE XE, with no distant land
+  and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`, change `disabled = false` to
+  `disabled = true`.
 - When the renderer cannot be used in a session, the game runs as it does without MGE XE:
   its own renderer on its own Direct3D 8, with MWSE and its mods, and no distant land and no
   graphics of MGE XE. One box at the start says why and what to do, and `mgeXE.log` has the
@@ -347,7 +341,7 @@ change. That start can take some minutes. With an older file, set it below
   tell you to generate the distant land again in the MGE XE GUI.
 - While the game sends no picture for more than half a second (at its start, when it loads),
   a small line turns in the lower right corner of the window. The game is not stopped.
-- Alt+F4 closes the game, with either renderer. The game does not ask and does not save.
+- Alt+F4 closes the game. The game does not ask and does not save.
 - The screenshot key (PrintScreen, or the macro) writes the picture as on Direct3D 9: the
   folder, the name and the format of the screenshot settings. The status text of MGE XE and
   its frame rate counter show in the upper left corner, as on Direct3D 9.
@@ -378,15 +372,14 @@ change. That start can take some minutes. With an older file, set it below
   does less work, until a click.
 - For mod authors: the event `distantLandReady` tells when the distant land is loaded and
   when it is there around the camera after a load or a teleport (see
-  `docs/architecture/mwse-api.md`). It works on Direct3D 9 too.
+  `docs/architecture/mwse-api.md`).
 - For mod authors: a view that a mod draws itself (a camera into a `niRenderedTexture`, as a
   mirror, or a second camera into the screen) can get parts of MGE XE with
   `mge.camera.setViewOptions(key, options, flags)` (MGE XE API version 4, in the `MWSE.dll` of
   this build): `distantLand`, `distantStatics`, `grass`, `distantWater`, `shaders` and `glows`.
   With `{ intoTextures = true }` as the flags, the options of a camera are its default for
   each texture it draws into. `full_tier_max` under `[views]` in `mgeXE.toml` (default 1,
-  0 to 8) limits how many such views of a frame get the parts; 0 refuses every request. With
-  the Direct3D 9 renderer the call stores the options and draws nothing more.
+  0 to 8) limits how many such views of a frame get the parts; 0 refuses every request.
 - MGE XE's menu background video (`Data Files\video\menu_background.bik`) plays on the wgpu
   renderer too, drawn as the game draws its films.
 - The window can be resized, and the game's own menu changes the resolution during play: the
@@ -601,8 +594,9 @@ asks for the files below. There is no other address.
 3. After a crash, attach `MWSE_MiniDump.dmp` from the Morrowind folder too, and `numidium.dmp`
    if it is there. MWSE writes it
    when the game crashes, and the next start of the game deletes it: copy it first.
-4. If the game does not start or shows nothing: set `renderer_wgpu = false`, start again,
-   and send the same logs.
+4. If the game does not start or shows nothing, send the same logs. You can play without
+   MGE XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`,
+   change `disabled = false` to `disabled = true`.
 5. If an object is missing, comes late, or stays in an old pose: press F11 there, tell
    us the place, and send the capture with the logs. The console function `engineWalk`
    of the build v0.2.11 is gone: the game finds the objects itself in every build now.

@@ -95,11 +95,12 @@ draw distances can see 2x improvements around dense modded cells.
   visibility for their mods without requiring users to complete complicated,
   obscure installation steps.
 
-* **Custom DXVK integration**
+* **Custom DXVK integration (older releases)**
 
-  We now ship (and require) a custom build of DXVK that has been modified to
-  take advantage of Morrowind-specific domain knowledge. This allows us to make
-  various improvements to rendering beyond just distant land optimizations.
+  Older MGE XE G7 releases shipped (and required) a custom build of DXVK for
+  their Direct3D 9 renderer. This build has neither of them. The highlights
+  below are from those releases. They do not say what works with the wgpu
+  renderer.
 
   Highlights:
 
@@ -120,11 +121,11 @@ draw distances can see 2x improvements around dense modded cells.
 
 ## The wgpu renderer (test build)
 
-This build carries a second renderer, and it is on by default. The game draws through the
-`nirender` MWSE plugin and `numidium.exe` with wgpu instead of Direct3D. The archive
-includes the plugin. To go back to Direct3D 9, set `renderer_wgpu = false` under
-`[runtime]` of `mgeXE.toml`. The switch, the requirements, the known issues and how to
-report a problem are in `MGE XE Renderer Readme.md`.
+With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
+wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
+with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`, change
+`disabled = false` to `disabled = true`. The switch, the requirements, the known issues
+and how to report a problem are in `MGE XE Renderer Readme.md`.
 
 ## Requirements (IMPORTANT, READ CAREFULLY)
 
@@ -158,16 +159,11 @@ screen.
 There is no installer. Extract the archive into your Morrowind folder, the one
 containing `Morrowind.exe`, overwriting when asked.
 
-The MGE XE G7 archive includes `d3d9.dll`, the custom build of DXVK that this
-release requires on Direct3D 9. Do not replace it with an official DXVK release.
-Doing so will cause out-of-memory crashes as well as the removal of several of
-our features and performance improvements.
+This build does not include `d3d9.dll`, the custom build of DXVK that older MGE XE G7
+releases required, and the wgpu renderer does not need it.
 
-The test archive with the wgpu renderer (its name ends in `-nirender-v<version>`)
-does not include `d3d9.dll`: the wgpu renderer does not use it. MGE XE on Direct3D 9
-from that archive (`renderer_wgpu = false`) runs with the `d3d9.dll` of Windows; for
-the DXVK build above, take `d3d9.dll` from the MGE XE G7 archive.
-`MGE XE Renderer Readme.md` has the install steps of the test archive.
+`MGE XE Renderer Readme.md` has the install steps of the test archive with the wgpu
+renderer (its name ends in `-nirender-v<version>`).
 
 After installing run `MGEXEgui.exe` from the Morrowind folder:
 
@@ -222,10 +218,11 @@ restrictions.
 
 ### Third-party: DXVK
 
-`d3d9.dll` is [DXVK](https://github.com/doitsujin/dxvk), a Direct3D 9 to Vulkan
-translation layer. It is not part of MGE XE and is not covered by MGE XE's
-license. The build shipped here is modified, not an official DXVK release, so do
-not report problems with it to the DXVK project.
+This build does not include DXVK. The `d3d9.dll` of older MGE XE G7 releases is
+[DXVK](https://github.com/doitsujin/dxvk), a Direct3D 9 to Vulkan translation
+layer. It is not part of MGE XE and is not covered by MGE XE's license. It is a
+modified build, not an official DXVK release, so do not report problems with it
+to the DXVK project.
 
 DXVK is distributed under the zlib/libpng license:
 
