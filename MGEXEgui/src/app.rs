@@ -300,8 +300,9 @@ impl GuiApp {
 
 /// Loads the settings and scans the shaders for the window.
 ///
-/// The shader chain stays as it is in the file. The catalog has only the `.fx` files, but the
-/// renderer reads the `.wgsl` files. So a shader that is not in the catalog can still work.
+/// The shader chain stays as it is in the file. The catalog has the `.wgsl` files of the shader
+/// folder. Outside Mod Organizer, it does not have the files of its mods. So a shader that is not
+/// in the catalog can still work.
 fn load_settings(root: &Path) -> Result<(SettingsStore, AppSettings, ShaderCatalog)> {
     let (store, settings) = SettingsStore::load(root)?;
     let shader_catalog = ShaderCatalog::scan(root);
@@ -347,26 +348,27 @@ mod tests {
     const CHAIN_ROOT_VARIABLE: &str = "MGE_XE_TEST_SHADER_CHAIN_ROOT";
     const DEFAULT_CHAIN: &str = r#"chain = ["SSAO Fast", "Sunshafts", "Bloom Fine"]"#;
 
-    /// W699: the chain has a shader with only a `.wgsl` file and a shader with no file. Both
-    /// stay in their places when the settings load, the player adds a shader and the settings
-    /// are saved.
+    /// W699: the chain has a shader with no file and a shader with only an `.fx` file. Both stay
+    /// in their places when the settings load, the player adds a shader and the settings are
+    /// saved. W700: a shader with only a `.wgsl` file is in the catalog.
     #[test]
-    fn shaders_without_an_fx_file_stay_in_the_saved_chain() {
+    fn shaders_without_a_wgsl_file_stay_in_the_saved_chain() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = env::temp_dir().join(format!("mge-gui-shader-chain-{nonce}"));
         let shaders = root.join("Data Files").join("shaders").join("XEshaders");
         fs::create_dir_all(&shaders).unwrap();
         for (name, category) in [
+            ("Only Wgsl", "scene"),
             ("Sunshafts", "atmosphere"),
             ("Depth of Field", "lens"),
             ("Bloom Fine", "sensor"),
         ] {
-            let source = format!("technique T0 < string category = \"{category}\"; > {{ }}");
-            fs::write(shaders.join(format!("{name}.fx")), source).unwrap();
+            let source = format!("//! interface: mge-xe-wgsl 1\n//! passes: main\n//! category: {category}");
+            fs::write(shaders.join(format!("{name}.wgsl")), source).unwrap();
         }
-        fs::write(shaders.join("Only Wgsl.wgsl"), "").unwrap();
+        fs::write(shaders.join("Only Fx.fx"), "technique T0 { }").unwrap();
 
-        let chain = r#"chain = ["Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]"#;
+        let chain = r#"chain = ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]"#;
         assert!(DEFAULT_DOCUMENT.contains(DEFAULT_CHAIN));
         let config_path = root.join(FILE_NAME);
         fs::write(&config_path, DEFAULT_DOCUMENT.replace(DEFAULT_CHAIN, chain)).unwrap();
@@ -376,7 +378,7 @@ mod tests {
         let output = Command::new(env::current_exe().unwrap())
             .args([
                 "--exact",
-                "app::tests::shaders_without_an_fx_file_stay_in_the_saved_chain_child",
+                "app::tests::shaders_without_a_wgsl_file_stay_in_the_saved_chain_child",
             ])
             .arg("--nocapture")
             .env(CHAIN_ROOT_VARIABLE, &root)
@@ -392,20 +394,21 @@ mod tests {
         // The child adds "Depth of Field", so this also shows that the child ran.
         assert_eq!(
             ConfigDocument::open(&config_path).settings().shaders.chain,
-            ["Only Wgsl", "Sunshafts", "No File", "Depth of Field", "Bloom Fine"]
+            ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Depth of Field", "Bloom Fine"]
         );
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn shaders_without_an_fx_file_stay_in_the_saved_chain_child() {
+    fn shaders_without_a_wgsl_file_stay_in_the_saved_chain_child() {
         let Some(root) = env::var_os(CHAIN_ROOT_VARIABLE).map(PathBuf::from) else {
             return;
         };
         let (mut store, mut settings, shader_catalog) = load_settings(&root).unwrap();
         let chain = &mut settings.mge.shaders.chain;
-        assert_eq!(*chain, ["Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]);
-        assert!(shader_catalog.get("Only Wgsl").is_none());
+        assert_eq!(*chain, ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]);
+        assert!(shader_catalog.get("Only Wgsl").is_some());
+        assert!(shader_catalog.get("Only Fx").is_none());
         assert!(shader_catalog.get("No File").is_none());
 
         shader_catalog.insert_sorted(chain, "Depth of Field");

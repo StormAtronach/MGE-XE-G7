@@ -1,37 +1,48 @@
-use std::{fs, path::Path, sync::LazyLock};
+use std::{fs, path::Path};
 
-use regex::Regex;
+use mge_config::post_header::{self, Header};
 
-/// Category reported for a shader whose technique carries no `category`
-/// annotation. The runtime gives these a neutral priority and the dialog keeps
-/// them at the end of the chain.
+/// The folder of the post shaders, in the game folder.
+const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
+
+/// Category shown for a shader whose header has no category.
 pub const UNCATEGORIZED: &str = "custom";
-
-/// Sort priority of an uncategorized shader.
-pub const DEFAULT_PRIORITY: i32 = 6_000_000;
-
-/// Category → sort priority, mirroring `ShaderPriorityValue` in
-/// `d3d8/cpp/mge/postshaders.cpp`. The runtime re-sorts the chain on
-/// every load, so this table decides only what the dialog *shows*; keeping it
-/// equal to the runtime's is what makes the shown order honest.
-pub fn category_priority(category: &str) -> i32 {
-    match category {
-        "scene" => 1_000_000,
-        "atmosphere" => 2_000_000,
-        "lens" => 3_000_000,
-        "sensor" => 4_000_000,
-        "tone" => 5_000_000,
-        "final" => 9_000_000,
-        _ => DEFAULT_PRIORITY,
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct ShaderInfo {
     pub name: String,
     pub category: String,
-    /// `category_priority(category) + priorityAdjust`, as the runtime computes it.
-    pub priority: i32,
+    /// The place in the order of the chain, as the game computes it ([`Header::priority`]).
+    pub priority: i64,
+}
+
+impl ShaderInfo {
+    fn new(name: String, header: &Header) -> Self {
+        let category = if header.category.is_empty() {
+            UNCATEGORIZED
+        } else {
+            &header.category
+        };
+        Self {
+            name,
+            category: category.to_owned(),
+            priority: header.priority(),
+        }
+    }
+
+    /// The game reads exactly this priority as "no category": it does not sort the shader, which
+    /// keeps its place behind the one before it. With a `priority_adjust`, a shader without a
+    /// category is sorted too.
+    fn is_uncategorized(&self) -> bool {
+        self.priority == Header::default().priority()
+    }
+}
+
+/// Reads the header of a shader file. As in the game and the renderer, the file does not have to
+/// be valid UTF-8.
+fn read_header(path: &Path) -> Result<Header, String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    post_header::parse(&String::from_utf8_lossy(&bytes))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -40,25 +51,22 @@ pub struct ShaderCatalog {
 }
 
 impl ShaderCatalog {
+    /// Lists the `.wgsl` files that are directly in the shader folder and have a valid header.
     pub fn scan(root: &Path) -> Self {
-        let directory = root.join("Data Files").join("shaders").join("XEshaders");
         let mut shaders = Vec::new();
-        if let Ok(entries) = fs::read_dir(directory) {
+        if let Ok(entries) = fs::read_dir(root.join(SHADER_FOLDER)) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("fx")) {
+                let is_wgsl = path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"));
+                if !is_wgsl || !path.is_file() {
                     continue;
                 }
                 let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_owned();
-                let source = fs::read_to_string(&path).unwrap_or_default();
-                let (category, adjust) = parse_annotations(&source);
-                let category = category.unwrap_or_else(|| UNCATEGORIZED.to_owned());
-                let priority = category_priority(&category) + adjust;
-                shaders.push(ShaderInfo {
-                    name,
-                    category,
-                    priority,
-                });
+                if let Ok(header) = read_header(&path) {
+                    shaders.push(ShaderInfo::new(name, &header));
+                }
             }
         }
         shaders.sort_by(|left, right| left.name.cmp(&right.name));
@@ -92,7 +100,7 @@ impl ShaderCatalog {
         let Some(shader) = self.get(name) else {
             return;
         };
-        if shader.category == UNCATEGORIZED {
+        if shader.is_uncategorized() {
             active.push(name.to_owned());
             return;
         }
@@ -102,7 +110,7 @@ impl ShaderCatalog {
             let Some(other) = self.get(entry) else {
                 continue;
             };
-            if other.category == UNCATEGORIZED {
+            if other.is_uncategorized() {
                 continue;
             }
             if shader.priority < other.priority {
@@ -235,31 +243,6 @@ pub fn preset_labels() -> Vec<&'static str> {
         .collect()
 }
 
-/// Read the `category` and `priorityAdjust` annotations off the first
-/// `technique` declaration, the way `PostShaders::initShader` does.
-fn parse_annotations(source: &str) -> (Option<String>, i32) {
-    static TECHNIQUE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\btechnique\b[^\r\n<]*<([^>]*)>"#).unwrap());
-    static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bcategory\s*=\s*"(\w+)""#).unwrap());
-    static PRIORITY_ADJUST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bpriorityAdjust\s*=\s*(-?\d+)").unwrap());
-
-    let Some(annotations) = TECHNIQUE.captures(source).and_then(|captures| captures.get(1)) else {
-        return (None, 0);
-    };
-    let annotations = annotations.as_str();
-
-    let category = CATEGORY
-        .captures(annotations)
-        .and_then(|captures| captures.get(1))
-        .map(|value| value.as_str().to_owned());
-    let adjust = PRIORITY_ADJUST
-        .captures(annotations)
-        .and_then(|captures| captures.get(1))
-        .and_then(|value| value.as_str().parse().ok())
-        .unwrap_or(0);
-
-    (category, adjust)
-}
-
 pub const PRESETS: &[(&str, &[&str])] = &[
     ("shaders.presets.lowest", &["Bloom Fine"]),
     ("shaders.presets.low", &["Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]),
@@ -293,48 +276,138 @@ pub const PRESETS: &[(&str, &[&str])] = &[
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        env,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
     use super::*;
 
-    fn shader(name: &str, category: &str, adjust: i32) -> ShaderInfo {
-        ShaderInfo {
-            name: name.to_owned(),
-            category: category.to_owned(),
-            priority: category_priority(category) + adjust,
-        }
-    }
-
-    /// The catalog as the shipped `XEshaders` directory produces it.
+    /// The catalog of the shader files that ship with MGE XE.
     fn stock_catalog() -> ShaderCatalog {
-        ShaderCatalog {
-            shaders: vec![
-                shader("Bloom Fine", "sensor", 0),
-                shader("Bloom Soft", "sensor", 0),
-                shader("Depth of Field", "lens", 0),
-                shader("Eye Adaptation (HDR)", "tone", 0),
-                shader("SSAO Fast", "scene", -10_000),
-                shader("SSAO HQ", "scene", -10_000),
-                shader("Sunshafts", "atmosphere", 0),
-                shader("Underwater Effects", "scene", 0),
-                shader("Underwater Interior Effects", "scene", 0),
+        ShaderCatalog::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets"))
+    }
+
+    /// The text of a shader file: the two lines that each file needs, then `lines`.
+    fn shader_text(lines: &str) -> String {
+        format!("//! interface: mge-xe-wgsl 1\n//! passes: main\n{lines}")
+    }
+
+    /// A shader whose header has `lines` after the two lines that each file needs.
+    fn shader(name: &str, lines: &str) -> ShaderInfo {
+        ShaderInfo::new(name.to_owned(), &post_header::parse(&shader_text(lines)).unwrap())
+    }
+
+    /// A new game folder with `files` in its shader folder. The test removes it.
+    fn game_folder(test: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = env::temp_dir().join(format!("mge-gui-{test}-{nonce}"));
+        for (name, contents) in files {
+            let path = root.join(SHADER_FOLDER).join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        root
+    }
+
+    /// W700: the list has the `.wgsl` files that are directly in the folder, with the category
+    /// and the place of their headers. An `.fx` does not count, also not one with the same name.
+    /// A file that is not valid UTF-8 is read as in the game. A file with a wrong header is not
+    /// in the list.
+    #[test]
+    fn the_scan_lists_the_wgsl_files_of_the_folder() {
+        let tone = shader_text("//! category: tone\n//! priority_adjust: 5\n");
+        let lens = shader_text("//! category: lens\n");
+        let not_utf8 = [lens.as_bytes(), b"// caf\xE9\n"].concat();
+        let effect = b"technique T0 < string category = \"scene\"; > { }";
+        let root = game_folder(
+            "shader-scan",
+            &[
+                ("Tone.wgsl", tone.as_bytes()),
+                ("Tone.fx", effect),
+                ("Only Fx.fx", effect),
+                ("Not UTF-8.WGSL", &not_utf8),
+                ("Plain.wgsl", shader_text("").as_bytes()),
+                ("Wrong.wgsl", shader_text("//! category: sky\n").as_bytes()),
+                ("pack/Inside.wgsl", lens.as_bytes()),
             ],
+        );
+        let catalog = ShaderCatalog::scan(&root);
+        fs::remove_dir_all(root).unwrap();
+
+        let listed: Vec<(&str, &str, i64)> = catalog
+            .shaders
+            .iter()
+            .map(|shader| (shader.name.as_str(), shader.category.as_str(), shader.priority))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Not UTF-8", "lens", 3_000_000),
+                ("Plain", UNCATEGORIZED, 6_000_000),
+                ("Tone", "tone", 5_000_005),
+            ]
+        );
+    }
+
+    /// W700: MGE XE ships a `.wgsl` file for each name of the presets, the effect choices and
+    /// the default chain. The catalog has all 12 files that it ships.
+    #[test]
+    fn the_shipped_files_have_each_name_of_the_presets_and_choices() {
+        let catalog = stock_catalog();
+        let names: Vec<&str> = catalog.shaders.iter().map(|shader| shader.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Bloom Fine",
+                "Bloom S_A",
+                "Bloom Soft",
+                "Depth of Field",
+                "Depth of Field S_A",
+                "Eye Adaptation (HDR)",
+                "SSAO Fast",
+                "SSAO HQ",
+                "SSAO S_A",
+                "Sunshafts",
+                "Underwater Effects",
+                "Underwater Interior Effects",
+            ]
+        );
+
+        let has = |name: &str| assert!(catalog.get(name).is_some(), "{name}");
+        for name in PRESETS.iter().flat_map(|(_, names)| *names) {
+            has(name);
+        }
+        for name in EFFECT_OPTIONS.iter().flat_map(|effect| effect.shaders) {
+            has(name);
+        }
+        for name in &mge_config::Settings::default().shaders.chain {
+            has(name);
         }
     }
 
+    /// W700: as in the game, only the priority 6,000,000 means "no category". So a shader
+    /// without a category is sorted when it has a `priority_adjust`.
     #[test]
-    fn annotations_are_read_off_the_technique() {
-        let source = "technique T0 < string MGEinterface = \"MGE XE 0\"; \
-             string category = \"scene\"; int priorityAdjust = -10000; > { }";
-        let (category, adjust) = parse_annotations(source);
-        assert_eq!(category.as_deref(), Some("scene"));
-        assert_eq!(adjust, -10_000);
-    }
-
-    #[test]
-    fn unannotated_shaders_are_uncategorized() {
-        let (category, adjust) = parse_annotations("technique T0 { pass p0 { } }");
-        assert_eq!(category, None);
-        assert_eq!(adjust, 0);
-        assert_eq!(category_priority(UNCATEGORIZED), DEFAULT_PRIORITY);
+    fn a_shader_without_a_category_is_sorted_by_its_priority_adjust() {
+        let catalog = ShaderCatalog {
+            shaders: vec![
+                shader("Adjusted", "//! priority_adjust: -1\n"),
+                shader("Final", "//! category: final\n"),
+                shader("None", "//! category: none\n"),
+                shader("Plain", ""),
+                shader("Tone", "//! category: tone\n"),
+            ],
+        };
+        let mut active = Vec::new();
+        for name in ["Final", "Plain", "None", "Adjusted", "Tone"] {
+            catalog.insert_sorted(&mut active, name);
+        }
+        assert_eq!(active, ["Tone", "Adjusted", "Final", "Plain", "None"]);
+        for name in ["Adjusted", "None", "Plain"] {
+            assert_eq!(catalog.category_of(name), UNCATEGORIZED, "{name}");
+        }
     }
 
     #[test]
