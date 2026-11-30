@@ -814,41 +814,118 @@ function = 3
     #[test]
     fn the_template_names_no_direct3d_9_renderer_to_use() {
         let template = template_with_line_feeds();
-        assert!(template.contains("# false has no effect: MGE XE has no Direct3D 9 renderer."));
+        assert!(!template.contains("renderer_wgpu"));
+        assert!(!template.contains("proxy_only"));
         assert!(!template.contains("to use MGE XE on Direct3D 9"));
         assert!(!template.contains("MGE XE also uses Direct3D 9"));
         assert!(!template.contains("system proxy path"));
     }
 
-    /// A file of before W678 keeps its comment of `renderer_wgpu` through a save, and gives the
-    /// same settings as the template.
-    #[test]
-    fn an_old_file_keeps_its_comment_of_renderer_wgpu() {
-        let new_comment = "# false has no effect: MGE XE has no Direct3D 9 renderer. When numidium.exe or\n\
-                           # MWSE.dll is not in the folder of the game, the game runs without MGE XE's graphics,\n\
-                           # and a box gives the cause. A graphics card that cannot run the wgpu renderer stops\n\
-                           # the game with a box that gives the reason.\n";
-        let old_comment = "# Set this to false to use MGE XE on Direct3D 9. MGE XE also uses Direct3D 9 when\n\
-                           # numidium.exe or MWSE.dll is not in the folder of the game. A graphics card that cannot\n\
-                           # run the wgpu renderer stops the game with a box that gives the reason.\n";
+    /// The last lines of the comment of `renderer_wgpu` in a file from before W678.
+    const RENDERER_COMMENT_BEFORE_W678: &str = "# Set this to false to use MGE XE on Direct3D 9. MGE XE also uses Direct3D 9 when\n\
+         # numidium.exe or MWSE.dll is not in the folder of the game. A graphics card that cannot\n\
+         # run the wgpu renderer stops the game with a box that gives the reason.\n";
+
+    /// The same lines since W678.
+    const RENDERER_COMMENT_OF_W678: &str = "# false has no effect: MGE XE has no Direct3D 9 renderer. When numidium.exe or\n\
+         # MWSE.dll is not in the folder of the game, the game runs without MGE XE's graphics,\n\
+         # and a box gives the cause. A graphics card that cannot run the wgpu renderer stops\n\
+         # the game with a box that gives the reason.\n";
+
+    /// The template as a file from before W327's part C has it: with `proxy_only` and
+    /// `renderer_wgpu` at their old place.
+    fn old_file(renderer_comment: &str, proxy_only: bool, renderer_wgpu: bool) -> String {
         let template = template_with_line_feeds();
-        assert_eq!(template.matches(new_comment).count(), 1);
-        let root = test_root("old-renderer-comment");
-        let path = root.join(FILE_NAME);
-        fs::create_dir_all(&root).unwrap();
-        fs::write(&path, template.replace(new_comment, old_comment)).unwrap();
+        let before = "\nmwse_disabled = false\n";
+        assert_eq!(template.matches(before).count(), 1);
+        let keys = format!(
+            "# Run only the D3D8-to-D3D9 proxy.\n\
+             proxy_only = {proxy_only}\n\
+             # Draw with the wgpu renderer of the helper process. MGE XE then makes no Direct3D device:\n\
+             # the nirender plugin gives the game its Direct3D 8, and numidium.exe draws the picture.\n\
+             {renderer_comment}\
+             renderer_wgpu = {renderer_wgpu}\n"
+        );
+        template.replace(before, &format!("{before}{keys}"))
+    }
 
-        let mut document = ConfigDocument::open(&path);
-        assert_eq!(document.state(), OpenState::Valid);
-        assert_eq!(document.settings(), &Settings::default());
-        document.set_number("render.fov", 90.0).unwrap();
-        document.save().unwrap();
+    /// An old file gives the same settings as the template. At a save, the comment of
+    /// `renderer_wgpu` goes with its key, and the comment of the next key stays.
+    #[test]
+    fn an_old_comment_of_renderer_wgpu_goes_with_its_key() {
+        for (index, comment) in [RENDERER_COMMENT_BEFORE_W678, RENDERER_COMMENT_OF_W678]
+            .into_iter()
+            .enumerate()
+        {
+            let root = test_root(&format!("old-renderer-comment-{index}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(&path, old_file(comment, false, true)).unwrap();
 
-        let written = fs::read_to_string(&path).unwrap();
-        assert!(written.contains("fov = 90.0"), "{written}");
-        assert!(written.contains(old_comment), "{written}");
-        assert!(!written.contains("false has no effect"), "{written}");
-        fs::remove_dir_all(root).unwrap();
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(document.state(), OpenState::Valid);
+            assert_eq!(document.settings(), &Settings::default());
+            document.set_number("render.fov", 90.0).unwrap();
+            document.save().unwrap();
+
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(written.contains("fov = 90.0"), "{written}");
+            assert!(!written.contains(comment), "{written}");
+            assert!(!written.contains("false has no effect"), "{written}");
+            assert!(written.contains("# The graphics API of the wgpu renderer: auto"), "{written}");
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    /// The two keys of the Direct3D 9 path are gone (W327, D391). An old file with them loads, each
+    /// key gives its own warning, the other settings stay, and a save removes only the two keys.
+    #[test]
+    fn an_old_file_with_both_direct3d9_keys_keeps_its_other_settings() {
+        for (index, (proxy_only, renderer_wgpu)) in [(false, true), (true, false)].into_iter().enumerate() {
+            let root = test_root(&format!("old-direct3d9-keys-{index}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            let mut text = old_file(RENDERER_COMMENT_BEFORE_W678, proxy_only, renderer_wgpu);
+            for (line, changed) in [
+                ("\nui_scale = 1.0\n", "\nui_scale = 1.25\n"),
+                ("\nskip_intro = true\n", "\nskip_intro = false\n"),
+                ("\ndraw_distance = 7.0\n", "\ndraw_distance = 9.0\n"),
+            ] {
+                assert_eq!(text.matches(line).count(), 1, "{line}");
+                text = text.replace(line, changed);
+            }
+            fs::write(&path, text).unwrap();
+            let mut expected = Settings::default();
+            expected.render.ui_scale = 1.25;
+            expected.runtime.skip_intro = false;
+            expected.distant_land.draw_distance = 9.0;
+
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(document.state(), OpenState::Valid);
+            assert_eq!(document.settings(), &expected);
+            let mut warnings: Vec<(&str, &str)> = document
+                .warnings()
+                .iter()
+                .map(|warning| (warning.path.as_str(), warning.message.as_str()))
+                .collect();
+            warnings.sort_unstable();
+            let ignored = "unknown key was ignored and will be removed when saved";
+            assert_eq!(
+                warnings,
+                [("runtime.proxy_only", ignored), ("runtime.renderer_wgpu", ignored)]
+            );
+
+            document.set_number("render.fov", 90.0).unwrap();
+            document.save().unwrap();
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(!written.contains("proxy_only"), "{written}");
+            assert!(!written.contains("renderer_wgpu"), "{written}");
+            expected.render.fov = 90.0;
+            let reopened = ConfigDocument::open(&path);
+            assert!(reopened.warnings().is_empty());
+            assert_eq!(reopened.settings(), &expected);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

@@ -18,9 +18,8 @@ exports `MGEInterface`, `MWSEGetVM`, `MWSEAddInstruction` (the `extern "C"` bloc
 (`MWSE_MGEPlugin::init` in `mwse/mgebridge.cpp`).
 
 MGE XE loads MWSE.dll itself in `DllMain` (`main.cpp`), before distant land exists. It calls
-`MWSE_MGEPlugin::init` only when MGE XE is not disabled and either the proxy-only mode is off
-or the wgpu renderer is on (`!OnlyProxyD3D8To9 || RendererWgpu`). So plain proxy-only mode
-gives MWSE no API object; the wgpu renderer does (see [On the wgpu renderer](#on-the-wgpu-renderer)).
+`MWSE_MGEPlugin::init` only when the wgpu renderer starts (`startWgpu`). So the plain game gives
+MWSE no API object; the wgpu renderer does (see [On the wgpu renderer](#on-the-wgpu-renderer)).
 
 ## File map
 

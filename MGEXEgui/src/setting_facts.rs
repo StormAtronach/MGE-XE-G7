@@ -13,7 +13,7 @@
 use eframe::egui::Ui;
 use rust_i18n::t;
 
-use crate::{last_start::LastStart, style};
+use crate::style;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Renderer {
@@ -201,9 +201,6 @@ pub const FACTS: &[Fact] = &[
     fact("runtime.disabled", INPUT, "disabled", Both),
     // d3d8 main.cpp:33, 81 (loadMwse, startWgpu).
     fact("runtime.mwse_disabled", INPUT, "mwse_disabled", Both),
-    // startWgpu sets it to true at d3d8 main.cpp:115 before any read in a wgpu session, so the file's
-    // value acts only on the Direct3D 9 path (main.cpp:56 and the device code).
-    fact("runtime.proxy_only", INPUT, "proxy_only", Direct3D9),
     // d3d8 mwinitpatch.cpp:68 (patchWgpu).
     fact("runtime.skip_intro", INPUT, "skip_intro", Both),
     // mgeHost64 renderer.rs:3815 (USE_MENU_CACHING).
@@ -255,25 +252,16 @@ pub fn of(key: &str) -> Option<&'static Fact> {
     FACTS.iter().find(|fact| fact.key == key)
 }
 
-/// True when the controls of `Direct3D9` rows are hidden: the game runs the
-/// wgpu renderer by the settings, by its build (a player build has no
-/// Direct3D 9) or by its last start.
-pub fn hide_direct3d9(renderer_wgpu: bool, last_start: Option<&LastStart>) -> bool {
-    renderer_wgpu || last_start.is_some_and(LastStart::runs_wgpu)
-}
-
-/// The controls of one section: which are drawn, and how many are hidden.
+/// The controls of one section: which are drawn, and how many are hidden. The
+/// controls of `Direct3D9` rows are always hidden: MGE XE has no Direct3D 9
+/// renderer (W327).
 pub struct Shown {
-    hide_direct3d9: bool,
     hidden: usize,
 }
 
 impl Shown {
-    pub fn new(hide_direct3d9: bool) -> Self {
-        Self {
-            hide_direct3d9,
-            hidden: 0,
-        }
+    pub fn new() -> Self {
+        Self { hidden: 0 }
     }
 
     /// True when the control of `key` is drawn; a hidden control is counted.
@@ -281,7 +269,7 @@ impl Shown {
     pub fn show(&mut self, key: &str) -> bool {
         let renderer = of(key).map_or(Both, |fact| fact.renderer);
         debug_assert!(of(key).is_some(), "no fact for the key {key}");
-        if self.hide_direct3d9 && renderer == Direct3D9 {
+        if renderer == Direct3D9 {
             self.hidden += 1;
             return false;
         }
@@ -310,7 +298,7 @@ mod tests {
     use regex::Regex;
 
     use super::*;
-    use crate::last_start::LastRenderer;
+    use crate::last_start::{LastRenderer, LastStart};
 
     const SOURCES: &[(&str, &str)] = &[
         (GRAPHICS, include_str!("ui/graphics.rs")),
@@ -373,30 +361,33 @@ mod tests {
         assert_eq!(keys.len(), FACTS.len());
     }
 
+    /// The Direct3D 9 controls are hidden in each case that could show them before W327's part C.
+    /// `Shown` takes no settings and no last start: the old values are read, and change nothing.
     #[test]
     fn hiding_follows_the_settings_the_build_and_the_last_start() {
-        assert!(hide_direct3d9(true, None));
-        assert!(!hide_direct3d9(false, None));
-        let last = |renderer, player_build| LastStart {
-            renderer,
-            reason: String::new(),
-            player_build,
-            time: String::new(),
-            core_mods: Vec::new(),
+        let old_settings: mge_config::Settings =
+            toml::from_str("[runtime]\nproxy_only = true\nrenderer_wgpu = false\n").unwrap();
+        assert_eq!(old_settings, mge_config::Settings::default());
+        let last = |renderer: &str, build: &str| {
+            let start = LastStart::parse(&format!(
+                "renderer = \"{renderer}\"\nreason = \"\"\nbuild = \"{build}\"\ntime = \"2026-11-28 18:00:00\"\n"
+            ));
+            Some(start.expect("an old last-start file reads").renderer)
         };
-        // A player build ignores renderer_wgpu = false; a wgpu start shows the renderer in use.
-        assert!(hide_direct3d9(false, Some(&last(LastRenderer::Plain, true))));
-        assert!(hide_direct3d9(false, Some(&last(LastRenderer::Wgpu, false))));
-        assert!(!hide_direct3d9(false, Some(&last(LastRenderer::Direct3D9, false))));
-        assert!(!hide_direct3d9(false, Some(&last(LastRenderer::Plain, false))));
-
-        let mut shown = Shown::new(true);
-        assert!(!shown.show("render.fog_mode"));
-        assert!(shown.show("render.fps_counter"));
-        assert!(!shown.show("runtime.proxy_only"));
-        assert_eq!(shown.hidden, 2);
-        let mut shown = Shown::new(false);
-        assert!(shown.show("render.fog_mode"));
-        assert_eq!(shown.hidden, 0);
+        // Each case is with the old settings: no last-start file, and the old words of one.
+        for (last_start, expected) in [
+            (None, None),
+            (last("direct3d9", "developer"), Some(LastRenderer::Direct3D9)),
+            (last("plain", "developer"), Some(LastRenderer::Plain)),
+            (last("plain", "player"), Some(LastRenderer::Plain)),
+            (last("wgpu", "player"), Some(LastRenderer::Wgpu)),
+        ] {
+            assert_eq!(last_start, expected);
+            let mut shown = Shown::new();
+            assert!(!shown.show("render.fog_mode"), "{last_start:?}");
+            assert!(shown.show("render.fps_counter"), "{last_start:?}");
+            assert_eq!(shown.hidden, 1, "{last_start:?}");
+        }
+        assert!(of("runtime.proxy_only").is_none());
     }
 }

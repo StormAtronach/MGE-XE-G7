@@ -235,10 +235,9 @@ fn renderer_card(
     fps_limit: &mut u32,
     screen: (u32, u32),
     last_start: Option<&LastStart>,
-    hide_direct3d9: bool,
 ) -> bool {
     let mut open_shader_setup = false;
-    let mut shown = Shown::new(hide_direct3d9);
+    let mut shown = Shown::new();
     style::card(ui, t!("graphics.renderer.title"), |ui| {
         tooltip(
             ui.label(LastStart::summary(last_start)),
@@ -493,14 +492,12 @@ impl GuiApp {
         );
 
         ui.add_space(3.0);
-        let hide_direct3d9 = self.hide_direct3d9();
         if renderer_card(
             ui,
             &mut self.settings.mge,
             &mut self.settings.ini.fps_limit,
             (self.registry.width, self.registry.height),
             self.last_start.as_ref(),
-            hide_direct3d9,
         ) {
             self.open_shader_setup();
         }

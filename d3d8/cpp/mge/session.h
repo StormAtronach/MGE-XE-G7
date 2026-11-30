@@ -1,6 +1,6 @@
 #pragma once
 
-// What runs in this session of the game: the new renderer, Direct3D 9, or the plain game.
+// What runs in this session of the game: the new renderer or the plain game.
 // The settings (Configuration) say what the player wants; this says what runs. Only DllMain
 // and the game's Direct3DCreate8 set it, so mge.loadConfig, which reads the settings file
 // again, cannot turn a part back on.
@@ -14,7 +14,6 @@ public:
         // Not Morrowind (the Construction Set), or DllMain has not decided yet.
         Undecided,
         Wgpu,
-        Direct3D9,
         Plain,
     };
 
@@ -39,10 +38,9 @@ public:
 
     static Path path();
     static bool wgpu();
-    static bool direct3D9();
     static bool plain();
 
-    // Sets the path when DllMain chose the new renderer or Direct3D 9.
+    // Sets the path when DllMain chose the new renderer.
     static void choose(Path path);
 
     // The one switch to the plain game. It logs the reason, withdraws the mge API from MWSE
@@ -60,8 +58,9 @@ public:
     [[noreturn]] static void closeAfterPluginRefusal(const char* detail);
 
 private:
-    // Writes mgeXE-last-start.toml in the game folder: the renderer of this session ("wgpu",
-    // "direct3d9" or "plain"), the reason of the plain game, the build form and the local time.
+    // Writes mgeXE-last-start.toml in the game folder: the renderer of this session ("wgpu"
+    // or "plain"), the reason of the plain game, the build form (always "player") and the
+    // local time.
     // The configurator shows it. Plain Win32 file calls only: it can run in DllMain under the
     // loader lock. `reason` is empty unless the renderer is "plain".
     static void writeLastStart(const char* renderer, const char* reason);

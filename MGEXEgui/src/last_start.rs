@@ -21,9 +21,6 @@ pub struct LastStart {
     pub renderer: LastRenderer,
     /// Why the session was the plain game; empty for the other renderers.
     pub reason: String,
-    /// A player build has no Direct3D 9: it runs wgpu whatever
-    /// `runtime.renderer_wgpu` says.
-    pub player_build: bool,
     pub time: String,
     /// The core mods of the start, as the helper records them (`core_mods = [...]`); empty
     /// without the line.
@@ -48,7 +45,7 @@ impl LastStart {
         Self::parse(&String::from_utf8_lossy(&bytes))
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let document: toml_edit::DocumentMut = text.parse().ok()?;
         let string = |key: &str| document.get(key)?.as_str().map(str::to_owned);
         let renderer = match string("renderer")?.as_str() {
@@ -57,15 +54,13 @@ impl LastStart {
             "plain" => LastRenderer::Plain,
             _ => return None,
         };
-        let player_build = match string("build")?.as_str() {
-            "player" => true,
-            "developer" => false,
-            _ => return None,
-        };
+        // d3d8.dll writes "player". An older developer build wrote "developer".
+        if !matches!(string("build")?.as_str(), "player" | "developer") {
+            return None;
+        }
         Some(Self {
             renderer,
             reason: string("reason").unwrap_or_default(),
-            player_build,
             time: string("time")?,
             core_mods: document
                 .get("core_mods")
@@ -85,13 +80,6 @@ impl LastStart {
         } else {
             t!("distant.grass_core_mod_none").into_owned()
         }
-    }
-
-    /// True when the game runs the wgpu renderer whatever
-    /// `runtime.renderer_wgpu` says: a player build, or a session that chose
-    /// wgpu.
-    pub fn runs_wgpu(&self) -> bool {
-        self.player_build || self.renderer == LastRenderer::Wgpu
     }
 
     /// The line of the renderer card.
@@ -130,19 +118,15 @@ mod tests {
     fn the_three_renderers_read() {
         let wgpu = LastStart::parse(&file("wgpu", "", "player")).unwrap();
         assert_eq!(wgpu.renderer, LastRenderer::Wgpu);
-        assert!(wgpu.player_build && wgpu.runs_wgpu());
         assert_eq!(wgpu.time, "2026-11-28 18:00:00");
 
         let direct3d9 = LastStart::parse(&file("direct3d9", "", "developer")).unwrap();
         assert_eq!(direct3d9.renderer, LastRenderer::Direct3D9);
-        assert!(!direct3d9.runs_wgpu());
 
         let plain = LastStart::parse(&file("plain", "MGE XE is turned off (runtime.disabled)", "developer")).unwrap();
         assert_eq!(plain.renderer, LastRenderer::Plain);
         assert_eq!(plain.reason, "MGE XE is turned off (runtime.disabled)");
-        assert!(!plain.runs_wgpu());
-        // A player build runs wgpu also after a plain session.
-        assert!(LastStart::parse(&file("plain", "x", "player")).unwrap().runs_wgpu());
+        assert!(LastStart::parse(&file("plain", "x", "player")).is_some());
     }
 
     #[test]
