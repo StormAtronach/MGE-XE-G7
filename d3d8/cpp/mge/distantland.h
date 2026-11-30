@@ -3,7 +3,6 @@
 #include "ffeshader.h"
 #include "mwbridge.h"
 #include "proxydx/d3d9header.h"
-#include "ipc/client.h"
 #include "ipc/vecwrap.h"
 #include "ipc/dlshare.h"
 
