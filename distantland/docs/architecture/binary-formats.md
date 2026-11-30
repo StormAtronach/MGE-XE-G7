@@ -60,10 +60,9 @@ shard id, then key bytes within the shard. Each file has this layout:
 - **`UvBoundRecord`** (16 bytes/entry): one atlas clamp rect as `[f32; 4]` in lane order
   `[min_v, max_u, min_u, max_v]`. A subset's palette is the distinct set of rects its vertices
   sample from; a vertex selects one by the ordinal in `position[3]`. At most
-  `UV_BOUND_PALETTE_CAP` (128) entries per subset — an interlock with
-  `StaticMeshesBin::MaxPaletteEntries` in `d3d8/cpp/mge/dlformat.h` and the `uvBoundPalette[N]`
-  array in `assets/Data Files/shaders/core/XE Common.fx`; all three move together. Grass carries
-  no palette.
+  `UV_BOUND_PALETTE_CAP` (128) entries per subset: the writer and the reader check it. The
+  shaders (`XE Mod Statics.wgsl`, `XE Shadowmap.wgsl`) read the palettes from a storage buffer
+  without a fixed size. Grass carries no palette.
 - **`HorizonFootprint`** (56 bytes, optional): `max_z: f32`, `vertex_count: u8`, three zero
   padding bytes, and up to six subset-local XY vertices as `[[f32; 2]; 6]`. `vertex_count == 0`
   means no generated footprint and the host falls back to box-derived horizon bounds.
