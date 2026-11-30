@@ -59,7 +59,8 @@ public:
 
 private:
     // Writes mgeXE-last-start.toml in the game folder: the renderer of this session ("wgpu"
-    // or "plain"), the reason of the plain game, the build form and the local time.
+    // or "plain"), the reason of the plain game, the build form (always "player") and the
+    // local time.
     // The configurator shows it. Plain Win32 file calls only: it can run in DllMain under the
     // loader lock. `reason` is empty unless the renderer is "plain".
     static void writeLastStart(const char* renderer, const char* reason);

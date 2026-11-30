@@ -128,11 +128,7 @@ extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved
         LOG::logline(welcomeMessage);
         // The form of the build (W326). Tools read this exact text: the release check and the
         // runner's --reference check.
-#ifdef MGE_DIRECT3D9
-        LOG::logline("build: developer form, with Direct3D 9");
-#else
         LOG::logline("build: player form");
-#endif
         CrashLog::install();
 
         setDPIScalingAware();

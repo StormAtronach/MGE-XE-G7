@@ -199,11 +199,6 @@ void Session::closeAfterPluginRefusal(const char* detail) {
 }
 
 void Session::writeLastStart(const char* renderer, const char* reason) {
-#ifdef MGE_DIRECT3D9
-    const char* const build = "developer";
-#else
-    const char* const build = "player";
-#endif
     SYSTEMTIME now;
     GetLocalTime(&now);
     char time[32];
@@ -213,7 +208,7 @@ void Session::writeLastStart(const char* renderer, const char* reason) {
     const std::string content = "# The last start of the game with MGE XE, written by d3d8.dll at each start. MGEXEgui shows it.\r\n"
                                 "renderer = " + tomlString(renderer) + "\r\n"
                                 "reason = " + tomlString(reason) + "\r\n"
-                                "build = " + tomlString(build) + "\r\n"
+                                "build = \"player\"\r\n"
                                 "time = " + tomlString(time) + "\r\n";
     HANDLE file = CreateFileA("mgeXE-last-start.toml", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) {
