@@ -4,8 +4,7 @@
 // there without shipping a new MWSE release. Instead the MGE XE Options menu calls these plain
 // exported C functions directly through LuaJIT's FFI (see assets\Data Files\mwse\mods\MGE XE
 // Options\gui.lua and docs/architecture/horizon-culling.md). Values are owned by Configuration.Horizon (so
-// the existing Save button persists them); a dirty flag asks the render thread to push them to the
-// 64-bit host on the next exterior frame.
+// the existing Save button persists them). No C++ code sends them to the 64-bit host.
 //
 // The id/range contract is mirrored in mgeHost64/src/config.rs and the Lua menu; keep all
 // three in sync (docs/architecture/horizon-culling.md §10.2). The names are exported undecorated via
@@ -20,11 +19,6 @@
 
 #include <algorithm>
 #include <cmath>
-
-// Set by MGE_HorizonSetParam when a value changes, consumed once per frame by
-// DistantLand::cullDistantStatics. MWSE Lua (the only FFI caller) runs on the main render thread,
-// so the setter and the render-thread consumer never run concurrently and a plain bool suffices.
-bool g_horizonDirty = false;
 
 namespace {
     // Clamp an incoming value to the valid range for its parameter id. Mirrors the bounds in
@@ -66,8 +60,7 @@ extern "C" {
         }
     }
 
-    // Clamps and writes horizon parameter `id`, then flags the change for the next host push.
-    // Unknown ids are ignored and do not mark the config dirty.
+    // Clamps and writes horizon parameter `id`. Unknown ids are ignored.
     void MGE_HorizonSetParam(int id, float value) {
         auto& h = Configuration.Horizon;
         const float clamped = clampHorizonParam(id, value);
@@ -83,7 +76,6 @@ extern "C" {
         case 8: h.AdaptiveGate = clamped != 0.0f; break;
         default: return;
         }
-        g_horizonDirty = true;
     }
 
     // Replaces the set of water volumes. `volumes` is `count` boxes of six floats each:

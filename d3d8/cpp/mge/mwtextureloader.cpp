@@ -17,7 +17,7 @@ using MWPatches::write_byte;
 using MWPatches::write_ptr;
 
 static bool bc7TextureSupported = false;
-// True when patchLoadTexture2D is installed: it makes the Direct3D 9 texture of a BC7 texture.
+// Nothing sets this or bc7TextureSupported any more, so both stay false.
 static bool loadTexturePatched = false;
 
 //-----------------------------------------------------------------------------

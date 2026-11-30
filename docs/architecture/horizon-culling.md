@@ -65,7 +65,7 @@ distantland output
   generated static HorizonFootprint -------+|
                                             ||
 32-bit d3d8.dll                             ||       64-bit mgeHost64
-  renderexterior.cpp                        ||
+  (removed in W327)                         ||
   cullDistantStatics                        ||
   SetHorizonConfig -------------------------||-----> Configuration / live config
   GetVisibleMeshes(camera, frustum, flags) -||-----> prepare_horizon
@@ -542,8 +542,8 @@ Parameter IDs are:
 | 8 | adaptive gate | read/write |
 | 9 | hierarchical march | read-only |
 
-Both C++ and the host clamp runtime values. A dirty flag causes the render thread to push changed
-values to the host on the next exterior frame.
+Both C++ and the host clamp runtime values. Since W327 part B, no C++ code sends changed
+values to the host.
 
 ### 10.3 Draw-distance adaptive policy
 
@@ -698,7 +698,7 @@ also require generator serialization tests and end-to-end regeneration validatio
 | Rust generated footprint ABI | `mgeHost64/src/abi/render.rs` |
 | C++ shared ABI | `d3d8/cpp/ipc/bridge.h`, `d3d8/cpp/mge/dlformat.h` |
 | live C++ FFI | `d3d8/cpp/mge/apiffi.cpp` |
-| per-frame client integration | `d3d8/cpp/mge/distantland.cpp`, `renderexterior.cpp`, `renderwater.cpp`, and `d3d8/cpp/ipc/client.*` |
+| per-frame client integration | `d3d8/cpp/mge/distantland.cpp`, `renderwater.cpp`, and `d3d8/cpp/ipc/client.*` |
 | MWSE options and adaptive defaults | `assets/Data Files/mwse/mods/MGE XE Options/gui.lua` |
 | terrain byte format | [`terrain-bin.md`](terrain-bin.md) |
 | serialized terrain occluder | [`horizon-occlusion-asset.md`](horizon-occlusion-asset.md) |

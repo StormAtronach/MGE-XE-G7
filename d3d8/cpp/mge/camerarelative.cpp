@@ -18,7 +18,7 @@ namespace {
 //---------------------------------------------------------------------------
 // Minimal NetImmerse ABI
 //
-// Only the layouts the hooks touch, each with size or offset assertions
+// The layouts that the removed hooks used, each with size or offset assertions
 // against the 32-bit Morrowind executable (cross-checked with MWSE's SharedSE
 // headers), so layout drift is a build break rather than a bad read.
 //---------------------------------------------------------------------------
@@ -155,23 +155,6 @@ struct CacheEntry {
     float stored[3];
     double exact[3];
 };
-
-//---------------------------------------------------------------------------
-// Camera pose
-//---------------------------------------------------------------------------
-
-struct Pose {
-    bool valid = false;
-    bool owned = false;  // world or first-person camera
-    bool exactValid = false;
-    float location[3] = {};
-    double exactLocation[3] = {};
-    float direction[3] = {};
-    float up[3] = {};
-    float right[3] = {};
-};
-
-Pose pose;
 
 //---------------------------------------------------------------------------
 // Relative-space state
