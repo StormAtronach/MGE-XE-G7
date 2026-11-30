@@ -76,8 +76,6 @@ namespace IPC {
     extern UnmapViewOfFileEx_t UnmapViewOfFileEx;
     extern VirtualAlloc2_t VirtualAlloc2;
 
-    class Client;
-
     enum WakeReason {
         Update,
         Complete,

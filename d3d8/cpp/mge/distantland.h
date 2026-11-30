@@ -3,7 +3,6 @@
 #include "ffeshader.h"
 #include "mwbridge.h"
 #include "proxydx/d3d9header.h"
-#include "ipc/client.h"
 #include "ipc/vecwrap.h"
 #include "ipc/dlshare.h"
 
@@ -34,16 +33,6 @@ public:
         const void *gameObject;
         std::string id;
         std::vector<Range> ranges;
-    };
-
-    struct RecordedState : RenderedState {
-        std::uint32_t skinPaletteOffset;
-        std::uint32_t skinPaletteCount;
-
-        RecordedState(const RenderedState&);
-        ~RecordedState();
-        RecordedState(const RecordedState&) = delete;
-        RecordedState(RecordedState&&) noexcept;
     };
 
     struct ObservedPointLight {

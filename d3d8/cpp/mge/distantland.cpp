@@ -143,36 +143,3 @@ void DistantLand::requestCapture(std::function<void(IDirect3DSurface9*)> handler
     captureScreenHandler = handler;
     captureScreenWithUI = captureWithUI;
 }
-
-// ------------------------------------
-// DistantLand::RecordedState
-
-DistantLand::RecordedState::RecordedState(const RenderedState& state)
-    : RenderedState(state), skinPaletteOffset(0), skinPaletteCount(0) {
-    vb->AddRef();
-    ib->AddRef();
-    if (texture) {
-        texture->AddRef();
-    }
-}
-
-DistantLand::RecordedState::~RecordedState() {
-    if (vb) {
-        vb->Release();
-    }
-    if (ib) {
-        ib->Release();
-    }
-    if (texture) {
-        texture->Release();
-    }
-}
-
-DistantLand::RecordedState::RecordedState(RecordedState&& source) noexcept
-    : RenderedState(source),
-      skinPaletteOffset(source.skinPaletteOffset),
-      skinPaletteCount(source.skinPaletteCount) {
-    source.vb = nullptr;
-    source.ib = nullptr;
-    source.texture = nullptr;
-}

@@ -16,7 +16,7 @@ namespace IPC {
 	* @brief A client-side view of a shared vector.
 	* 
 	* VecView is the client-side view of a shared vector. A VecView is obtained after allocating a shared vector via
-	* RPC to the server (@ref Client::allocVec). Because shared memory can't be resized, the maximum size of the
+	* RPC to the server. Because shared memory can't be resized, the maximum size of the
 	* vector must be specified up-front. However, memory is only reserved and not committed until it's needed, so
 	* you can specify an arbitrarily large maximum size without immediately allocating all the memory. The amount of
 	* memory to reserve will be rounded up to a multiple of the system allocation granularity (typically 64K), and
@@ -76,8 +76,6 @@ namespace IPC {
 		VecView(VecId id, VecShare* shared, std::uint32_t windowElements, std::uint32_t windowBytes, std::uint32_t maxElements, std::uint32_t reservedBytes, std::uint32_t headerBytes);
 		bool init();
 		bool slide_window(std::uint32_t i, bool isAppend = false);
-
-		friend class Client;
 
 	public:
 		// this type is its own iterator because only a portion of the vector is mapped
