@@ -261,11 +261,8 @@ pub const COMPONENT_RECORD_SIZE: usize = 16;
 pub const PALETTE_RECORD_SIZE: usize = 16;
 /// Maximum UV-bound palette entries in one subset.
 ///
-/// This is an interlock across three languages and all three must move together:
-/// this constant, `StaticMeshesBin::MaxPaletteEntries` in `d3d8/cpp/mge/dlformat.h`, and the
-/// `uvBoundPalette[N]` array size in `assets/Data Files/shaders/core/XE Common.fx`. Rust and C++
-/// disagreeing fails loudly at load; HLSL disagreeing does not — a smaller array silently reads
-/// garbage constants for high ordinals and shows as wrong atlas tiles.
+/// The writer and the reader of this crate check it. The shaders (`XE Mod Statics.wgsl`,
+/// `XE Shadowmap.wgsl`) read the palettes from a storage buffer without a fixed size.
 pub const UV_BOUND_PALETTE_CAP: u32 = 128;
 /// Byte stride of one regular (non-grass) `PackedVertex` in the geometry blob.
 pub const STATIC_VERTEX_STRIDE: usize = std::mem::size_of::<PackedVertex>();
