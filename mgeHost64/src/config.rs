@@ -77,7 +77,7 @@ impl Configuration {
                 path = %document.path().display(),
                 setting = %warning.path,
                 message = %warning.message,
-                "MGE XE configuration value was clamped"
+                "MGE XE configuration value had a warning"
             );
         }
         let distant = &document.settings().distant_land;
