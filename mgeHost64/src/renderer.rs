@@ -44,6 +44,8 @@ mod core_mods;
 mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
+mod facts;
+use facts::{FogRanges, FrameFacts, ViewFacts};
 mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
@@ -756,16 +758,6 @@ pub fn run(mut arguments: Vec<String>) {
         land.debug_view = debug_view;
         Some(Box::new(land))
     });
-}
-
-/// The fog distances of a frame ([`DistantLand::fog_ranges`]).
-struct FogRanges {
-    start: f32,
-    end: f32,
-    exp_start: f32,
-    exp_divisor: f32,
-    near_start: f32,
-    near_end: f32,
 }
 
 /// The light of the game's world draw that the land, the statics, the grass and the post
@@ -6074,38 +6066,9 @@ impl DistantLand {
         self.pictures.iter().any(|request| !request.with_ui)
     }
 
-    /// The fog distances of the frame: those of distant land in a cell with distant land, else
-    /// the fog of the game, as `DistantLand::adjustFog` of the Direct3D 9 path has them (its
-    /// condition is distant land on and a distant cell). The environment always has those
-    /// of distant land. This holds for the water too: with distant water and no distant land
-    /// its fog is the game's.
+    /// The fog distances of the call of `scene` ([`FogRanges::of_scene`]).
     fn fog_ranges(&self, e: &Environment, scene: &SceneView) -> FogRanges {
-        if self.facts.on && self.facts.cell {
-            return FogRanges {
-                start: e.fog_start,
-                end: e.fog_end,
-                exp_start: e.fog_exp_start,
-                exp_divisor: e.fog_exp_divisor,
-                near_start: e.fog_near_start,
-                near_end: e.fog_near_end,
-            };
-        }
-        // The game's fog off: its start and end are 0, full fog in these formulas. Distances
-        // that no pixel reaches give no fog.
-        let (start, end) = if scene.fog_on {
-            (scene.fog_start, scene.fog_end)
-        } else {
-            (1.0e9, 2.0e9)
-        };
-        let exp_start = start / 4.4;
-        FogRanges {
-            start,
-            end,
-            exp_start,
-            exp_divisor: (end - exp_start) / 4.4,
-            near_start: start,
-            near_end: end,
-        }
+        FogRanges::of_scene(scene, e, self.facts)
     }
 
     /// The chain of post shaders into `target`, with the values of the frame. False without
@@ -6221,76 +6184,72 @@ impl DistantLand {
     }
 
     /// The values of the post chain for a scene: its variables, the flags of the environment and the
-    /// terms of the distant stage's depth. Without the environment, the reason.
+    /// terms of the distant stage's depth. Without the environment, the reason. The facts are
+    /// those of this call ([`facts`]): a newer record can come after `frame`, and the post of a
+    /// view of its own can come before it.
     fn post_inputs(&self, scene: &SceneView) -> Result<(post::Variables, u32, Option<[f32; 2]>), Skip> {
         let land_terms = nirender_wgpu::depth::terms(&self.land_projection(scene));
-        let e = self.environment.ok_or(part::NO_ENVIRONMENT)?;
-        let FogRanges {
-            start: fog_start,
-            end: fog_end,
-            exp_start: fog_exp_start,
-            exp_divisor: fog_exp_divisor,
-            near_start: fog_near_start,
-            near_end: fog_near_end,
-        } = self.fog_ranges(&e, scene);
-        let eye = scene.eye.map(|v| v as f32);
+        let environment = self.environment.ok_or(part::NO_ENVIRONMENT)?;
+        let frame = FrameFacts::of(&environment);
+        let view = ViewFacts::of(scene, &environment, self.facts);
         let rows = |m: &[f32; 16]| -> [[f32; 4]; 4] {
             core::array::from_fn(|r| [m[r * 4], m[r * 4 + 1], m[r * 4 + 2], m[r * 4 + 3]])
         };
         // `sun_pos` of the environment is the `sunPos` of the Direct3D 9 path: the game side
         // turned it at the horizon when the sun is not visible. The direction of the light is
         // the opposite of the direction before that turn.
-        let sun_pos = e.sun_pos;
+        let sun_pos = frame.sun_pos;
         let mut light_source = sun_pos;
-        if e.sun_vis == 0.0 {
+        if frame.sun_vis == 0.0 {
             light_source[2] = -light_source[2];
         }
         let sunvec = scene.sun_direction.unwrap_or(light_source.map(|v| -v));
-        let exponential = e.flags & 1 != 0;
-        let underwater = e.flags & 2 != 0;
+        let exponential = frame.record_exponential_fog;
         // An exterior, or an interior cell with the flag "behaves like exterior" of the game
         // (`Cell::isExteriorInterior`), from the plugin's scene record: `IntLikeExterior(true)`
         // of MGE XE. `isInterior` of a shader is its opposite.
         let like_exterior = scene.like_exterior;
-        let sunvis = e.sun_vis + (1.0 - e.sun_vis) * 0.333 * e.nice_weather;
+        let sunvis = frame.sun_vis + (1.0 - frame.sun_vis) * 0.333 * frame.nice_weather;
         let fov = 2.0 * (1.0 / scene.projection[0].max(1e-6)).atan().to_degrees();
         let variables = Variables {
             mview: rows(&scene.view),
             mproj: rows(&scene.projection),
             eyevec: [scene.view[2], scene.view[6], scene.view[10], sunvis],
-            eyepos: [eye[0], eye[1], eye[2], fov],
-            sunvec: [sunvec[0], sunvec[1], sunvec[2], e.time],
+            eyepos: [view.eye[0], view.eye[1], view.eye[2], fov],
+            sunvec: [sunvec[0], sunvec[1], sunvec[2], frame.time],
             suncol: [
-                scene.sun_color[0],
-                scene.sun_color[1],
-                scene.sun_color[2],
-                if e.has_water != 0 { e.surface_level() } else { -1.0e9 },
+                view.sun_raw[0],
+                view.sun_raw[1],
+                view.sun_raw[2],
+                if frame.has_water { frame.water_level } else { -1.0e9 },
             ],
-            sunamb: {
-                let ambient = SceneLight::of(scene).ambient(1.0);
-                [ambient[0], ambient[1], ambient[2], if like_exterior { 0.0 } else { 1.0 }]
-            },
-            sunpos: [sun_pos[0], sun_pos[1], sun_pos[2], if underwater { 1.0 } else { 0.0 }],
+            sunamb: [
+                view.ambient_raw[0],
+                view.ambient_raw[1],
+                view.ambient_raw[2],
+                if like_exterior { 0.0 } else { 1.0 },
+            ],
+            sunpos: [sun_pos[0], sun_pos[1], sun_pos[2], if frame.under_water { 1.0 } else { 0.0 }],
             hdr: [1.0; 4],
             fogcol: [
-                e.fog_col_far[0],
-                e.fog_col_far[1],
-                e.fog_col_far[2],
-                if exponential { fog_exp_start } else { fog_start },
+                frame.record_far_fog[0],
+                frame.record_far_fog[1],
+                frame.record_far_fog[2],
+                if exponential { view.fog.exp_start } else { view.fog.start },
             ],
             fognearcol: [
-                scene.fog_color[0],
-                scene.fog_color[1],
-                scene.fog_color[2],
-                if exponential { fog_exp_divisor } else { fog_end },
+                view.near_fog[0],
+                view.near_fog[1],
+                view.near_fog[2],
+                if exponential { view.fog.exp_divisor } else { view.fog.end },
             ],
             fog_near: [
-                fog_near_start,
-                fog_near_end,
+                view.fog.near_start,
+                view.fog.near_end,
                 1.0 / scene.target_size.0.max(1) as f32,
                 1.0 / scene.target_size.1.max(1) as f32,
             ],
-            switches: [if exponential { 1.0 } else { 0.0 }, e.night, e.precipitation, 0.0],
+            switches: [if exponential { 1.0 } else { 0.0 }, frame.night, frame.precipitation, 0.0],
             weather: Weather::uniform(self.weather),
         };
         // The flags of the environment, as `postProcess` of the Direct3D 9 path sets them: 1
@@ -6299,13 +6258,13 @@ impl DistantLand {
         let flags = (if like_exterior { 0 } else { 1 })
             | (if scene.interior { 0 } else { 2 })
             | (if scene.interior && like_exterior { 4 } else { 0 })
-            | (if underwater { 8 } else { 16 })
-            | (if e.sun_vis >= 0.001 { 32 } else { 64 });
+            | (if frame.under_water { 8 } else { 16 })
+            | (if frame.sun_vis >= 0.001 { 32 } else { 64 });
         // The depth of the distant land and the distant statics is a part of the depth frame
         // above the water only, as `DistantLand::renderDepth` of the Direct3D 9 path has
         // it. The numbers are those of the projection of `before_world`. With distant land
         // off there is no distant stage, and the depth of the game stands in for it.
-        let distant = (self.facts.on && !underwater).then_some(land_terms);
+        let distant = (self.facts.on && !frame.under_water).then_some(land_terms);
         Ok((variables, flags, distant))
     }
 
@@ -9576,6 +9535,452 @@ mod frame_value_tests {
                 }
             }
         }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // W341 step C, piece C1: which values the post chain takes, and when. The numbers are binary
+    // fractions or whole numbers, so the checks are exact.
+
+    /// A camera of the game with its near plane at 1.
+    const GAME_PROJECTION: [f32; 16] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, -1.0, 0.0,
+    ];
+
+    /// A record above the water, with the sun visible and the linear fog.
+    fn day_record() -> Environment {
+        Environment {
+            version: Environment::VERSION,
+            fog_start: 100.0,
+            fog_end: 200.0,
+            fog_exp_start: 300.0,
+            fog_exp_divisor: 400.0,
+            fog_near_start: 500.0,
+            fog_near_end: 600.0,
+            nice_weather: 0.5,
+            sun_pos: [0.5, 0.25, 0.75],
+            fog_col_far: [0.125, 0.25, 0.375],
+            time: 10.0,
+            sun_vis: 1.0,
+            has_water: 1,
+            water_plane: 64.0,
+            ..bytemuck::Zeroable::zeroed()
+        }
+    }
+
+    /// A record under water, with the sun not visible and the exponential fog, in a cell without
+    /// water. Each value of [`RecordValues`] differs from that of [`day_record`].
+    fn night_record() -> Environment {
+        Environment {
+            version: Environment::VERSION,
+            flags: 1 | 2,
+            fog_start: 1100.0,
+            fog_end: 1200.0,
+            fog_exp_start: 1300.0,
+            fog_exp_divisor: 1400.0,
+            fog_near_start: 1500.0,
+            fog_near_end: 1600.0,
+            nice_weather: 1.0,
+            sun_pos: [0.25, 0.5, 0.125],
+            fog_col_far: [0.5, 0.625, 0.75],
+            time: 20.0,
+            night: 1.0,
+            precipitation: 1.5,
+            ..bytemuck::Zeroable::zeroed()
+        }
+    }
+
+    /// What the post chain takes from the record, for a scene without a sun direction, with
+    /// distant land on in a cell that has it.
+    #[derive(Debug, PartialEq)]
+    struct RecordValues {
+        sun_vis: f32,
+        sun_vector: [f32; 3],
+        time: f32,
+        water_level: f32,
+        sun_pos: [f32; 3],
+        under_water: f32,
+        far_fog: [f32; 3],
+        fog: [f32; 4],
+        /// The exponential fog, the night and the precipitation.
+        switches: [f32; 3],
+        /// The flags of the water and of the sun.
+        flags: u32,
+        /// The chain has the depth of the distant land.
+        distant: bool,
+    }
+
+    const DAY_VALUES: RecordValues = RecordValues {
+        sun_vis: 1.0,
+        sun_vector: [-0.5, -0.25, -0.75],
+        time: 10.0,
+        water_level: 64.0,
+        sun_pos: [0.5, 0.25, 0.75],
+        under_water: 0.0,
+        far_fog: [0.125, 0.25, 0.375],
+        fog: [100.0, 200.0, 500.0, 600.0],
+        switches: [0.0, 0.0, 0.0],
+        flags: 16 | 32,
+        distant: true,
+    };
+
+    const NIGHT_VALUES: RecordValues = RecordValues {
+        sun_vis: 0.333,
+        // The direction of the light is the one before the turn at the horizon.
+        sun_vector: [-0.25, -0.5, 0.125],
+        time: 20.0,
+        water_level: -1.0e9,
+        sun_pos: [0.25, 0.5, 0.125],
+        under_water: 1.0,
+        far_fog: [0.5, 0.625, 0.75],
+        fog: [1300.0, 1400.0, 1500.0, 1600.0],
+        switches: [1.0, 1.0, 1.5],
+        flags: 8 | 64,
+        distant: false,
+    };
+
+    /// A record comes as the game's stream brings it.
+    fn feed(land: &mut DistantLand, record: &Environment) {
+        land.data(ENVIRONMENT_ID, bytemuck::bytes_of(record));
+    }
+
+    fn post_values(land: &DistantLand, scene: &SceneView) -> (post::Variables, u32, Option<[f32; 2]>) {
+        land.post_inputs(scene)
+            .unwrap_or_else(|reason| panic!("no inputs of the post chain: {reason}"))
+    }
+
+    /// The four fog distances of the post chain: the start and the end (with the exponential fog,
+    /// its start and its divisor), then the near start and the near end.
+    fn fog_values(variables: &post::Variables) -> [f32; 4] {
+        [
+            variables.fogcol[3],
+            variables.fognearcol[3],
+            variables.fog_near[0],
+            variables.fog_near[1],
+        ]
+    }
+
+    fn record_values(land: &DistantLand, scene: &SceneView) -> RecordValues {
+        let (variables, flags, distant) = post_values(land, scene);
+        let xyz = |v: [f32; 4]| [v[0], v[1], v[2]];
+        RecordValues {
+            sun_vis: variables.eyevec[3],
+            sun_vector: xyz(variables.sunvec),
+            time: variables.sunvec[3],
+            water_level: variables.suncol[3],
+            sun_pos: xyz(variables.sunpos),
+            under_water: variables.sunpos[3],
+            far_fog: xyz(variables.fogcol),
+            fog: fog_values(&variables),
+            switches: xyz(variables.switches),
+            flags: flags & (8 | 16 | 32 | 64),
+            distant: distant.is_some(),
+        }
+    }
+
+    /// Each call of the post chain takes the newest record, also one that came after `frame`: a
+    /// second world scene in one frame brings a new record and no new `frame`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_takes_the_newest_record_at_each_call() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root, _load) = land_with_a_load("w341-newest-record");
+        feed(&mut land, &day_record());
+        land.frame(&scene);
+        assert!(land.facts.on && land.facts.cell, "distant land is on in the frame");
+        assert_eq!(record_values(&land, &scene), DAY_VALUES, "the record of the frame");
+
+        feed(&mut land, &night_record());
+        assert_eq!(record_values(&land, &scene), NIGHT_VALUES, "a record after the frame");
+
+        feed(&mut land, &day_record());
+        assert_eq!(record_values(&land, &scene), DAY_VALUES, "one more record");
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The newest record goes with the facts of the last `frame`, not with the settings as they
+    /// are at the call: a view of its own can come before the `frame` of its frame.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_takes_the_facts_of_the_last_frame() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.fog_on = true;
+        scene.fog_start = 44.0;
+        scene.fog_end = 54.0;
+        let (mut land, root, _load) = land_with_a_load("w341-facts-of-the-frame");
+        let without_distant_land = RecordValues {
+            fog: [44.0, 54.0, 44.0, 54.0],
+            distant: false,
+            ..DAY_VALUES
+        };
+        for (on, expected) in [(true, DAY_VALUES), (false, without_distant_land)] {
+            land.settings = Some(Settings {
+                version: Settings::VERSION,
+                flags: if on { USE_DISTANT_LAND } else { 0 },
+                ..bytemuck::Zeroable::zeroed()
+            });
+            feed(&mut land, &night_record());
+            land.frame(&scene);
+            assert_eq!((land.facts.on, land.facts.cell), (on, true), "the facts of the frame");
+
+            land.enabled = !on;
+            feed(&mut land, &day_record());
+            assert_eq!(record_values(&land, &scene), expected, "distant land on in the frame: {on}");
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Each call of the post chain takes the fog distances of its own scene when distant land is
+    /// off or the cell has none, and those of the record otherwise. With the fog of the game off,
+    /// no pixel reaches them. No `frame` comes before the calls.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_takes_the_fog_distances_of_its_scene_without_distant_land() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = |fog: Option<(f32, f32)>| {
+            let mut scene = gpu.scene();
+            scene.projection = GAME_PROJECTION;
+            scene.fog_on = fog.is_some();
+            // Not 0 with the fog off: these values must not show.
+            (scene.fog_start, scene.fog_end) = fog.unwrap_or((7.0, 9.0));
+            scene
+        };
+        let exp_start_off = 1.0e9 / 4.4;
+        // Each scene with its distances for the linear and for the exponential fog.
+        let scenes = [
+            (
+                "the first scene",
+                scene(Some((44.0, 54.0))),
+                [44.0, 54.0, 44.0, 54.0],
+                [10.0, 10.0, 44.0, 54.0],
+            ),
+            (
+                "the second scene",
+                scene(Some((88.0, 108.0))),
+                [88.0, 108.0, 88.0, 108.0],
+                [20.0, 20.0, 88.0, 108.0],
+            ),
+            (
+                "the fog off",
+                scene(None),
+                [1.0e9, 2.0e9, 1.0e9, 2.0e9],
+                [exp_start_off, (2.0e9 - exp_start_off) / 4.4, 1.0e9, 2.0e9],
+            ),
+        ];
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-fog-of-the-scene");
+        for (on, cell) in [(false, false), (false, true), (true, false), (true, true)] {
+            land.facts = DistantFacts {
+                on,
+                cell,
+                terrain: true,
+                like_exterior: true,
+            };
+            for (name, scene, linear, exponential) in &scenes {
+                for (record, of_record, of_scene) in [
+                    (day_record(), DAY_VALUES.fog, *linear),
+                    (night_record(), NIGHT_VALUES.fog, *exponential),
+                ] {
+                    feed(&mut land, &record);
+                    let (variables, _, _) = post_values(&land, scene);
+                    let expected = if on && cell { of_record } else { of_scene };
+                    assert_eq!(
+                        fog_values(&variables),
+                        expected,
+                        "{name}, distant land on: {on}, a cell with it: {cell}, flags {}",
+                        record.flags
+                    );
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Two calls of the post chain with the same record: each takes the eye, the light, the fog
+    /// colour, the size and the kind of place of its own scene, and the sun of the scene without
+    /// the multipliers of the weather. After a scene with a sun direction, one without it takes
+    /// the direction from the record. The depth terms are those of the scene's own projection.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_takes_the_values_of_its_scene_at_each_call() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut main = gpu.scene();
+        main.projection = GAME_PROJECTION;
+        main.eye = [1.0, 2.0, 3.0];
+        main.like_exterior = true;
+        main.fog_color = [0.125, 0.25, 0.375, 1.0];
+        main.sun_direction = Some([0.0, 0.5, -0.5]);
+        main.sun_color = [0.75, 0.625, 0.5];
+        main.sun_ambient = [0.25, 0.375, 0.5];
+        main.ambient = [0.25, 0.125, 0.0];
+        let mut view = gpu.scene();
+        view.projection = GAME_PROJECTION;
+        // A near plane at 128. One below 64 gives the land the same near plane as that of `main`.
+        view.projection[14] = -128.0;
+        view.target_size = (32, 16);
+        view.eye = [4.0, 5.0, 6.0];
+        view.interior = true;
+        view.fog_color = [0.5, 0.625, 0.75, 1.0];
+        view.sun_color = [0.25, 0.125, 0.0625];
+        view.ambient = [0.125, 0.0625, 0.03125];
+
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-values-of-the-scene");
+        land.facts = DistantFacts {
+            on: true,
+            cell: true,
+            terrain: true,
+            like_exterior: true,
+        };
+        land.per_pixel = (true, false, 0.0, false);
+        let mut record = day_record();
+        // The record's eye and multipliers: the post chain takes none of them.
+        record.eye = [7.0, 8.0, 9.0];
+        record.light_sun_mult = 2.0;
+        record.light_amb_mult = 0.5;
+        feed(&mut land, &record);
+
+        let xyz = |v: [f32; 4]| [v[0], v[1], v[2]];
+        let values = |scene: &SceneView| {
+            let (variables, flags, distant) = post_values(&land, scene);
+            assert_eq!(
+                distant,
+                Some(nirender_wgpu::depth::terms(&land.land_projection(scene))),
+                "the depth terms of the scene"
+            );
+            (
+                [
+                    xyz(variables.eyepos),
+                    xyz(variables.fognearcol),
+                    xyz(variables.sunvec),
+                    xyz(variables.suncol),
+                    xyz(variables.sunamb),
+                ],
+                variables.sunamb[3],
+                [variables.fog_near[2], variables.fog_near[3]],
+                flags & (1 | 2 | 4),
+            )
+        };
+        let of_main = (
+            [
+                [1.0, 2.0, 3.0],
+                [0.125, 0.25, 0.375],
+                [0.0, 0.5, -0.5],
+                [0.75, 0.625, 0.5],
+                [0.5, 0.5, 0.5],
+            ],
+            0.0,
+            [1.0 / 64.0, 1.0 / 64.0],
+            2,
+        );
+        let of_view = (
+            [
+                [4.0, 5.0, 6.0],
+                [0.5, 0.625, 0.75],
+                DAY_VALUES.sun_vector,
+                [0.25, 0.125, 0.0625],
+                [0.125, 0.0625, 0.03125],
+            ],
+            1.0,
+            [1.0 / 32.0, 1.0 / 16.0],
+            1,
+        );
+        assert_eq!(values(&main), of_main, "the main view");
+        assert_eq!(values(&view), of_view, "a view of its own");
+        assert_eq!(values(&main), of_main, "the main view again");
+        assert_ne!(
+            land.land_projection(&main),
+            land.land_projection(&view),
+            "the two scenes have different depth terms"
+        );
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Two rules of the post chain are not those of a view of the land. The far fog colour of the
+    /// post chain is always that of the record, and the view has the colour of the scene in a
+    /// plain interior. The post chain has the exponential fog with flag 1 alone. The view also
+    /// needs a camera above the water (no flag 2) and a frame in a place like an exterior.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_has_its_own_far_fog_and_exponential_rules() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        scene.fog_color = [0.5, 0.625, 0.75, 1.0];
+        let [red, green, blue] = DAY_VALUES.far_fog;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-post-and-view");
+        for scene_like_exterior in [true, false] {
+            scene.like_exterior = scene_like_exterior;
+            scene.interior = !scene_like_exterior;
+            for frame_like_exterior in [true, false] {
+                land.facts.like_exterior = frame_like_exterior;
+                for flags in 0..4 {
+                    feed(&mut land, &Environment { flags, ..day_record() });
+                    let (variables, _, _) = post_values(&land, &scene);
+                    let view = land.frame_view(&scene, &scene.projection);
+                    let case = format!("scene {scene_like_exterior}, frame {frame_like_exterior}, flags {flags}");
+
+                    assert_eq!(variables.fogcol[..3], [red, green, blue], "{case}: the far fog of the post");
+                    let of_view = if scene_like_exterior {
+                        [red, green, blue, 1.0]
+                    } else {
+                        scene.fog_color
+                    };
+                    assert_eq!(view.fog_color, of_view, "{case}: the far fog of the view");
+
+                    let exponential = |on: bool| if on { 1.0 } else { 0.0 };
+                    assert_eq!(
+                        variables.switches[0],
+                        exponential(flags & 1 != 0),
+                        "{case}: the exponential fog of the post"
+                    );
+                    assert_eq!(
+                        view.flags[0],
+                        exponential(flags == 1 && frame_like_exterior),
+                        "{case}: the exponential fog of the view"
+                    );
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Without a record the post chain has no inputs, before the first `frame` and after it. A
+    /// record of another version is no record, and it does not replace one.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_post_chain_has_no_inputs_without_a_record() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root, _load) = land_with_a_load("w341-no-record");
+        let other_version = Environment {
+            version: Environment::VERSION + 1,
+            ..night_record()
+        };
+        let no_record = |land: &DistantLand| land.post_inputs(&scene).err() == Some(part::NO_ENVIRONMENT);
+        assert!(no_record(&land), "before the first frame");
+        feed(&mut land, &other_version);
+        assert!(no_record(&land), "with a record of another version");
+        land.frame(&scene);
+        assert!(no_record(&land), "after a frame");
+
+        feed(&mut land, &day_record());
+        feed(&mut land, &other_version);
+        assert_eq!(record_values(&land, &scene), DAY_VALUES, "the last record that counts stays");
+        drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
 }
