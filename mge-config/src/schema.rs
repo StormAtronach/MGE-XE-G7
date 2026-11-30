@@ -516,8 +516,6 @@ impl RendererBackend {
 pub struct RuntimeSettings {
     pub disabled: bool,
     pub mwse_disabled: bool,
-    pub proxy_only: bool,
-    pub renderer_wgpu: bool,
     pub renderer_backend: RendererBackend,
     /// The room of the texture arrays of the wgpu renderer: 0 automatic (the adapter's room,
     /// at most 16384), or the most slots, 256 to 1048576 (at most the adapter's room). Read
@@ -540,8 +538,6 @@ impl Default for RuntimeSettings {
         Self {
             disabled: false,
             mwse_disabled: false,
-            proxy_only: false,
-            renderer_wgpu: true,
             renderer_backend: RendererBackend::Auto,
             renderer_texture_slots: 0,
             renderer_frame_latency: 2,

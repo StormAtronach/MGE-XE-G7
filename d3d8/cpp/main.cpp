@@ -97,9 +97,8 @@ static void startWgpu() {
 
     Session::choose(Session::Path::Wgpu);
     // The wgpu renderer of the helper draws the picture, and no Direct3D device exists. The
-    // parts of MGE XE that need its device stay off, as in proxy-only mode.
+    // parts of MGE XE that need its device stay off.
     LOG::logline(">> Using the wgpu renderer: no Direct3D device");
-    Configuration.OnlyProxyD3D8To9 = true;
     MWInitPatch::patchWgpuStart();
     // MWSE-MGE integration
     MWSE_MGEPlugin::init(dll);
@@ -150,12 +149,7 @@ extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved
             // game's code. MWSE skips the intro movies when skip_intro is set.
             Session::toPlainGame(Session::Why::Disabled, nullptr);
             MWInitPatch::patchPlainGame(loadMwse(false));
-        } else if (Configuration.RendererWgpu) {
-            startWgpu();
         } else {
-            // Direct3D 9 is gone (W327): the key of an older mgeXE.toml does not choose it.
-            LOG::logline("runtime.renderer_wgpu = false is ignored: Direct3D 9 is gone");
-            Configuration.RendererWgpu = true;
             startWgpu();
         }
 

@@ -113,12 +113,6 @@ impl GuiApp {
         config::refresh_auto_fov(&mut self.settings.mge, self.registry.width, self.registry.height);
     }
 
-    /// True when the tabs hide the options of the Direct3D 9 renderer: the game
-    /// runs wgpu by its settings, its build or its last start.
-    pub(crate) fn hide_direct3d9(&self) -> bool {
-        crate::setting_facts::hide_direct3d9(self.settings.mge.runtime.renderer_wgpu, self.last_start.as_ref())
-    }
-
     fn allow_persistence(&mut self) -> bool {
         if platform::morrowind_is_running() {
             self.set_error(t!("messages.morrowind_running"));

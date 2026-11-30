@@ -86,8 +86,6 @@ the same mapping ten times.
 | --- | --- |
 | `[Misc] MGE Disabled` | `runtime.disabled` |
 | `[Misc] Internal MWSE Disabled` | `runtime.mwse_disabled` |
-| `[Misc] Only Proxy D3D8To9` | `runtime.proxy_only` |
-| (new, no INI key) | `runtime.renderer_wgpu` |
 | (new, no INI key) | `runtime.renderer_backend` |
 | (new, no INI key) | `runtime.renderer_texture_slots` |
 | (new, no INI key) | `runtime.renderer_frame_latency` |
@@ -378,15 +376,14 @@ the old GUI/runtime factor-of-1000 mismatch.
 The following bound values retain the legacy `DONT_SAVE` policy because the GUI,
 registry, or structured Rust model owns them:
 
-- startup gates: `runtime.disabled`, `runtime.mwse_disabled`,
-  `runtime.proxy_only`, and `runtime.renderer_wgpu`;
+- startup gates: `runtime.disabled` and `runtime.mwse_disabled`;
 - graphics/display selection fields;
 - screenshot format/path/name/suffix;
 - `distant_land.water_without_land`;
 - shader chain and all structured input collections.
 
 `d3d8/crates/config-contract-test` exports the real C++ binding table and verifies all
-140 rows against the Rust schema on the i686 target, including uniqueness,
+138 rows against the Rust schema on the i686 target, including uniqueness,
 storage widths, buffer capacities, `DONT_SAVE`, and default values.
 
 ## `Morrowind.ini`
