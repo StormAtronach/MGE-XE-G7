@@ -42,49 +42,33 @@ raw pointers where MWSE uses `Pointer<T>`, because MGE never owns pick results o
 
 With the IDB open and `ida-pro-mcp` running: `lookup_funcs` a code address (it returns the
 containing function), `idc.get_name` via `py_eval` for a data address. To confirm an IDB is the
-right binary at all, `get_bytes` at `0x6C8FF0` must read `83 FD 07 77 0A`, the `expected[]` array
-in `MWPatches::patchExpandedLightLimit`.
+right binary at all, `get_bytes` at `0x6C8FF0` must read `83 FD 07 77 0A`.
 
 ## Two-phase patch install
 
-**Phase 1, pre-device.** On the Direct3D 9 path `MWInitPatch::patch()` runs during DLL attach,
-before any D3D device exists. It may only touch static addresses, since nothing has been allocated
-yet: UI-scale patch (only in proxy-only mode), intro-movie skip,
-`MWTextureLoader::patchLoadTexture2D`, `MWPatches::patchFrameTimer`, and
-`MWPatches::patchLightParticleMaterialModifier`. On the wgpu path DllMain first tests MWSE's native
-ABI and takes the two events that the renderer needs; only then do `MWInitPatch::patchWgpuStart()`
-(the clock, the BC7 reader) and `MWInitPatch::patchWgpu()` (requests of MWSE, no engine code of
-MGE XE) run. When a test fails, or with `runtime.disabled`, the session is the plain game
+**Phase 1, DLL attach.** DllMain first tests MWSE's native ABI and takes the two events that the
+renderer needs; only then do `MWInitPatch::patchWgpuStart()` (the clock, the BC7 reader)
+and `MWInitPatch::patchWgpu()` (requests of MWSE, no engine code of MGE XE) run. When a test
+fails, or with `runtime.disabled`, the session is the plain game
 (`mge/session.h`): nothing of MGE XE goes into the game's code.
 
-**Phase 2, first usable Present.** `MGEProxyDevice::Present` tests `!IsLoaded() && CanLoad()`,
-then calls `Load()` followed by `MWPatches::patchGameLoading`,
-`MWPatches::patchWorldRenderingAccumulation`, `MWPatches::disableScreenshotFunc`,
-`MWBridge::markWaterNode(99999.0f)`, conditionally `MWPatches::patchExpandedLightLimit`, and
-finally `DistantLand::init()`.
+**Phase 2, the first frame with the game's data.** `Deviceless::present`
+(`mge/mged3d8device.cpp`) tests `!IsLoaded() && CanLoad()`, calls `Load()`, and then does the
+work that needs the game's data. The patches that the old proxy device made here for its
+drawing are gone.
 
 `CanLoad()` is `TES3::DataHandler::get() != nullptr` — the readiness test, safe to call before
 the game has loaded anything because it reads a static address. `IsLoaded()` is a separate
 one-shot latch that `Load()` sets. **They must not be collapsed into the same predicate**: the
 phase-2 edge above fires exactly once, on the frame where `CanLoad()` first becomes true and the
 latch is still clear. Making `IsLoaded()` a live probe of the same pointer makes that edge
-unreachable and distant land never initialises.
-
-`MWPatches::patchSplashScreen` is separate. It runs from device creation because it needs the
-viewport size. The texture hooks install in phase 1, while device creation later calls
-`MWTextureLoader::setBC7TextureSupport` before textures load.
+unreachable, and the work of phase 2 never runs.
 
 ## Notes
 
 **No version check, and that is fine.** `CanLoad()` tests a pointer for non-null; it does not
 identify the binary. Against a game that has not shipped a patch in twenty years and never will,
 a version gate would guard a condition that cannot occur.
-
-**Only one executable installer validates before writing.**
-`MWPatches::patchExpandedLightLimit` compares against an expected signature first and detects the
-already-patched case. The other patch writes are blind. Since the target bytes are fixed, this
-catches our mistakes, such as a mistyped address or a double-apply, rather than a foreign binary.
-Worth copying only if a patch is conditional or can run twice.
 
 **Scenegraph tagging by magic value.** Water is marked by material `Power == 99999`
 (`MWBridge::markWaterNode`) and moons by emissive alpha `88888` (`MWBridge::markMoonNodes`),

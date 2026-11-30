@@ -35,9 +35,11 @@ This document is the architecture reference. Subsystem deep-dives live in
 - [`terrain-bin.md`](docs/architecture/terrain-bin.md) — byte-level terrain
   geometry format.
 - [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) — indexed matrix-palette skinning:
-  the Morrowind engine hooks, vertex packer, capability handshake, and DXVK dependency.
+  the Morrowind engine hooks, vertex packer, capability handshake, and DXVK dependency of the
+  old code. MGE XE no longer has this path.
 - [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) — native main-depth
-  extraction, INTZ conversion, MSAA resolve interop, and replay fallback policy.
+  extraction, INTZ conversion, MSAA resolve interop, and replay fallback policy of the old
+  code. MGE XE no longer has this path.
 
 ---
 
@@ -70,14 +72,14 @@ A configured installation runs up to three processes:
 | --- | --- | --- | --- |
 | `d3d8.dll` | `d3d8` — empty `cdylib` shim; `build.rs` compiles the C++ in crate-local `cpp/` via `cc` | Win32 | The runtime. Loaded by Morrowind in place of the system d3d8.dll. All rendering, game-memory patching, input, and scripting support. |
 | `dinput8.dll` | `dinput8` — same pattern, one C++ file | Win32 | Tiny shim: forwards `DirectInput8Create` to `d3d8.dll`, which hosts the real input wrapper. |
-| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. On Direct3D 9: long-lived IPC host (visibility culling for the runtime) and automatic startup distant-land generation. With `--live`: the wgpu renderer, drawing into the game's window. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
+| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. The IPC host mode (visibility culling and automatic startup distant-land generation) is still in the code, but `d3d8.dll` no longer starts it. With `--live`: the wgpu renderer, drawing into the game's window. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
 | `MGEXEgui.exe` | `MGEXEgui` cargo crate (Rust/egui) | x64 | Configuration GUI. Edits game-root `mgeXE.toml`, structured input macros, and the shader chain through `mge-config`; uses targeted native profile calls for selected `Morrowind.ini` preferences; and owns distant-land configuration and generation in-process via `distantland`. |
 
-The diagram above is MGE XE on Direct3D 9. With `[runtime] renderer_wgpu = true` (the
-default) the processes differ: `d3d8.dll` makes no Direct3D device (namespace `Deviceless`),
-the MWSE plugin `akulakhan.dll` gives the game its Direct3D 8 and streams each frame through
-shared memory, and `numidium.exe --live` draws the frame with wgpu, with the distant land,
-water, shadows and post shaders of MGE XE. There is no IPC host in that mode. See
+The first diagram above shows the game and the helper of the old Direct3D 9 path, which W327
+removed. Now `d3d8.dll` makes no Direct3D device (namespace `Deviceless`), the MWSE plugin
+`akulakhan.dll` gives the game its Direct3D 8 and streams each frame through shared memory,
+and `numidium.exe --live` draws the frame with wgpu, with the distant land, water, shadows
+and post shaders of MGE XE. There is no IPC host. See
 [`docs/architecture/wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) and, for players,
 [`RENDERER.md`](RENDERER.md).
 
@@ -102,9 +104,9 @@ process must remain Win32.
 | Path | Contents |
 | --- | --- |
 | `d3d8/cpp/main.cpp`, `d3d8/cpp/exports.def` | DLL entry point and exports (`Direct3DCreate8` → `FakeDirect3DCreate`, `DirectInput8Create` → `FakeDirectInputCreate`). |
-| `d3d8/cpp/proxydx/` | Plain D3D8→D3D9 and DirectInput8 proxy layer (no MGE logic). `d3d8header.h` defines the D3D8 interfaces; everything real is D3D9. |
+| `d3d8/cpp/proxydx/` | The DirectInput8 proxy (`dinput8.cpp`), and headers with Direct3D 8 and Direct3D 9 interfaces and types. The proxy from Direct3D 8 to Direct3D 9 is gone. |
 | `d3d8/cpp/mge/` | The runtime proper: device hooks, DistantLand renderer, MWBridge, configuration, post shaders, input macros, HUD. |
-| `d3d8/cpp/ipc/` | 32-bit IPC **client**: RPC client, shared-vector views, distant-land share state. The 64-bit server lives in `mgeHost64`. |
+| `d3d8/cpp/ipc/` | IPC wire types, shared-vector views, distant-land file helpers. The RPC client is gone. The 64-bit server lives in `mgeHost64`. |
 | `d3d8/cpp/mwse/` | MWSE integration: script-function opcodes (`func*.cpp`) and the bridge that hands `MGEAPI` to MWSE (`mgebridge.cpp`). |
 | `d3d8/cpp/support/` | Logging, crash logger, PNG screenshot writer, high-resolution timer. |
 | `d3d8/crates/` | Private format contract test crates (`dl-contract-test`, `config-contract-test`). |
@@ -164,6 +166,16 @@ Version constants that must stay in sync are described in [§10](#10-versioning-
 ---
 
 ## 4. The d3d8.dll runtime
+
+**Parts of this section describe the old Direct3D 9 path, which W327 removed.** Now `DllMain`
+starts the wgpu path, or the plain game. `FakeDirect3DCreate` gives the game the Direct3D 8 of
+the nirender plugin, or the system's Direct3D 8 in the plain game. `d3d8.dll` makes no
+Direct3D device, so the stages of section 4.6 do not run in it. These names are not in the
+code any more, and the text about them describes the old code: `MWInitPatch::patch()`,
+`StartupGeneration`, `OnlyProxyD3D8To9`, `MGEProxyD3D`, `MGEProxyDevice`, `ProxyD3D`,
+`ProxyDevice`, `ProxyTexture`, `ProxySurface`, `inspectIndexedPrimitive`, `restartRenderer`,
+`hasDeviceResources`, `createCoreEffectWithMods` and `VisibleSet`. The renderer of today is in
+[`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md).
 
 ### 4.1 Startup and injection
 
@@ -362,7 +374,7 @@ Rust crate `mgeHost64/`. One binary, three modes (`main` in `mgeHost64/src/main.
 
 | Invocation | Behaviour |
 | --- | --- |
-| four hex handles as the whole command line | **IPC host** (Direct3D 9): services RPC commands from `d3d8.dll` until the game exits. A worker thread runs the startup-generation policy alongside it (may regenerate distant land or disable it for the session). |
+| four hex handles as the whole command line | **IPC host** (`d3d8.dll` no longer starts it): services RPC commands from `d3d8.dll` until the game exits. A worker thread runs the startup-generation policy alongside it (may regenerate distant land or disable it for the session). |
 | `--live <name>` | **wgpu renderer**: launched by the `nirender` MWSE plugin; draws the stream of the shared memory with that name into the game's window until the stream ends. Logs to `nirender-host.log`. See [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md). |
 | `--replay <capture> <picture.png> [--frame N]` | Draws a capture file into a picture with the distant land of the current folder: the same picture each time, for tests. |
 | anything else, including no arguments | Rejected by `win::parse_startup_handles` with a message naming the likely cause, logged to `mgeHost64.log`; exits 1. The host is not meant to be run by hand. |
@@ -387,6 +399,9 @@ GUI's generator window and the host's startup generation drive.
 ---
 
 ## 6. IPC between d3d8.dll and mgeHost64
+
+**`d3d8.dll` no longer has the RPC client (`client.*`), and it starts no IPC host.** W327
+removed them. The text about the client describes the old code.
 
 Full protocol description: [docs/architecture/ipc.md](docs/architecture/ipc.md). In short:
 
@@ -526,7 +541,7 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | Doc | What it is |
 | --- | --- |
 | [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) | The wgpu renderer: processes, stream records, device, frame order, every pipeline and its bind groups, conventions, the open layout review. |
-| [`render-pipeline.md`](docs/architecture/render-pipeline.md) | Frame anatomy on Direct3D 9: scene detection, render stages, draw-call recording, shaders. |
+| [`render-pipeline.md`](docs/architecture/render-pipeline.md) | Mostly old code: the frame on the Direct3D 9 path that W327 removed. Scene detection, render stages, draw-call recording, shaders. |
 | [`ipc.md`](docs/architecture/ipc.md) | The 32↔64-bit shared-memory RPC protocol and cross-process vectors. |
 | [`shadows.md`](docs/architecture/shadows.md) | Two-cascade ESM sun shadows: atlas, cascade fitting, casters vs receivers, config and runtime control. |
 | [`distantland-data.md`](docs/architecture/distantland-data.md) | Generated data set under `Data Files\distantland`: inventory, producers, consumers, formats. |
@@ -536,9 +551,9 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | [`terrain-bin.md`](docs/architecture/terrain-bin.md) | Byte-level `terrain.bin` contract. |
 | [`horizon-culling.md`](docs/architecture/horizon-culling.md) | Implemented terrain horizon-culling architecture and operational contract. |
 | [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) | Serialized `terrain_occlusion.bin` format, validation, and fallback contract. |
-| [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) | Implemented indexed matrix-palette skinning: engine hooks, packer, capability gate, rollback. |
-| [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) | Implemented native depth extraction: INTZ conversion, DXVK MSAA resolve, provenance gates, replay fallback. |
-| [`dxvk-ppl-interop.md`](docs/architecture/dxvk-ppl-interop.md) | Cross-repo ABI with our DXVK fork: shared headers, capability negotiation, packet semantics, silent-breakage list. |
+| [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) | Old code, which W327 removed. Indexed matrix-palette skinning: engine hooks, packer, capability gate, rollback. |
+| [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) | Old code, which W327 removed. Native depth extraction: INTZ conversion, DXVK MSAA resolve, provenance gates, replay fallback. |
+| [`dxvk-ppl-interop.md`](docs/architecture/dxvk-ppl-interop.md) | Old code: MGE XE no longer has these interfaces. Cross-repo ABI with our DXVK fork: shared headers, capability negotiation, packet semantics, silent-breakage list. |
 | [`mwse-api.md`](docs/architecture/mwse-api.md) | Cross-binary MWSE contract: versioned vtable, opcode surface, 0.9.4a fallback, silent-breakage list. |
 | [`mwbridge.md`](docs/architecture/mwbridge.md) | Engine memory map and patches: the 20 static anchors verified against Morrowind 1.6.1820, and the two-phase install. |
 

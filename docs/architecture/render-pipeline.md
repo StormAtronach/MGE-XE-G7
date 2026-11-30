@@ -1,5 +1,9 @@
 # Render pipeline
 
+**Most of this page describes the old Direct3D 9 path, which W327 removed.** Its device
+(`MGEProxyDevice`), its recorded draws (`RecordedState`) and its render passes are not in the
+code any more. The renderer of today is in [wgpu-renderer.md](wgpu-renderer.md).
+
 How MGE XE turns Morrowind's D3D8 frame into the final image. Companion to
 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §4.3/§4.6. Code: `d3d8/cpp/mge/mged3d8device.cpp`
 (hooks and scene tracking), `d3d8/cpp/mge/distantland.cpp` (stage orchestration),

@@ -1,5 +1,9 @@
 # Merged-static VRAM residency
 
+**`d3d8.dll` no longer has the client of this page.** W327 removed it, and W693 removed MGE XE's
+copy of the DXVK interop header. The text about the client and its cap describes the old code.
+The host's planner (`plan_residency`) is still in the code, but `d3d8.dll` starts no IPC host.
+
 Merged distant statics are the largest generated payload — 2-8 GiB on a modded install, more than
 the rest of the distant-land set combined. They are streamed in and out of VRAM under a runtime
 cap instead of being uploaded whole at load time. Nothing else streams: ordinary (unmerged)
@@ -8,7 +12,8 @@ once and stay resident for the device session.
 
 Data formats are in [distantland-data.md](distantland-data.md); the upload pump that precedes
 residency is in [distantland-lifecycle.md](distantland-lifecycle.md); the transport is in
-[ipc.md](ipc.md); the DXVK budget interface is in [dxvk-ppl-interop.md](dxvk-ppl-interop.md).
+[ipc.md](ipc.md); the old DXVK budget interface is in
+[dxvk-ppl-interop.md](dxvk-ppl-interop.md).
 
 ## File map
 
@@ -26,7 +31,8 @@ residency is in [distantland-lifecycle.md](distantland-lifecycle.md); the transp
 One cap governs merged bytes for the device session. It is selected once fixed resources exist
 (`selectInitialMergedStreamingCap`), from two sources in priority order:
 
-1. `IDxvkMorrowindMemoryInterop1::GetDeviceLocalMemoryBudgetV1`, when our DXVK fork provides it.
+1. `IDxvkMorrowindMemoryInterop1::GetDeviceLocalMemoryBudgetV1`, when our DXVK fork provided it.
+   MGE XE no longer has this interface.
 2. Otherwise: an infinite cap.
 
 The automatic candidate is `heap_budget - memory_used - headroom + logical_gpu_merged`. The merged
@@ -209,9 +215,6 @@ actually being drawn rather than planner overhead.
 
 - **Deploy `d3d8.dll` and `numidium.exe` together.** `DistantSubset` is 144 B and there is no ABI
   handshake; a mismatched pair misreads the catalog.
-- **`cargo xtask deploy` installs the bundled stock DXVK `d3d9.dll` over a custom build.** Restore
-  the custom one afterwards or the budget interop is silently absent and every session takes the
-  infinite-cap full drain.
 - **Regenerate distant land if generation state predates format 9.** `MGE_DL_VERSION` is 22 and does
   not identify that mismatch.
 

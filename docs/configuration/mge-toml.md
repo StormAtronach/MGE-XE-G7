@@ -36,10 +36,9 @@ diagnostics, parsing, and document mutation. Each executable consumes it
 directly:
 
 - `MGEXEgui.exe` uses the typed Rust API and targeted document saves.
-- `numidium.exe` reads the document itself through the same crate. On Direct3D 9 it
-  uses the settings of startup generation and host-side culling. As the wgpu renderer
-  (`runtime.renderer_wgpu`) it also reads the distant land, water, fog, shadow, lighting
-  and shader settings when it starts. In the game, changes reach it as records of the
+- `numidium.exe` reads the document itself through the same crate. As the wgpu renderer
+  it reads the settings of startup generation, and the distant land, water, fog, shadow,
+  lighting and shader settings, when it starts. In the game, changes reach it as records of the
   stream from `d3d8.dll` (settings and shader state), not from the file.
 - `d3d8.dll` calls a narrow Rust C ABI, then applies scalar values to
   the live C++ `Configuration` object through the binding table in
@@ -53,9 +52,8 @@ them into the runtime's legacy buffers only at the boundary.
 
 The DLL performs its read-only load during process initialization. It never
 creates or saves a file from `DllMain`; first-run creation and later writes use
-explicit save paths. The host is not a configuration service. On Direct3D 9 it
-remains optional when its distant-land responsibilities are not needed; the wgpu
-renderer needs it, because it draws the picture.
+explicit save paths. The host is not a configuration service. The
+wgpu renderer needs it, because it draws the picture.
 
 ## Enum spellings
 
