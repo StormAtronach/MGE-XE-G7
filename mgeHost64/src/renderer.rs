@@ -977,6 +977,8 @@ struct Environment {
     light_sun_mult: f32,
     light_amb_mult: f32,
     wind_scaling: f32,
+    /// The eye of the game when it wrote this record. Nothing reads it: the eye of a call is that
+    /// of its scene.
     eye: [f32; 3],
     /// Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
     /// direction to the sun, turned at the horizon when the sun is not visible, as `sunPos`
@@ -1069,15 +1071,16 @@ impl Environment {
 
     /// The values of the sky of MGE XE ([`sky_shader`] has their places). The caller checks
     /// [`sky_scattering`] first. The clouds hook has the sun colour and the ambient light of the
-    /// land from `light`, which has the multipliers of the weather already.
-    fn sky(&self, light: &LightFacts) -> [[f32; 4]; 8] {
+    /// land from `light`, which has the multipliers of the weather already. `eye` is the eye of
+    /// the scene: the dome has the scattering only with the eye above the sea.
+    fn sky(&self, light: &LightFacts, eye: [f32; 3]) -> [[f32; 4]; 8] {
         let ScatteringNumbers { sky, altitude } = ScatteringNumbers::of(self);
         let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let far_fog = FrameFacts::of(self).record_far_fog;
         [
             [far_fog[0], far_fog[1], far_fog[2], self.sun_vis],
             [self.sky_col[0], self.sky_col[1], self.sky_col[2], self.nice_weather],
-            [sky[0], sky[1], sky[2], if self.eye[2] > self.sea_plane() { 1.0 } else { 0.0 }],
+            [sky[0], sky[1], sky[2], if eye[2] > self.sea_plane() { 1.0 } else { 0.0 }],
             [self.sun_pos[0], self.sun_pos[1], self.sun_pos[2], ambient[0]],
             [self.outscatter[0], self.outscatter[1], self.outscatter[2], ambient[1]],
             [self.inscatter[0], self.inscatter[1], self.inscatter[2], ambient[2]],
@@ -6597,7 +6600,7 @@ impl DistantLand {
     fn sky(&mut self, scene: &SceneView) -> Option<[[f32; 4]; 8]> {
         let environment = self.environment.filter(|e| sky_scattering(e, self.facts))?;
         let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
-        Some(environment.sky(&light))
+        Some(environment.sky(&light, scene.eye.map(|v| v as f32)))
     }
 
     /// The light for each pixel, by the setting `distant_land.per_pixel_lighting` and its
@@ -8000,7 +8003,7 @@ mod environment_tests {
             like_exterior: true,
         };
         assert!(sky_scattering(&e, facts), "a sky with the scattering");
-        assert_eq!(e.sky(&light)[0], [0.5, 0.6, 0.7, 0.0]);
+        assert_eq!(e.sky(&light, [0.0; 3])[0], [0.5, 0.6, 0.7, 0.0]);
         e.flags = 0;
         assert!(!sky_scattering(&e, facts), "no sky without the scattering");
     }
@@ -8024,13 +8027,37 @@ mod environment_tests {
             grass_sun: [3.0, 2.5, 2.0],
             lit_ambient: [0.25, 0.3125, 0.5],
         };
-        let sky = e.sky(&light);
+        let sky = e.sky(&light, [0.0; 3]);
         assert_eq!(sky[7], [1.5, 1.25, 1.0, 12.5]);
         assert_eq!(sky[0][3], 0.75);
         assert_eq!([sky[3][3], sky[4][3], sky[5][3]], [0.25, 0.3125, 0.5]);
         assert_eq!(&sky[3][..3], &[0.0, 0.6, 0.8]);
         assert_eq!(&sky[4][..3], &[0.125, 0.25, 0.375]);
         assert_eq!(&sky[5][..3], &[0.5, 0.625, 0.75]);
+    }
+
+    /// The sky is above the water only with the eye of the scene above the engine's plane, not on
+    /// it. The eye of the record, on the other side of the plane, changes nothing. In a water
+    /// volume, the plane stays the engine's, not the top of the volume.
+    #[test]
+    fn the_sky_is_above_the_water_by_the_eye_of_its_scene() {
+        let mut e: Environment = bytemuck::Zeroable::zeroed();
+        e.version = Environment::VERSION;
+        e.water_plane = 64.0;
+        e.water_level = 300.0;
+        let light = LightFacts {
+            land_sun: [0.0; 3],
+            grass_sun: [0.0; 3],
+            lit_ambient: [0.0; 3],
+        };
+        for flags in [8, 8 | 16] {
+            e.flags = flags;
+            for (height, record_height, above) in [(65.0, 63.0, 1.0), (64.0, 65.0, 0.0), (63.0, 65.0, 0.0)] {
+                e.eye = [0.0, 0.0, record_height];
+                let sky = e.sky(&light, [0.0, 0.0, height]);
+                assert_eq!(sky[2][3], above, "flags {flags}, the scene's eye at {height}");
+            }
+        }
     }
 }
 
@@ -10214,6 +10241,52 @@ mod frame_value_tests {
                     assert_eq!(view.sun_altitude, sky[6], "{case}: the altitude");
                 }
             }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// W341 step C, piece C5: the sky is above the water by the eye of its scene, also with the
+    /// eye of the record on the other side of the plane. The next scene, with the same record, has
+    /// its own answer: nothing is stored.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_sky_takes_the_eye_of_its_scene_for_the_water() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w341-sky-eye");
+        land.facts = DistantFacts {
+            on: true,
+            cell: true,
+            terrain: true,
+            like_exterior: true,
+        };
+        // The plane of the record is at 64.
+        for (record_height, heights) in [(63.0, [(65.0, 1.0), (64.5, 1.0)]), (65.0, [(64.0, 0.0), (63.0, 0.0)])] {
+            feed(
+                &mut land,
+                &Environment {
+                    flags: 8,
+                    eye: [1.0, 2.0, record_height],
+                    ..day_record()
+                },
+            );
+            for (height, above) in heights {
+                scene.eye = [4.0, 5.0, height];
+                let sky = land.sky(&scene).expect("a sky with the scattering");
+                assert_eq!(
+                    sky[2][3], above,
+                    "the record's eye at {record_height}, the scene's eye at {height}"
+                );
+            }
+        }
+        // One record, and scenes on both sides of the plane.
+        for (height, above) in [(65.0, 1.0), (63.0, 0.0), (65.0, 1.0)] {
+            scene.eye = [4.0, 5.0, height];
+            let sky = land.sky(&scene).expect("a sky with the scattering");
+            assert_eq!(sky[2][3], above, "one record, the scene's eye at {height}");
         }
         drop(land);
         std::fs::remove_dir_all(&root).ok();
