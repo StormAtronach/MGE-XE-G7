@@ -2,8 +2,8 @@
 //!
 //! A preset-and-feature pane on the left and the manual chain editor on the
 //! right behind the `Modding >>>` toggle. The seven feature dropdowns are
-//! *derived* from the chain rather than stored beside it, so changing one
-//! rebuilds the whole chain from the seven values.
+//! *derived* from the chain rather than stored beside it. Changing one changes
+//! only the shaders of its own effect.
 
 use eframe::egui::{
     Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, RichText, ScrollArea, Ui, Vec2,
@@ -13,7 +13,7 @@ use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
-    shaders::{CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, effect_selection, matching_preset, preset_labels},
+    shaders::{CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, effect_selections, matching_preset, preset_labels},
     style,
 };
 
@@ -217,8 +217,8 @@ impl GuiApp {
 ///
 /// Neither the preset nor the feature selections are stored: both are read back
 /// out of the chain every frame, so a chain edited by hand on the right is
-/// described correctly here without a sync step. A changed dropdown rebuilds
-/// the chain from all seven values and drops anything else that was in it.
+/// described correctly here without a sync step. A preset replaces the whole
+/// chain. A changed dropdown changes only the shaders of its own effect.
 fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) -> bool {
     style::card(ui, t!("shaders.setup.options"), |ui| {
         let labels = preset_labels();
@@ -237,10 +237,7 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
 
         ui.add_space(8.0);
 
-        let mut selections: Vec<usize> = EFFECT_OPTIONS
-            .iter()
-            .map(|effect| effect_selection(&state.active, effect))
-            .collect();
+        let mut selections = effect_selections(&state.active);
         let shown_selections = selections.clone();
 
         for (index, effect) in EFFECT_OPTIONS.iter().enumerate() {
@@ -282,9 +279,11 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             }
         }
 
-        if selections != shown_selections {
-            state.active = catalog.chain_from_effects(&selections);
-            state.selected_active = None;
+        for (index, (&selected, &shown)) in selections.iter().zip(&shown_selections).enumerate() {
+            if selected != shown {
+                catalog.set_effect(&mut state.active, index, selected);
+                state.selected_active = None;
+            }
         }
     });
 

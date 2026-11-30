@@ -132,7 +132,58 @@ impl ShaderCatalog {
         active
     }
 
-    /// The chain the seven feature dropdowns describe, rebuilt from scratch.
+    /// Changes one feature dropdown to `selected` (0 is "Off") in the chain `active`.
+    ///
+    /// Only the shaders of this effect change. "Off" removes them. A new shader takes the place
+    /// of the first one, and the others go. If the effect has no shader in the chain, the new
+    /// one goes next to the same shader as in the chain that the dropdowns describe: directly
+    /// before the next one of that chain that is active, else directly after the previous one.
+    /// If neither is active, it goes where [`Self::insert_sorted`] puts it.
+    ///
+    /// A shader that is not in the catalog cannot be selected: then nothing changes.
+    pub fn set_effect(&self, active: &mut Vec<String>, index: usize, selected: usize) {
+        let Some(effect) = EFFECT_OPTIONS.get(index) else {
+            return;
+        };
+        let is_of_effect = |entry: &str| effect.shaders.contains(&entry);
+        if selected == 0 {
+            active.retain(|entry| !is_of_effect(entry));
+            return;
+        }
+        let Some(&name) = effect.shaders.get(selected - 1) else {
+            return;
+        };
+        if self.get(name).is_none() {
+            return;
+        }
+
+        if let Some(first) = active.iter().position(|entry| is_of_effect(entry)) {
+            let mut rest = active.split_off(first + 1);
+            rest.retain(|entry| !is_of_effect(entry));
+            active[first] = name.to_owned();
+            active.append(&mut rest);
+            return;
+        }
+
+        let mut selections = effect_selections(active);
+        selections[index] = selected;
+        let described = self.chain_from_effects(&selections);
+        let place_of = |entry: &String| active.iter().position(|other| other == entry);
+        let place = described.iter().position(|entry| entry == name).and_then(|at| {
+            let next = described[at + 1..].iter().find_map(place_of);
+            next.or_else(|| {
+                let previous = described[..at].iter().rev().find_map(place_of);
+                previous.map(|previous| previous + 1)
+            })
+        });
+        match place {
+            Some(place) => active.insert(place, name.to_owned()),
+            None => self.insert_sorted(active, name),
+        }
+    }
+
+    /// The chain the seven feature dropdowns describe, built from scratch.
+    /// [`Self::set_effect`] takes the place of a new shader from it.
     ///
     /// The rebuild order is the legacy handler's and is load-bearing for one
     /// pair: "Underwater Interior Effects" and "Underwater Effects" are both
@@ -210,13 +261,19 @@ const EFFECT_REBUILD_ORDER: &[usize] = &[1, 6, 5, 4, 3, 2, 0];
 
 /// Which option a feature dropdown shows for the current chain: 0 for "Off",
 /// otherwise one past the index of whichever of its shaders is active.
-pub fn effect_selection(active: &[String], effect: &EffectOption) -> usize {
+fn effect_selection(active: &[String], effect: &EffectOption) -> usize {
     for name in active {
         if let Some(index) = effect.shaders.iter().position(|shader| shader == name) {
             return index + 1;
         }
     }
     0
+}
+
+/// The option that each feature dropdown shows for the current chain, in the order of
+/// [`EFFECT_OPTIONS`].
+pub fn effect_selections(active: &[String]) -> Vec<usize> {
+    EFFECT_OPTIONS.iter().map(|effect| effect_selection(active, effect)).collect()
 }
 
 /// Index of the preset this chain reproduces exactly, or [`CUSTOM_PRESET`].
@@ -463,16 +520,137 @@ mod tests {
     #[test]
     fn an_unlisted_name_reads_as_custom_and_keeps_the_effect_choices() {
         let catalog = stock_catalog();
-        let selections = |active: &[String]| -> Vec<usize> {
-            EFFECT_OPTIONS.iter().map(|effect| effect_selection(active, effect)).collect()
-        };
         let preset = catalog.preset_chain(1);
         let mut active = preset.clone();
         active.insert(1, "Unlisted".to_owned());
 
         assert_eq!(catalog.category_of("Unlisted"), "");
         assert_eq!(matching_preset(&active), CUSTOM_PRESET);
-        assert_eq!(selections(&active), selections(&preset));
+        assert_eq!(effect_selections(&active), effect_selections(&preset));
+    }
+
+    /// The place in [`EFFECT_OPTIONS`] and the option of an effect's shader.
+    fn option_of(name: &str) -> (usize, usize) {
+        EFFECT_OPTIONS
+            .iter()
+            .enumerate()
+            .find_map(|(index, effect)| {
+                let at = effect.shaders.iter().position(|shader| *shader == name)?;
+                Some((index, at + 1))
+            })
+            .unwrap()
+    }
+
+    /// W700: an effect choice changes only the shaders of its own effect. All the other names
+    /// stay in their order, also the names that are not in the catalog.
+    #[test]
+    fn an_effect_choice_keeps_the_other_shaders_in_order() {
+        let catalog = stock_catalog();
+        let choose = |catalog: &ShaderCatalog, chain: &[&str], name: &str| {
+            let mut active: Vec<String> = chain.iter().map(|entry| (*entry).to_owned()).collect();
+            let (index, selected) = option_of(name);
+            catalog.set_effect(&mut active, index, selected);
+            active
+        };
+        let turn_off = |catalog: &ShaderCatalog, chain: &[&str], name: &str| {
+            let mut active: Vec<String> = chain.iter().map(|entry| (*entry).to_owned()).collect();
+            catalog.set_effect(&mut active, option_of(name).0, 0);
+            active
+        };
+
+        // This is not the order of the game.
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "SSAO Fast", "Bloom S_A", "Sunshafts"];
+        // Another shader of the effect takes the place of the old one.
+        assert_eq!(
+            choose(&catalog, &chain, "SSAO HQ"),
+            ["Eye Adaptation (HDR)", "Unlisted", "SSAO HQ", "Bloom S_A", "Sunshafts"]
+        );
+        assert_eq!(
+            turn_off(&catalog, &chain, "SSAO HQ"),
+            ["Eye Adaptation (HDR)", "Unlisted", "Bloom S_A", "Sunshafts"]
+        );
+        // A new effect goes directly before the next active shader of the choices.
+        assert_eq!(
+            choose(&catalog, &chain, "Depth of Field"),
+            [
+                "Depth of Field",
+                "Eye Adaptation (HDR)",
+                "Unlisted",
+                "SSAO Fast",
+                "Bloom S_A",
+                "Sunshafts",
+            ]
+        );
+        // Without a next one, it goes directly after the previous one.
+        assert_eq!(
+            choose(&catalog, &["Sunshafts", "Unlisted"], "Bloom Fine"),
+            ["Sunshafts", "Bloom Fine", "Unlisted"]
+        );
+        // Without both, it goes where the sorted insert puts it.
+        assert_eq!(
+            choose(&catalog, &["Unlisted", "Bloom S_A", "Other"], "Sunshafts"),
+            ["Unlisted", "Sunshafts", "Bloom S_A", "Other"]
+        );
+
+        // With two shaders of one effect, only a choice of that effect changes them.
+        let two = ["SSAO HQ", "Unlisted", "SSAO Fast", "Other"];
+        assert_eq!(choose(&catalog, &two, "SSAO Fast"), ["SSAO Fast", "Unlisted", "Other"]);
+        assert_eq!(turn_off(&catalog, &two, "SSAO Fast"), ["Unlisted", "Other"]);
+        assert_eq!(
+            choose(&catalog, &two, "Sunshafts"),
+            ["SSAO HQ", "Sunshafts", "Unlisted", "SSAO Fast", "Other"]
+        );
+
+        // A shader without a file cannot be chosen, but it can be turned off.
+        let mut without_hq = catalog.clone();
+        without_hq.shaders.retain(|listed| listed.name != "SSAO HQ");
+        for chain in [&["SSAO Fast", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
+            assert_eq!(choose(&without_hq, chain, "SSAO HQ"), chain);
+        }
+        assert_eq!(turn_off(&without_hq, &["SSAO HQ", "Unlisted"], "SSAO HQ"), ["Unlisted"]);
+    }
+
+    /// W700: with only the shaders of the choices in the chain, each change of one choice gives
+    /// the chain that a rebuild from all seven choices gives. This is so from each of the 288
+    /// combinations, so it is also so for many changes in any order. It is shown for the files
+    /// that ship with MGE XE, and for four shaders of mod packs that have no category.
+    #[test]
+    fn one_effect_choice_at_a_time_gives_the_chain_of_all_the_choices() {
+        let stock = stock_catalog();
+        let mut packs = stock_catalog();
+        for name in ["Sunshafts", "SSAO HQ", "Eye Adaptation (HDR)", "Underwater Effects"] {
+            let listed = packs.shaders.iter_mut().find(|listed| listed.name == name).unwrap();
+            *listed = shader(name, "");
+        }
+
+        let mut combinations: Vec<Vec<usize>> = vec![Vec::new()];
+        for effect in EFFECT_OPTIONS {
+            combinations = combinations
+                .iter()
+                .flat_map(|start| (0..effect.options.len()).map(move |option| [start.as_slice(), &[option]].concat()))
+                .collect();
+        }
+        assert_eq!(combinations.len(), 288);
+
+        for (files, catalog) in [("stock", stock), ("packs", packs)] {
+            for selections in &combinations {
+                let chain = catalog.chain_from_effects(selections);
+                assert_eq!(effect_selections(&chain), *selections, "{files}");
+                for (index, effect) in EFFECT_OPTIONS.iter().enumerate() {
+                    for option in 0..effect.options.len() {
+                        let mut changed = selections.clone();
+                        changed[index] = option;
+                        let mut active = chain.clone();
+                        catalog.set_effect(&mut active, index, option);
+                        assert_eq!(
+                            active,
+                            catalog.chain_from_effects(&changed),
+                            "{files}: {selections:?} to {changed:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -488,7 +666,7 @@ mod tests {
         let catalog = stock_catalog();
         for (index, (_, _)) in PRESETS.iter().enumerate() {
             let chain = catalog.preset_chain(index);
-            let selections: Vec<usize> = EFFECT_OPTIONS.iter().map(|effect| effect_selection(&chain, effect)).collect();
+            let selections = effect_selections(&chain);
             assert_eq!(catalog.chain_from_effects(&selections), chain, "preset {index}");
             assert_eq!(matching_preset(&chain), index);
         }
