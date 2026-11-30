@@ -769,6 +769,88 @@ function = 3
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The template with line feeds, however the working tree checked it out.
+    fn template_with_line_feeds() -> String {
+        DEFAULT_DOCUMENT.replace("\r\n", "\n")
+    }
+
+    /// The boxes of the wgpu renderer tell a player to change this line (W678). `mwse_disabled`
+    /// ends with the same words, so the line is found from its start.
+    #[test]
+    fn the_changed_disabled_line_turns_mge_xe_off() {
+        let template = template_with_line_feeds();
+        assert_eq!(template.matches("\ndisabled = false\n").count(), 1);
+        let root = test_root("disabled-changed");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, template.replace("\ndisabled = false\n", "\ndisabled = true\n")).unwrap();
+
+        let document = ConfigDocument::open(&path);
+        assert_eq!(document.state(), OpenState::Valid);
+        assert!(document.warnings().is_empty());
+        let mut expected = Settings::default();
+        expected.runtime.disabled = true;
+        assert_eq!(document.settings(), &expected);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Why the boxes say "change" and not "set" (W678): with a second `disabled` line, the file is
+    /// not valid, MGE XE uses its defaults, and it stays on.
+    #[test]
+    fn a_second_disabled_line_makes_the_file_invalid_and_leaves_mge_xe_on() {
+        let template = template_with_line_feeds();
+        assert_eq!(template.matches("\n[runtime]\n").count(), 1);
+        let root = test_root("disabled-second");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, template.replace("\n[runtime]\n", "\n[runtime]\ndisabled = true\n")).unwrap();
+
+        let document = ConfigDocument::open(&path);
+        assert_eq!(document.state(), OpenState::InvalidDefaults);
+        assert!(!document.settings().runtime.disabled);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_template_names_no_direct3d_9_renderer_to_use() {
+        let template = template_with_line_feeds();
+        assert!(template.contains("# false has no effect: MGE XE has no Direct3D 9 renderer."));
+        assert!(!template.contains("to use MGE XE on Direct3D 9"));
+        assert!(!template.contains("MGE XE also uses Direct3D 9"));
+        assert!(!template.contains("system proxy path"));
+    }
+
+    /// A file of before W678 keeps its comment of `renderer_wgpu` through a save, and gives the
+    /// same settings as the template.
+    #[test]
+    fn an_old_file_keeps_its_comment_of_renderer_wgpu() {
+        let new_comment = "# false has no effect: MGE XE has no Direct3D 9 renderer. When numidium.exe or\n\
+                           # MWSE.dll is not in the folder of the game, the game runs without MGE XE's graphics,\n\
+                           # and a box gives the cause. A graphics card that cannot run the wgpu renderer stops\n\
+                           # the game with a box that gives the reason.\n";
+        let old_comment = "# Set this to false to use MGE XE on Direct3D 9. MGE XE also uses Direct3D 9 when\n\
+                           # numidium.exe or MWSE.dll is not in the folder of the game. A graphics card that cannot\n\
+                           # run the wgpu renderer stops the game with a box that gives the reason.\n";
+        let template = template_with_line_feeds();
+        assert_eq!(template.matches(new_comment).count(), 1);
+        let root = test_root("old-renderer-comment");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, template.replace(new_comment, old_comment)).unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        assert_eq!(document.state(), OpenState::Valid);
+        assert_eq!(document.settings(), &Settings::default());
+        document.set_number("render.fov", 90.0).unwrap();
+        document.save().unwrap();
+
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(written.contains("fov = 90.0"), "{written}");
+        assert!(written.contains(old_comment), "{written}");
+        assert!(!written.contains("false has no effect"), "{written}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn invalid_files_are_not_overwritten_and_external_edits_conflict() {
         let root = test_root("invalid-conflict");
