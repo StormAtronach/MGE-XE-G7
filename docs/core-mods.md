@@ -412,19 +412,25 @@ Direct3D 9 has no core file for the pixels of a particle: this hook is new on wg
   every picture (the main view, a save picture, a view of a mod). A mesh that only looks like a
   particle (a flat quad of a model) is not a particle system and does not take the hook.
 - **When it acts.** After the draw's texture stages, and before its alpha test. After the hook,
-  as for any draw: the alpha test, the fog, the light of the frame (the tone curve, the light
-  under water, the sun's shadow), and the draw's own blend, depth and stencil state. So a
-  particle with a mod's colour still fades into the fog as the built-in particle does.
-- **The limit of the stages.** Without per-pixel lighting, the hook's result is kept between 0
-  and 1, as the result of each texture stage is.
+  as for any draw: the alpha test, the fog, the light of the frame (the tone curve of a
+  particle lit for each pixel, the light under water, the sun's shadow), and the draw's own
+  blend, depth and stencil state. So a particle with a mod's colour still fades into the fog as
+  the built-in particle does.
+- **The limit of the stages.** With `per_pixel_particles = false` (the default), or without
+  per-pixel lighting, the result of each texture stage is kept between 0 and 1. If the draw
+  has a texture stage, the hook's result is kept between 0 and 1 too. With per-pixel lighting
+  and `per_pixel_particles = true`, neither has a limit. The particle systems of the sky have
+  that light with either value.
 - **The built-in** returns `p.color`: without a file, or with a file that only returns
   `p.color`, the particles look as before.
 
 **Scale the colour; do not set it or add a fixed one.** The colour in `p.color` is not of one
-kind. With per-pixel lighting on, it is not kept between 0 and 1, and the tone curve acts on it
-after the hook. With per-pixel lighting off, it is between 0 and 1 and gets no tone curve. A
-mask or a flicker multiplies the colour, so it looks the same in each lighting mode. A fixed
-colour that a mod adds or sets has a different brightness in each mode.
+kind. With per-pixel lighting and `per_pixel_particles = true`, it is not kept between 0 and 1,
+and the tone curve acts on it after the hook. With `per_pixel_particles = false` (the default),
+or with per-pixel lighting off, it is between 0 and 1 and gets no tone curve. A mask multiplies
+the colour, so it has the same shape in each lighting mode. A fixed colour that a mod adds or
+sets has a different brightness in each mode. A hook that makes the colour brighter can do
+less with the default: where the draw has a texture stage, nothing gets brighter than 1.
 
 The struct `ParticlePixel` is part of the interface:
 
@@ -448,7 +454,7 @@ The age, the size and the speed of a particle are not in the library: the game d
 them.
 
 An example: round particles with a soft edge, and a slow flicker. Each part scales the colour
-or the alpha, so the look is the same in each lighting mode.
+or the alpha, so it works in each lighting mode.
 
 ```wgsl
 //! interface: mge-xe-core 1
