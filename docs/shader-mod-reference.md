@@ -690,13 +690,14 @@ the other functions are in `SKY_LIBRARY_BODIES` of `mgeHost64/src/renderer.rs`.
 ### Particles
 
 The hook runs in the world shader, for each pixel of the game's particle systems. It runs
-after the texture stages and before the alpha test, the fog and the tone curve.
+after the texture stages and before the alpha test, the fog and the tone curve, which only
+particles lit for each pixel have.
 `ParticlePixel`, `particle_texture` and `particle_adds` are in `host/src/shader.wgsl` of
 nirender. `particle_time` is in `PARTICLE_LIBRARY_BODIES` of `mgeHost64/src/renderer.rs`.
 
 | Hook | Description |
 | --- | --- |
-| `particle_color(p: ParticlePixel) -> vec4f` | The new colour and alpha. The built-in returns `p.color`. Without per-pixel lighting, a draw with a texture stage has its result limited to 0 to 1. |
+| `particle_color(p: ParticlePixel) -> vec4f` | The new colour and alpha. The built-in returns `p.color`. With `per_pixel_particles = false` (the default) or without per-pixel lighting, a draw with a texture stage has its result limited to 0 to 1. |
 
 | `ParticlePixel` | Type | Description |
 | --- | --- | --- |

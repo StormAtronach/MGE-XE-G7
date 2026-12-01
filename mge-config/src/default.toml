@@ -172,10 +172,12 @@ per_pixel_light_fade_radius = 1.75
 # its own colour and its whole falloff. On: the lights as MGE XE on Direct3D 9
 # decodes them (the linear part of the falloff dropped, some lights grey).
 per_pixel_original_lights = false
-# The wgpu renderer lights each pixel of a particle (true, as MGE XE on Direct3D 9).
-# False lights a particle at its four corners: cheaper where a lit particle fills
-# much of the screen, and a flame close to its own light looks different.
-per_pixel_particles = true
+# How the wgpu renderer lights particles while per_pixel_lighting is on. False: at
+# their four corners, as the original engine does, with the colour kept between 0
+# and 1 and no tone curve. True: at each pixel, as MGE XE does. This can make fire
+# brighter, but a light very close to a particle can leave a hard edge across it
+# and a white centre.
+per_pixel_particles = false
 # The wgpu renderer: a pixel takes its lights from the clusters of the view, with
 # the mask of the lights of its draw. The picture is the same either way; they
 # can pay with many lights for each object, and cost CPU time otherwise.

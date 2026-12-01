@@ -30,14 +30,15 @@ mod tests {
         }
     }
 
-    /// A file of before `per_pixel_particles` reads it as true: today's look, and nothing is
-    /// written into the user's file.
+    /// A file without `per_pixel_particles` reads it as false: the light of the original engine,
+    /// and nothing is written into the user's file. A file that says true keeps the light for
+    /// each pixel.
     #[test]
-    fn a_file_without_per_pixel_particles_lights_each_pixel() {
+    fn a_file_without_per_pixel_particles_takes_the_engines_light() {
         let settings: Settings = toml_edit::de::from_str("[distant_land]\nper_pixel_lighting = true\n").unwrap();
-        assert!(settings.distant_land.per_pixel_particles);
-        let off: Settings = toml_edit::de::from_str("[distant_land]\nper_pixel_particles = false\n").unwrap();
-        assert!(!off.distant_land.per_pixel_particles);
+        assert!(!settings.distant_land.per_pixel_particles);
+        let on: Settings = toml_edit::de::from_str("[distant_land]\nper_pixel_particles = true\n").unwrap();
+        assert!(on.distant_land.per_pixel_particles);
     }
 
     #[test]

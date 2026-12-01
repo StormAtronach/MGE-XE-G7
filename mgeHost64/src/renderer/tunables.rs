@@ -62,8 +62,9 @@ pub const GRASS_SHADOW: &str = "grass.shadow";
 /// The least level of detail of the distant statics that cast in the last cascade of the
 /// shadow map: 2 the coarsest, 0 the level of the distance only (W437 step 2).
 pub const SHADOW_FAR_LEVEL: &str = "shadow.far_level";
-/// The light of a particle: 1 each pixel, 0 the four corners of its quads. It starts from the
-/// setting `distant_land.per_pixel_particles` ([`Tunables::start_at`]).
+/// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
+/// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
+/// ([`Tunables::start_at`]).
 pub const PARTICLES: &str = "lights.particles";
 
 #[derive(Default)]
@@ -316,16 +317,16 @@ mod tests {
     #[test]
     fn a_setting_gives_the_start_value() {
         let mut tunables = Tunables::new();
-        assert_eq!(tunables.get(PARTICLES), 1.0);
-        tunables.start_at(PARTICLES, 0.0);
         assert_eq!(tunables.get(PARTICLES), 0.0);
-        assert!(tunables.command("set lights.particles 1").is_some());
+        tunables.start_at(PARTICLES, 1.0);
         assert_eq!(tunables.get(PARTICLES), 1.0);
+        assert!(tunables.command("set lights.particles 0").is_some());
+        assert_eq!(tunables.get(PARTICLES), 0.0);
         assert!(tunables.command("reset lights.particles").is_some());
-        assert_eq!(tunables.get(PARTICLES), 0.0);
-        // Out of the range: clamped. An unknown name: nothing.
-        tunables.start_at(PARTICLES, 7.0);
         assert_eq!(tunables.get(PARTICLES), 1.0);
+        // Out of the range: clamped. An unknown name: nothing.
+        tunables.start_at(PARTICLES, -7.0);
+        assert_eq!(tunables.get(PARTICLES), 0.0);
         tunables.start_at("no.such.name", 1.0);
     }
 

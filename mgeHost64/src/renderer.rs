@@ -127,8 +127,8 @@ mod part {
 }
 use nirender_wgpu::debug_lines::{LineGroup, LineList, LineSources};
 use nirender_wgpu::{
-    Additions, DrawData, DrawFacts, Extension, FrameParameters, HostReadiness, LightData, PictureRequest, ReadingCall,
-    Reads, Replay, SceneView, ShaderText, Status, TableShade,
+    Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
+    ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
 };
 use post::{Post, Variables};
 use shadow::Shadow;
@@ -1318,6 +1318,9 @@ pub struct DistantLand {
     plan: Plan,
     /// The light for each pixel of this frame, or [`None`].
     shade: Option<PerPixel>,
+    /// The particle systems of this frame take the light of the original engine
+    /// ([`DistantLand::takes_engine_light`]).
+    engine_particles: bool,
     /// The core mods of the session (`Data Files/shaders/core-mods`): the hooks of the shaders
     /// and the values of the shadow, shared with the homes that take them at their first build.
     core_mods: core_mods::Shared,
@@ -2073,6 +2076,7 @@ impl DistantLand {
             }),
             plan: Plan::default(),
             shade: None,
+            engine_particles: false,
             core_mods,
             world_trials: Vec::new(),
             world_error: String::new(),
@@ -3348,7 +3352,8 @@ var<private> shadow_blend: f32;
 var<private> shadow_hit: f32;
 // The light that the pixel takes (`d + a` of `extension_shade`), for the debug view of the
 // lights (the variant VIEW_LIGHTS); `light_term_set` when the draw is lit for each pixel.
-// Only that variant writes them.
+// Only that variant writes them. A draw lit at its vertices has no light here, so the view
+// shows its normal colour: a particle with the light of the original engine too.
 var<private> light_term: vec3f;
 var<private> light_term_set: bool;
 
@@ -3458,14 +3463,6 @@ fn extension_shade(in: VertexOut) -> vec4f {
     if draw.flags.x == 0u {
         return in.vertex_color;
     }
-    // A particle lit at its corners (the renderer's CORNER_LIGHT_BIT, 16384u; the setting
-    // `per_pixel_particles` off): the vertex stage made its colour (`extension_corner_shade`).
-    // The sun's shadow above stays for each pixel. The bit is a fact of the stage key.
-    if (draw.counts.w & 16384u) != 0u {
-        light_term = in.corner_light;
-        light_term_set = true;
-        return in.color;
-    }
     // A draw with no lights of any source (the renderer's NO_LIGHTS_BIT, 32768u): no lookup
     // of the clusters, no lights of the world, no loop. The bit is a fact of the stage key, so
     // the stage shader of such a draw has none of that code.
@@ -3550,27 +3547,6 @@ fn material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
         return vec4f(draw.material_diffuse.rgb * d + draw.material_ambient.rgb * a + vertex_color.rgb, draw.material_diffuse.a);
     }
     return vec4f(draw.material_diffuse.rgb * d + draw.material_ambient.rgb * a + draw.material_emissive.rgb, draw.material_diffuse.a);
-}
-
-// The light of a corner of a particle (the renderer's CORNER_LIGHT_BIT), in the vertex stage:
-// the draw's own lights (its directional lights too) with `light_terms`, from the scene's
-// ambient light, as `extension_shade` lights a pixel, so that the fade and the original lights
-// give the same numbers at a corner as at a pixel. The vertex stage cannot read the clusters:
-// with clusters on, a corner takes every light of the draw. The colour is not kept between 0
-// and 1: the tone curve, the fog and the shadow stay for each pixel.
-fn extension_corner_shade(world_position: vec3f, world_normal: vec3f, vertex_color: vec4f, color: vec4f) -> CornerShade {
-    var normal = vec3f(0.0);
-    if draw.flags.y != 0u {
-        normal = normalize(world_normal + vec3f(0.0, 0.0, 1e-20));
-    }
-    var d = vec3f(0.0);
-    var a = draw.scene_ambient.rgb;
-    for (var i = 0u; i < draw.light_range.y; i++) {
-        let terms = light_terms(lights[draw.light_range.x + i], normal, world_position);
-        d += terms.d;
-        a += terms.a;
-    }
-    return CornerShade(material_color(d, a, vertex_color), d + a);
 }
 
 // The colour of a draw lit for each pixel with no lights (the renderer's NO_LIGHTS_BIT), in the
@@ -4025,7 +4001,7 @@ impl Extension for DistantLand {
                 _ => Self::note_shadow_skipped("the sun has no direction"),
             }
         }
-        self.shade = self.per_pixel();
+        self.choose_light();
         values[11][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[PARTICLE_TIME_SLOT][0] = game_time(self.environment, self.started);
         // The answers of the frame, after its objects are made; the parameters are made from them.
@@ -4069,9 +4045,6 @@ impl Extension for DistantLand {
                 || self.post.as_ref().is_some_and(Post::reads_lights),
             clustered_lights: self.clustered_lights,
             world_lights: self.world_lights,
-            // `distant_land.per_pixel_particles` false, or the tune `lights.particles` 0: a
-            // particle takes its lights at its corners. Only a draw lit for each pixel can.
-            particle_corners: self.tunables.get(tunables::PARTICLES) < 0.5,
             // What animates for the shadow map in the game: the reach of the outer layer before
             // the cascades (`shadow::ANIMATION_REACH`).
             shadow_reach: if self.shadow_in_frame { shadow::ANIMATION_REACH } else { 0.0 },
@@ -4096,13 +4069,23 @@ impl Extension for DistantLand {
     /// constant is for all lights of the draw, from the last light that has one.
     /// All lights of the draw: the game gives at most 8 for each node, or 32 with the patch
     /// of `expanded_light_limit`.
-    fn shade(&mut self, draw: &mut DrawData, lights: &mut [LightData], facts: &DrawFacts) {
+    /// A particle system with the light of the original engine
+    /// ([`DistantLand::takes_engine_light`]) keeps its lights and its ambient light as the game
+    /// gives them. The vertex stage lights it, and it takes none of the world's lights.
+    fn shade(&mut self, draw: &mut DrawData, lights: &mut [LightData], facts: &DrawFacts) -> DrawLights {
         draw.counts[3] |= self.shade_flags(facts);
         if let Some((direction, light)) = self.shadow_sun(facts) {
             draw.extension[5] = direction;
             draw.extension[7] = light;
         }
-        let Some(p) = self.shade else { return };
+        let Some(p) = self.shade else {
+            return DrawLights::WithWorld;
+        };
+        // The fog of this shading is on the distance from the camera.
+        draw.fog[3] = 1.0;
+        if self.takes_engine_light(facts) {
+            return DrawLights::OwnOnly;
+        }
         // The z axis of the camera in the space of the lights: MGE XE moves one form of
         // light 25 units along it.
         let camera_z = [draw.view[2], draw.view[6], draw.view[10]];
@@ -4121,8 +4104,7 @@ impl Extension for DistantLand {
                 draw.scene_ambient[3],
             ]
         };
-        // The fog of this shading is on the distance from the camera.
-        draw.fog[3] = 1.0;
+        DrawLights::WithWorld
     }
 
     fn shade_table(&mut self, view: &[f32; 16], lights: &mut [LightData], kinds: &[DrawFacts; 8]) -> TableShade {
@@ -4139,6 +4121,7 @@ impl Extension for DistantLand {
             depth_write: true,
             specular_power: 0.0,
             emissive: [0.0; 4],
+            particles: false,
         };
         if let Some((direction, light)) = self.shadow_sun(&opaque) {
             table.extension5 = direction;
@@ -7112,9 +7095,10 @@ impl DistantLand {
     /// The bits of `counts.w` that `shade` sets for a draw with these facts: 1 the extension
     /// shades, 2 a draw that adds (no fog colour), 16 and 128 the light for each pixel, 32 the
     /// sun's shadow, 64 the shadow takes the alpha, 256 a draw that adds under water, 512 the
-    /// game's lights with MGE XE's fade (not the original lights). The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] (32768) after
-    /// `shade` for a draw lit for each pixel with no lights, and [`nirender_wgpu::CORNER_LIGHT_BIT`]
-    /// (16384) for a particle that takes its lights at its corners.
+    /// game's lights with MGE XE's fade (not the original lights). A particle system with the
+    /// light of the original engine ([`DistantLand::takes_engine_light`]) has none of 16, 128 and
+    /// 512. The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] (32768) after `shade` for a
+    /// draw lit for each pixel with no lights.
     fn shade_flags(&self, facts: &DrawFacts) -> u32 {
         // A draw that adds to the picture (a glow, a spell, a bug) under water: its light goes
         // to the colour of the water with the distance, and the fog adds no colour to it.
@@ -7132,12 +7116,32 @@ impl DistantLand {
                 bits |= 64;
             }
         }
-        let Some(p) = self.shade else { return bits | 1 };
+        let Some(p) = self.shade.filter(|_| !self.takes_engine_light(facts)) else {
+            return bits | 1;
+        };
         bits |= 16 | 128;
         if !p.original {
             bits |= 512;
         }
         bits | 1
+    }
+
+    /// The light of a frame, chosen one time at its start: the light for each pixel, and
+    /// whether the particle systems take the light of the original engine in its place
+    /// (`distant_land.per_pixel_particles` false, or the tune [`tunables::PARTICLES`] 0).
+    /// Without the light for each pixel they do not, and nothing changes.
+    fn choose_light(&mut self) {
+        self.shade = self.per_pixel();
+        self.engine_particles = self.shade.is_some() && self.tunables.get(tunables::PARTICLES) < 0.5;
+    }
+
+    /// True when a draw takes the light of the original engine in place of the light for each
+    /// pixel: the light at its vertices, kept between 0 and 1, each texture stage kept between
+    /// 0 and 1, and no tone curve. In a frame that has it ([`DistantLand::choose_light`]), these
+    /// are the particle systems, lit or not and with any blend, but for those of the sky's
+    /// classes.
+    fn takes_engine_light(&self, facts: &DrawFacts) -> bool {
+        self.engine_particles && facts.particles && !sky_class(facts.class)
     }
 
     /// [`DrawData::extension`] 5 and 7 of a draw with these facts: the sun for its shadow, its
@@ -7678,17 +7682,6 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert_eq!(DRAW_SHADER.matches(bit.as_str()).count(), 1);
         let own = 1 | 2 | 16 | 32 | 64 | 128 | 256 | 512;
         assert_eq!(own & nirender_wgpu::NO_LIGHTS_BIT, 0);
-    }
-
-    /// The same for the crate's bit of a particle lit at its corners; the draw part has the
-    /// corner function, so the crate does not add the one that keeps the vertex colour.
-    #[test]
-    fn the_draw_shader_reads_the_crates_corner_light_bit() {
-        let bit = format!("(draw.counts.w & {}u) != 0u", nirender_wgpu::CORNER_LIGHT_BIT);
-        assert_eq!(DRAW_SHADER.matches(bit.as_str()).count(), 1);
-        let own = 1 | 2 | 16 | 32 | 64 | 128 | 256 | 512;
-        assert_eq!(own & nirender_wgpu::CORNER_LIGHT_BIT, 0);
-        assert_eq!(DRAW_SHADER.matches("fn extension_corner_shade(").count(), 1);
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
@@ -10418,6 +10411,303 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
         assert!(failures.is_empty(), "wrong light:\n{}", failures.join("\n"));
+    }
+
+    /// The facts of a smoke: a particle system with alpha blending.
+    const SMOKE: DrawFacts = DrawFacts {
+        class: 12,
+        blend_enable: true,
+        source_blend: 5,
+        destination_blend: 6,
+        depth_write: false,
+        specular_power: 0.0,
+        emissive: [0.0; 4],
+        particles: true,
+    };
+
+    /// A fire: a particle system that adds to the picture.
+    const FIRE: DrawFacts = DrawFacts {
+        destination_blend: 2,
+        ..SMOKE
+    };
+
+    /// What `shade` makes of a draw with a sun and a point light: its record, its lights and its
+    /// answer.
+    struct Shaded {
+        record: DrawData,
+        lights: [LightData; 2],
+        answer: DrawLights,
+    }
+
+    /// The draw of [`shaded`] before `shade`. The sun's direction is not of unit length, so that a
+    /// changed direction shows.
+    fn game_draw(lit: bool) -> (DrawData, [LightData; 2]) {
+        use bytemuck::Zeroable;
+        let record = DrawData {
+            flags: [u32::from(lit), 1, 0, 0],
+            scene_ambient: [0.5, 0.25, 0.125, 1.0],
+            ..DrawData::zeroed()
+        };
+        let sun = LightData {
+            diffuse: [1.0, 0.5, 0.25, 0.0],
+            ambient: [0.5, 0.25, 0.125, 0.0],
+            position: [0.0, 0.0, 0.0, 3.0],
+            direction: [0.0, 0.0, -2.0, 0.0],
+            ..LightData::zeroed()
+        };
+        let lamp = LightData {
+            diffuse: [1.0, 0.75, 0.5, 0.0],
+            position: [10.0, 20.0, 30.0, 1.0],
+            attenuation: [0.0, 0.01, 0.0, 0.0],
+            cone: [0.0, 0.0, 300.0, 0.0],
+            ..LightData::zeroed()
+        };
+        (record, [sun, lamp])
+    }
+
+    fn shaded(land: &mut DistantLand, facts: &DrawFacts, lit: bool) -> Shaded {
+        let (mut record, mut lights) = game_draw(lit);
+        let answer = land.shade(&mut record, &mut lights, facts);
+        Shaded { record, lights, answer }
+    }
+
+    /// Distant land that starts with `text` in `[distant_land]`.
+    fn land_with_settings(tag: &str, text: &str) -> (DistantLand, PathBuf) {
+        let root = std::env::temp_dir().join(format!("mge-w712-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), format!("[distant_land]\nenabled = false\n{text}")).unwrap();
+        let mut land = DistantLand::start(&root, false);
+        land.offline();
+        (land, root)
+    }
+
+    /// The light of a frame: the light for each pixel with its fade on, and two multipliers of the
+    /// weather that are not 1. `particles` is the tune, and `flags` those of the environment.
+    fn choose_light(land: &mut DistantLand, original: bool, particles: f32, flags: u32) {
+        land.per_pixel = (true, false, 1.75, original);
+        let multipliers = Environment {
+            flags,
+            light_sun_mult: 4.0,
+            light_amb_mult: 0.25,
+            ..day_record()
+        };
+        feed(land, &multipliers);
+        land.tunables.start_at(tunables::PARTICLES, particles);
+        land.choose_light();
+    }
+
+    /// The rule of the light of a particle, with the setting true, false and not in the file: only
+    /// a particle system that is not of a sky class takes the light of the original engine, lit or
+    /// not and with any blend, and only in a frame with the light for each pixel.
+    #[test]
+    fn the_settings_choose_the_light_of_the_particles() {
+        let sky: Vec<DrawFacts> = (1..=8).map(|class| DrawFacts { class, ..SMOKE }).collect();
+        let weather = DrawFacts { class: 9, ..SMOKE };
+        let mesh = DrawFacts {
+            particles: false,
+            ..SMOKE
+        };
+        let mut engine_light = 0;
+        for (tag, text, engine) in [
+            ("true", "per_pixel_particles = true\n", false),
+            ("false", "per_pixel_particles = false\n", true),
+            ("missing", "", true),
+        ] {
+            let (mut land, root) = land_with_settings(tag, text);
+            // The light for each pixel: on, only in interiors, and the cell is an interior.
+            for (on, interiors_only, interior, in_frame) in [
+                (true, false, false, true),
+                (true, false, true, true),
+                (true, true, false, false),
+                (true, true, true, true),
+                (false, false, false, false),
+                (false, true, true, false),
+            ] {
+                land.per_pixel = (on, interiors_only, 1.75, false);
+                land.interior = interior;
+                land.choose_light();
+                assert_eq!(land.shade.is_some(), in_frame);
+                assert_eq!(land.engine_particles, engine && in_frame, "setting {tag}");
+                let other = sky.iter().chain([&mesh]).map(|facts| (facts, false));
+                for (facts, particle) in [(&SMOKE, true), (&FIRE, true), (&weather, true)].into_iter().chain(other) {
+                    for lit in [false, true] {
+                        let own_only = engine && in_frame && particle;
+                        let expected = if own_only {
+                            DrawLights::OwnOnly
+                        } else {
+                            DrawLights::WithWorld
+                        };
+                        assert_eq!(
+                            shaded(&mut land, facts, lit).answer,
+                            expected,
+                            "setting {tag}, per-pixel light {on}, interiors only {interiors_only}, interior {interior}, \
+                             lit {lit}, {facts:?}"
+                        );
+                        engine_light += u32::from(own_only);
+                    }
+                }
+            }
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
+        // 2 settings, 3 frames, 3 particle systems, lit and not.
+        assert_eq!(engine_light, 2 * 3 * 3 * 2);
+    }
+
+    /// The live tune changes the light of the particles from the next frame on, and its reset gives
+    /// the setting back.
+    #[test]
+    fn the_tune_changes_the_light_of_the_particles_in_play() {
+        for (tag, text, at_start) in [
+            ("tune-true", "per_pixel_particles = true\n", DrawLights::WithWorld),
+            ("tune-missing", "", DrawLights::OwnOnly),
+        ] {
+            let (mut land, root) = land_with_settings(tag, text);
+            land.per_pixel = (true, false, 0.0, false);
+            for (command, answer) in [
+                ("set lights.particles 1", DrawLights::WithWorld),
+                ("set lights.particles 0", DrawLights::OwnOnly),
+                ("reset lights.particles", at_start),
+            ] {
+                assert!(land.tunables.command(command).is_some(), "{command}");
+                land.choose_light();
+                assert_eq!(shaded(&mut land, &SMOKE, true).answer, answer, "{tag}, {command}");
+            }
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
+    }
+
+    /// The light of the original engine: a particle system, lit or not and with any blend, keeps
+    /// the game's lights and ambient light, and it has none of the bits 16, 128 and 512. Under
+    /// water it keeps its other bits.
+    #[test]
+    fn a_particle_with_the_engines_light_keeps_the_lights_of_the_game() {
+        let (mut land, root) = land_with_settings("engine", "");
+        for original in [false, true] {
+            for (name, facts, water_bits) in [("smoke", SMOKE, 0), ("fire", FIRE, 2 | 256)] {
+                for lit in [false, true] {
+                    for flags in [0, 2] {
+                        choose_light(&mut land, original, 0.0, flags);
+                        let case = format!("{name}, lit {lit}, original {original}, environment flags {flags}");
+                        let (game_record, game_lights) = game_draw(lit);
+                        let Shaded { record, lights, answer } = shaded(&mut land, &facts, lit);
+
+                        assert_eq!(answer, DrawLights::OwnOnly, "{case}");
+                        assert_eq!(bytemuck::bytes_of(&lights), bytemuck::bytes_of(&game_lights), "{case}");
+                        // The bits and the fog on the distance from the camera, and nothing more.
+                        let mut expected = game_record;
+                        expected.counts[3] = 1 | if flags == 2 { water_bits } else { 0 };
+                        expected.fog[3] = 1.0;
+                        assert_eq!(bytemuck::bytes_of(&record), bytemuck::bytes_of(&expected), "{case}");
+                    }
+                }
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// With the tune 1, a particle system takes its light for each pixel as a draw of the world
+    /// that is none does. With the tune 0, that stays for a draw that is no particle system, as
+    /// the copies for the extension's lights are, and for a particle system of a sky class.
+    #[test]
+    fn each_other_draw_keeps_the_light_for_each_pixel() {
+        let (mut land, root) = land_with_settings("pixel", "");
+        let mesh = DrawFacts {
+            particles: false,
+            ..SMOKE
+        };
+        let mut cases = vec![(1.0, SMOKE), (1.0, FIRE), (0.0, mesh)];
+        cases.extend((1..=8).map(|class| (0.0, DrawFacts { class, ..SMOKE })));
+        for original in [false, true] {
+            let light_bits = 1 | 16 | 128 | if original { 0 } else { 512 };
+            for &(particles, facts) in &cases {
+                choose_light(&mut land, original, particles, 0);
+                let drawn = shaded(&mut land, &facts, true);
+                let no_particles = DrawFacts {
+                    particles: false,
+                    ..facts
+                };
+                choose_light(&mut land, original, 1.0, 0);
+                let expected = shaded(&mut land, &no_particles, true);
+
+                let case = format!("tune {particles}, original {original}, {facts:?}");
+                assert_eq!(drawn.answer, DrawLights::WithWorld, "{case}");
+                assert_eq!(drawn.record.counts[3], light_bits, "{case}");
+                let game_lights = game_draw(true).1;
+                for (light, game_light) in drawn.lights.iter().zip(&game_lights) {
+                    assert_ne!(bytemuck::bytes_of(light), bytemuck::bytes_of(game_light), "{case}");
+                }
+                assert_eq!(
+                    bytemuck::bytes_of(&drawn.record),
+                    bytemuck::bytes_of(&expected.record),
+                    "{case}"
+                );
+                assert_eq!(
+                    bytemuck::bytes_of(&drawn.lights),
+                    bytemuck::bytes_of(&expected.lights),
+                    "{case}"
+                );
+            }
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Without the light for each pixel, the tune changes nothing: the record and the lights of a
+    /// particle stay as they are.
+    #[test]
+    fn the_particles_tune_acts_only_with_the_light_for_each_pixel() {
+        let (mut land, root) = land_with_settings("off", "");
+        for particles in [0.0, 1.0] {
+            land.tunables.start_at(tunables::PARTICLES, particles);
+            land.per_pixel = (false, false, 1.75, false);
+            land.choose_light();
+            let (game_record, game_lights) = game_draw(true);
+            let Shaded { record, lights, answer } = shaded(&mut land, &SMOKE, true);
+            assert_eq!(answer, DrawLights::WithWorld, "tune {particles}");
+            assert_eq!(
+                bytemuck::bytes_of(&record),
+                bytemuck::bytes_of(&game_record),
+                "tune {particles}"
+            );
+            assert_eq!(
+                bytemuck::bytes_of(&lights),
+                bytemuck::bytes_of(&game_lights),
+                "tune {particles}"
+            );
+        }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A particle that writes depth takes the sun's shadow with both lights: the same bits 32 and
+    /// 64 and the same values.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_particle_with_the_engines_light_keeps_the_suns_shadow() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let (mut land, root) = land_with_settings("shadow", "");
+        choose_light(&mut land, false, 0.0, 0);
+        land.shadow = Some(Shadow::new(&gpu.scene(), 256));
+        land.shadow_in_frame = true;
+        land.scene_sun = Some((SUN_DIRECTION, RAW_SUN));
+        let facts = DrawFacts {
+            depth_write: true,
+            ..SMOKE
+        };
+        let engine = shaded(&mut land, &facts, true);
+        choose_light(&mut land, false, 1.0, 0);
+        let pixel = shaded(&mut land, &facts, true);
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+
+        assert_eq!(engine.record.counts[3], 1 | 32 | 64);
+        assert_eq!(pixel.record.counts[3], 1 | 16 | 32 | 64 | 128 | 512);
+        assert_eq!(engine.record.extension, pixel.record.extension);
+        assert_ne!(engine.record.extension[5], [0.0; 4]);
     }
 
     /// The water in a plain interior has the sun colour of its scene without a multiplier, also
