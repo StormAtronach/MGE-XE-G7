@@ -4067,8 +4067,9 @@ impl Extension for DistantLand {
     /// MGE XE do (`ffeshader.cpp`): the shader of Direct3D 9 drops the linear number of the
     /// falloff, so each of the four forms of the three numbers has its own sum, and one
     /// constant is for all lights of the draw, from the last light that has one.
-    /// All lights of the draw: the game gives at most 8 for each node, or 32 with the patch
-    /// of `expanded_light_limit`.
+    /// All lights of the draw: the game gives at most 7 for each node, or 48 when
+    /// `expanded_light_limit` is on and MWSE takes the request (`mged3d8device.cpp`, the
+    /// light limit after the game loads).
     /// A particle system with the light of the original engine
     /// ([`DistantLand::takes_engine_light`]) keeps its lights and its ambient light as the game
     /// gives them. The vertex stage lights it, and it takes none of the world's lights.
