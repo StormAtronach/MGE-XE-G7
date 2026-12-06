@@ -1,33 +1,32 @@
 # MGE XE configuration
-# Values omitted from a user file use these schema defaults.
-# Saving an existing file inserts entries missing from it, comments included.
-# Increment only for an intentionally incompatible schema revision.
+# Settings left out of this file use these defaults.
+# File format version. Do not change this value manually.
 schema_version = 3
 
-# Display-device values are applied by the GUI/registry owner unless noted.
+# Display and Direct3D settings. Morrowind stores resolution in the registry.
 [graphics]
-# Multisample level: none, x2, x4, or x8.
+# Multisample antialiasing level. Accepts none, x2, x4, or x8.
 anti_aliasing = "none"
-# Depth/stencil format requested from Direct3D.
+# Depth and stencil buffer format requested from Direct3D.
 z_buffer_format = "d24s8"
-# Presentation interval: immediate, one, two, three, or four.
+# Vertical sync interval. Accepts immediate, one, two, three, or four.
 vsync = "immediate"
-# Requested Hz; 0 lets Direct3D choose the default.
+# Fullscreen refresh rate in Hz, from 0 to 240. Set 0 to let Direct3D choose.
 refresh_rate = 0
-# Use a borderless window instead of decorated windowed mode.
+# Remove the window border and title bar in windowed mode.
 borderless = true
-# Texture anisotropy: off, x2, x4, x8, or x16.
+# Anisotropic texture filtering. Accepts off, x2, x4, x8, or x16.
 anisotropy = "x8"
 # How the wgpu renderer reads the moons' and the sun glare's textures: "engine" or "area".
 sky_map_filter = "area"
-# Enable alpha-tested edge multisampling where supported.
+# Multisample alpha-tested edges such as foliage where supported.
 transparency_antialiasing = true
 
-# Renderer-wide settings. Time values are milliseconds unless stated.
+# Renderer, HUD, screenshot, and window settings.
 [render]
-# Horizontal field of view in degrees, clamped to 5..150.
+# Horizontal field of view in degrees, from 5 to 150.
 fov = 75.0
-# depth_pixel, depth_vertex, or range_vertex.
+# Morrowind fog calculation. Accepts depth_pixel, depth_vertex, or range_vertex.
 fog_mode = "range_vertex"
 # Apply the configured post-processing shader chain (on in a new configuration, with the
 # chain of the tests of the wgpu renderer in the shaders table).
@@ -36,32 +35,28 @@ enable_shaders = true
 # indexed bone palette on the Direct3D 9 path, with the custom DXVK d3d9.dll;
 # that path is gone.
 indexed_skinning = false
-# Render the near scene relative to the camera position, computed in double
-# precision. Removes the shimmer of objects, terrain seams and the whole scene
-# far from the world origin (province mods), where float32 world coordinates
-# round by a visible amount. Read once at process start, so turning it on
-# takes effect after a full game restart; turning it off applies from the
-# next scene.
+# Render the near scene relative to the camera to prevent distant jitter.
+# Enabling this option requires a full game restart.
 camera_relative = true
-# HDR adaptation time in seconds, clamped to 0.01..30.
+# HDR exposure adaptation time in seconds, from 0.01 to 30.
 hdr_reaction_time = 2.0
 # Draw MGE XE's FPS counter.
 fps_counter = false
 # Show MGE XE status messages.
 messages = true
-# Status-message lifetime, clamped to 1000..10000 ms.
+# How long status messages stay on screen in milliseconds, from 1000 to 10000.
 message_timeout_ms = 2000
-# bmp, jpeg, dds, png, or tga.
+# Screenshot image format. Accepts bmp, jpeg, dds, png, or tga.
 screenshot_format = "png"
-# Empty means the Morrowind root.
+# Screenshot folder. Leave empty to use Morrowind's Screenshots folder.
 screenshot_directory = ""
-# Filename prefix; at most 31 runtime bytes.
+# Prefix for screenshot filenames, up to 31 bytes.
 screenshot_name = "Morrowind"
-# timestamp, ordinal, character_ordinal, or character_game_time_ordinal.
+# Accepts timestamp, ordinal, character_ordinal, character_game_time_ordinal.
 screenshot_suffix = "timestamp"
-# UI scale, clamped to 0.5..5.
+# Menu and interface scale factor, from 0.5 to 5.
 ui_scale = 1.0
-# Window placement alignment: left, center, or right.
+# Accepts left, center, or right. For Y, left is top and right is bottom.
 window_align_x = "center"
 window_align_y = "center"
 # The order of the wgpu renderer's draws that the engine does not sort: grouped or engine.
@@ -69,12 +64,11 @@ window_align_y = "center"
 # in fewer calls; engine draws each at its place. Read once when the renderer starts.
 table_order = "grouped"
 
-# Startup gates and live runtime behavior.
+# General runtime options.
 [runtime]
-# Turn MGE XE off: the game runs on its own Direct3D 8, with no distant land and no MGE XE
-# graphics.
+# Disable MGE XE rendering and forward Direct3D 8 directly to the system DLL.
 disabled = false
-# Disable internal MWSE integration.
+# Disable built-in MWSE loading and integration.
 mwse_disabled = false
 # The graphics API of the wgpu renderer: auto (the first choice for the machine), vulkan,
 # or dx12. Read by numidium.exe when it starts; nirender-host.log names the one in use.
@@ -91,25 +85,22 @@ renderer_texture_slots = 0
 renderer_frame_latency = 2
 # Skip intro movies.
 skip_intro = true
-# Cache menu backgrounds.
+# Cache the menu background instead of rendering the scene behind menus.
 menu_caching = false
-# Enable the custom third-person camera offsets.
+# Override Morrowind's default third-person camera offsets at startup.
 custom_camera = false
-# Camera offsets; X/Z clamp to ±250 and Y to ±2500.
+# Camera offsets in game units. X and Z are -250 to 250, Y is -2500 to 2500.
 camera_x = 0.0
 camera_y = -160.0
 camera_z = 0.0
-# Hide the crosshair automatically when appropriate.
+# Hide the crosshair until targeting an object, casting, or aiming.
 crosshair_autohide = false
 
-# Core distant-land switches and distances in exterior cells.
+# Distant land options. Distances are in exterior cells unless noted.
 [distant_land]
-# A new configuration starts with distant land on (the settings of the tests of the wgpu
-# renderer). The distant land must be generated once in the MGE XE GUI.
+# Enable distant land rendering.
 enabled = true
-# Regenerate automatically when the saved generation job requires it (the load order, the
-# generation settings, or the version of the data changed). The GUI saves the job when it
-# generates.
+# Rebuild distant land at startup when existing files are out of date.
 automatic_rebuild = true
 # The wgpu renderer: in a game load (at MWSE's native event 3), keep the loading screen
 # until the distant statics around the player are on the GPU (at most 5 s), as MGE XE G7
@@ -117,10 +108,7 @@ automatic_rebuild = true
 # A move in play (a door, a travel) does not wait. On for a new file since 2026-11-17 (the
 # owner's D581); a file that has the key keeps its value.
 wait_on_load = true
-# Read the scene's real depth buffer instead of redrawing geometry to approximate
-# it. Removes about half the depth pass, and fixes objects vanishing from
-# distant-land scenes when they use multi-texturing effects such as darkmaps with
-# transparency. Falls back to the old path wherever it cannot be used safely.
+# Read the real depth buffer instead of redrawing geometry when supported.
 native_depth_capture = true
 # No code of this build reads this key. It sent per-pixel-lighting draws to the
 # custom DXVK of the Direct3D 9 path; that path is gone.
@@ -129,18 +117,18 @@ native_ppl_packets = true
 # fewer light seams between neighbouring meshes. If MWSE refuses, the engine's
 # limit stays.
 expanded_light_limit = true
-# A new configuration starts with distant statics on.
+# Draw generated distant statics such as trees and buildings.
 statics = true
-# Permit replacement water even when distant land is disabled.
+# Use MGE XE's shader water even when distant land is disabled.
 water_without_land = true
 # Render generated grass.
 render_grass = true
-# Overall and static-band distances, clamped to the schema ranges.
+# Overall view distance and static tier cutoff distances, in exterior cells.
 draw_distance = 7.0
 near_static_end = 4.0
 far_static_end = 4.69
 very_far_static_end = 6.86
-# Minimum model sizes used when classifying far static tiers.
+# Minimum model sizes in game units for the far and very-far static tiers.
 far_static_min_size = 600.0
 very_far_static_min_size = 800.0
 # The wgpu renderer keeps the merged distant statics on the GPU under a limit that it
@@ -156,7 +144,7 @@ statics_residency = "auto"
 # The wgpu renderer: the most megabytes of merged distant statics that stay on the GPU;
 # 0 is half of the room that the memory budget of the GPU leaves.
 statics_resident_mb = 0
-# Enable fixed-function replacement lighting and select its scope.
+# Enable per-pixel lighting. per_pixel_mode accepts always or interiors_only.
 per_pixel_lighting = true
 per_pixel_mode = "always"
 # Fade each per-pixel point light to zero before a multiple of its radius,
@@ -181,11 +169,10 @@ per_pixel_particles = false
 # can pay with many lights for each object, and cost CPU time otherwise.
 clustered_lights = false
 
-# Water reflection, simulation, and effect strengths.
+# Water reflections, ripples, and underwater effects.
 [distant_land.water]
 reflect_land = true
 reflect_near_statics = true
-# The approved reset intentionally enables interior reflections.
 reflect_interiors = true
 reflect_sky = true
 dynamic_ripples = false
@@ -198,8 +185,9 @@ blur_contact_hardening = true
 # Direct3D 9, and "half" is 512 x 512. A smaller one is softer. A change
 # acts at the next start of the game.
 reflection_resolution = "full"
-# Wave and caustics percentages, clamped to 0..250 and 0..100.
+# Dynamic wave height in game units, from 0 to 250.
 wave_height = 50
+# Underwater caustics brightness percentage, from 0 to 100.
 caustics_intensity = 50
 # Water volumes among the distant statics reflect what is on screen out to this many cells from
 # the eye. Farther away they reflect the sky only. 0 gives the sky only everywhere. 0..64.
@@ -214,7 +202,7 @@ volume_point_lights = true
 # caustics_intensity.
 volume_caustics = true
 
-# Fog modes and start/end distances in exterior cells.
+# Fog modes and start and end distances, in cells.
 [distant_land.fog]
 exponential = true
 atmosphere_scattering = true
@@ -225,19 +213,18 @@ below_water_end = 0.3
 interior_start = 0.0
 interior_end = 2.0
 
-# Grass behaviour that weather cannot decide.
+# Grass settings independent of exterior weather.
 [distant_land.grass]
-# Constant wind for grass in interiors, which have no weather. Same units as
-# the per-weather wind factors, clamped to 0..1; 0 leaves only the idle shimmer.
+# Constant grass wind for interiors without weather, from 0 to 1.
 interior_wind = 0.075
 
-# Sun-shadow controls.
+# Dynamic sun shadows.
 [distant_land.shadows]
 enabled = true
-# Runtime-supported map size, clamped to 1024..2048.
+# Shadow map width and height in pixels, from 1024 to 2048.
 map_resolution = 2048
 
-# Host-side terrain horizon culling. Distances here are world units.
+# Terrain horizon culling. Distances in this section are in game units.
 [distant_land.horizon]
 culling = true
 height_bias = 512.0
@@ -251,7 +238,7 @@ adaptive_gate = true
 rebuild_eye_threshold = 16.0
 hierarchical_march = true
 
-# Each weather table defines wind ratio, fog-distance ratio, and fog offset.
+# Wind factor, fog multiplier, and fog offset percent for each weather.
 [distant_land.weather.clear]
 wind = 0.1
 fog_ratio = 1.0
@@ -293,7 +280,7 @@ wind = 0.9
 fog_ratio = 0.16
 fog_offset = 100.0
 
-# Per-pixel sun and ambient multipliers for each weather.
+# Sun and ambient brightness multipliers for per-pixel lighting, by weather.
 [lighting.weather.clear]
 sun = 1.0
 ambient = 1.0
@@ -333,30 +320,27 @@ ambient = 1.0
 # extension time again.
 full_tier_max = 1
 
-# Ordered post-processing shader names. A new configuration starts with SSAO S_A, Sunshafts
-# and Bloom S_A (the owner's D863 and Q73); Depth of Field S_A is off. A file with a chain keeps
-# it; a file without the chain key gets this default.
+# Active post-processing shaders, applied in order.
 [shaders]
 chain = ["SSAO S_A", "Sunshafts", "Bloom S_A"]
 
-# Input data is structured TOML; the shared crate renders legacy runtime buffers.
+# Macros, timed triggers, and key remappings.
 [input]
-# Sparse arrays use an explicit `index`; omitted slots remain unused.
+# Each entry sets an explicit index. Any skipped slot stays unused.
 macros = []
 triggers = []
-# Source-to-target DirectInput scan-code map.
+# Maps source DirectInput scan codes to replacement scan codes.
 remap = {}
 
-# GUI-only presentation and derived-value controls.
+# Settings used only by the configuration utility.
 [gui]
-# Use the best supported system language, or set en, fr, pl, or ru explicitly.
+# Set auto to match the system language, or set en, fr, pl, or ru.
 language = "auto"
-# Derive horizontal FOV from the selected aspect ratio.
+# Calculate horizontal FOV from the screen aspect ratio.
 match_fov_to_aspect_ratio = true
-# Recalculate concrete static/fog distances when related controls change.
+# Recalculate fog and static distances when the base distance changes.
 auto_distances = true
-# 0 derives from draw distance; 1 derives from above-water fog end; 2 is 1 with
-# every static tier held at the fog end so statics fade out instead of popping.
+# 0 uses draw distance, 1 uses fog end, 2 draws all statics to the fog end.
 auto_distance_mode = 0
-# Exponential fog distance multiplier, clamped to 2.5..5.
+# Exponential fog distance multiplier, from 2.5 to 5.
 exponential_distance_multiplier = 4.0
