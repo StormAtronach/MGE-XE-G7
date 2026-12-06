@@ -253,8 +253,9 @@ suppression, splash-screen correction, and frame-timer redirection. Call sites r
 lifecycle decision: DLL attach, device creation, first usable `Present`, or distant-land init.
 
 `d3d8/cpp/mge/mwtextureloader.h/.cpp` owns the NetImmerse DDS vtable hooks, BC7 extension,
-and staging-to-default-pool upload path. Its hooks install during DLL attach; device creation
-later records whether the active D3D9 runtime supports BC7.
+and staging-to-default-pool upload path. Its hooks install during DLL attach. A BC7 texture
+loads only while the wgpu renderer is in use; without it, the loader refuses the texture with a
+log line (`mwtextureloader.cpp`, `bc7TextureSupported` is never set now).
 
 There is no symbol derivation: when Morrowind's layout changes, offsets in `mwbridge.cpp`
 and patch sites in `mwpatches.cpp`/`mwtextureloader.cpp` must be updated by hand.
