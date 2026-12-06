@@ -445,7 +445,7 @@ hdr_tip = "Adapts camera exposure to simulate the eye adjusting between bright a
 ssao = "SSAO"
 ssao_tip = "Adds screen-space ambient occlusion: small-scale contact shadows derived from the rendered scene."
 bloom = "Bloom"
-bloom_tip = "Adds a glow around very bright parts of the image. Fine and Soft select different bloom shaders."
+bloom_tip = "Adds a glow around very bright parts of the image. Fine, Soft and Bloom S_A select different bloom shaders."
 sunshafts = "Sunshafts"
 sunshafts_tip = "Adds visible rays around the sun."
 depth_of_field = "Depth of field"
@@ -460,6 +460,9 @@ fine = "Fine"
 medium = "Medium"
 high = "High"
 soft = "Soft"
+ssao_s_a = "SSAO S_A"
+bloom_s_a = "Bloom S_A"
+depth_of_field_s_a = "Depth of Field S_A"
 
 [shaders.presets]
 lowest = "Lowest"
