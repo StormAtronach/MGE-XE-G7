@@ -466,7 +466,7 @@ interior_caustics = "Kaustyka we wnętrzach"
 
 hdr_tip = "Dostosowuje ekspozycję kamery, symulując adaptację oka między jasnym i ciemnym otoczeniem."
 ssao_tip = "Dodaje ekranową okluzję otoczenia: drobne cienie kontaktowe wyliczane z renderowanej sceny."
-bloom_tip = "Dodaje poświatę wokół bardzo jasnych części obrazu. Fine i Soft wybierają różne shadery."
+bloom_tip = "Dodaje poświatę wokół bardzo jasnych części obrazu. Fine, Soft i Bloom S_A wybierają różne shadery."
 sunshafts_tip = "Dodaje widoczne promienie wokół słońca."
 depth_of_field_tip = "Dodaje efekt ostrości kamery rozmywający obszary poza punktem skupienia."
 underwater_sunshafts_tip = "Dodaje załamane promienie słońca, gdy kamera znajduje się pod wodą."
@@ -477,6 +477,9 @@ fine = "Delikatny"
 medium = "Średni"
 high = "Wysoki"
 soft = "Miękki"
+ssao_s_a = "SSAO S_A"
+bloom_s_a = "Bloom S_A"
+depth_of_field_s_a = "Depth of Field S_A"
 
 [shaders.presets]
 lowest = "Najniższe"

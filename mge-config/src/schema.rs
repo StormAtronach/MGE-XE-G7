@@ -970,11 +970,12 @@ pub struct ShaderSettings {
 }
 
 impl Default for ShaderSettings {
-    /// A new file starts with the chain of the tests of the wgpu renderer (the owner,
-    /// 2026-10-18); the shaders are in the archive of MGE XE.
+    /// A new file starts with SSAO S_A, Sunshafts and Bloom S_A (the owner's D863 and Q73);
+    /// Depth of Field S_A is off. A file with a chain keeps it; a file without the chain key
+    /// gets this default. The shaders are in the archive of MGE XE.
     fn default() -> Self {
         Self {
-            chain: ["SSAO Fast", "Sunshafts", "Bloom Fine"].map(String::from).to_vec(),
+            chain: ["SSAO S_A", "Sunshafts", "Bloom S_A"].map(String::from).to_vec(),
         }
     }
 }

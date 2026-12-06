@@ -172,8 +172,8 @@ To remove the archive:
 
 A new `mgeXE.toml` (MGE XE writes one when there is none) starts with the settings that we
 test with: the distant land and the distant statics on, the draw distance 7 cells,
-per-pixel lighting on, and the post shaders SSAO Fast, Sunshafts and Bloom Fine. A file that
-you have keeps your values.
+per-pixel lighting on, and the post shaders SSAO S_A, Sunshafts and Bloom S_A. A file that
+you have keeps your values; a file without a shader chain gets this chain.
 
 Generate the distant land once in the MGE XE GUI (`MGEXEgui.exe`, the Distant Land page).
 After that, `automatic_rebuild = true` (on in a new file) generates it again at the start

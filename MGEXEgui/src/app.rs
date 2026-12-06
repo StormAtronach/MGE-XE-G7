@@ -346,7 +346,7 @@ mod tests {
     use super::*;
 
     const CHAIN_ROOT_VARIABLE: &str = "MGE_XE_TEST_SHADER_CHAIN_ROOT";
-    const DEFAULT_CHAIN: &str = r#"chain = ["SSAO Fast", "Sunshafts", "Bloom Fine"]"#;
+    const DEFAULT_CHAIN: &str = r#"chain = ["SSAO S_A", "Sunshafts", "Bloom S_A"]"#;
 
     /// W699: the chain has a shader with no file and a shader with only an `.fx` file. Both stay
     /// in their places when the settings load, the player adds a shader and the settings are

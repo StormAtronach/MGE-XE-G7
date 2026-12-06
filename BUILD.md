@@ -184,6 +184,9 @@ It stages into `target\dist-staging\`, rebuilt from empty each run, rather than 
 so it accumulates assets that `assets/` has since dropped — staging fresh is what keeps them
 out of a release.
 
+Before it packs, `dist` refuses a staging folder with an `.fx` file in any folder: MGE XE reads
+no `.fx` file, so the archive must not have one.
+
 ## Maximum-Performance Builds
 
 `--max-perf` selects the `max-perf` and `max-perf-dll` profiles: the release profiles plus one

@@ -17,7 +17,8 @@ there:
   allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014), `SSAO S_A.wgsl`
   (ground-truth ambient occlusion at half size, after Jimenez 2016) and
   `Depth of Field S_A.wgsl` (a thin lens with the near and the far field apart, at half size).
-  A chain names them like any other.
+  A chain names them like any other. The chain of a new `mgeXE.toml` has SSAO S_A and Bloom S_A;
+  Depth of Field S_A is off by default.
 
 The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu shaders` with the
 `.wgsl` files of the mod's shaders (the folders of `ports/` in the repository), installed after

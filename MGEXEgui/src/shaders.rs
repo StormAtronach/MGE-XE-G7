@@ -257,13 +257,23 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
     },
     EffectOption {
         label: "shaders.effects.ssao",
-        options: &["common.choices.off", "shaders.quality.medium", "shaders.quality.high"],
-        shaders: &["SSAO Fast", "SSAO HQ"],
+        options: &[
+            "common.choices.off",
+            "shaders.quality.medium",
+            "shaders.quality.high",
+            "shaders.quality.ssao_s_a",
+        ],
+        shaders: &["SSAO Fast", "SSAO HQ", "SSAO S_A"],
     },
     EffectOption {
         label: "shaders.effects.bloom",
-        options: &["common.choices.off", "shaders.quality.fine", "shaders.quality.soft"],
-        shaders: &["Bloom Fine", "Bloom Soft"],
+        options: &[
+            "common.choices.off",
+            "shaders.quality.fine",
+            "shaders.quality.soft",
+            "shaders.quality.bloom_s_a",
+        ],
+        shaders: &["Bloom Fine", "Bloom Soft", "Bloom S_A"],
     },
     EffectOption {
         label: "shaders.effects.sunshafts",
@@ -272,8 +282,12 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
     },
     EffectOption {
         label: "shaders.effects.depth_of_field",
-        options: &["common.choices.off", "common.choices.on"],
-        shaders: &["Depth of Field"],
+        options: &[
+            "common.choices.off",
+            "common.choices.on",
+            "shaders.quality.depth_of_field_s_a",
+        ],
+        shaders: &["Depth of Field", "Depth of Field S_A"],
     },
     EffectOption {
         label: "shaders.effects.underwater_sunshafts",
@@ -637,7 +651,10 @@ mod tests {
     /// stay in their order, also the names that are not in the catalog.
     #[test]
     fn an_effect_choice_keeps_the_other_shaders_in_order() {
-        let catalog = stock_catalog();
+        // A shader of a mod pack: in the catalog, but no effect choice. It sorts like the bloom
+        // shaders.
+        let mut catalog = stock_catalog();
+        catalog.shaders.push(shader("Pack Glow", "//! category: sensor\n"));
         let choose = |catalog: &ShaderCatalog, chain: &[&str], name: &str| {
             let mut active: Vec<String> = chain.iter().map(|entry| (*entry).to_owned()).collect();
             let (index, selected) = option_of(name);
@@ -651,15 +668,15 @@ mod tests {
         };
 
         // This is not the order of the game.
-        let chain = ["Eye Adaptation (HDR)", "Unlisted", "SSAO Fast", "Bloom S_A", "Sunshafts"];
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "SSAO Fast", "Pack Glow", "Sunshafts"];
         // Another shader of the effect takes the place of the old one.
         assert_eq!(
             choose(&catalog, &chain, "SSAO HQ"),
-            ["Eye Adaptation (HDR)", "Unlisted", "SSAO HQ", "Bloom S_A", "Sunshafts"]
+            ["Eye Adaptation (HDR)", "Unlisted", "SSAO HQ", "Pack Glow", "Sunshafts"]
         );
         assert_eq!(
             turn_off(&catalog, &chain, "SSAO HQ"),
-            ["Eye Adaptation (HDR)", "Unlisted", "Bloom S_A", "Sunshafts"]
+            ["Eye Adaptation (HDR)", "Unlisted", "Pack Glow", "Sunshafts"]
         );
         // A new effect goes directly before the next active shader of the choices.
         assert_eq!(
@@ -669,7 +686,7 @@ mod tests {
                 "Eye Adaptation (HDR)",
                 "Unlisted",
                 "SSAO Fast",
-                "Bloom S_A",
+                "Pack Glow",
                 "Sunshafts",
             ]
         );
@@ -680,8 +697,8 @@ mod tests {
         );
         // Without both, it goes where the sorted insert puts it.
         assert_eq!(
-            choose(&catalog, &["Unlisted", "Bloom S_A", "Other"], "Sunshafts"),
-            ["Unlisted", "Sunshafts", "Bloom S_A", "Other"]
+            choose(&catalog, &["Unlisted", "Pack Glow", "Other"], "Sunshafts"),
+            ["Unlisted", "Sunshafts", "Pack Glow", "Other"]
         );
 
         // With two shaders of one effect, only a choice of that effect changes them.
@@ -702,8 +719,37 @@ mod tests {
         assert_eq!(turn_off(&without_hq, &["SSAO HQ", "Unlisted"], "SSAO HQ"), ["Unlisted"]);
     }
 
+    /// Q73: the S_A shaders are choices of their effects. The default chain shows them, and
+    /// Depth of field shows "Off". A choice of an S_A shader takes the place of the other
+    /// shader of its effect, and Depth of Field S_A goes into a chain without depth of field.
+    #[test]
+    fn the_s_a_shaders_are_choices_of_their_effects() {
+        let catalog = stock_catalog();
+        let default_chain = mge_config::Settings::default().shaders.chain;
+        let selections = effect_selections(&default_chain);
+        let (ssao, ssao_s_a) = option_of("SSAO S_A");
+        let (bloom, bloom_s_a) = option_of("Bloom S_A");
+        let (depth_of_field, depth_of_field_s_a) = option_of("Depth of Field S_A");
+        assert_eq!(selections[ssao], ssao_s_a);
+        assert_eq!(selections[bloom], bloom_s_a);
+        assert_eq!(selections[depth_of_field], 0);
+
+        let mut active: Vec<String> = ["SSAO Fast", "Sunshafts", "Bloom Fine"].map(String::from).to_vec();
+        catalog.set_effect(&mut active, ssao, ssao_s_a);
+        catalog.set_effect(&mut active, bloom, bloom_s_a);
+        assert_eq!(active, default_chain);
+
+        let mut changed = selections.clone();
+        changed[depth_of_field] = depth_of_field_s_a;
+        catalog.set_effect(&mut active, depth_of_field, depth_of_field_s_a);
+        assert_eq!(active, catalog.chain_from_effects(&changed));
+        assert_eq!(effect_selections(&active), changed);
+        let others: Vec<&String> = active.iter().filter(|name| *name != "Depth of Field S_A").collect();
+        assert_eq!(others, default_chain.iter().collect::<Vec<_>>());
+    }
+
     /// W700: with only the shaders of the choices in the chain, each change of one choice gives
-    /// the chain that a rebuild from all seven choices gives. This is so from each of the 288
+    /// the chain that a rebuild from all seven choices gives. This is so from each of the 768
     /// combinations, so it is also so for many changes in any order. It is shown for the files
     /// that ship with MGE XE, and for four shaders of mod packs that have no category.
     #[test]
@@ -722,7 +768,7 @@ mod tests {
                 .flat_map(|start| (0..effect.options.len()).map(move |option| [start.as_slice(), &[option]].concat()))
                 .collect();
         }
-        assert_eq!(combinations.len(), 288);
+        assert_eq!(combinations.len(), 768);
 
         for (files, catalog) in [("stock", stock), ("packs", packs)] {
             for selections in &combinations {
