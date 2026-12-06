@@ -176,7 +176,7 @@ pub(crate) fn populate_terrain_state(
         writer.write_i32(x);
         writer.write_i32(y);
         partitions.terrain_cell.write_canonical(&mut writer);
-        write_landscape_projection(&mut writer, own, true);
+        write_landscape_projection(&mut writer, own);
         dependencies.clear();
         for (dx, dy) in [(0, 0), (0, 1), (-1, 0), (-1, 1)] {
             writer.write_i32(dx);
@@ -197,13 +197,7 @@ pub(crate) fn populate_terrain_state(
         writer.write_u64(dependencies.len() as u64);
         for &texture in &dependencies {
             writer.write_str(texture);
-            match identities.terrain_textures().get(texture) {
-                Some(hash) => {
-                    writer.write_bool(true);
-                    writer.write_bytes(&hash.0);
-                }
-                None => writer.write_bool(false),
-            }
+            write_terrain_texture_identity(&mut writer, identities, texture);
             texture_to_cells.entry(texture).or_default().insert(cell_key);
         }
         terrain_cells.push((cell_key, writer.finish_and_clear()));
@@ -230,7 +224,7 @@ pub(crate) fn populate_terrain_state(
                 match projections.landscapes.get(&(x, y)) {
                     Some(cell) => {
                         writer.write_bool(true);
-                        write_landscape_projection(&mut writer, cell, true);
+                        write_landscape_projection(&mut writer, cell);
                     }
                     None => writer.write_bool(false),
                 }
@@ -517,23 +511,8 @@ fn fingerprint_terrain_global(
 ) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
     writer.write_str("terrain_global_v2");
-    writer.write_i32(layout.span_x);
-    writer.write_i32(layout.span_y);
-    writer.write_u64(layout.regions.len() as u64);
-    for region in &layout.regions {
-        writer.write_i32(region.min_x);
-        writer.write_i32(region.max_x);
-        writer.write_i32(region.min_y);
-        writer.write_i32(region.max_y);
-        writer.write_i32(region.offset_x);
-        writer.write_i32(region.offset_y);
-    }
-    writer.write_u32(settings.max_terrain_texture_size);
-    writer.write_u32(settings.max_terrain_atlas_size);
-    writer.write_u32(settings.max_terrain_control_texture_size);
-    writer.write_u64(settings.max_terrain_control_texture_bytes);
-    writer.write_str(&settings.terrain_detail.to_string());
-    writer.write_u8(crate::generation::job::texture_dedupe_mode_tag(settings.texture_dedupe_mode));
+    write_atlas_layout(&mut writer, layout);
+    write_terrain_texture_settings(&mut writer, settings);
     writer.write_u32(inputs.recipe_version);
     writer.write_u32(inputs.terrain_file_version);
     writer.write_f32(inputs.land_cell_size);
@@ -585,24 +564,9 @@ pub(crate) fn terrain_dds_domain_digest(
     writer.write_bytes(TERRAIN_PACKAGE_INPUT_FINGERPRINT_MAGIC);
     writer.write_u32(TERRAIN_RECIPE_VERSION);
 
-    writer.write_i32(layout.span_x);
-    writer.write_i32(layout.span_y);
-    writer.write_u64(layout.regions.len() as u64);
-    for region in &layout.regions {
-        writer.write_i32(region.min_x);
-        writer.write_i32(region.max_x);
-        writer.write_i32(region.min_y);
-        writer.write_i32(region.max_y);
-        writer.write_i32(region.offset_x);
-        writer.write_i32(region.offset_y);
-    }
+    write_atlas_layout(&mut writer, layout);
 
-    writer.write_u32(settings.max_terrain_texture_size);
-    writer.write_u32(settings.max_terrain_atlas_size);
-    writer.write_u32(settings.max_terrain_control_texture_size);
-    writer.write_u64(settings.max_terrain_control_texture_bytes);
-    writer.write_str(&settings.terrain_detail.to_string());
-    writer.write_u8(crate::generation::job::texture_dedupe_mode_tag(settings.texture_dedupe_mode));
+    write_terrain_texture_settings(&mut writer, settings);
 
     writer.write_u32(inputs.recipe_version);
     writer.write_f32(inputs.land_cell_size);
@@ -638,13 +602,7 @@ pub(crate) fn terrain_dds_domain_digest(
         writer.write_u64(cell.referenced_textures.len() as u64);
         for texture in &cell.referenced_textures {
             writer.write_str(texture);
-            match identities.terrain_textures().get(texture) {
-                Some(hash) => {
-                    writer.write_bool(true);
-                    writer.write_bytes(&hash.0);
-                }
-                None => writer.write_bool(false),
-            }
+            write_terrain_texture_identity(&mut writer, identities, texture);
         }
     }
     writer.finish()
@@ -673,6 +631,42 @@ pub(crate) fn fingerprint_settings(settings: &GenerationSettings) -> [u8; 32] {
     writer.write_u32(1);
     write_generation_settings_canonical(&mut writer, settings);
     writer.finish()
+}
+
+/// Writes the atlas layout's span and regions.
+fn write_atlas_layout(writer: &mut CanonicalWriter, layout: &TerrainAtlasLayout) {
+    writer.write_i32(layout.span_x);
+    writer.write_i32(layout.span_y);
+    writer.write_u64(layout.regions.len() as u64);
+    for region in &layout.regions {
+        writer.write_i32(region.min_x);
+        writer.write_i32(region.max_x);
+        writer.write_i32(region.min_y);
+        writer.write_i32(region.max_y);
+        writer.write_i32(region.offset_x);
+        writer.write_i32(region.offset_y);
+    }
+}
+
+/// Writes the settings that shape the terrain textures, shared by both terrain domain digests.
+fn write_terrain_texture_settings(writer: &mut CanonicalWriter, settings: &GenerationSettings) {
+    writer.write_u32(settings.max_terrain_texture_size);
+    writer.write_u32(settings.max_terrain_atlas_size);
+    writer.write_u32(settings.max_terrain_control_texture_size);
+    writer.write_u64(settings.max_terrain_control_texture_bytes);
+    writer.write_str(&settings.terrain_detail.to_string());
+    writer.write_u8(crate::generation::job::texture_dedupe_mode_tag(settings.texture_dedupe_mode));
+}
+
+/// Writes the content hash of a terrain texture, or a missing marker when it was never read.
+fn write_terrain_texture_identity(writer: &mut CanonicalWriter, identities: &ContentIdentityCollector, texture: &str) {
+    match identities.terrain_textures().get(texture) {
+        Some(hash) => {
+            writer.write_bool(true);
+            writer.write_bytes(&hash.0);
+        }
+        None => writer.write_bool(false),
+    }
 }
 
 fn write_mesh_resolution(
@@ -738,12 +732,10 @@ fn write_option_f32(writer: &mut CanonicalWriter, value: Option<f32>) {
     }
 }
 
-fn write_landscape_projection(writer: &mut CanonicalWriter, projection: &LandscapeCellProjection, include_material: bool) {
+fn write_landscape_projection(writer: &mut CanonicalWriter, projection: &LandscapeCellProjection) {
     write_hash_option(writer, projection.height_hash);
     write_hash_option(writer, projection.terrain_hash);
-    if include_material {
-        write_hash_option(writer, projection.material_hash);
-    }
+    write_hash_option(writer, projection.material_hash);
 }
 
 /// Resolves the source label for a reference key, in both sort order and written bytes.

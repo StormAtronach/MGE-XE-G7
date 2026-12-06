@@ -17,10 +17,11 @@ use tracing::warn;
 use parse::parse_override_reader;
 pub use report::{OverrideReport, ReportLevel, ReportSource, SourceKind};
 
+/// Maximum dynamic-visibility ranges per group, fixed by the `usage.data` format.
+pub(crate) const MAX_RANGES: usize = 8;
+
 /// Deduplication key for a dynamic-visibility group: `(kind tag, id, ranges)`.
 type DedupKey = (u8, String, Vec<(i32, i32)>);
-
-type DedupMap = HashMap<DedupKey, usize>;
 
 /// Incrementally merges override sources into one [`StaticOverrides`].
 ///
@@ -33,7 +34,7 @@ type DedupMap = HashMap<DedupKey, usize>;
 #[derive(Default)]
 pub struct OverridesBuilder {
     result: StaticOverrides,
-    dedup: DedupMap,
+    dedup: HashMap<DedupKey, usize>,
     sources: Vec<String>,
     /// The kind of each source, in the order of `sources`.
     source_kinds: Vec<SourceKind>,

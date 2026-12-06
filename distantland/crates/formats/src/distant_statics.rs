@@ -124,16 +124,6 @@ pub const fn pack_d3dcolor_vclr(red: u8, green: u8, blue: u8, alpha: u8) -> [u8;
 }
 
 impl PackedVertex {
-    /// Projects this vertex onto the grass layout.
-    pub fn to_grass(&self) -> PackedGrassVertex {
-        PackedGrassVertex {
-            position: self.position,
-            normal: self.normal,
-            color: self.color,
-            uv: self.uv,
-        }
-    }
-
     /// Reinterprets this vertex's leading bytes as a [`PackedGrassVertex`].
     /// Zero-cost: no copy, no allocation.
     ///
@@ -176,7 +166,7 @@ pub struct PackedGrassVertex {
 }
 
 /// One texture/material subset inside an MGE-XE distant static.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackedSubset {
     /// Bounding sphere for the subset geometry.
     pub bounding_sphere: BoundingSphere,
@@ -206,25 +196,6 @@ pub struct PackedSubset {
     /// Look line of distant water, as the mesh gives it after its `wv:` prefix. Empty when there
     /// is none. Only a water subset has one. The runtime reads the keys in it.
     pub water_look: Box<str>,
-}
-
-impl Default for PackedSubset {
-    fn default() -> Self {
-        Self {
-            bounding_sphere: BoundingSphere::default(),
-            bounding_box: BoundingBox::default(),
-            vertices: Vec::default(),
-            triangles: Vec::default(),
-            components: Vec::default(),
-            palette: Vec::default(),
-            has_alpha: 0,
-            has_uv_controller: 0,
-            water: 0,
-            horizon_footprint: HorizonFootprint::default(),
-            texture: Box::<str>::from(""),
-            water_look: Box::<str>::from(""),
-        }
-    }
 }
 
 /// One top-level static entry in MGE-XE `static_meshes`.

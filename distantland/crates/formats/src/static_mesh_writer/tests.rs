@@ -154,7 +154,7 @@ fn subset_record<'a>(bytes: &'a [u8], header: &StaticMeshesFileHeader, index: us
 }
 
 #[test]
-fn v4_empty_file() {
+fn empty_file() {
     let statics: PackedDistantStatics = PackedDistantStatics::default();
     let bytes = serialize_static_meshes(&statics).unwrap();
 
@@ -189,7 +189,7 @@ fn v4_empty_file() {
 }
 
 #[test]
-fn v4_header_fields() {
+fn header_fields() {
     let distant_statics: PackedDistantStatics = [
         make_test_static("a.nif", vec![make_test_subset("tex.dds", 4, 2)]),
         make_test_static("b.nif", vec![make_test_subset("tx2.dds", 8, 4)]),
@@ -211,7 +211,7 @@ fn v4_header_fields() {
 }
 
 #[test]
-fn v4_file_size_is_exact() {
+fn file_size_is_exact() {
     let distant_statics: PackedDistantStatics = [
         make_test_static("a.nif", vec![make_test_subset("tex.dds", 4, 2)]),
         make_test_static(
@@ -229,7 +229,7 @@ fn v4_file_size_is_exact() {
 }
 
 #[test]
-fn v4_static_table_order() {
+fn static_table_order() {
     let distant_statics: PackedDistantStatics = [
         make_test_static("a.nif", vec![make_test_subset("a.dds", 1, 1)]),
         make_test_static("b.nif", vec![make_test_subset("b.dds", 1, 1)]),
@@ -252,7 +252,7 @@ fn v4_static_table_order() {
 }
 
 #[test]
-fn v4_subset_contiguous_ranges() {
+fn subset_contiguous_ranges() {
     let distant_statics: PackedDistantStatics = [
         make_test_static(
             "a.nif",
@@ -284,7 +284,7 @@ fn v4_subset_contiguous_ranges() {
 }
 
 #[test]
-fn v4_subset_table_aligned() {
+fn subset_table_aligned() {
     let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![make_test_subset("a.dds", 1, 1)])]
         .into_iter()
         .collect();
@@ -306,7 +306,7 @@ fn palette_entry(seed: u32) -> UvBoundRecord {
 }
 
 #[test]
-fn v4_palette_table_ranges_are_contiguous_and_bytes_round_trip() {
+fn palette_table_ranges_are_contiguous_and_bytes_round_trip() {
     let mut first = make_test_subset("a1.dds", 1, 1);
     first.palette = vec![palette_entry(1), palette_entry(2)];
     let mut second = make_test_subset("a2.dds", 1, 1);
@@ -340,7 +340,7 @@ fn v4_palette_table_ranges_are_contiguous_and_bytes_round_trip() {
 }
 
 #[test]
-fn v4_over_cap_palette_rejected() {
+fn over_cap_palette_rejected() {
     let mut subset = make_test_subset("a.dds", 1, 1);
     subset.palette = (0..=UV_BOUND_PALETTE_CAP).map(palette_entry).collect();
     let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![subset])].into_iter().collect();
@@ -349,7 +349,7 @@ fn v4_over_cap_palette_rejected() {
 }
 
 #[test]
-fn v4_at_cap_palette_accepted() {
+fn at_cap_palette_accepted() {
     let mut subset = make_test_subset("a.dds", 1, 1);
     subset.palette = (0..UV_BOUND_PALETTE_CAP).map(palette_entry).collect();
     let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![subset])].into_iter().collect();
@@ -360,7 +360,7 @@ fn v4_at_cap_palette_accepted() {
 }
 
 #[test]
-fn v4_texture_paths_nul_terminated() {
+fn texture_paths_nul_terminated() {
     let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![make_test_subset("rock.dds", 1, 1)])]
         .into_iter()
         .collect();
@@ -381,7 +381,7 @@ fn v4_texture_paths_nul_terminated() {
 }
 
 #[test]
-fn v4_repeated_texture_paths_share_blob_offset() {
+fn repeated_texture_paths_share_blob_offset() {
     let distant_statics: PackedDistantStatics = [make_test_static(
         "a.nif",
         vec![make_test_subset("shared.dds", 1, 1), make_test_subset("shared.dds", 1, 1)],
@@ -405,7 +405,7 @@ fn v4_repeated_texture_paths_share_blob_offset() {
 }
 
 #[test]
-fn v4_distinct_texture_paths_use_distinct_blob_offsets() {
+fn distinct_texture_paths_use_distinct_blob_offsets() {
     let distant_statics: PackedDistantStatics = [make_test_static(
         "a.nif",
         vec![make_test_subset("first.dds", 1, 1), make_test_subset("second.dds", 1, 1)],
@@ -431,7 +431,7 @@ fn v4_distinct_texture_paths_use_distinct_blob_offsets() {
 }
 
 #[test]
-fn v4_subset_flags() {
+fn subset_flags() {
     let mut subset = make_test_subset("f.dds", 1, 1);
     subset.has_alpha = 1;
     subset.has_uv_controller = 1;
@@ -569,7 +569,7 @@ fn water_look_limits_are_enforced() {
 }
 
 #[test]
-fn v4_subset_record_includes_horizon_footprint_at_offset_80() {
+fn subset_record_includes_horizon_footprint_at_offset_80() {
     let mut subset = make_test_subset("f.dds", 3, 1);
     subset.horizon_footprint = HorizonFootprint {
         max_z: 9.0,
@@ -594,7 +594,7 @@ fn v4_subset_record_includes_horizon_footprint_at_offset_80() {
 }
 
 #[test]
-fn v4_geometry_offsets_sequential() {
+fn geometry_offsets_sequential() {
     let distant_statics: PackedDistantStatics = [make_test_static(
         "a.nif",
         vec![make_test_subset("a1.dds", 3, 2), make_test_subset("a2.dds", 5, 1)],
@@ -621,7 +621,7 @@ fn v4_geometry_offsets_sequential() {
 }
 
 #[test]
-fn v4_empty_texture_path_rejected() {
+fn empty_texture_path_rejected() {
     let mut subset = make_test_subset("ok.dds", 1, 1);
     subset.texture = Box::<str>::from("");
     let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![subset])].into_iter().collect();
@@ -631,7 +631,7 @@ fn v4_empty_texture_path_rejected() {
 }
 
 #[test]
-fn v4_parent_aabb_stored() {
+fn parent_aabb_stored() {
     let bb = BoundingBox {
         min: Vec3::new(-5.0, -6.0, -7.0),
         max: Vec3::new(5.0, 6.0, 7.0),
@@ -657,19 +657,7 @@ fn v4_parent_aabb_stored() {
 }
 
 #[test]
-fn v4_packed_grass_vertex_layout_and_color() {
-    // The grass projection retains color and is exactly 20 bytes wide.
-    assert_eq!(std::mem::size_of::<PackedGrassVertex>(), 20);
-    let v = distinctive_vertex(7);
-    let g = v.to_grass();
-    assert_eq!(g.position, v.position);
-    assert_eq!(g.normal, v.normal);
-    assert_eq!(g.color, v.color);
-    assert_eq!(g.uv, v.uv);
-}
-
-#[test]
-fn v4_regular_subset_writes_20_byte_vertices() {
+fn regular_subset_writes_20_byte_vertices() {
     let distant_statics: PackedDistantStatics = [make_typed_static(
         "r.nif",
         StaticType::StaticTree,
@@ -686,7 +674,7 @@ fn v4_regular_subset_writes_20_byte_vertices() {
 }
 
 #[test]
-fn v4_grass_subset_writes_20_byte_vertices() {
+fn grass_subset_writes_20_byte_vertices() {
     let distant_statics: PackedDistantStatics = [make_typed_static(
         "g.nif",
         StaticType::StaticGrass,
@@ -702,8 +690,18 @@ fn v4_grass_subset_writes_20_byte_vertices() {
     assert_eq!(sub.index_offset - sub.vertex_offset, 7 * GRASS_VERTEX_STRIDE as u64);
 }
 
+/// Field-by-field grass projection, the reference for the writer's byte reinterpretation.
+fn grass_projection(vertex: &PackedVertex) -> PackedGrassVertex {
+    PackedGrassVertex {
+        position: vertex.position,
+        normal: vertex.normal,
+        color: vertex.color,
+        uv: vertex.uv,
+    }
+}
+
 #[test]
-fn v4_grass_serialized_bytes_match_the_grass_projection() {
+fn grass_serialized_bytes_match_the_grass_projection() {
     let v0 = distinctive_vertex(1);
     let v1 = distinctive_vertex(2);
     let subset = subset_with("grass.dds", vec![v0, v1], vec![[0, 1, 2]]);
@@ -722,14 +720,14 @@ fn v4_grass_serialized_bytes_match_the_grass_projection() {
     let g1 = bytemuck::from_bytes::<PackedGrassVertex>(&bytes[vo + 20..vo + 40]);
 
     // Bytes are exactly the projection: position, normal, color, uv, in that order.
-    assert_eq!(*g0, v0.to_grass());
-    assert_eq!(*g1, v1.to_grass());
+    assert_eq!(*g0, grass_projection(&v0));
+    assert_eq!(*g1, grass_projection(&v1));
     assert_eq!(g0.color, v0.color);
     assert_eq!(g1.color, v1.color);
 }
 
 #[test]
-fn v4_mixed_layout_sequential_offsets_and_exact_size() {
+fn mixed_layout_sequential_offsets_and_exact_size() {
     let distant_statics: PackedDistantStatics = [
         make_typed_static(
             "reg_a.nif",

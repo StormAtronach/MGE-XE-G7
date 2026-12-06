@@ -93,10 +93,6 @@ impl<'a> Geometry<'a> {
             radius: bound.radius as f32,
         }
     }
-
-    pub(crate) fn place_bound(&self, object_space: NiBound) -> NiBound {
-        object_space.transformed_by(&self.transform)
-    }
 }
 
 /// What the water rules say about one mesh.
