@@ -523,6 +523,16 @@ fn cmd_dist(root: &Path, mode: BuildMode) {
         );
         process::exit(1);
     }
+    // Every part of the archive is in the staging folder now, so this sees what 7z packs.
+    let fx = fx_files(&staging);
+    if !fx.is_empty() {
+        eprintln!("error: the release package has .fx files, which MGE XE does not read:");
+        for path in &fx {
+            eprintln!("  {}", path.strip_prefix(&staging).unwrap_or(path).display());
+        }
+        process::exit(1);
+    }
+    println!("The release package has no .fx file");
 
     let out_dir = root.join("dist");
     fs::create_dir_all(&out_dir).unwrap();
@@ -640,6 +650,24 @@ fn wgsl_files(folder: &Path) -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
+}
+
+/// The `.fx` files below `folder`, in every subfolder and with any capital letters, sorted.
+/// MGE XE reads no `.fx` file (W700), so the release package must not have one.
+fn fx_files(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(next) = folders.pop() {
+        for path in fs::read_dir(&next).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("fx")) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// `text` with LF line ends.
@@ -923,5 +951,33 @@ mod tests {
                 "SHIPPED_LUA names {name}, which the mod does not have"
             );
         }
+    }
+
+    /// The release check finds an `.fx` file in the top folder and in subfolders, with any
+    /// capital letters; other files, and a folder whose name ends in `.fx`, are no finding.
+    #[test]
+    fn the_release_check_finds_every_fx_file() {
+        let staging = env::temp_dir().join(format!("xtask-fx-files-{}", process::id()));
+        if staging.exists() {
+            fs::remove_dir_all(&staging).unwrap();
+        }
+        fs::create_dir_all(staging.join("Sub/Deep")).unwrap();
+        fs::create_dir_all(staging.join("d.fx")).unwrap();
+        assert!(fx_files(&staging).is_empty());
+
+        // In the sorted order of fx_files.
+        let fx_names = ["Sub/B.FX", "Sub/Deep/c.Fx", "a.fx"];
+        let other_names = ["notes.txt", "x.fxh", "fx.txt", "d.fx/e.wgsl"];
+        for name in fx_names.iter().chain(&other_names) {
+            fs::write(staging.join(name), "").unwrap();
+        }
+        let found: Vec<PathBuf> = fx_files(&staging)
+            .iter()
+            .map(|path| path.strip_prefix(&staging).unwrap().to_path_buf())
+            .collect();
+        let expected: Vec<PathBuf> = fx_names.iter().map(PathBuf::from).collect();
+        assert_eq!(found, expected);
+
+        fs::remove_dir_all(&staging).unwrap();
     }
 }
