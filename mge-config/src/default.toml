@@ -32,10 +32,9 @@ fog_mode = "range_vertex"
 # Apply the configured post-processing shader chain (on in a new configuration, with the
 # chain of the tests of the wgpu renderer in the shaders table).
 enable_shaders = true
-# Rebuild skinned meshes with an indexed bone palette, cutting the number of
-# partition draws per actor. Requires the matching custom DXVK d3d9.dll; MGE XE
-# falls back to stock skinning when it is absent. Read once at process start, so
-# changing it takes effect after a full game restart.
+# No code of this build reads this key. It rebuilt skinned meshes with an
+# indexed bone palette on the Direct3D 9 path, with the custom DXVK d3d9.dll;
+# that path is gone.
 indexed_skinning = false
 # Render the near scene relative to the camera position, computed in double
 # precision. Removes the shimmer of objects, terrain seams and the whole scene
@@ -123,13 +122,12 @@ wait_on_load = true
 # distant-land scenes when they use multi-texturing effects such as darkmaps with
 # transparency. Falls back to the old path wherever it cannot be used safely.
 native_depth_capture = true
-# Submit supported Morrowind per-pixel-lighting draws directly to DXVK. Also
-# required for expanded_light_limit to reach per-pixel-lit objects.
+# No code of this build reads this key. It sent per-pixel-lighting draws to the
+# custom DXVK of the Direct3D 9 path; that path is gone.
 native_ppl_packets = true
-# Raise the engine's per-node local light limit from 8 to 32: fewer light seams
-# between neighbouring meshes. The wgpu renderer always supports it. With
-# Direct3D 9 it needs a renderer that reports the expanded limit (ignored
-# otherwise), and with per-pixel lighting also native_ppl_packets set to true.
+# Ask MWSE to raise the engine's limit of a node's own lights from 7 to 48:
+# fewer light seams between neighbouring meshes. If MWSE refuses, the engine's
+# limit stays.
 expanded_light_limit = true
 # A new configuration starts with distant statics on.
 statics = true
