@@ -139,8 +139,7 @@ C++-mirroring reader. There is no Rust deserializer; instead, a hand-built fixtu
   the runtime's `MGE_DL_VERSION` in `d3d8/cpp/mge/mgeversion.h` (path from the repo root),
   which `mgeHost64/src/abi/constants.rs` asserts at test time.
 - All DDS outputs use the legacy D3D9 header (non-DX10) written by
-  [crates/texture/src/dds.rs](../../crates/texture/src/dds.rs) `write_legacy_dds_header`, since
-  MGE-XE is a D3D9 runtime.
+  [crates/texture/src/dds.rs](../../crates/texture/src/dds.rs) `write_legacy_dds_header`.
   Static atlas pages are BC1 (opaque) / BC3 (alpha) with full mips; terrain outputs are
   described in [terrain.md](terrain.md). Terrain DDS surfaces are written top-down
   ("unflipped").

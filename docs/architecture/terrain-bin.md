@@ -151,7 +151,10 @@ The Stage 1 parser and note agree on these checks:
 - `terrain_patch_albedo.dds`: `DXT1`, one texel per 512-unit patch plus mips
 - `terrain_atlas.dds`: DXT1 source terrain atlas; the deepest stored/sampled mip is `atlas_max_lod`
 
-## Runtime-facing D3D9 declaration
+## The Direct3D 9 declaration of the old path
+
+No code has `TerrainElem` now: W327 removed MGE XE's Direct3D 9 renderer. The declaration stays
+as the record of the vertex layout.
 
 ```cpp
 const D3DVERTEXELEMENT9 TerrainElem[] = {
