@@ -820,6 +820,7 @@ impl Hdr {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let levels = (0..10)
             .map(|level| {
@@ -1475,6 +1476,7 @@ impl Post {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::MipMajor,
                 &[255, 255, 255, 255],
@@ -1496,6 +1498,7 @@ impl Post {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::MipMajor,
                 &[0, 0, 0, 255],
@@ -2270,6 +2273,7 @@ fn make_texture(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFo
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -2524,6 +2528,7 @@ mod tests {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = picture.counted_view(&wgpu::TextureViewDescriptor::default());
 
@@ -2553,7 +2558,7 @@ mod tests {
         let timed = std::time::Instant::now();
         let index = work(100);
         let _ = device.poll(wgpu::PollType::Wait {
-            submission_index: Some(index),
+            submission_index: index,
             timeout: None,
         });
         let per_copy = timed.elapsed().as_secs_f64() / 100.0;
@@ -3162,6 +3167,7 @@ mod tests {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let source = format!(
             "{}
@@ -3319,6 +3325,7 @@ mod pack_tests {
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let source = format!(
             "{}{cases}

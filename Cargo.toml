@@ -1,7 +1,15 @@
 [workspace]
 members = ["d3d8", "d3d8/crates/*", "dinput8", "mge-config", "MGEXEgui", "mgeHost64", "distantland", "distantland/crates/*", "xtask"]
 default-members = ["MGEXEgui", "mgeHost64", "xtask"]
+# The local copies of crates in vendor/ are not members.
+exclude = ["vendor/mach-dxcompiler-rs"]
 resolver = "3"
+
+# The host crate's own patch does not apply in this workspace, so this one is needed too.
+[patch.crates-io]
+# 0.1.6 code under 0.1.4: wgpu-hal 31 caps <=0.1.4 only for 0.1.5's VS2026 break (wgpu PR 10330,
+# mach-dxcompiler-rs issue 18); drop when wgpu lifts the cap.
+mach-dxcompiler-rs = { path = "vendor/mach-dxcompiler-rs" }
 
 # The product version. MGEXEgui, mgeHost64 and xtask inherit it and read it back
 # through `env!("CARGO_PKG_VERSION")`. The only other copy is

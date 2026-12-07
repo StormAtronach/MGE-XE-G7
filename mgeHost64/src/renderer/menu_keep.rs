@@ -81,6 +81,7 @@ impl MenuKeep {
                 format: scene.target_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }));
         }
         self.texture.as_ref().unwrap().counted_view(&Default::default())

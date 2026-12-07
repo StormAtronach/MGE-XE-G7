@@ -4690,6 +4690,7 @@ fn make_gpu(
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::MipMajor,
             &[255, 255, 255, 255],
@@ -4961,6 +4962,7 @@ fn make_gpu(
                 format: wgpu::TextureFormat::R16Float,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .counted_view(&Default::default()),
     );
