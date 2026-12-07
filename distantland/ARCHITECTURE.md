@@ -120,8 +120,8 @@ Two scheduling details matter:
   128-shard set can be multi-GB; dirty shards are serialized and durably written sequentially after
   the thread is spawned, while unchanged shards carry their inventory entries untouched. This work
   starts before terrain materialization so it overlaps terrain CPU work. Terrain file I/O is then spawned on
-  its own background thread. The orchestrator joins both — including on error paths — so an error
-  never unwinds past an in-flight write. Each writer hashes while streaming; payload durability is
+  its own background thread. `run_generation` joins both writers before any later error returns, so
+  no write outlives `.writer.lock`. Each writer hashes while streaming; payload durability is
   established by the pre-state sync barrier, which syncs every buffered payload handle immediately
   before `generation_state.bin` is published.
 - **The 128 static shards and `usage.data` form one logical bundle.** `usage.data` stores indices

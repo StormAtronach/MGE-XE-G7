@@ -21,7 +21,7 @@
 //!   - the numbers of its records, lamps and smoke sources (u32 each);
 //!   - the records, the light records that its lamps are: the length of the id (u32), the id
 //!     with zeros to the next word, and the radius of the glowing parts of the record's model
-//!     (f32, 0 when not known or when the glow is a billboard);
+//!     (f32, 0 when not known or when no part glows);
 //!   - the lamps, [`LIGHT_LAMP_SIZE`] bytes each, the layout that the renderer's shaders read:
 //!     x, y, z and the radius as f32; the colour as four bytes (red, green, blue, then 255 when
 //!     the record has a model, else 0); the flags of the record (u32); the index of the record

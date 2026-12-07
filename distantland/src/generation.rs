@@ -571,7 +571,7 @@ fn run_generation(
             light_blocks,
         ))
     })?;
-    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, _projections, light_blocks) =
+    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, projections, light_blocks) =
         usage_result;
     // The report of the mesh overrides: which keys matched a mesh of an object of this load
     // order. The run writes it after the unit diff (`RunMode::override_log`).
@@ -763,7 +763,7 @@ fn run_generation(
 
     let mut current_state = unit_fingerprint::build_static_state(
         &job.settings,
-        &_projections,
+        &projections,
         &identities,
         &usage_info,
         &distant_statics,
@@ -809,11 +809,15 @@ fn run_generation(
         &mut current_state,
         previous_state.state().map(|state| state.terrain_domain_digest),
         base_inventory,
-        &_projections,
+        &projections,
         &mut metrics,
         &mut warnings,
         &mut identities,
     )?;
+    // `projections` holds an entry for every dedicated grass placement, about a gigabyte on
+    // grass-heavy load orders. Nothing reads it after terrain preparation, so free it before the
+    // atlas and statics stages reach their peak.
+    drop(projections);
 
     let diff = run_stage(GenerationStage::ComputeUnitDiff, reporter, || {
         let _stage_guard = info_span!(
@@ -1075,6 +1079,7 @@ fn run_generation(
     fs::create_dir_all(&output_paths.statics_dir)?;
     fs::create_dir_all(&output_paths.atlas_texture_dir)?;
     let mut statics_result = statics_stage::publish_statics_bundle(statics, &ctx, &writes, &mut cache, reporter)?;
+    let mut static_writer = JoinOnDrop(statics_result.writer.take());
 
     let atlas_publish_span = info_span!(
         "atlas.publish",
@@ -1113,8 +1118,9 @@ fn run_generation(
 
     let mut terrain_result =
         terrain_stage::publish_terrain_stage(terrain, &ctx, &usage_info, &writes, &mut metrics, &mut cache, reporter)?;
+    let mut terrain_writer = JoinOnDrop(terrain_result.writer.take());
 
-    if let Some(handle) = statics_result.writer.take() {
+    if let Some(handle) = static_writer.0.take() {
         // The shard writer was spawned under `run_stage(WriteStaticMeshes)` and traces its own
         // work as `io.write_static_meshes_async`. Whatever of that work has not already
         // overlapped earlier stages is paid here, so this join is the publish-phase stall.
@@ -1125,7 +1131,7 @@ fn run_generation(
         statics_result.shards.extend(written);
         cache.writes.static_meshes = Some(OutputWriteDecision::Written);
     }
-    if let Some(handle) = terrain_result.writer.take() {
+    if let Some(handle) = terrain_writer.0.take() {
         // Same shape as the shard writer join above: the residual, non-overlapped wall time of
         // `io.write_terrain_package_async` is paid here.
         let _stage_guard = info_span!("stage.await_terrain_writer", report = true).entered();
@@ -1293,6 +1299,19 @@ fn units_are_clean(units: &UnitsReport) -> bool {
         && units.kinds.terrain_chunk.dirty == 0
         && !units.domains.statics.dirty
         && (!units.domains.terrain.enabled || !units.domains.terrain.dirty)
+}
+
+/// A background writer that is joined when dropped, so an early return cannot leave it writing
+/// after the writer session releases `.writer.lock`. Take the handle out to join it normally.
+struct JoinOnDrop<T>(Option<std::thread::JoinHandle<T>>);
+
+impl<T> Drop for JoinOnDrop<T> {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            // The error being returned is the one to report; the writer's own outcome is moot.
+            let _ = handle.join();
+        }
+    }
 }
 
 /// Notifies the reporter, runs `f`, then reports elapsed time regardless of outcome.

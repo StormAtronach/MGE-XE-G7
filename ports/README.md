@@ -90,6 +90,17 @@ mods, and post shaders of mods that the renderer had no built-in port of.
   `depthframe` takes. The functions that the `.fx` does not call (`erot`, `GetNormal`) and the
   values of `GetDist` that it does not use are not in the `.wgsl`.
 
+## Fixes that the mods do not have
+
+- `Morrowind Graphics Guide Shaders - wgpu shaders/shaders/XEshaders/Bloom Soft Sky.wgsl` and
+  `STEP Shaders Compilation - wgpu shaders/shaders/XEshaders/alternatebloom.wgsl`: in
+  `blur_hor_3` the four outer taps step by the width of a pixel. The mods' `Bloom Soft Sky.fx`
+  (md5 e9b8120b91b4b83412fdb359443e6f6d) and `alternatebloom.fx` (md5
+  3d5b58e5eafd043623a83f7f14b78716), in Outlander, step by its height (`rcpres.y`, lines 184 to
+  188), so on a wide screen their horizontal blur reaches further than their vertical blur.
+  Upstream MGE XE fixed the same lines in its stock `Bloom Soft.fx` (24ad6386); the owner chose
+  the fix for both ports too (W721).
+
 ## The exported packs
 
 Until W609 step 5 the renderer had ports built in, which it found by the code key of the mod's

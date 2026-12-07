@@ -543,9 +543,11 @@ fn lamp_mesh_fingerprint(distant_static: &crate::DistantStatic) -> [u8; 32] {
     state.units.mesh.entries[0].1
 }
 
-/// The fingerprint of a static that the lamp rule does not keep, as render-link 2797c7f made it
-/// before the rule: the rule changes no other mesh's fingerprint.
-const NOT_KEPT_AS_LAMP_FINGERPRINT: &str = "b9bbbd6b796a23a03b1b750ac85c7b932c6b2c4a6a45ef4c0290929f7896ac55";
+/// The fingerprint of a static that the lamp rule does not keep, at `STATICS_RECIPE_VERSION` 6.
+/// At version 5 it was b9bbbd6b...ac55, the value render-link 2797c7f made before the rule: the
+/// rule changes no other mesh's fingerprint. The mesh unit hashes the recipe version, so a new
+/// version gives a new value here.
+const NOT_KEPT_AS_LAMP_FINGERPRINT: &str = "d3b3b7e48aef1381d2975336b71a6ae14998fd3bcedcd33aa88e86f9456ff3f2";
 
 #[test]
 fn only_a_mesh_that_the_lamp_rule_keeps_has_a_new_fingerprint() {

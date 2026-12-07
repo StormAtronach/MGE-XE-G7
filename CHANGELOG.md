@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
+- Fixed distant land preserving references to base objects that were deleted by an active plugin.
+
 ## v0.21.0 beta
 
 ### Added

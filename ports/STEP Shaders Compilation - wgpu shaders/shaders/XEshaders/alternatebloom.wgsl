@@ -128,13 +128,12 @@ fn spread_of(color: vec4f) -> f32 {
 }
 
 @fragment fn blur_hor_3(in: Quad) -> @location(0) vec4f {
-    let rcp = rcpres();
-    var color = blur6(in.tex, vec2f(rcp.x, 0.0));
-    let outer = vec2f(rcp.y, 0.0);
-    color += pass_at(in.tex - outer * 5.0) * 0.15;
-    color += pass_at(in.tex + outer * 5.0) * 0.15;
-    color += pass_at(in.tex - outer * 6.0) * 0.10;
-    color += pass_at(in.tex + outer * 6.0) * 0.10;
+    let step = vec2f(rcpres().x, 0.0);
+    var color = blur6(in.tex, step);
+    color += pass_at(in.tex - step * 5.0) * 0.15;
+    color += pass_at(in.tex + step * 5.0) * 0.15;
+    color += pass_at(in.tex - step * 6.0) * 0.10;
+    color += pass_at(in.tex + step * 6.0) * 0.10;
     return color / div6();
 }
 

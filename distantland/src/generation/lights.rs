@@ -367,10 +367,9 @@ fn log_glow_causes(glows: &BTreeMap<&str, LampGlow>) {
         .map(|(model, _)| *model)
         .collect();
     crate::logging::info!(
-        "Distant lights: of {} lamp models, {} have a drawn glowing part, {} glow only under a billboard, {} have no glowing part and {} are not found or cannot be read{}",
+        "Distant lights: of {} lamp models, {} have a drawn glowing part, {} have no glowing part and {} are not found or cannot be read{}",
         glows.len(),
         count(|glow| matches!(glow, LampGlow::Drawn(_))),
-        count(|glow| *glow == LampGlow::UnderBillboard),
         count(|glow| *glow == LampGlow::NoGlowingPart),
         not_read.len(),
         if not_read.is_empty() {

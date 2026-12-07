@@ -288,7 +288,8 @@ local function createFeatureToggle(parent, varname, onChange)
 		mge.render[varname] = newValue
 		b.text = getter()
 		if onChange then
-			onChange()
+			-- The state that the setter took, which onChange reads as its argument.
+			onChange(mge.render[varname])
 		end
 	end)
 
