@@ -25,8 +25,8 @@ nirender_wgpu = { package = "nirender-host", path = "../../nirender-plugin/host"
 pollster = "0.3"
 # The map from the features of a device to the capabilities of naga, as wgpu makes it: the
 # check of a shader without a GPU (`renderer::shader_check`). Its version moves with the
-# wgpu 30 of the host crate.
-wgpu-naga-bridge = "30.0.1"
+# wgpu 31 of the host crate.
+wgpu-naga-bridge = "31.0.1"
 # The memory budget of the GPU for the cap of the distant statics, through the Vulkan device
 # of wgpu: the version of wgpu-hal.
 ash = "0.38"

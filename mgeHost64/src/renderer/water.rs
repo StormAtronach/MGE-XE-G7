@@ -450,6 +450,7 @@ impl Water {
                     format: wgpu::TextureFormat::Rgba16Float,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::MipMajor,
                 &[0u8; 8],
@@ -587,6 +588,7 @@ impl Water {
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let reflection = target(scene.target_format, wanted.levels);
@@ -631,6 +633,7 @@ impl Water {
                 format: wgpu::TextureFormat::Depth32Float,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .counted_view(&Default::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1460,6 +1463,7 @@ pub(super) fn wave_texture(scene: &SceneView, dds: &[u8]) -> Result<wgpu::Textur
             format: wgpu::TextureFormat::Bgra8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::MipMajor,
         &dds[128..128 + bytes],
@@ -1485,6 +1489,7 @@ pub(super) fn flat_wave_texture(scene: &SceneView) -> wgpu::TextureView {
             format: wgpu::TextureFormat::Bgra8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::MipMajor,
         // B, G, R, A: the normal (0.5, 0.5, 1) of a texel.

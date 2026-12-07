@@ -250,6 +250,7 @@ impl Ripples {
                     | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let view = texture.counted_view(&Default::default());
             let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
