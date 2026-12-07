@@ -571,7 +571,7 @@ fn run_generation(
             light_blocks,
         ))
     })?;
-    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, _projections, light_blocks) =
+    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, projections, light_blocks) =
         usage_result;
     // The report of the mesh overrides: which keys matched a mesh of an object of this load
     // order. The run writes it after the unit diff (`RunMode::override_log`).
@@ -763,7 +763,7 @@ fn run_generation(
 
     let mut current_state = unit_fingerprint::build_static_state(
         &job.settings,
-        &_projections,
+        &projections,
         &identities,
         &usage_info,
         &distant_statics,
@@ -809,7 +809,7 @@ fn run_generation(
         &mut current_state,
         previous_state.state().map(|state| state.terrain_domain_digest),
         base_inventory,
-        &_projections,
+        &projections,
         &mut metrics,
         &mut warnings,
         &mut identities,
