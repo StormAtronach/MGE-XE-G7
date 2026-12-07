@@ -427,10 +427,12 @@ Direct3D 9 has no core file for the pixels of a particle: this hook is new on wg
 **Scale the colour; do not set it or add a fixed one.** The colour in `p.color` is not of one
 kind. With per-pixel lighting and `per_pixel_particles = true`, it is not kept between 0 and 1,
 and the tone curve acts on it after the hook. With `per_pixel_particles = false` (the default),
-or with per-pixel lighting off, it is between 0 and 1 and gets no tone curve. A mask multiplies
-the colour, so it has the same shape in each lighting mode. A fixed colour that a mod adds or
-sets has a different brightness in each mode. A hook that makes the colour brighter can do
-less with the default: where the draw has a texture stage, nothing gets brighter than 1.
+or with per-pixel lighting off, it is between 0 and 1 and gets no tone curve. A factor of at
+most 1, such as a mask, multiplies the colour, so it has the same shape in each lighting mode.
+A factor above 1 does not: where the colour is kept between 0 and 1 and the draw has a texture
+stage, the hook's result is kept between 0 and 1 too, so nothing gets brighter than 1. With
+per-pixel lighting and `per_pixel_particles = true`, the same factor has no such limit. A fixed
+colour that a mod adds or sets has a different brightness in each mode.
 
 The struct `ParticlePixel` is part of the interface:
 
@@ -454,7 +456,7 @@ The age, the size and the speed of a particle are not in the library: the game d
 them.
 
 An example: round particles with a soft edge, and a slow flicker. Each part scales the colour
-or the alpha, so it works in each lighting mode.
+or the alpha by a factor of at most 1, so it has the same shape in each lighting mode.
 
 ```wgsl
 //! interface: mge-xe-core 1
