@@ -360,7 +360,7 @@ fn generation_report_loader_rejects_another_report_version() {
         TraceSummary::default(),
         &CacheMetadata::default(),
         &sample_generation_metrics(),
-        Vec::new(),
+        &[],
         "load-order-fingerprint",
         &UnitsReport::default(),
         None,
