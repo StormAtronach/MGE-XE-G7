@@ -149,10 +149,10 @@ fn glows(geometry: &Geometry<'_>, stream: &NiStream) -> bool {
         .is_some_and(|material| average_emissive(material) >= LAMP_GLOW_EMISSIVE)
 }
 
-/// Whether a lamp's mesh has a glowing part: a drawn shape, or a shape under a billboard. The
-/// billboard is only read here: the distant land does not draw it.
+/// Whether a lamp's mesh has a glowing part. A shape under a billboard counts: the distant land
+/// draws it as fixed geometry.
 fn lamp_glows(stream: &NiStream, water: Option<MeshWater<'_>>) -> bool {
-    visible_geometries(stream, water, Billboards::Read).any(|geometry| glows(&geometry, stream))
+    visible_geometries(stream, water).any(|geometry| glows(&geometry, stream))
 }
 
 /// What the read of a lamp's model found: the radius of its drawn glowing parts, or the cause
@@ -161,8 +161,6 @@ fn lamp_glows(stream: &NiStream, water: Option<MeshWater<'_>>) -> bool {
 pub enum LampGlow {
     /// The bound of the drawn glowing parts (the glass, the flame), in the model's units.
     Drawn(f32),
-    /// Only a shape under a billboard glows. The distant land does not draw a billboard.
-    UnderBillboard,
     /// No shape of the model glows.
     NoGlowingPart,
     /// The model is not found or cannot be read.
@@ -174,7 +172,7 @@ impl LampGlow {
     pub fn radius(self) -> f32 {
         match self {
             LampGlow::Drawn(radius) => radius,
-            LampGlow::UnderBillboard | LampGlow::NoGlowingPart | LampGlow::NotRead => 0.0,
+            LampGlow::NoGlowingPart | LampGlow::NotRead => 0.0,
         }
     }
 }
@@ -204,13 +202,12 @@ pub fn lamp_model(rel_path: &str, vfs: &Vfs) -> LampModel {
     stream.apply_skin_deforms();
     clear_root_node_transforms(&mut stream);
     let mut scratch = BoundingSphereScratch::new();
-    let drawn = visible_geometries(&stream, None, Billboards::Skipped)
+    let drawn = visible_geometries(&stream, None)
         .filter(|geometry| glows(geometry, &stream))
         .map(|geometry| geometry.place_bound(geometry.object_space_bounding_sphere(&mut scratch)))
         .reduce(|acc, bound| acc.merged_with(bound));
     let glow = match drawn {
         Some(bound) => LampGlow::Drawn(bound.radius),
-        None if lamp_glows(&stream, None) => LampGlow::UnderBillboard,
         None => LampGlow::NoGlowingPart,
     };
     LampModel {
@@ -373,7 +370,7 @@ impl DistantStatic {
         let registered_water_look = registered.and_then(|ovr| ovr.water_look.as_deref());
         let registered_dry_space = registered.and_then(|ovr| ovr.dry_space);
         let water = mesh_water(&stream, &overrides.water_names, registered_water, registered_dry_space);
-        let shapes: Vec<_> = visible_geometries(&stream, water, Billboards::Skipped).collect();
+        let shapes: Vec<_> = visible_geometries(&stream, water).collect();
         if shapes.is_empty() {
             return None;
         }

@@ -438,8 +438,8 @@ fn build_test_lamp_nif(glass: Glass) -> Vec<u8> {
     stream.save_bytes().expect("serialize test nif")
 }
 
-/// The lamp rule: a lamp's mesh with a glowing part passes the size limit, a drawn part or one
-/// under a billboard; the billboard is not drawn. Nothing else changes.
+/// The lamp rule: a lamp's mesh with a glowing part passes the size limit, also when the part is
+/// under a billboard; the billboard is drawn as fixed geometry. Nothing else changes.
 #[test]
 fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
     let dir = tempdir().expect("tempdir");
@@ -470,8 +470,7 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
 
     let billboard = extract("billboard.nif", 150.0, true).expect("a lamp with its glass under a billboard is kept");
     assert!(billboard.kept_as_lamp);
-    assert_eq!(billboard.subsets.len(), 1, "the billboard is not drawn");
-    assert_eq!(billboard.subsets[0].emissive, 0.0);
+    assert_eq!(billboard.subsets.len(), 2, "the billboard is drawn as fixed geometry");
 
     assert!(extract("lit.nif", 150.0, false).is_none(), "not a lamp: the size limit");
     assert!(extract("dark.nif", 150.0, true).is_none(), "a lamp with no glowing part");
@@ -481,8 +480,8 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
     assert!(!large.kept_as_lamp);
 }
 
-/// The glow radius: the bound of the drawn glowing parts; 0 for a glow only under a billboard,
-/// for none, and for a model that is not there.
+/// The glow radius: the bound of the drawn glowing parts, also under a billboard; 0 for none and
+/// for a model that is not there.
 #[test]
 fn the_glow_radius_is_the_bound_of_the_drawn_glowing_parts() {
     let dir = tempdir().expect("tempdir");
@@ -496,18 +495,13 @@ fn the_glow_radius_is_the_bound_of_the_drawn_glowing_parts() {
     let lit = crate::lamp_model("lit.nif", &vfs);
     let radius = lit.glow.radius();
     assert!((radius - 0.5f32.sqrt()).abs() < 0.01, "{radius}");
+    // The glass under a billboard is drawn, so it has the same bound.
+    assert_eq!(crate::lamp_model("billboard.nif", &vfs).glow, lit.glow);
     // Each other model gives the cause that its radius is 0.
     // The test lamp has no AttachLight: its light is at its origin.
     assert_eq!(lit.light_offset, None);
-    let causes = ["billboard.nif", "dark.nif", "absent.nif"].map(|model| crate::lamp_model(model, &vfs).glow);
-    assert_eq!(
-        causes,
-        [
-            crate::LampGlow::UnderBillboard,
-            crate::LampGlow::NoGlowingPart,
-            crate::LampGlow::NotRead
-        ]
-    );
+    let causes = ["dark.nif", "absent.nif"].map(|model| crate::lamp_model(model, &vfs).glow);
+    assert_eq!(causes, [crate::LampGlow::NoGlowingPart, crate::LampGlow::NotRead]);
     assert!(causes.iter().all(|cause| cause.radius() == 0.0));
 }
 

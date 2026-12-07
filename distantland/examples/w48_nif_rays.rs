@@ -13,11 +13,11 @@
 //!
 //! Each shape also gets the marks of the generator's walk (statics nif.rs
 //! `visible_geometries`), so that a hit on a shape that no distant static has is plain (W268):
-//! BILLBOARD (under a NiBillboardNode), PARTICLE (under a NiBSParticleNode), EFFECT (under a
-//! NiDynamicEffect), MARKER (an editor marker, under a root with "mrk" string data), NO-UV (no
-//! texture coordinates) and NO-TEXTURE (no base texture, or not .bmp, .dds or .tga). The
-//! generator leaves out each shape with a mark; it keeps a shape without a water mesh's rules,
-//! which this tool does not model.
+//! PARTICLE (under a NiBSParticleNode), EFFECT (under a NiDynamicEffect), MARKER (an editor
+//! marker, under a root with "mrk" string data), NO-UV (no texture coordinates) and NO-TEXTURE
+//! (no base texture, or not .bmp, .dds or .tga). The generator leaves out each shape with a mark;
+//! it keeps a shape without a water mesh's rules, which this tool does not model. A shape under
+//! a NiBillboardNode has no mark: the generator keeps it as fixed geometry (upstream 9bb5e97f).
 //!
 //! Run: `cargo run --release -p distantland --example w48_nif_rays -- <mesh.nif> --at x,y,z
 //! --rotation x,y,z [--scale s] [--sun x,y,z] [--point x,y,z]...`
@@ -65,7 +65,6 @@ struct State {
     hidden: bool,
     collision: bool,
     inactive: bool,
-    billboard: bool,
     particle: bool,
     effect: bool,
     marker: bool,
@@ -152,7 +151,6 @@ fn flags(state: &State) -> String {
         text.push_str("  INACTIVE-CHILD");
     }
     for (mark, name) in [
-        (state.billboard, "BILLBOARD"),
         (state.particle, "PARTICLE"),
         (state.effect, "EFFECT"),
         (state.marker, "MARKER"),
@@ -259,7 +257,6 @@ fn all_shapes(stream: &NiStream, placement: Affine3A) -> Vec<Shape<'_>> {
         state.path.push(object.name.to_string());
         state.hidden |= object.app_culled();
         state.collision |= this.is_instance_of::<RootCollisionNode>();
-        state.billboard |= this.is_instance_of::<NiBillboardNode>();
         state.particle |= this.is_instance_of::<NiBSParticleNode>();
         state.effect |= this.is_instance_of::<NiDynamicEffect>();
         state.marker |= has_markers && is_editor_marker(&object.name);
