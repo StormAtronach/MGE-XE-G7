@@ -25,8 +25,8 @@ The message boxes of the start, and what a player does, are in
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/TROUBLESHOOTING.md#message-boxes-at-the-start>.
 This section gives the checks behind them.
 
-- Everything that MGE XE G7 needs (see `MGE XE Readme.md`): a GPU with Vulkan 1.3, 64-bit
-  Windows 10 or 11.
+- The hardware and Windows needs: `nirender docs\README.md`, "Before you install" (the URL
+  is at the top of this file).
 - MWSE 2.1 with the native ABI for DLL modules. Public MWSE does not have it yet, so this
   test build ships an `MWSE.dll` in its Morrowind folder. With an MWSE.dll without the ABI
   the renderer is not used for the session: the game runs as without MGE XE, on its own
