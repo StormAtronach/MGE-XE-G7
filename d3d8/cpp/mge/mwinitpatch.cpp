@@ -5,23 +5,25 @@
 #include "mge/mwpatches.h"
 #include "mge/mwtextureloader.h"
 #include "mwse/mwsenative.h"
+#include "support/log.h"
 #include "support/timing.h"
 #include "tes3/tes3types.h"
-#include <algorithm>
 
-// Setup borderless window, if selected
+// main.cpp: the nirender plugin's nirender_place_borderless.
+bool placeBorderlessWindow(HWND window, UINT width, UINT height, int alignX, int alignY);
+
+// Setup borderless window, if selected. The nirender plugin removes the border and puts the
+// window on the monitor of the game's Adapter, with the alignment of the settings (W732); it
+// logs where the window is.
 static void setupBorderlessWindow() {
     auto mwBridge = MWBridge::get();
     auto hMainWnd = mwBridge->getWindowHandle();
     auto gameOptions = static_cast<TES3::Game*>(mwBridge->getGameOptionsStruct());
 
     if (!gameOptions->fullscreen && Configuration.Borderless) {
-        int wx = std::max(0, Configuration.WindowAlignX * (GetSystemMetrics(SM_CXSCREEN) - gameOptions->windowWidth) / 2);
-        int wy = std::max(0, Configuration.WindowAlignY * (GetSystemMetrics(SM_CYSCREEN) - gameOptions->windowHeight) / 2);
-
-        // Remove non-client window parts and move window flush to screen edge / centre if smaller than display
-        SetWindowLong(hMainWnd, GWL_STYLE, WS_VISIBLE | WS_POPUP);
-        SetWindowPos(hMainWnd, NULL, wx, wy, gameOptions->windowWidth, gameOptions->windowHeight, SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOZORDER);
+        if (!placeBorderlessWindow(hMainWnd, gameOptions->windowWidth, gameOptions->windowHeight, Configuration.WindowAlignX, Configuration.WindowAlignY)) {
+            LOG::logline("!! Borderless window: the nirender plugin did not place it (its log says why)");
+        }
     }
 }
 
