@@ -1505,6 +1505,10 @@ pub struct DistantLand {
     /// `gpu lose device` of `nirender.tune`: the next frame destroys the device, the test of a
     /// lost device.
     lose_device: bool,
+    /// `gpu lose device now` of `nirender.tune`: the end of the frame that read the word destroys
+    /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
+    /// `lose_device`, the device waits for the next world frame.
+    lose_device_now: bool,
     /// `MGE_XE_SLOW_STEP=<seconds>`: one slow step, the test of the long limits.
     slow_step: Option<SlowStep>,
     /// `MGE_XE_LOAD_WATCH=1`, the host's switch: the `load watch:` lines of a wait
@@ -2176,6 +2180,7 @@ impl DistantLand {
             gpu_time: None,
             gpu_time_made: false,
             lose_device: false,
+            lose_device_now: false,
             slow_step: nirender_wgpu::switches::parsed("MGE_XE_SLOW_STEP", "a number of seconds", |seconds| {
                 seconds.parse().ok()
             })
@@ -4300,6 +4305,15 @@ impl Extension for DistantLand {
     fn after_frame(&mut self, scene: &SceneView) {
         self.ended_frame = scene.frame;
         self.set_watch_frame(scene.frame);
+        // The host calls this in every frame, also under a menu and in the loading bar, where
+        // `before_world` returns before its own test of a lost device.
+        if std::mem::take(&mut self.lose_device_now) {
+            println!(
+                "gpu: the device is destroyed at the end of frame {} for the test of a lost device (now)",
+                scene.frame
+            );
+            nirender_wgpu::gpu::test_loss(scene.device);
+        }
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
             self.finish_load(scene);
@@ -4453,9 +4467,16 @@ impl Extension for DistantLand {
             return;
         }
         if id == TUNE_ID {
-            if core::str::from_utf8(bytes).is_ok_and(|text| text.trim() == "gpu lose device") {
-                self.lose_device = true;
-                return;
+            match core::str::from_utf8(bytes).map(str::trim) {
+                Ok("gpu lose device") => {
+                    self.lose_device = true;
+                    return;
+                }
+                Ok("gpu lose device now") => {
+                    self.lose_device_now = true;
+                    return;
+                }
+                _ => {}
             }
             // `crash panic` and `crash fault`: a panic, or an access violation, of this program
             // on purpose, for a test of its crash data (the backtrace, the minidump, the logs
@@ -8696,6 +8717,26 @@ mod extension_record_tests {
         land.data(RELOAD_ID, &words(&[1, 9]));
         assert!(!land.reload_wanted);
         assert_eq!(land.reloads_seen, 2);
+        drop(land);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn each_tune_word_of_a_lost_device_sets_its_own_flag() {
+        let root = std::env::temp_dir().join(format!("mge-ext-lose-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        let mut land = DistantLand::start(&root, false);
+        land.data(TUNE_ID, b"gpu lose device");
+        assert!(std::mem::take(&mut land.lose_device));
+        assert!(!land.lose_device_now);
+        // W729: the word for the end of this frame, also in the loading bar.
+        land.data(TUNE_ID, b" gpu lose device now ");
+        assert!(std::mem::take(&mut land.lose_device_now));
+        assert!(!land.lose_device);
+        // Another word sets neither flag.
+        land.data(TUNE_ID, b"gpu lose device later");
+        assert!(!land.lose_device && !land.lose_device_now);
         drop(land);
         std::fs::remove_dir_all(&root).unwrap();
     }
