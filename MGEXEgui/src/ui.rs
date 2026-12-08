@@ -16,7 +16,7 @@ use crate::{
     app::GuiApp,
     config::{CONFIG_SCHEMA_VERSION, VERSION_NUMBER, VERSION_STRING},
     distant::DistantLandStatus,
-    platform::DisplayMode,
+    platform::{DisplayMode, Monitor},
     shaders::ShaderCatalog,
     style,
 };
@@ -54,6 +54,7 @@ pub(crate) struct UiState {
 
 impl UiState {
     pub(crate) fn new(
+        monitors: Vec<Monitor>,
         display_modes: Vec<DisplayMode>,
         shader_catalog: ShaderCatalog,
         distant_status: DistantLandStatus,
@@ -68,6 +69,7 @@ impl UiState {
                 expiry: Some(status_expiry),
             },
             graphics: GraphicsUiState {
+                monitors,
                 display_modes,
                 resolution_editor: None,
             },

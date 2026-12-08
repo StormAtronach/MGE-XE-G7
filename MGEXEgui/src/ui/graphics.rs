@@ -11,17 +11,20 @@ use crate::{
         VSYNC_VALUES,
     },
     last_start::LastStart,
-    platform::{DisplayMode, RegistrySettings},
+    platform::{self, DisplayMode, Monitor, RegistrySettings},
     setting_facts::{self, Shown},
     style,
 };
 
 use super::{
     aspect_ratio, combo_value_localized_sized, combo_value_preview_localized, combo_value_sized, control_cell,
-    selectable_label, spinner_width, tooltip, value_field, vertical_rule,
+    selectable_label, selectable_value, spinner_width, tooltip, value_field, vertical_rule,
 };
 
 pub(crate) struct GraphicsUiState {
+    /// The monitors in the order of the game's adapters (`platform::monitors`).
+    pub(crate) monitors: Vec<Monitor>,
+    /// The display modes of the monitor that the game's Adapter chooses.
     pub(crate) display_modes: Vec<DisplayMode>,
     pub(crate) resolution_editor: Option<ResolutionState>,
 }
@@ -51,10 +54,51 @@ const RES_LABEL_GAP: f32 = 6.0;
 const RES_BTN_W: f32 = 85.0;
 const REFRESH_DEFAULT: &str = "graphics.display.default";
 
+/// The monitor choice: the game's `Adapter`, with the entries in the adapters' order. A saved
+/// adapter past the monitors shows as not connected; the game then uses the primary monitor
+/// (`platform::adapter_monitor`).
+fn monitor_combo(ui: &mut Ui, monitors: &[Monitor], adapter: &mut u32, width: f32) -> egui::Response {
+    let entry = |monitor: &Monitor| {
+        let text = t!(
+            "graphics.display.monitor_entry",
+            name = monitor.label(),
+            width = monitor.width,
+            height = monitor.height
+        );
+        if monitor.primary {
+            t!("graphics.display.monitor_primary", entry = text).into_owned()
+        } else {
+            text.into_owned()
+        }
+    };
+    let selected = usize::try_from(*adapter)
+        .ok()
+        .and_then(|index| monitors.get(index))
+        .map_or_else(
+            || t!("graphics.display.monitor_missing", adapter = *adapter).into_owned(),
+            entry,
+        );
+
+    let response = ComboBox::from_id_salt("monitor")
+        .selected_text(selected.clone())
+        .icon(style::combo_arrow_icon)
+        .width(width)
+        .truncate()
+        .show_ui(ui, |ui| {
+            for (index, monitor) in (0u32..).zip(monitors) {
+                selectable_value(ui, adapter, index, entry(monitor));
+            }
+        })
+        .response;
+    // The box can cut a long name: the tooltip has it whole.
+    tooltip(response, format!("{selected}\n\n{}", t!("graphics.display.monitor_tip")))
+}
+
 fn display_card(
     ui: &mut Ui,
     settings: &mut Settings,
     registry: &mut RegistrySettings,
+    monitors: &[Monitor],
     resolution_editor: &mut Option<ResolutionState>,
 ) {
     style::card(ui, t!("graphics.display.title"), |ui| {
@@ -176,6 +220,11 @@ fn display_card(
                     ui.checkbox(&mut settings.graphics.borderless, t!("graphics.display.borderless")),
                     t!("graphics.display.borderless_tip"),
                 );
+                // Fullscreen covers the chosen monitor, the borderless window goes on it, and the
+                // resolution dialog lists its modes. A window with a frame keeps its own place.
+                ui.add_space(SEP_H);
+                ui.label(t!("graphics.display.monitor"));
+                monitor_combo(ui, monitors, &mut registry.adapter, CHECKS_W - 24.0);
             });
 
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -484,12 +533,20 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path) {
 
 impl GuiApp {
     pub(crate) fn show_graphics(&mut self, ui: &mut Ui) {
+        let adapter = self.registry.adapter;
         display_card(
             ui,
             &mut self.settings.mge,
             &mut self.registry,
+            &self.ui.graphics.monitors,
             &mut self.ui.graphics.resolution_editor,
         );
+        if self.registry.adapter != adapter {
+            // Another monitor: the resolution dialog offers its modes. The saved size stays; the
+            // dialog shows a size that is no mode of the new monitor with no entry selected.
+            let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);
+            self.ui.graphics.display_modes = platform::display_modes(monitor.map(|monitor| monitor.device.as_str()));
+        }
 
         ui.add_space(3.0);
         if renderer_card(
@@ -646,7 +703,8 @@ impl GuiApp {
 
         if accepted {
             // `ShowDialog` wrote back only Screen Width / Height / Refresh Rate.
-            // `Fullscreen` and `Adapter` are not this dialog's to change.
+            // `Fullscreen` and `Adapter` are not this dialog's to change: the
+            // Display card has them.
             self.registry.width = state.draft.width;
             self.registry.height = state.draft.height;
             self.registry.refresh = state.draft.refresh;

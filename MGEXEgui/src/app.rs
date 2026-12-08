@@ -63,6 +63,11 @@ impl GuiApp {
         settings.mge.distant_land.enabled &= distant_status.complete;
 
         let registry = RegistrySettings::load(store.morrowind());
+        // The resolution dialog offers the modes of the monitor that the game's Adapter chooses.
+        let monitors = platform::monitors();
+        let display_modes = platform::display_modes(
+            platform::adapter_monitor(&monitors, registry.adapter).map(|monitor| monitor.device.as_str()),
+        );
         let job_load = job::load(&root);
         let job_error = job_load.error;
         let legacy_job_present = job_load.legacy_present;
@@ -76,7 +81,8 @@ impl GuiApp {
             job: job_load.job,
             job_writes_disabled: job_error.is_some(),
             ui: UiState::new(
-                platform::display_modes(),
+                monitors,
+                display_modes,
                 shader_catalog,
                 distant_status,
                 Instant::now() + STATUS_LIFETIME,

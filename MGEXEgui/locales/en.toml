@@ -369,6 +369,11 @@ borderless = "Borderless"
 borderless_tip = "Removes the window border so windowed mode can fill the display like fullscreen."
 window_location = "Window location"
 window_location_tip = "Chooses the screen edge or corner used to anchor the Morrowind window."
+monitor = "Monitor"
+monitor_tip = "The monitor that the game uses. Fullscreen covers it, and the borderless window goes on it. The resolution list shows its modes. A window with a border keeps its own place. It is saved as Adapter in Morrowind.ini [Application]."
+monitor_entry = "%{name}, %{width} × %{height}"
+monitor_primary = "%{entry} (primary)"
+monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary monitor)"
 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
