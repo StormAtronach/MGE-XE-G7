@@ -31,7 +31,6 @@ struct TraceReportState {
 
 #[derive(Debug)]
 struct ActiveTiming {
-    id: usize,
     name: String,
     started_at: Instant,
     /// Counters sampled when the span opened, paired with a close-time sample to give the
@@ -90,13 +89,9 @@ pub struct StageMemory {
     /// Process-lifetime working-set high-water mark (`PeakWorkingSetSize`) as of span
     /// close. Not a per-stage peak and not a private-byte peak.
     pub peak_working_set_bytes_at_end: u64,
-    /// `PrivateUsage` at span open. Defaulted so reports written before the open-time
-    /// sample existed still decode.
-    #[serde(default)]
+    /// `PrivateUsage` at span open.
     pub private_bytes_at_start: u64,
-    /// `PeakWorkingSetSize` at span open. Defaulted so reports written before the
-    /// open-time sample existed still decode.
-    #[serde(default)]
+    /// `PeakWorkingSetSize` at span open.
     pub peak_working_set_bytes_at_start: u64,
 }
 
@@ -120,8 +115,7 @@ impl StageMemory {
     }
 }
 
-/// Samples process memory counters, returning `None` when unsupported or unavailable.
-#[cfg(windows)]
+/// Samples process memory counters, returning `None` when the query fails.
 fn sample_process_memory() -> Option<ProcessMemorySample> {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
@@ -143,12 +137,6 @@ fn sample_process_memory() -> Option<ProcessMemorySample> {
         private_bytes: counters.PrivateUsage as u64,
         peak_working_set_bytes: counters.PeakWorkingSetSize as u64,
     })
-}
-
-/// Samples process memory counters, returning `None` when unsupported or unavailable.
-#[cfg(not(windows))]
-fn sample_process_memory() -> Option<ProcessMemorySample> {
-    None
 }
 
 impl ActiveTiming {
@@ -193,10 +181,10 @@ impl TraceReportHandle {
         stage_timings.extend(
             state
                 .active
-                .values()
-                .filter(|timing| timing.name.starts_with("stage."))
-                .map(|timing| CompletedStageTiming {
-                    id: timing.id,
+                .iter()
+                .filter(|(_, timing)| timing.name.starts_with("stage."))
+                .map(|(&id, timing)| CompletedStageTiming {
+                    id,
                     timing: StageTiming {
                         stage: timing.name.clone(),
                         elapsed_ms: timing.elapsed_ms(now),
@@ -222,12 +210,6 @@ pub struct TraceReportLayer {
 }
 
 impl TraceReportLayer {
-    /// Creates a layer and a fresh query handle.
-    pub fn new() -> (Self, TraceReportHandle) {
-        let handle = TraceReportHandle::default();
-        (Self { handle: handle.clone() }, handle)
-    }
-
     /// Creates a layer that writes into an existing shared handle.
     pub fn with_handle(handle: TraceReportHandle) -> Self {
         Self { handle }
@@ -250,7 +232,6 @@ where
         state.active.insert(
             report_id,
             ActiveTiming {
-                id: report_id,
                 name: name.to_owned(),
                 started_at: Instant::now(),
                 memory_at_start: sample_process_memory(),
@@ -280,7 +261,7 @@ where
         } else if state.completed.len() < MAX_STAGE_TIMINGS {
             let memory = StageMemory::from_endpoints(active.memory_at_start, sample_process_memory());
             state.completed.push(CompletedStageTiming {
-                id: active.id,
+                id: report_id,
                 timing: StageTiming {
                     stage: active.name,
                     elapsed_ms,

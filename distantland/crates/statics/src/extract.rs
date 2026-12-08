@@ -106,6 +106,10 @@ pub struct NifExtraction {
     pub parse_extract_us: u64,
 }
 
+fn elapsed_micros(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
 pub fn inferred_static_type(rel_path: &str) -> StaticType {
     // Note: Separators are always normalized by the vfs.
     if rel_path.starts_with_ignore_ascii_case("grass\\") {
@@ -204,7 +208,11 @@ pub fn lamp_model(rel_path: &str, vfs: &Vfs) -> LampModel {
     let mut scratch = BoundingSphereScratch::new();
     let drawn = visible_geometries(&stream, None)
         .filter(|geometry| glows(geometry, &stream))
-        .map(|geometry| geometry.place_bound(geometry.object_space_bounding_sphere(&mut scratch)))
+        .map(|geometry| {
+            geometry
+                .object_space_bounding_sphere(&mut scratch)
+                .transformed_by(&geometry.transform)
+        })
         .reduce(|acc, bound| acc.merged_with(bound));
     let glow = match drawn {
         Some(bound) => LampGlow::Drawn(bound.radius),
@@ -288,7 +296,7 @@ impl DistantStatic {
                 distant_static: None,
                 identity: None,
                 resolution: None,
-                identity_read_hash_us: u64::try_from(identity_started.elapsed().as_micros()).unwrap_or(u64::MAX),
+                identity_read_hash_us: elapsed_micros(identity_started),
                 parse_extract_us: 0,
             };
         };
@@ -305,12 +313,12 @@ impl DistantStatic {
                 distant_static: None,
                 identity: None,
                 resolution: Some(resolution),
-                identity_read_hash_us: u64::try_from(identity_started.elapsed().as_micros()).unwrap_or(u64::MAX),
+                identity_read_hash_us: elapsed_micros(identity_started),
                 parse_extract_us: 0,
             };
         };
         let identity = ContentIdentity::from_bytes(&bytes);
-        let identity_read_hash_us = u64::try_from(identity_started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let identity_read_hash_us = elapsed_micros(identity_started);
         let extraction_started = Instant::now();
         let distant_static = Self::from_nif_bytes(
             rel_path,
@@ -330,7 +338,7 @@ impl DistantStatic {
             identity: Some(identity),
             resolution: Some(resolution),
             identity_read_hash_us,
-            parse_extract_us: u64::try_from(extraction_started.elapsed().as_micros()).unwrap_or(u64::MAX),
+            parse_extract_us: elapsed_micros(extraction_started),
         }
     }
 
@@ -385,7 +393,7 @@ impl DistantStatic {
                     let bound = *object_space
                         .entry(geometry.data_id())
                         .or_insert_with(|| geometry.object_space_bounding_sphere(&mut sphere_scratch));
-                    geometry.place_bound(bound)
+                    bound.transformed_by(&geometry.transform)
                 })
                 .reduce(|acc, bound| acc.merged_with(bound))
         })?;
@@ -451,16 +459,10 @@ impl DistantStatic {
 
             let uv_set = data.uv_set(0);
             if uv_set.is_none() && !subset_water.is_kept_apart() {
-                let message = format!(
-                    "{rel_path}: skipped malformed static subset with {} vertices and {} UV values",
-                    data.vertices.len(),
-                    data.uv_sets.len()
-                );
                 debug!(
                     mesh_path = rel_path,
                     vertex_count = data.vertices.len(),
                     uv_value_count = data.uv_sets.len(),
-                    message = %message,
                     "Skipped malformed NIF subset with incomplete UV set"
                 );
                 continue;
@@ -525,22 +527,12 @@ impl DistantStatic {
 
             let sanitized = sanitize_triangles(&data.triangles, &subset.vertices);
             if sanitized.dropped_total() > 0 {
-                let message = format!(
-                    "{rel_path}: dropped {} malformed triangle(s) during static extraction \
-                     (out_of_bounds={}, non_finite_position={}, degenerate={}, retained={})",
-                    sanitized.dropped_total(),
-                    sanitized.dropped_out_of_bounds,
-                    sanitized.dropped_non_finite_position,
-                    sanitized.dropped_degenerate,
-                    sanitized.triangles.len()
-                );
                 debug!(
                     mesh_path = rel_path,
                     retained_triangle_count = sanitized.triangles.len(),
                     dropped_out_of_bounds = sanitized.dropped_out_of_bounds,
                     dropped_non_finite_position = sanitized.dropped_non_finite_position,
                     dropped_degenerate = sanitized.dropped_degenerate,
-                    message = %message,
                     "Dropped malformed NIF triangles during static extraction"
                 );
             }

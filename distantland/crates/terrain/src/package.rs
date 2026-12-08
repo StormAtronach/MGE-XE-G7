@@ -8,9 +8,9 @@ use crate::UsageInfo;
 use crate::mge_xe::distant_terrain::{TERRAIN_FILE_VERSION, TerrainFile, TerrainMesh};
 use crate::mge_xe::world::LAND_CELL_SIZE;
 use crate::texture::{
-    Bc1Mip, PreparedTextureSlot, SampleGrid, TerrainTexture, TerrainTextureCache, barycentric_weights, bc1_payload_size,
-    lerp4, linear_to_srgb_u8, prepare_texture_slot, raw_vtex_index_at_patch, resolve_raw_vtex,
-    sample_precomputed_texture_lod_row, srgb_sample_to_linear, terrain_triangle_at_cell_coord,
+    Bc1Mip, SampleGrid, TerrainTexture, TerrainTextureCache, barycentric_weights, bc1_payload_size, lerp4,
+    linear_to_srgb_u8, prepare_texture_slot, raw_vtex_index_at_patch, resolve_raw_vtex, sample_precomputed_texture_lod_row,
+    srgb_sample_to_linear, terrain_triangle_at_cell_coord,
 };
 use crate::texture_dedupe::{TextureDedupeDomainStats, TextureDedupeMode, build_alias_map};
 use crate::vfs::Vfs;
@@ -81,44 +81,14 @@ impl<'a> TerrainPackageInputs<'a> {
             .map(|(&key, texture)| (key, SourceHash(texture.bytes_hash)))
     }
 
-    /// Number of unique terrain textures referenced by the load order.
-    pub fn texture_count(&self) -> usize {
-        self.texture_ids.ordered_paths.len()
-    }
-
     /// Covered cell rectangle for the terrain occlusion asset: `(origin_cell, cell_size_xy)`.
     pub fn occlusion_region(&self) -> ([i32; 2], [u32; 2]) {
         (self.region.origin_cell, self.region.cell_size_xy)
     }
 
-    /// Logical (content) tile size in the source atlas.
-    pub fn logical_tile_size(&self) -> u32 {
-        self.atlas_spec.logical_tile_size
-    }
-
-    /// Physical (content + gutter) tile size in the source atlas.
-    pub fn physical_tile_size(&self) -> u32 {
-        self.atlas_spec.physical_tile_size
-    }
-
-    /// Number of tiles per row in the source atlas.
-    pub fn tiles_per_row(&self) -> u32 {
-        self.atlas_spec.tiles_per_row
-    }
-
     /// Total source atlas dimension (width = height).
     pub fn atlas_size(&self) -> u32 {
         self.atlas_spec.atlas_size
-    }
-
-    /// Maximum mip level stored in the source atlas.
-    pub fn atlas_max_lod(&self) -> u32 {
-        self.atlas_spec.atlas_max_lod
-    }
-
-    /// `[width, height]` of the material / material-flags control textures.
-    pub fn material_size_xy(&self) -> [u32; 2] {
-        self.region.material_size_xy
     }
 
     /// Estimated byte footprint of the BC1 source atlas mip chain.

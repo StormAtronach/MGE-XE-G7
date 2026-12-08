@@ -15,25 +15,35 @@ use crate::generation::state_db::StaticShardState;
 use crate::generation::storage::state::RequiredArtifact;
 use crate::generation::units::MergeUnitKey;
 
-#[derive(Default)]
-pub(super) struct AssemblyStats {
-    pub(super) ordinary_carried: usize,
-    pub(super) ordinary_rebuilt: usize,
-    pub(super) ordinary_added: usize,
-    pub(super) ordinary_removed: usize,
-    pub(super) merged_carried: usize,
-    pub(super) merged_rebuilt: usize,
-    pub(super) merged_added: usize,
-    pub(super) merged_removed: usize,
-}
-
 pub(super) struct SpliceResult {
     pub(super) static_mesh_shards: [StaticShardState; STATIC_MESH_SHARD_COUNT],
     pub(super) shards: Vec<StaticShardPlan>,
     pub(super) ordinals: crate::usage::StaticOrdinalView,
-    pub(super) final_counts: (usize, usize, usize),
-    pub(super) merged_counts: (usize, usize, usize),
-    pub(super) stats: AssemblyStats,
+}
+
+/// Summarizes one shard's packed records into the state committed for it.
+///
+/// # Errors
+///
+/// Returns the conversion error when the record count does not fit the persisted `u32`.
+pub(super) fn shard_state_of(
+    shard_id: usize,
+    packed: &crate::PackedDistantStatics,
+    records: Vec<StaticRecordKey>,
+) -> std::result::Result<StaticShardState, std::num::TryFromIntError> {
+    let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(packed);
+    let (merged_record_count, merged_vertex_count, merged_triangle_count) = summarize_merged_distant_statics(packed);
+    Ok(StaticShardState {
+        input_digest: fingerprint_static_mesh_shard_inputs(shard_id, packed),
+        record_count: u32::try_from(packed.len())?,
+        subset_count: subset_count as u64,
+        vertex_count: vertex_count as u64,
+        triangle_count: triangle_count as u64,
+        merged_record_count: merged_record_count as u64,
+        merged_vertex_count: merged_vertex_count as u64,
+        merged_triangle_count: merged_triangle_count as u64,
+        records,
+    })
 }
 
 fn owner_is_dirty(key: &StaticRecordKey, owners: &OwnerPlan) -> bool {
@@ -119,44 +129,6 @@ pub(super) fn build_static_assembly(
     Ok(assembly)
 }
 
-fn assembly_stats(
-    owners: &OwnerPlan,
-    assembly: &[Vec<StaticRecordKey>; STATIC_MESH_SHARD_COUNT],
-    previous_shards: &[StaticShardState; STATIC_MESH_SHARD_COUNT],
-) -> AssemblyStats {
-    let current: HashSet<_> = assembly.iter().flat_map(|shard| shard.iter()).collect();
-    let previous: HashSet<_> = previous_shards.iter().flat_map(|shard| shard.records.iter()).collect();
-    let mut stats = AssemblyStats::default();
-    for key in &current {
-        let existed = previous.contains(key);
-        match key {
-            StaticRecordKey::Mesh { .. } => {
-                if owner_is_dirty(key, owners) {
-                    stats.ordinary_rebuilt += 1;
-                } else {
-                    stats.ordinary_carried += 1;
-                }
-                stats.ordinary_added += usize::from(!existed);
-            }
-            StaticRecordKey::Merged { .. } => {
-                if owner_is_dirty(key, owners) {
-                    stats.merged_rebuilt += 1;
-                } else {
-                    stats.merged_carried += 1;
-                }
-                stats.merged_added += usize::from(!existed);
-            }
-        }
-    }
-    for key in previous.difference(&current) {
-        match key {
-            StaticRecordKey::Mesh { .. } => stats.ordinary_removed += 1,
-            StaticRecordKey::Merged { .. } => stats.merged_removed += 1,
-        }
-    }
-    stats
-}
-
 pub(super) fn splice_static_shards(
     owners: &OwnerPlan,
     assembly: [Vec<StaticRecordKey>; STATIC_MESH_SHARD_COUNT],
@@ -165,7 +137,6 @@ pub(super) fn splice_static_shards(
     previous_shards: &[StaticShardState; STATIC_MESH_SHARD_COUNT],
     base_shards: &[Option<&RequiredArtifact>; STATIC_MESH_SHARD_COUNT],
 ) -> std::result::Result<SpliceResult, StaticsFallbackReason> {
-    let stats = assembly_stats(owners, &assembly, previous_shards);
     let mut fresh_by_shard: [crate::PackedDistantStatics; STATIC_MESH_SHARD_COUNT] =
         std::array::from_fn(|_| crate::PackedDistantStatics::default());
     for (key, record) in fresh_records {
@@ -211,19 +182,8 @@ pub(super) fn splice_static_shards(
         if !matches_assembly {
             return Err(StaticsFallbackReason::AssemblyMismatch);
         }
-        let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&packed);
-        let (merged_record_count, merged_vertex_count, merged_triangle_count) = summarize_merged_distant_statics(&packed);
-        let state = StaticShardState {
-            input_digest: fingerprint_static_mesh_shard_inputs(shard_id, &packed),
-            record_count: u32::try_from(packed.len()).map_err(|_| StaticsFallbackReason::AssemblyMismatch)?,
-            subset_count: subset_count as u64,
-            vertex_count: vertex_count as u64,
-            triangle_count: triangle_count as u64,
-            merged_record_count: merged_record_count as u64,
-            merged_vertex_count: merged_vertex_count as u64,
-            merged_triangle_count: merged_triangle_count as u64,
-            records: assembly[shard_id].clone(),
-        };
+        let state = shard_state_of(shard_id, &packed, assembly[shard_id].clone())
+            .map_err(|_| StaticsFallbackReason::AssemblyMismatch)?;
         let carry = state == previous_shards[shard_id] && base_shards[shard_id].is_some();
         states[shard_id] = state;
         shard_plans.push(if carry {
@@ -238,26 +198,9 @@ pub(super) fn splice_static_shards(
         .flat_map(|shard| shard.iter().map(StaticRecordKey::render))
         .collect_vec();
     let ordinals = crate::usage::StaticOrdinalView::from_ordered_keys(ordered_keys);
-    let final_counts = states.iter().fold((0usize, 0usize, 0usize), |counts, state| {
-        (
-            counts.0 + state.subset_count as usize,
-            counts.1 + state.vertex_count as usize,
-            counts.2 + state.triangle_count as usize,
-        )
-    });
-    let merged_counts = states.iter().fold((0usize, 0usize, 0usize), |counts, state| {
-        (
-            counts.0 + state.merged_record_count as usize,
-            counts.1 + state.merged_vertex_count as usize,
-            counts.2 + state.merged_triangle_count as usize,
-        )
-    });
     Ok(SpliceResult {
         static_mesh_shards: states,
         shards: shard_plans,
         ordinals,
-        final_counts,
-        merged_counts,
-        stats,
     })
 }

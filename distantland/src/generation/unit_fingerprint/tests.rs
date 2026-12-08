@@ -397,7 +397,7 @@ fn water_names_that_choose_another_shape_change_the_fingerprint_of_a_water_mesh(
             &vfs,
             &AtlasTextureSet::default(),
             &source_info,
-            &SizingPlan::baseline(TextureAxisCaps::uniform(1024), &source_info),
+            &SizingPlan::baseline(TextureAxisCaps { long: 1024, short: 1024 }, &source_info),
         );
         assert_eq!(state.units.mesh.entries.len(), 1);
         (distant_static, state.units.mesh.entries[0].1)
@@ -483,7 +483,7 @@ fn the_dry_space_names_and_the_dry_space_key_change_the_fingerprint_of_a_mesh() 
             &vfs,
             &AtlasTextureSet::default(),
             &source_info,
-            &SizingPlan::baseline(TextureAxisCaps::uniform(1024), &source_info),
+            &SizingPlan::baseline(TextureAxisCaps { long: 1024, short: 1024 }, &source_info),
         );
         assert_eq!(state.units.mesh.entries.len(), 1);
         (distant_static, state.units.mesh.entries[0].1)
@@ -537,7 +537,7 @@ fn lamp_mesh_fingerprint(distant_static: &crate::DistantStatic) -> [u8; 32] {
         &vfs,
         &AtlasTextureSet::default(),
         &source_info,
-        &SizingPlan::baseline(TextureAxisCaps::uniform(1024), &source_info),
+        &SizingPlan::baseline(TextureAxisCaps { long: 1024, short: 1024 }, &source_info),
     );
     assert_eq!(state.units.mesh.entries.len(), 1);
     state.units.mesh.entries[0].1

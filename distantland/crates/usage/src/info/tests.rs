@@ -149,7 +149,7 @@ fn grass_plugin_file(
     Plugin { objects }.save_path(path).unwrap();
 }
 
-fn grass_test_vfs(data_dir: &std::path::Path, active_plugins: Vec<std::path::PathBuf>) -> Vfs {
+fn test_vfs(data_dir: &std::path::Path, active_plugins: Vec<std::path::PathBuf>) -> Vfs {
     Vfs {
         ini_path: data_dir.join("Morrowind.ini"),
         data_dirs: vec![data_dir.to_path_buf()],
@@ -167,8 +167,6 @@ fn grass_test_vfs(data_dir: &std::path::Path, active_plugins: Vec<std::path::Pat
 /// two cells yields two independent placements rather than one collision.
 #[test]
 fn grass_list_applies_cross_plugin_overrides_deletes_and_definitions() {
-    use crate::vfs::directory_map::build_directory_map;
-
     let temp = tempfile::tempdir().unwrap();
     let data_dir = temp.path().to_path_buf();
     std::fs::create_dir_all(data_dir.join("Meshes/grass")).unwrap();
@@ -205,13 +203,7 @@ fn grass_list_applies_cross_plugin_overrides_deletes_and_definitions() {
         )],
     );
 
-    let vfs = Vfs {
-        ini_path: data_dir.join("Morrowind.ini"),
-        data_dirs: vec![data_dir.clone()],
-        active_plugins: vec![],
-        archives: vec![],
-        maps: build_directory_map(std::slice::from_ref(&data_dir)).unwrap(),
-    };
+    let vfs = test_vfs(&data_dir, vec![]);
 
     let grass_paths = vec![base_path, patch_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
@@ -261,7 +253,7 @@ fn grass_list_definition_overrides_active_main_definition() {
         &[((0, 0), vec![(0, 1, "grass_blade", 10.0, false)])],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![master_path]);
+    let vfs = test_vfs(data_dir, vec![master_path]);
     let (usage, _, _, warnings, ()) = UsageInfo::setup_with_grass_plugins_and_capture(
         &vfs,
         &[grass_path],
@@ -299,7 +291,7 @@ fn unresolved_master_and_local_reference_keys_do_not_collide() {
         )],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![]);
+    let vfs = test_vfs(data_dir, vec![]);
     let grass_paths = vec![grass_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
     let loaded = load_grass_plugins(
@@ -461,7 +453,7 @@ fn grass_list_keeps_interior_placements_under_their_cell_name() {
         ],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![]);
+    let vfs = test_vfs(data_dir, vec![]);
     let grass_paths = vec![grass_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
     let loaded = load_grass_plugins(
@@ -530,7 +522,7 @@ fn grass_list_resolves_interior_overrides_and_deletes_per_cell() {
         )],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![]);
+    let vfs = test_vfs(data_dir, vec![]);
     let grass_paths = vec![base_path, patch_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
     let loaded = load_grass_plugins(
@@ -572,7 +564,7 @@ fn interior_grass_density_thinning_is_deterministic() {
         &[("Meadow Cave", references)],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![]);
+    let vfs = test_vfs(data_dir, vec![]);
     let grass_paths = vec![grass_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
     let load = |density: f32| {
@@ -637,7 +629,7 @@ fn interiors_the_filter_drops_do_not_return_through_grass() {
         ],
     );
 
-    let vfs = grass_test_vfs(&data_dir, vec![main_path]);
+    let vfs = test_vfs(&data_dir, vec![main_path]);
     let (usage, ..) = UsageInfo::setup_with_grass_plugins_and_capture(
         &vfs,
         &[grass_path],
@@ -676,7 +668,7 @@ fn behaves_like_exterior_interiors_follow_their_inclusion_option() {
         &[("Mournhold, Great Bazaar", vec![(0, 1, "grass_blade", 30.0, false)])],
     );
 
-    let vfs = grass_test_vfs(&data_dir, vec![main_path]);
+    let vfs = test_vfs(&data_dir, vec![main_path]);
     // Only the exterior-like flag can keep this cell; it is too small for the span heuristic.
     let load = |include_behaves_like_exterior: bool| {
         let args = UsageFilterOptions {
@@ -721,7 +713,7 @@ fn interior_grass_merges_into_the_load_orders_spelling_of_the_cell() {
         &[("BALMORA, GUILD OF MAGES", vec![(0, 1, "grass_blade", 30.0, false)])],
     );
 
-    let vfs = grass_test_vfs(&data_dir, vec![main_path]);
+    let vfs = test_vfs(&data_dir, vec![main_path]);
     let (usage, ..) = UsageInfo::setup_with_grass_plugins_and_capture(
         &vfs,
         &[grass_path],
@@ -772,7 +764,7 @@ fn grass_list_resolves_interior_overrides_across_name_casing() {
         )],
     );
 
-    let vfs = grass_test_vfs(data_dir, vec![]);
+    let vfs = test_vfs(data_dir, vec![]);
     let grass_paths = vec![base_path, patch_path];
     let reference_sources = ReferenceSources::from_plugin_lists(&[], &grass_paths);
     let loaded = load_grass_plugins(
@@ -824,7 +816,7 @@ fn explicit_interior_overrides_decide_whether_grass_is_kept() {
     overrides.interiors.insert("excluded cave".into(), false);
     overrides.interiors.insert("included cave".into(), true);
 
-    let vfs = grass_test_vfs(&data_dir, vec![main_path]);
+    let vfs = test_vfs(&data_dir, vec![main_path]);
     let (usage, ..) =
         UsageInfo::setup_with_grass_plugins_and_capture(&vfs, &[grass_path], &make_args(), &overrides, |_| ()).unwrap();
 
@@ -847,7 +839,7 @@ fn explicit_interior_overrides_decide_whether_grass_is_kept() {
 #[test]
 fn unnamed_interiors_are_always_dropped() {
     let mut usage: UsageInfo<'static> = UsageInfo::default();
-    usage.cells.insert("\0".to_string(), Default::default());
+    usage.cells.insert(EXTERIOR_CELL.to_string(), Default::default());
     usage.cells.insert(String::new(), Default::default());
     usage.interior_metadata.insert(
         String::new().into(),
@@ -863,7 +855,7 @@ fn unnamed_interiors_are_always_dropped() {
 
     usage.filter_interiors(&make_args(), &overrides);
 
-    assert!(usage.cells.contains_key("\0"));
+    assert!(usage.cells.contains_key(EXTERIOR_CELL));
     assert!(!usage.cells.contains_key(""));
 }
 
@@ -872,7 +864,6 @@ fn unnamed_interiors_are_always_dropped() {
 /// belongs in `grass_plugins`, where identity is scoped per cell and the collision cannot occur.
 #[test]
 fn loader_collapses_reused_exterior_reference_indices_instead_of_reassigning_them() {
-    use crate::vfs::directory_map::build_directory_map;
     use tes3::esp::{Cell, Header, Plugin, Reference};
 
     let temp = tempfile::tempdir().unwrap();
@@ -903,16 +894,10 @@ fn loader_collapses_reused_exterior_reference_indices_instead_of_reassigning_the
     };
     plugin.save_path(&plugin_path).unwrap();
 
-    let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
-        data_dirs: vec![temp.path().to_path_buf()],
-        active_plugins: vec![plugin_path.clone()],
-        archives: vec![],
-        maps: build_directory_map(&[temp.path().to_path_buf()]).unwrap(),
-    };
+    let vfs = test_vfs(temp.path(), vec![plugin_path.clone()]);
 
     let reference_sources = ReferenceSources::from_load_order(vfs.active_plugins());
-    let result = UsageInfo::from_path_with_identity_and_sources(
+    let result = UsageInfo::read_plugin(
         &plugin_path,
         &vfs,
         &make_args(),
@@ -947,7 +932,6 @@ fn stable_reference_keys_remain_eight_bytes() {
 
 #[test]
 fn master_overrides_share_the_declared_master_filename_source() {
-    use crate::vfs::directory_map::build_directory_map;
     use tes3::esp::{Cell, Header, Plugin, Reference};
 
     let temp = tempfile::tempdir().unwrap();
@@ -987,18 +971,12 @@ fn master_overrides_share_the_declared_master_filename_source() {
     };
     override_plugin.save_path(&override_path).unwrap();
 
-    let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
-        data_dirs: vec![temp.path().to_path_buf()],
-        active_plugins: vec![master_path.clone(), override_path.clone()],
-        archives: vec![],
-        maps: build_directory_map(&[temp.path().to_path_buf()]).unwrap(),
-    };
+    let vfs = test_vfs(temp.path(), vec![master_path.clone(), override_path.clone()]);
     let args = make_args();
     let overrides = StaticOverrides::default();
     let reference_sources = ReferenceSources::from_load_order(vfs.active_plugins());
     let load = |path| {
-        UsageInfo::from_path_with_identity_and_sources(path, &vfs, &args, &overrides, &reference_sources)
+        UsageInfo::read_plugin(path, &vfs, &args, &overrides, &reference_sources)
             .usage_info
             .unwrap()
     };
@@ -1017,7 +995,6 @@ fn deleted_base_records_drop_the_definition_they_override() {
     // A plugin can delete a vanilla base object with a stub record that sets the deleted flag and
     // has no `MODL`. Morrowind then never renders references to the object, so the master's
     // definition must not survive the merge just because the stub has no mesh to resolve.
-    use crate::vfs::directory_map::build_directory_map;
     use tes3::esp::{Header, ObjectFlags, Plugin, Static};
 
     let temp = tempfile::tempdir().unwrap();
@@ -1054,18 +1031,12 @@ fn deleted_base_records_drop_the_definition_they_override() {
     };
     delete_plugin.save_path(&delete_path).unwrap();
 
-    let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
-        data_dirs: vec![temp.path().to_path_buf()],
-        active_plugins: vec![master_path.clone(), delete_path.clone()],
-        archives: vec![],
-        maps: build_directory_map(&[temp.path().to_path_buf()]).unwrap(),
-    };
+    let vfs = test_vfs(temp.path(), vec![master_path.clone(), delete_path.clone()]);
     let args = make_args();
     let overrides = StaticOverrides::default();
     let reference_sources = ReferenceSources::from_load_order(vfs.active_plugins());
     let load = |path| {
-        UsageInfo::from_path_with_identity_and_sources(path, &vfs, &args, &overrides, &reference_sources)
+        UsageInfo::read_plugin(path, &vfs, &args, &overrides, &reference_sources)
             .usage_info
             .unwrap()
     };
@@ -1575,7 +1546,7 @@ fn remap_references_keeps_dynamic_named_disable_but_drops_ignored_shared_mesh() 
 #[test]
 fn explicit_interior_overrides_beat_heuristics() {
     let mut usage: UsageInfo<'static> = UsageInfo::default();
-    usage.cells.insert("\0".to_string(), Default::default());
+    usage.cells.insert(EXTERIOR_CELL.to_string(), Default::default());
     usage.cells.insert("Enabled Cell".to_string(), Default::default());
     usage.cells.insert("Disabled Cell".to_string(), Default::default());
     usage.interior_metadata.insert(

@@ -6,27 +6,11 @@
 //!
 //! Originally extracted verbatim from the tes3 repository's `landscape` branch,
 //! where it was verified as a 1:1 match to the engine; since adapted in this repo.
-#![allow(clippy::identity_op, clippy::field_reassign_with_default)]
-
-use std::collections::HashMap;
-
-use tes3::esp::{Landscape, LandscapeTexture, Plugin};
 
 /// Number of patches along one side of a cell.
 const PATCHES_PER_SIDE: usize = 16;
 /// Number of vertices along one side of a single patch.
 const PATCH_VERTICES_PER_SIDE: usize = 5;
-/// Number of parent group nodes along one side of a cell (each covers a 4×4 block of patches).
-const PARENTS_PER_SIDE: usize = 4;
-/// Number of NiTriShape children along one side of a parent group node.
-const SHAPES_PER_PARENT_SIDE: usize = 4;
-/// Total patches (NiTriShapes) owned by a single parent group node.
-const PATCHES_PER_PARENT: usize = SHAPES_PER_PARENT_SIDE * SHAPES_PER_PARENT_SIDE;
-
-/// Maps cell grid coordinates `(x, y)` to borrowed [`Landscape`] records.
-type LandscapeLookup<'a> = HashMap<(i32, i32), &'a Landscape>;
-/// Maps LTEX 0-based indices to texture file path strings.
-type TextureLookup<'a> = HashMap<u32, &'a str>;
 
 /// Per-vertex alpha values for one 5×5 patch, indexed as `[row][col]`.
 type AlphaGrid = [[u8; PATCH_VERTICES_PER_SIDE]; PATCH_VERTICES_PER_SIDE];
@@ -43,8 +27,6 @@ pub struct LandscapePatchTexturing<'a> {
     pub decal_texture: Option<&'a str>,
     /// Vertex alpha values used for two-texture blending.
     pub alpha_grid: AlphaGrid,
-    /// Whether the runtime would materialize an explicit texturing property.
-    pub created_property: bool,
 }
 
 /// Runtime plan for one patch within a cell.
@@ -54,21 +36,8 @@ pub struct LandscapePatchPlan<'a> {
     pub patch_x: usize,
     /// Patch Y coordinate in the 16x16 cell grid.
     pub patch_y: usize,
-    /// Parent node index in the runtime NIF layout.
-    pub parent_index: usize,
-    /// Shape index inside the parent node.
-    pub shape_index: usize,
     /// Texturing result for this patch.
     pub texturing: LandscapePatchTexturing<'a>,
-}
-
-/// Runtime plan for all 256 patches in a cell.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LandscapeCellPlan<'a> {
-    /// Cell grid coordinates.
-    pub grid: (i32, i32),
-    /// Patch plans in runtime storage order.
-    pub patches: Vec<LandscapePatchPlan<'a>>,
 }
 
 /// Texture information read from a single patch position during neighbor sampling.
@@ -173,85 +142,8 @@ impl<'a> NeighborTextures<'a> {
     }
 }
 
-/// Fully resolved position of one patch expressed in both coordinate systems:
-/// the 2-D cell grid (`patch_x`/`patch_y`) and the runtime NIF hierarchy
-/// (`parent_index`/`shape_index`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PatchLocation {
-    /// Patch column in the 16×16 cell grid (0 = west edge).
-    patch_x: usize,
-    /// Patch row in the 16×16 cell grid (0 = south edge).
-    patch_y: usize,
-    /// Index of the parent [`NiNode`] that owns this patch (0–15).
-    parent_index: usize,
-    /// Index of this patch's [`NiTriShape`] within its parent node (0–15).
-    shape_index: usize,
-}
-
-impl PatchLocation {
-    /// Derives grid coordinates from a runtime storage position.
-    ///
-    /// The runtime groups patches into 4×4 parent blocks; within each block the
-    /// shapes are ordered column-major. This reverses that mapping to recover the
-    /// absolute `patch_x`/`patch_y` within the cell.
-    fn from_storage(parent_index: usize, shape_index: usize) -> Self {
-        let patch_x = (parent_index % PARENTS_PER_SIDE) * SHAPES_PER_PARENT_SIDE + (shape_index % SHAPES_PER_PARENT_SIDE);
-        let patch_y = (parent_index / PARENTS_PER_SIDE) * SHAPES_PER_PARENT_SIDE + (shape_index / SHAPES_PER_PARENT_SIDE);
-
-        Self {
-            patch_x,
-            patch_y,
-            parent_index,
-            shape_index,
-        }
-    }
-}
-
-/// Builds a lookup from LTEX index to the original texture path stored in the plugin.
-pub fn build_land_texture_lookup<'a>(plugin: &'a Plugin) -> TextureLookup<'a> {
-    plugin
-        .objects_of_type::<LandscapeTexture>()
-        .map(|texture| (texture.index, texture.file_name.as_str()))
-        .collect()
-}
-
-/// Builds a lookup from cell grid coordinates to LAND records.
-pub fn build_landscape_lookup<'a>(plugin: &'a Plugin) -> LandscapeLookup<'a> {
-    plugin
-        .objects_of_type::<Landscape>()
-        .map(|landscape| (landscape.grid, landscape))
-        .collect()
-}
-
-/// Computes the runtime-style texturing plan for all 256 patches in a cell.
-///
-/// This wrapper uses a default sampler whose identity scheme is "raw VTEX index
-/// of the cell currently being read." That reproduces the legacy single-plugin
-/// behavior bit-for-bit, including the cross-cell quirk where the same raw
-/// VTEX index in two cells with different LTEX tables is treated as a single
-/// texture. Callers that span multiple plugins (and therefore multiple per-cell
-/// LTEX tables) should prefer [`plan_landscape_cell_with_sampler`] and pass a
-/// sampler that interns texture identity globally.
-pub fn plan_landscape_cell<'a>(
-    landscapes: &LandscapeLookup,
-    texture_lookup: &'a TextureLookup<'a>,
-    grid: (i32, i32),
-) -> LandscapeCellPlan<'a> {
-    plan_landscape_cell_with_sampler(grid, |cell, patch_x, patch_y| {
-        let Some(landscape) = landscapes.get(&cell) else {
-            return SampledTextureIdentity::default();
-        };
-        let raw_index = raw_vtex_index_at_world_patch(landscape, patch_x, patch_y);
-        SampledTextureIdentity {
-            // VTEX index 0 means "no texture assigned"; treat it as absent by checking sub(1).
-            id: raw_index.checked_sub(1).map(|_| u32::from(raw_index)),
-            name: lookup_vtex_texture_name(texture_lookup, raw_index),
-        }
-    })
-}
-
-/// Computes the runtime-style texturing plan for all 256 patches in a cell using
-/// a caller-provided sampler to resolve per-patch texture identity.
+/// Computes the runtime-style texturing plan for all 256 patches in a cell, in row-major order,
+/// using a caller-provided sampler to resolve per-patch texture identity.
 ///
 /// `sampler(cell, patch_x, patch_y)` is invoked for every patch the planner
 /// needs, including neighbors reached across cell boundaries. `patch_x` and
@@ -263,36 +155,27 @@ pub fn plan_landscape_cell<'a>(
 /// sampler is required to assign `id` so that two patches the runtime would
 /// blend identically share an `id` even across cell boundaries. See
 /// [`SampledTextureIdentity`] for the full guarantee.
-pub fn plan_landscape_cell_with_sampler<'a, F>(grid: (i32, i32), sampler: F) -> LandscapeCellPlan<'a>
+pub fn plan_landscape_cell_with_sampler<'a, F>(grid: (i32, i32), sampler: F) -> Vec<LandscapePatchPlan<'a>>
 where
     F: Fn((i32, i32), usize, usize) -> SampledTextureIdentity<'a>,
 {
     let mut patches = Vec::with_capacity(PATCHES_PER_SIDE * PATCHES_PER_SIDE);
 
-    for location in patch_locations() {
-        let is_top_left_patch = location.patch_x == 0 && location.patch_y == PATCHES_PER_SIDE - 1;
-        let neighbors = sample_patch_neighbors(&sampler, grid, location.patch_x, location.patch_y);
-        let texturing = plan_patch_texturing(neighbors, is_top_left_patch);
+    for patch_y in 0..PATCHES_PER_SIDE {
+        for patch_x in 0..PATCHES_PER_SIDE {
+            let is_top_left_patch = patch_x == 0 && patch_y == PATCHES_PER_SIDE - 1;
+            let neighbors = sample_patch_neighbors(&sampler, grid, patch_x, patch_y);
+            let texturing = plan_patch_texturing(neighbors, is_top_left_patch);
 
-        patches.push(LandscapePatchPlan {
-            patch_x: location.patch_x,
-            patch_y: location.patch_y,
-            parent_index: location.parent_index,
-            shape_index: location.shape_index,
-            texturing,
-        });
+            patches.push(LandscapePatchPlan {
+                patch_x,
+                patch_y,
+                texturing,
+            });
+        }
     }
 
-    LandscapeCellPlan { grid, patches }
-}
-
-/// Iterates all 256 [`PatchLocation`]s in runtime storage order (parent-major, then
-/// shape-minor), matching the child ordering the engine writes to its NIF files.
-fn patch_locations() -> impl Iterator<Item = PatchLocation> {
-    (0..PARENTS_PER_SIDE * PARENTS_PER_SIDE) //
-        .flat_map(|parent_index| {
-            (0..PATCHES_PER_PARENT).map(move |shape_index| PatchLocation::from_storage(parent_index, shape_index))
-        })
+    patches
 }
 
 /// Samples the texture at `(patch_x, patch_y)` and its three spatial predecessors
@@ -372,21 +255,19 @@ fn plan_patch_texturing<'a>(mut neighbors: NeighborTextures<'a>, is_top_left_pat
         neighbors.west = SampledTextureIdentity::default();
     }
 
-    let mut texturing = LandscapePatchTexturing::default();
-
     // Isolated: this patch has a texture but no sampled neighbor does.
     // Blend current → fallback along both edges. Where both edges reach the same
     // vertex (the NW corner region), saturate to 255 so the corner fills cleanly.
     if neighbors.is_isolated() {
         if neighbors.current.is_missing() {
-            return texturing;
+            return LandscapePatchTexturing::default();
         }
 
-        texturing.alpha_grid = ISOLATED_ALPHA;
-        texturing.base_texture = Some(neighbors.current.resolved_name());
-        texturing.decal_texture = Some(DEFAULT_LAND_TEXTURE_DDS);
-        texturing.created_property = true;
-        return texturing;
+        return LandscapePatchTexturing {
+            base_texture: Some(neighbors.current.resolved_name()),
+            decal_texture: Some(DEFAULT_LAND_TEXTURE_DDS),
+            alpha_grid: ISOLATED_ALPHA,
+        };
     }
 
     // Choose overlay texture: north has priority over west.
@@ -400,35 +281,35 @@ fn plan_patch_texturing<'a>(mut neighbors: NeighborTextures<'a>, is_top_left_pat
         None
     };
 
-    // NW-only: neither direct edge differs, but the diagonal does.
-    // Only the four corner vertices are touched, tapering away from the NW corner.
-    if overlay.is_none() && neighbors.northwest_differs() {
-        texturing.alpha_grid = NORTHWEST_ONLY_ALPHA;
-        texturing.base_texture = Some(neighbors.current.resolved_name());
-        texturing.decal_texture = Some(neighbors.northwest.resolved_name());
-        texturing.created_property = true;
-        return texturing;
-    }
+    let Some(overlay) = overlay else {
+        // NW-only: neither direct edge differs, but the diagonal does.
+        // Only the four corner vertices are touched, tapering away from the NW corner.
+        if neighbors.northwest_differs() {
+            return LandscapePatchTexturing {
+                base_texture: Some(neighbors.current.resolved_name()),
+                decal_texture: Some(neighbors.northwest.resolved_name()),
+                alpha_grid: NORTHWEST_ONLY_ALPHA,
+            };
+        }
 
-    // No blending needed at all.
-    if overlay.is_none() {
-        texturing.base_texture = neighbors.current.non_empty_name();
-        texturing.created_property = texturing.base_texture.is_some();
-        return texturing;
-    }
+        // No blending needed at all.
+        return LandscapePatchTexturing {
+            base_texture: neighbors.current.non_empty_name(),
+            ..Default::default()
+        };
+    };
 
     // Apply north and/or west edge gradients. When north and west carry different
     // textures, north wins the body and the conflicting west influence is handled
     // exclusively in the corner vertices by build_edge_alpha.
     let blend_north = neighbors.north_differs();
-    let overlay = overlay.unwrap();
     let blend_west = neighbors.west_differs() && overlay.same_identity(&neighbors.west);
 
-    texturing.alpha_grid = build_edge_alpha(blend_north, blend_west, &overlay, &neighbors);
-    texturing.base_texture = Some(neighbors.current.resolved_name());
-    texturing.decal_texture = Some(overlay.resolved_name());
-    texturing.created_property = true;
-    texturing
+    LandscapePatchTexturing {
+        base_texture: Some(neighbors.current.resolved_name()),
+        decal_texture: Some(overlay.resolved_name()),
+        alpha_grid: build_edge_alpha(blend_north, blend_west, &overlay, &neighbors),
+    }
 }
 
 /// Builds the alpha grid used when a patch is isolated (no textured neighbors).
@@ -571,25 +452,6 @@ fn non_empty_texture(texture: Option<&str>) -> Option<&str> {
     texture.filter(|texture| !texture.is_empty())
 }
 
-/// Resolves a raw 1-based VTEX index to the texture file path stored in the plugin.
-///
-/// Returns `None` when `raw_vtex_index` is 0 (no texture) or the LTEX record is absent.
-fn lookup_vtex_texture_name<'a>(texture_lookup: &'a TextureLookup<'a>, raw_vtex_index: u16) -> Option<&'a str> {
-    let i = raw_vtex_index.checked_sub(1)?;
-    Some(texture_lookup.get(&i.into())?)
-}
-
-/// Reads the raw VTEX index stored in `landscape` for the patch at `(patch_x, patch_y)`.
-///
-/// The LAND record stores texture indices in a 4×4 parent/shape hierarchy that mirrors
-/// the NIF layout, so the coordinate is remapped through `parent_index`/`shape_index`
-/// before indexing into `landscape.texture_indices`.
-fn raw_vtex_index_at_world_patch(landscape: &Landscape, patch_x: usize, patch_y: usize) -> u16 {
-    let parent_index = (patch_x / SHAPES_PER_PARENT_SIDE) + PARENTS_PER_SIDE * (patch_y / SHAPES_PER_PARENT_SIDE);
-    let shape_index = (patch_x % SHAPES_PER_PARENT_SIDE) + SHAPES_PER_PARENT_SIDE * (patch_y % SHAPES_PER_PARENT_SIDE);
-    landscape.texture_indices.data[parent_index][shape_index]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,7 +491,6 @@ mod tests {
 
         assert_eq!(texturing.base_texture, Some("current.dds"));
         assert_eq!(texturing.decal_texture, Some(DEFAULT_LAND_TEXTURE_DDS));
-        assert!(texturing.created_property);
         assert_eq!(texturing.alpha_grid, ISOLATED_ALPHA);
     }
 
@@ -647,7 +508,6 @@ mod tests {
 
         assert_eq!(texturing.base_texture, None);
         assert_eq!(texturing.decal_texture, None);
-        assert!(!texturing.created_property);
         assert_eq!(texturing.alpha_grid, [[0; PATCH_VERTICES_PER_SIDE]; PATCH_VERTICES_PER_SIDE]);
     }
 
@@ -665,98 +525,29 @@ mod tests {
 
         assert_eq!(texturing.base_texture, Some("current.dds"));
         assert_eq!(texturing.decal_texture, Some(DEFAULT_LAND_TEXTURE_DDS));
-        assert!(texturing.created_property);
         assert_eq!(texturing.alpha_grid, ISOLATED_ALPHA);
     }
 
-    /// Builds a synthetic [`Landscape`] whose VTEX table is filled by `raw_index_at`.
-    /// All other LAND fields take their default values, which is enough for the
-    /// planner's purposes (it only reads `texture_indices`).
-    fn synthetic_landscape(grid: (i32, i32), raw_index_at: impl Fn(usize, usize) -> u16) -> Landscape {
-        let mut landscape = Landscape::default();
-        landscape.grid = grid;
-        let mut data = Box::new([[0u16; 16]; 16]);
-        for patch_y in 0..PATCHES_PER_SIDE {
-            for patch_x in 0..PATCHES_PER_SIDE {
-                let parent_index =
-                    (patch_x / SHAPES_PER_PARENT_SIDE) + PARENTS_PER_SIDE * (patch_y / SHAPES_PER_PARENT_SIDE);
-                let shape_index =
-                    (patch_x % SHAPES_PER_PARENT_SIDE) + SHAPES_PER_PARENT_SIDE * (patch_y % SHAPES_PER_PARENT_SIDE);
-                data[parent_index][shape_index] = raw_index_at(patch_x, patch_y);
-            }
-        }
-        landscape.texture_indices.data = data;
-        landscape
-    }
-
-    fn find_patch<'a, 'p>(plan: &'p LandscapeCellPlan<'a>, patch_x: usize, patch_y: usize) -> &'p LandscapePatchPlan<'a> {
-        plan.patches
-            .iter()
+    fn find_patch<'a, 'p>(plan: &'p [LandscapePatchPlan<'a>], patch_x: usize, patch_y: usize) -> &'p LandscapePatchPlan<'a> {
+        plan.iter()
             .find(|p| p.patch_x == patch_x && p.patch_y == patch_y)
             .expect("patch not found in plan")
     }
 
     #[test]
-    fn default_sampler_matches_wrapper_for_isolated_patch() {
-        // Only patch (5, 5) carries a VTEX entry; everything else is bare ground,
-        // so the textured patch must be planned via the isolated blending case.
-        let landscape = synthetic_landscape((0, 0), |px, py| if px == 5 && py == 5 { 1 } else { 0 });
-        let mut landscapes = LandscapeLookup::new();
-        landscapes.insert((0, 0), &landscape);
-        let mut texture_lookup = TextureLookup::new();
-        texture_lookup.insert(0, "tx_a.dds");
-
-        let direct = plan_landscape_cell(&landscapes, &texture_lookup, (0, 0));
-        let via_sampler = plan_landscape_cell_with_sampler((0, 0), |cell, px, py| {
-            let Some(landscape) = landscapes.get(&cell) else {
-                return SampledTextureIdentity::default();
-            };
-            let raw = raw_vtex_index_at_world_patch(landscape, px, py);
-            SampledTextureIdentity {
-                id: raw.checked_sub(1).map(|_| u32::from(raw)),
-                name: lookup_vtex_texture_name(&texture_lookup, raw),
-            }
-        });
-
-        assert_eq!(direct, via_sampler);
-
-        let patch = find_patch(&direct, 5, 5);
-        assert_eq!(patch.texturing.base_texture, Some("tx_a.dds"));
-        assert_eq!(patch.texturing.decal_texture, Some(DEFAULT_LAND_TEXTURE_DDS));
-        assert_eq!(patch.texturing.alpha_grid, ISOLATED_ALPHA);
-        assert!(patch.texturing.created_property);
-    }
-
-    #[test]
-    fn default_sampler_matches_wrapper_for_edge_gradient() {
-        // West half of the cell uses texture "a" (raw=1), east half uses "b" (raw=2).
+    fn edge_gradient_blends_across_a_texture_boundary() {
+        // West half of the cell uses texture "a", east half uses "b".
         // The patches along the boundary line must produce an N/W edge gradient.
-        let landscape = synthetic_landscape((0, 0), |px, _py| if px < 8 { 1 } else { 2 });
-        let mut landscapes = LandscapeLookup::new();
-        landscapes.insert((0, 0), &landscape);
-        let mut texture_lookup = TextureLookup::new();
-        texture_lookup.insert(0, "tx_a.dds");
-        texture_lookup.insert(1, "tx_b.dds");
-
-        let direct = plan_landscape_cell(&landscapes, &texture_lookup, (0, 0));
-        let via_sampler = plan_landscape_cell_with_sampler((0, 0), |cell, px, py| {
-            let Some(landscape) = landscapes.get(&cell) else {
-                return SampledTextureIdentity::default();
-            };
-            let raw = raw_vtex_index_at_world_patch(landscape, px, py);
-            SampledTextureIdentity {
-                id: raw.checked_sub(1).map(|_| u32::from(raw)),
-                name: lookup_vtex_texture_name(&texture_lookup, raw),
-            }
+        let plan = plan_landscape_cell_with_sampler((0, 0), |cell, px, _py| match cell {
+            (0, 0) if px < 8 => sampled_texture(1, "tx_a.dds"),
+            (0, 0) => sampled_texture(2, "tx_b.dds"),
+            _ => SampledTextureIdentity::default(),
         });
-
-        assert_eq!(direct, via_sampler);
 
         // patch (8, 5) is the first column of the east half: current "b", west "a" -> blend.
-        let boundary = find_patch(&direct, 8, 5);
+        let boundary = find_patch(&plan, 8, 5);
         assert_eq!(boundary.texturing.base_texture, Some("tx_b.dds"));
         assert_eq!(boundary.texturing.decal_texture, Some("tx_a.dds"));
-        assert!(boundary.texturing.created_property);
     }
 
     #[test]
@@ -781,7 +572,6 @@ mod tests {
         let border = find_patch(&plan, 0, 5);
         assert_eq!(border.texturing.base_texture, Some("a.dds"));
         assert_eq!(border.texturing.decal_texture, Some("b.dds"));
-        assert!(border.texturing.created_property);
 
         // patch (1, 5) is interior; all neighbors share id 101 -> no blend.
         let interior = find_patch(&plan, 1, 5);
@@ -805,7 +595,6 @@ mod tests {
         let border = find_patch(&plan, 0, 5);
         assert_eq!(border.texturing.base_texture, Some("same.dds"));
         assert_eq!(border.texturing.decal_texture, None);
-        assert!(border.texturing.created_property);
     }
 
     #[test]
@@ -827,7 +616,6 @@ mod tests {
         assert_eq!(patch.texturing.base_texture, Some("a.dds"));
         assert_eq!(patch.texturing.decal_texture, Some(DEFAULT_LAND_TEXTURE_DDS));
         assert_eq!(patch.texturing.alpha_grid, ISOLATED_ALPHA);
-        assert!(patch.texturing.created_property);
     }
 
     #[test]
@@ -855,7 +643,6 @@ mod tests {
         assert_eq!(patch.texturing.base_texture, Some("current.dds"));
         assert_eq!(patch.texturing.decal_texture, Some(DEFAULT_LAND_TEXTURE_DDS));
         assert_eq!(patch.texturing.alpha_grid, ISOLATED_ALPHA);
-        assert!(patch.texturing.created_property);
     }
 
     #[test]

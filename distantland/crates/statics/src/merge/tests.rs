@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use super::*;
 use crate::mge_xe::distant_statics::{BoundingBox, StaticType, UV_BOUND_PALETTE_CAP};
@@ -950,4 +951,201 @@ fn merge_subsets_reuses_earlier_compatible_subset_when_tail_cannot_accept() {
     assert_eq!(merged[1].triangles.len(), 1);
     assert_eq!(merged[1].uv_bounds.len(), UV_BOUND_PALETTE_CAP as usize);
     assert!(merged[1].components_tile_triangles());
+}
+
+/// One merge group in each exterior cell from `(0, 0)` to `(5, 0)`, in that plan order.
+///
+/// Cell `(5, 0)`'s pair sits far below the ground of [`sharded_world_terrain`], so the subterrain
+/// cull empties its group entirely. No other cell has terrain, so their groups keep everything.
+fn sharded_world() -> (DistantStatics, UsageInfo<'static>) {
+    let mut distant_statics: DistantStatics = Default::default();
+    distant_statics.insert("pair_a.nif".to_string(), make_merge_source());
+    distant_statics.insert("pair_b.nif".to_string(), make_merge_source());
+
+    let mut usage: UsageInfo<'static> = UsageInfo::default();
+    for cell_x in 0..6 {
+        let x = cell_x as f32 * 8192.0 + 1000.0;
+        let z = if cell_x == 5 { -10_000.0 } else { 0.0 };
+        usage.exterior_references_mut().extend([
+            (
+                StableRefKey::test(2 * cell_x),
+                reference("pair_a.nif", Vec3::new(x, 1000.0, z)),
+            ),
+            (
+                StableRefKey::test(2 * cell_x + 1),
+                reference("pair_b.nif", Vec3::new(x + 32.0, 1000.0, z)),
+            ),
+        ]);
+    }
+    (distant_statics, usage)
+}
+
+fn sharded_world_terrain() -> crate::usage::TerrainCells<'static> {
+    flat_terrain((5, 0), 0.0)
+}
+
+/// Shard of each [`sharded_world`] cell. Shard 1 gets no groups and shard 3 gets only the buried
+/// group, which comes out empty. Cell `(2, 0)` is alone in shard 4, so a batch follows the empty one.
+const SHARD_OF_CELL: [usize; 6] = [2, 0, 4, 0, 0, 3];
+
+/// Shards a [`sharded_world`] record by its cell's entry in `shard_of_cell`.
+fn shard_by_cell(shard_of_cell: &[usize]) -> impl Fn(&str) -> usize + Copy + '_ {
+    |key| {
+        let (cell_x, _, _) = distantland_foundation::record_key::parse_merged(key).expect("only merged records are sharded");
+        shard_of_cell[cell_x as usize]
+    }
+}
+
+/// Wraps `shard_of` to count its calls in `calls`. Every batch asks for at least one shard, so the
+/// count advances while the build runs and stops when it ends.
+fn counted<'c>(shard_of: impl Fn(&str) -> usize + Copy + 'c, calls: &'c Cell<usize>) -> impl Fn(&str) -> usize + Copy + 'c {
+    move |key| {
+        calls.set(calls.get() + 1);
+        shard_of(key)
+    }
+}
+
+#[test]
+fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
+    const SHARD_COUNT: usize = 5;
+    // Shard 0's three groups build first, so batches of two end partway through shard 0.
+    let calls = Cell::new(0);
+    let shard_of = counted(shard_by_cell(&SHARD_OF_CELL), &calls);
+    let (distant_statics, usage) = sharded_world();
+    let terrain_cells = sharded_world_terrain();
+    let cull = Some(SubterrainCull::new(&terrain_cells, 0.0));
+    let config = StaticMeshSimplifierConfig::default();
+    let vfs = test_vfs();
+
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    assert_eq!(plan.group_count(), 6);
+    let (reference_metrics, reference) =
+        build_merge_geometry(&plan, &CellFilter::All, &distant_statics, config, cull, &vfs, 1.0);
+    assert_eq!(
+        reference.len(),
+        5,
+        "the buried group must come out empty, so that a batch can emit no records"
+    );
+
+    for batch_groups in [1, 2, MERGE_GEOMETRY_BATCH_GROUPS] {
+        calls.set(0);
+        let mut emitted = Vec::new();
+        let Ok(metrics) = build_merge_geometry_by_shard(
+            &plan,
+            shard_of,
+            SHARD_COUNT,
+            batch_groups,
+            &distant_statics,
+            config,
+            cull,
+            &vfs,
+            1.0,
+            |shard_id, records| {
+                emitted.push((shard_id, records, calls.get()));
+                Ok::<_, Infallible>(())
+            },
+        );
+
+        assert_eq!(metrics, reference_metrics, "batch size {batch_groups}");
+        assert_eq!(
+            emitted.iter().map(|(shard_id, _, _)| *shard_id).collect::<Vec<_>>(),
+            (0..SHARD_COUNT).collect::<Vec<_>>(),
+            "every shard is emitted once, in order, at batch size {batch_groups}"
+        );
+        if batch_groups < plan.group_count() {
+            let (_, _, first_emitted_at) = emitted.first().unwrap();
+            let (_, _, last_emitted_at) = emitted.last().unwrap();
+            assert!(
+                first_emitted_at < last_emitted_at,
+                "shards must be handed over while later batches are still building, at batch size {batch_groups}"
+            );
+        }
+        if batch_groups == 1 {
+            let (_, _, shard_2_emitted_at) = &emitted[2];
+            let (_, _, shard_3_emitted_at) = &emitted[3];
+            assert!(
+                shard_2_emitted_at < shard_3_emitted_at,
+                "the buried group's batch emits no records but must still close shard 2"
+            );
+        }
+        for (shard_id, records, _) in &emitted {
+            let expected: crate::PackedDistantStatics = reference
+                .iter()
+                .filter(|(key, _)| shard_of(key) == *shard_id)
+                .map(|(key, record)| (key.clone(), record.clone()))
+                .collect();
+            assert_eq!(records, &expected, "shard {shard_id} at batch size {batch_groups}");
+        }
+    }
+}
+
+#[test]
+fn sharded_build_stops_at_the_first_failed_shard() {
+    let (distant_statics, usage) = sharded_world();
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    let vfs = test_vfs();
+    let calls = Cell::new(0);
+    let shard_of = counted(shard_by_cell(&SHARD_OF_CELL), &calls);
+    let build = |fail_at: Option<usize>, emitted: &mut Vec<usize>| {
+        build_merge_geometry_by_shard(
+            &plan,
+            shard_of,
+            5,
+            1,
+            &distant_statics,
+            StaticMeshSimplifierConfig::default(),
+            None,
+            &vfs,
+            1.0,
+            |shard_id, _| {
+                emitted.push(shard_id);
+                if Some(shard_id) == fail_at {
+                    Err("writer stopped")
+                } else {
+                    Ok(())
+                }
+            },
+        )
+    };
+
+    let mut emitted = Vec::new();
+    assert!(build(None, &mut emitted).is_ok());
+    let full_build_calls = calls.replace(0);
+
+    emitted.clear();
+    assert_eq!(build(Some(1), &mut emitted), Err("writer stopped"));
+    assert_eq!(emitted, [0, 1], "no shard after the failed one is emitted");
+    assert!(
+        calls.get() < full_build_calls,
+        "the batches after the failed shard must not be built"
+    );
+}
+
+#[test]
+fn max_shards_completed_per_batch_counts_the_shards_each_batch_closes() {
+    let (distant_statics, usage) = sharded_world();
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    // The six groups land in shards 0, 0, 1, 3, 3, 5. In batches of two, the second batch closes
+    // shards 0, 1 and 2, and the third closes 3 and 4. Shard 5 stays open until the final hand-over.
+    let shard_of = shard_by_cell(&[0, 0, 1, 3, 3, 5]);
+
+    assert_eq!(max_shards_completed_per_batch(&plan, shard_of, 2), 3);
+    assert_eq!(max_shards_completed_per_batch(&plan, shard_of, 1), 2);
+    assert_eq!(
+        max_shards_completed_per_batch(&plan, shard_of, MERGE_GEOMETRY_BATCH_GROUPS),
+        5
+    );
+
+    let empty_plan = plan_exterior_merge_groups(&DistantStatics::default(), &UsageInfo::default(), 1.0);
+    assert_eq!(max_shards_completed_per_batch(&empty_plan, shard_of, 2), 0);
+}
+
+fn test_vfs() -> crate::Vfs {
+    crate::Vfs {
+        ini_path: std::path::PathBuf::from("Morrowind.ini"),
+        data_dirs: vec![],
+        active_plugins: vec![],
+        archives: vec![],
+        maps: crate::vfs::directory_map::DirectoryMaps::default(),
+    }
 }
