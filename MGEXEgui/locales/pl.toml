@@ -410,6 +410,7 @@ display_fps_tip = "Pokazuje licznik FPS MGE XE pod jego komunikatami ekranowymi:
 auto_fov_tip = "Wylicza poziome FOV z bieżących proporcji, zachowując domyślny widok 4:3 Morrowinda."
 horizontal_fov_tip = "Ustawia poziome pole widzenia w stopniach. Domyślnie 75° przy 4:3; wyłączone przy Auto FOV."
 fps_limiter_tip = "Ustawia wewnętrzny limit klatek Morrowinda przez Morrowind.ini."
+fps_no_limit = "Bez limitu"
 ui_scaling_tip = "Skaluje menu i interfejs Morrowinda. Wartość domyślna to 1.0."
 fog_mode_tip = "Wybiera sposób obliczania mgły. Range vertex jest najdokładniejszy, depth pixel nastawiony na zgodność."
 

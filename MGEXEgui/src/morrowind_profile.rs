@@ -13,7 +13,10 @@ const PROFILE_PATH: &[u8] = b".\\Morrowind.ini\0";
 /// The values of `[General] Max FPS` that the Graphics page's field offers:
 /// the field limits an edit to this range. The load keeps a larger stored
 /// value and raises only a value below the range.
-pub const FPS_LIMIT_RANGE: RangeInclusive<u32> = 1..=1000;
+pub const FPS_LIMIT_RANGE: RangeInclusive<u32> = NO_FPS_LIMIT..=1000;
+
+/// The `Max FPS` value that the engine reads as no frame limit.
+pub const NO_FPS_LIMIT: u32 = 0;
 
 /// The Morrowind.ini preferences the GUI edits. These are the game's own
 /// settings, not MGE's: nothing here appears in `mgeXE.toml`, and the two files
@@ -291,7 +294,8 @@ mod tests {
 
         let mut settings = IniSettings::default();
         profile.load(&mut settings).unwrap();
-        assert_eq!(settings.fps_limit, 1);
+        // Max FPS=0 is the engine's "no limit": the load keeps it.
+        assert_eq!(settings.fps_limit, NO_FPS_LIMIT);
         assert!(!settings.thread_loading);
         assert_eq!(settings.light_constant, 0.0);
         assert_eq!(settings.light_linear, 2.5);
@@ -299,9 +303,9 @@ mod tests {
 
         settings.thread_loading = true;
         settings.subtitles = true;
-        settings.fps_limit = 0;
+        settings.fps_limit = 144;
         profile.save(&settings).unwrap();
-        assert_eq!(profile.get_i32("General", "Max FPS", 240).unwrap(), 1);
+        assert_eq!(profile.get_i32("General", "Max FPS", 240).unwrap(), 144);
         assert!(!profile.get_bool01("General", "DontThreadLoad", true).unwrap());
         assert!(profile.get_bool01("General", "Subtitles", false).unwrap());
         // Preserve the approved write-all-enabled attenuation behavior.
