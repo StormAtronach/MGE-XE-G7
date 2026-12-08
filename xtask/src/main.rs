@@ -739,19 +739,39 @@ fn check_build_id_in(exe: &Path, id: &str) -> Result<(), String> {
     }
 }
 
-/// Ship the repo root README next to the binaries, renamed: the destination is a
-/// shared Morrowind directory where a bare README.md would collide with other mods.
+/// The docs that ship next to the binaries: each repo path and its shipped name. The
+/// destination is a shared Morrowind directory where a bare README.md would collide with
+/// other mods, so each name is unique. The player docs of the renderer ship from
+/// nirender-plugin (its release.py), not from here.
+const SHIPPED_DOCS: [(&str, &str); 3] = [
+    ("README.md", "MGE XE Readme.md"),
+    ("RENDERER.md", "MGE XE Renderer Reference.md"),
+    ("mgeHost64/POST_SHADERS.md", "MGE XE Post Shaders Readme.md"),
+];
+
+/// The repo paths of the shipped docs that `root` does not have.
+fn missing_docs(root: &Path) -> Vec<&'static str> {
+    SHIPPED_DOCS
+        .iter()
+        .map(|&(name, _)| name)
+        .filter(|name| !root.join(name).is_file())
+        .collect()
+}
+
+/// Copies the shipped docs into `dest`. A missing doc stops the build: an archive without
+/// it would still pack, and nothing else would notice the loss.
 fn copy_readme(root: &Path, dest: &Path) {
-    let readmes = [
-        ("README.md", "MGE XE Readme.md"),
-        ("RENDERER.md", "MGE XE Renderer Readme.md"),
-        ("mgeHost64/POST_SHADERS.md", "MGE XE Post Shaders Readme.md"),
-    ];
-    for (name, shipped) in readmes {
-        let src = root.join(name);
-        if src.exists() {
-            fs::copy(&src, dest.join(shipped)).unwrap();
-        }
+    let missing = missing_docs(root);
+    if !missing.is_empty() {
+        eprintln!(
+            "error: the docs that ship are missing in {}: {}",
+            root.display(),
+            missing.join(", ")
+        );
+        process::exit(1);
+    }
+    for (name, shipped) in SHIPPED_DOCS {
+        fs::copy(root.join(name), dest.join(shipped)).unwrap();
     }
 }
 
@@ -827,6 +847,21 @@ fn should_copy(src: &Path, dest: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The repo has every shipped doc, and a folder without them names each one.
+    #[test]
+    fn a_missing_shipped_doc_is_named() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        assert!(missing_docs(root).is_empty(), "the repo lacks {:?}", missing_docs(root));
+
+        let empty = env::temp_dir().join(format!("xtask-docs-{}", process::id()));
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(
+            missing_docs(&empty),
+            ["README.md", "RENDERER.md", "mgeHost64/POST_SHADERS.md"]
+        );
+        fs::remove_dir_all(&empty).unwrap();
+    }
 
     /// Only `--max-perf` gives the DLLs' build a feature.
     #[test]
