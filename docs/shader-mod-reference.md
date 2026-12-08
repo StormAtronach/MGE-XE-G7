@@ -199,8 +199,9 @@ Sources: `d3d8/cpp/mge/api.cpp`, `macrofunctions.cpp`, `postshaders.cpp` and
 [mgeShaderHandle](https://mwse.github.io/MWSE/types/mgeShaderHandle/).
 
 This section describes the `MWSE.dll` of this build. The public MWSE can have fewer of these
-calls, and its documentation can differ. [RENDERER.md](../RENDERER.md) says how to install
-the one of this build.
+calls, and its documentation can differ. The nirender docs say how to install the one of this
+build: `nirender docs\docs\INSTALL.md` in the archive, or
+<https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md>.
 
 | Name | Description |
 | --- | --- |

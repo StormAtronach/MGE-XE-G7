@@ -4,8 +4,9 @@ MGE XE makes no Direct3D device. The game's draws go as records through shared m
 `numidium.exe --live`, which draws them with wgpu (Vulkan or Direct3D 12) together with
 everything MGE XE adds. This page is the
 architecture of that renderer: the processes, the frame, every pipeline with its bind groups,
-and the conventions that a change must keep. The player's view is in
-[`RENDERER.md`](../../RENDERER.md).
+and the conventions that a change must keep. The reference for developers and mod authors is
+[`RENDERER.md`](../../RENDERER.md). The player's docs are in the nirender plugin:
+<https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
 
 The page cites functions and types, not line numbers. Two repositories take part:
 
@@ -319,7 +320,8 @@ steps retired at the review of checkpoint 4, nirender 6c8586d): `MGE_XE_CLUSTERS
 `MGE_XE_RECORD_LIMIT` (test limits). In the plugin:
 `NIRENDER_RETAINED=off|gpu` (default gpu), `NIRENDER_PORT_TIMING=1` (times each
 live port call). MSOC is not
-supported with this renderer (RENDERER.md).
+supported with this renderer (the nirender README.md, "Before you install":
+<https://github.com/StormAtronach/nirender-plugin/blob/master/README.md#before-you-install>).
 
 **"particle quads"** (compute, `host/src/particle_quads.rs`): the particles of a draw (20
 bytes each) go into an input buffer of the frame, and the pass writes four vertices of 36

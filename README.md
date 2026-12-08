@@ -124,8 +124,10 @@ draw distances can see 2x improvements around dense modded cells.
 With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
 wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
 with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`, change
-`disabled = false` to `disabled = true`. The switch, the requirements, the known issues
-and how to report a problem are in `MGE XE Renderer Readme.md`.
+`disabled = false` to `disabled = true`. How to install and use it, its known issues and
+how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
+or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the
+reference for developers and mod authors.
 
 ## Requirements (IMPORTANT, READ CAREFULLY)
 
@@ -162,8 +164,9 @@ containing `Morrowind.exe`, overwriting when asked.
 This build does not include `d3d9.dll`, the custom build of DXVK that older MGE XE G7
 releases required, and the wgpu renderer does not need it.
 
-`MGE XE Renderer Readme.md` has the install steps of the test archive with the wgpu
-renderer (its name ends in `-nirender-v<version>`).
+The install steps of the test archive with the wgpu renderer (its name ends in
+`-nirender-v<version>`) are in `nirender docs\docs\INSTALL.md` in the archive, or
+<https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md>.
 
 After installing run `MGEXEgui.exe` from the Morrowind folder:
 
@@ -198,7 +201,8 @@ post-process shader compiled.
 Delete `d3d8.dll`, `d3d9.dll` (if present), `dinput8.dll`, `MGEXEgui.exe`,
 `numidium.exe`, `mgeXE.toml`, `mge3\MGE XE Default Statics Classifiers.toml`,
 and `Data Files\distantland`. The test archive with the wgpu renderer has more
-files: `MGE XE Renderer Readme.md` lists them.
+files: "Uninstall" in `nirender docs\docs\INSTALL.md` lists them, or
+<https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#uninstall>.
 
 ## Credits
 
