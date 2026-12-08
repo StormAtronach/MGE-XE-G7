@@ -1,4 +1,5 @@
 use std::ffi::CString;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -8,6 +9,10 @@ use windows_sys::Win32::System::WindowsProgramming::{
 };
 
 const PROFILE_PATH: &[u8] = b".\\Morrowind.ini\0";
+
+/// The values of `[General] Max FPS` that the GUI accepts: the load clamps a
+/// stored value into it, and the Graphics page's field offers the same range.
+pub const FPS_LIMIT_RANGE: RangeInclusive<u32> = 1..=1000;
 
 /// The Morrowind.ini preferences the GUI edits. These are the game's own
 /// settings, not MGE's: nothing here appears in `mgeXE.toml`, and the two files
@@ -78,7 +83,8 @@ impl MorrowindProfile {
                 t!("messages.file_missing", path = self.absolute_path.display().to_string())
             );
         }
-        settings.fps_limit = self.get_i32("General", "Max FPS", 240)?.clamp(1, 1000) as u32;
+        let stored_fps_limit = self.get_i32("General", "Max FPS", 240)?;
+        settings.fps_limit = stored_fps_limit.clamp(*FPS_LIMIT_RANGE.start() as i32, *FPS_LIMIT_RANGE.end() as i32) as u32;
         settings.screenshots = self.get_bool01("General", "Screen Shot Enable", settings.screenshots)?;
         settings.thread_loading = !self.get_bool01("General", "DontThreadLoad", !settings.thread_loading)?;
         settings.yes_to_all = self.get_bool01("General", "AllowYesToAll", settings.yes_to_all)?;
@@ -104,7 +110,7 @@ impl MorrowindProfile {
         if !self.absolute_path.is_file() {
             bail!("{} is missing", self.absolute_path.display());
         }
-        self.set_i32("General", "Max FPS", settings.fps_limit.max(1) as i32)?;
+        self.set_i32("General", "Max FPS", settings.fps_limit.max(*FPS_LIMIT_RANGE.start()) as i32)?;
         self.set_bool01("General", "Screen Shot Enable", settings.screenshots)?;
         self.set_bool01("General", "DontThreadLoad", !settings.thread_loading)?;
         self.set_bool01("General", "AllowYesToAll", settings.yes_to_all)?;

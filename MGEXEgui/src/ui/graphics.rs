@@ -11,6 +11,7 @@ use crate::{
         VSYNC_VALUES,
     },
     last_start::LastStart,
+    morrowind_profile::FPS_LIMIT_RANGE,
     platform::{self, DisplayMode, Monitor, RegistrySettings},
     setting_facts::{self, Shown},
     style,
@@ -380,7 +381,14 @@ fn renderer_card(
                     let row = ui.horizontal(|ui| {
                         control_cell(ui, BAND_W, |ui| {
                             spinner_width(ui, FOV_SPIN_W);
-                            ui.add(egui::DragValue::new(&mut *fps_limit).range(1..=300).speed(1));
+                            // Without clamp_existing_to_range(false), egui clamps the stored
+                            // value into the range at each draw, and the next save writes it.
+                            ui.add(
+                                egui::DragValue::new(&mut *fps_limit)
+                                    .range(FPS_LIMIT_RANGE)
+                                    .clamp_existing_to_range(false)
+                                    .speed(1),
+                            );
                         });
                         ui.label(t!("graphics.renderer.fps_limiter"));
                     });
@@ -759,4 +767,94 @@ fn res_cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
         ui.set_min_width(width);
         add(ui);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use eframe::egui::{Context, RawInput};
+    use mge_config::Settings;
+
+    use super::renderer_card;
+    use crate::morrowind_profile::{IniSettings, MorrowindProfile};
+
+    /// Draws the Renderer card for a few frames with no input, as an open
+    /// Graphics page does.
+    fn draw_renderer_card(settings: &mut Settings, fps_limit: &mut u32) {
+        let ctx = Context::default();
+        for _ in 0..3 {
+            let _ = ctx.run_ui(RawInput::default(), |ui| {
+                renderer_card(ui, settings, fps_limit, (1920, 1080), None);
+            });
+        }
+    }
+
+    #[test]
+    fn drawing_the_renderer_card_changes_no_stored_value() {
+        // Values inside the range and outside it on both sides: a draw with no
+        // input must leave each one as it was.
+        for stored in [0, 1, 240, 300, 301, 1000, 2000] {
+            let mut settings = Settings::default();
+            let mut fps_limit = stored;
+
+            draw_renderer_card(&mut settings, &mut fps_limit);
+
+            assert_eq!(fps_limit, stored, "the draw changed Max FPS {stored}");
+            assert_eq!(settings, Settings::default(), "the draw changed a setting");
+        }
+    }
+
+    #[test]
+    fn a_max_fps_above_the_range_loads_draws_and_saves_as_the_loader_gives_it() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("mge-fps-limit-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("Morrowind.ini"), "[General]\nMax FPS=2000\n").unwrap();
+
+        // The profile reads the relative game path, so the check runs in a
+        // child process with the test folder as its current folder.
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("ui::graphics::tests::fps_limit_round_trip_child")
+            .arg("--nocapture")
+            .env("MGE_XE_TEST_FPS_ROOT", &root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "the child test did not run:\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fps_limit_round_trip_child() {
+        let Some(root) = std::env::var_os("MGE_XE_TEST_FPS_ROOT") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        std::env::set_current_dir(&root).unwrap();
+        let profile = MorrowindProfile::open(&root).unwrap();
+
+        let mut ini = IniSettings::default();
+        profile.load(&mut ini).unwrap();
+        assert_eq!(ini.fps_limit, 1000, "the loader's limit");
+
+        let mut settings = Settings::default();
+        draw_renderer_card(&mut settings, &mut ini.fps_limit);
+        assert_eq!(ini.fps_limit, 1000, "the draw changed the loaded value");
+
+        profile.save(&ini).unwrap();
+        assert_eq!(profile.get_i32("General", "Max FPS", 240).unwrap(), 1000);
+    }
 }
