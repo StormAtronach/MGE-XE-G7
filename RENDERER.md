@@ -461,6 +461,10 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   long-step guard, then 600 ms more outside it in the same step, 300 frames after the loads ended,
   for a test of the long limits: 12 goes on, and 40 ends at the watchdog's 30 s with the exit code
   30. The log has its `step time:` line.
+- `MGE_XE_GPU_TIME=1` (the helper): GPU time stamps of the parts of the frame, live and in a
+  replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. In a
+  replay only, MGE XE also times its work before the frame, in the line `gpu of the parts before
+  the frame: shadow map ..., reflection ...` (`mgeHost64/src/renderer/gpu_time.rs`). Off by default.
 - `MGE_XE_LOAD_WATCH=1` (the helper; W640): the log gets the `load watch:` lines of a wait after
   a game load or a teleport (`mgeHost64/src/renderer/load_watch.rs`). `load watch: arrived at frame
   N` gives the time and the frame of each condition of ARRIVED from the wait's start (the data
