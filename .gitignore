@@ -12,9 +12,3 @@ compile_commands.json
 
 # Local-only working files
 mge-xe-local.toml
-ignore/
-scripts/
-tools/
-/default_job.toml
-/Data Files
-/vtune_*
