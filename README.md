@@ -144,6 +144,9 @@ screen.
     will not work.
   - Intel Iris Xe (11th generation Core) or Arc. Older integrated graphics will
     not work.
+  - Older cards with Vulkan 1.1 or Direct3D 12 (resource binding tier 2 and
+    shader model 6), BC texture compression and 32 textures in a shader stage
+    may work, but are not tested.
 - Graphics drivers from 2023 or newer.
 - A CPU with SSE4.2, so Intel Nehalem (2008) and AMD Bulldozer (2011) or newer.
 - The DirectX June 2010 redistributable and the Visual C++ runtime.
