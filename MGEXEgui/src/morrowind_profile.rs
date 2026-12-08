@@ -10,8 +10,9 @@ use windows_sys::Win32::System::WindowsProgramming::{
 
 const PROFILE_PATH: &[u8] = b".\\Morrowind.ini\0";
 
-/// The values of `[General] Max FPS` that the GUI accepts: the load clamps a
-/// stored value into it, and the Graphics page's field offers the same range.
+/// The values of `[General] Max FPS` that the Graphics page's field offers:
+/// the field limits an edit to this range. The load keeps a larger stored
+/// value and raises only a value below the range.
 pub const FPS_LIMIT_RANGE: RangeInclusive<u32> = 1..=1000;
 
 /// The Morrowind.ini preferences the GUI edits. These are the game's own
@@ -84,7 +85,7 @@ impl MorrowindProfile {
             );
         }
         let stored_fps_limit = self.get_i32("General", "Max FPS", 240)?;
-        settings.fps_limit = stored_fps_limit.clamp(*FPS_LIMIT_RANGE.start() as i32, *FPS_LIMIT_RANGE.end() as i32) as u32;
+        settings.fps_limit = stored_fps_limit.max(*FPS_LIMIT_RANGE.start() as i32) as u32;
         settings.screenshots = self.get_bool01("General", "Screen Shot Enable", settings.screenshots)?;
         settings.thread_loading = !self.get_bool01("General", "DontThreadLoad", !settings.thread_loading)?;
         settings.yes_to_all = self.get_bool01("General", "AllowYesToAll", settings.yes_to_all)?;

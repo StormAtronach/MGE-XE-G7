@@ -809,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn a_max_fps_above_the_range_loads_draws_and_saves_as_the_loader_gives_it() {
+    fn a_max_fps_above_the_range_loads_draws_and_saves_unchanged() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("mge-fps-limit-{}-{nonce}", std::process::id()));
         fs::create_dir(&root).unwrap();
@@ -848,13 +848,13 @@ mod tests {
 
         let mut ini = IniSettings::default();
         profile.load(&mut ini).unwrap();
-        assert_eq!(ini.fps_limit, 1000, "the loader's limit");
+        assert_eq!(ini.fps_limit, 2000, "the load changed the stored value");
 
         let mut settings = Settings::default();
         draw_renderer_card(&mut settings, &mut ini.fps_limit);
-        assert_eq!(ini.fps_limit, 1000, "the draw changed the loaded value");
+        assert_eq!(ini.fps_limit, 2000, "the draw changed the loaded value");
 
         profile.save(&ini).unwrap();
-        assert_eq!(profile.get_i32("General", "Max FPS", 240).unwrap(), 1000);
+        assert_eq!(profile.get_i32("General", "Max FPS", 240).unwrap(), 2000);
     }
 }
