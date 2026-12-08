@@ -139,11 +139,14 @@ screen.
   run this.
 - A graphics card supporting Vulkan 1.3:
   - NVIDIA GeForce GTX 900 series or GTX 750 Ti (Maxwell) and newer. Kepler
-    cards, the GTX 600 and 700 series, will not work.
+    cards, the GTX 600 and 700 series, are not supported.
   - AMD Radeon RX 400 series (Polaris) and newer. HD 7000/8000 and R7/R9 200/300
-    will not work.
-  - Intel Iris Xe (11th generation Core) or Arc. Older integrated graphics will
-    not work.
+    are not supported.
+  - Intel Iris Xe (11th generation Core) or Arc. Older integrated graphics are
+    not supported.
+- Other cards with Vulkan 1.1 or Direct3D 12 (resource binding tier 2 and
+  shader model 6), BC texture compression and 32 textures in a shader stage
+  may work, but are not tested.
 - Graphics drivers from 2023 or newer.
 - A CPU with SSE4.2, so Intel Nehalem (2008) and AMD Bulldozer (2011) or newer.
 - The DirectX June 2010 redistributable and the Visual C++ runtime.
