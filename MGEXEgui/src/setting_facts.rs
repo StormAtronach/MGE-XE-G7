@@ -78,6 +78,9 @@ pub const FACTS: &[Fact] = &[
     // d3d8 mwinitpatch.cpp:19-20, with a borderless window.
     fact("render.window_align_x", GRAPHICS, "window_align_x", Both),
     fact("render.window_align_y", GRAPHICS, "window_align_y", Both),
+    // Morrowind.exe, through MWSE's [Application] read (MWSE TES3Game.cpp:76); the plugin's
+    // CreateDevice takes it (nirender-plugin src/own_device.rs, the adapter's monitor).
+    fact("Morrowind.ini [Application] Adapter", GRAPHICS, "adapter", Both),
     // mgeHost64 renderer.rs:2119 (USE_HW_SHADER, renderer.rs:6565).
     fact("render.enable_shaders", GRAPHICS, "enable_shaders", Both),
     // mgeHost64 renderer.rs:2120-2121 (the post chain).

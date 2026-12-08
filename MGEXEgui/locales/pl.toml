@@ -382,6 +382,11 @@ vsync_tip = "Synchronizuje prezentację z monitorem. x2, x3 i x4 dają połowę,
 windowed_tip = "Uruchamia Morrowinda w oknie zamiast wyłącznego pełnego ekranu."
 borderless_tip = "Usuwa ramkę okna, aby tryb okienkowy mógł wypełnić ekran jak pełny ekran."
 window_location_tip = "Wybiera krawędź lub róg ekranu, do którego przytwierdzone jest okno Morrowinda."
+monitor = "Monitor"
+monitor_tip = "Monitor używany przez grę. Pełny ekran go wypełnia, a okno bez obramowania pojawia się na nim. Lista rozdzielczości pokazuje jego tryby. Okno z obramowaniem zachowuje własne położenie. Zapisywany jako Adapter w Morrowind.ini [Application]."
+monitor_entry = "%{name}, %{width} × %{height}"
+monitor_primary = "%{entry} (główny)"
+monitor_missing = "Adapter %{adapter}: niepodłączony (gra używa monitora głównego)"
 
 [graphics.renderer]
 last_start_none = "Nie zapisano jeszcze żadnego uruchomienia"

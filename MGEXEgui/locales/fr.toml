@@ -382,6 +382,11 @@ vsync_tip = "Synchronise l'affichage avec le moniteur. x2, x3 et x4 affichent à
 windowed_tip = "Lance Morrowind dans une fenêtre au lieu du plein écran exclusif."
 borderless_tip = "Supprime les bordures afin que le mode fenêtré remplisse l'écran comme le plein écran."
 window_location_tip = "Choisit le bord ou le coin de l'écran auquel la fenêtre de Morrowind est ancrée."
+monitor = "Écran"
+monitor_tip = "L'écran utilisé par le jeu. Le plein écran le couvre, et la fenêtre sans bordure s'y place. La liste des résolutions montre ses modes. Une fenêtre avec bordure garde sa propre place. Il est enregistré comme Adapter dans Morrowind.ini [Application]."
+monitor_entry = "%{name}, %{width} × %{height}"
+monitor_primary = "%{entry} (principal)"
+monitor_missing = "Adaptateur %{adapter} : non connecté (le jeu utilise l'écran principal)"
 
 [graphics.renderer]
 last_start_none = "Aucun démarrage enregistré"

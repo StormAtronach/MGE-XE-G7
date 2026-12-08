@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, io, path::Path, process::Command};
+use std::{collections::HashMap, ffi::OsStr, io, path::Path, process::Command};
 
 use anyhow::{Context, Result};
 use rust_i18n::t;
@@ -8,12 +8,21 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
-    Graphics::Gdi::{DEVMODEW, EnumDisplaySettingsW},
+    Devices::Display::{
+        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_TYPE, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
+        GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    },
+    Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, LPARAM, LUID, RECT},
+    Graphics::Gdi::{
+        DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR,
+        MONITORINFO, MONITORINFOEXW,
+    },
     System::Threading::CreateMutexW,
     UI::Input::KeyboardAndMouse::{GetAsyncKeyState, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW},
     UI::Shell::ShellExecuteW,
-    UI::WindowsAndMessaging::SW_SHOWNORMAL,
+    UI::WindowsAndMessaging::{MONITORINFOF_PRIMARY, SW_SHOWNORMAL},
 };
 use winreg::{
     RegKey, RegValue,
@@ -139,7 +148,11 @@ pub struct DisplayMode {
     pub refresh: u32,
 }
 
-pub fn display_modes() -> Vec<DisplayMode> {
+/// The display modes of the monitor `device` (a GDI device name such as `\\.\DISPLAY2`), or of
+/// the primary monitor for `None`.
+pub fn display_modes(device: Option<&str>) -> Vec<DisplayMode> {
+    let device = device.map(wide);
+    let device_name = device.as_ref().map_or(std::ptr::null(), |name| name.as_ptr());
     let mut result = Vec::new();
     let mut index = 0;
     loop {
@@ -147,8 +160,9 @@ pub fn display_modes() -> Vec<DisplayMode> {
             dmSize: size_of::<DEVMODEW>() as u16,
             ..Default::default()
         };
-        // SAFETY: mode points to writable DEVMODEW storage with dmSize initialized.
-        let found = unsafe { EnumDisplaySettingsW(std::ptr::null(), index, &mut mode) };
+        // SAFETY: mode points to writable DEVMODEW storage with dmSize initialized; the device
+        // name is null or a nul-terminated string that outlives the call.
+        let found = unsafe { EnumDisplaySettingsW(device_name, index, &mut mode) };
         if found == 0 {
             break;
         }
@@ -164,6 +178,200 @@ pub fn display_modes() -> Vec<DisplayMode> {
     result.sort();
     result.dedup();
     result
+}
+
+/// A monitor, as one of the game's adapters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Monitor {
+    /// The GDI device name, for example `\\.\DISPLAY2`.
+    pub device: String,
+    /// The monitor's own name (its EDID name, as Windows Settings shows it), for example
+    /// "LG HDR 4K". Empty when Windows gives none.
+    pub friendly_name: String,
+    /// The size of the monitor's current mode, in pixels.
+    pub width: u32,
+    pub height: u32,
+    pub primary: bool,
+}
+
+impl Monitor {
+    /// The name that a player reads: the monitor's own name and its device, or the device alone.
+    pub fn label(&self) -> String {
+        let device = self.device.trim_start_matches(r"\\.\");
+        if self.friendly_name.is_empty() {
+            device.to_owned()
+        } else {
+            format!("{} ({device})", self.friendly_name)
+        }
+    }
+}
+
+/// The monitors in the order of the game's adapters: adapter 0 is the primary monitor, then
+/// the others in the order of `EnumDisplayMonitors`. The plugin numbers its Direct3D 8 adapters
+/// by the same rule (nirender-plugin `src/monitors.rs`, `adapters`): a change of one needs the
+/// same change in the other.
+pub fn monitors() -> Vec<Monitor> {
+    let friendly_names = friendly_names();
+    let monitors = monitor_handles()
+        .into_iter()
+        .filter_map(|handle| read_monitor(handle, &friendly_names))
+        .collect();
+    adapter_order(monitors)
+}
+
+/// The monitor of the game's `adapter`: its own, or the primary (the first) for an adapter past
+/// the monitors. The plugin's rule (nirender-plugin `src/monitors.rs`, `monitor_of`).
+pub fn adapter_monitor(monitors: &[Monitor], adapter: u32) -> Option<&Monitor> {
+    usize::try_from(adapter)
+        .ok()
+        .and_then(|index| monitors.get(index))
+        .or_else(|| monitors.first())
+}
+
+fn adapter_order(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
+    // A stable sort: the others keep the system's order.
+    monitors.sort_by_key(|monitor| !monitor.primary);
+    monitors
+}
+
+fn monitor_handles() -> Vec<HMONITOR> {
+    unsafe extern "system" fn found(monitor: HMONITOR, _dc: HDC, _rect: *mut RECT, data: LPARAM) -> i32 {
+        // SAFETY: `data` is the address of the vector of `monitor_handles`, alive for the
+        // whole call of EnumDisplayMonitors.
+        let handles = unsafe { &mut *(data as *mut Vec<HMONITOR>) };
+        handles.push(monitor);
+        1
+    }
+
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    // SAFETY: a null device context and a null clip rectangle give every monitor; `found`
+    // gets the address of `handles`, which outlives the call.
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(found),
+            &mut handles as *mut Vec<HMONITOR> as LPARAM,
+        )
+    };
+    handles
+}
+
+/// One monitor by its handle, or `None` when Windows gives no facts for it (the plugin skips
+/// such a monitor too).
+fn read_monitor(handle: HMONITOR, friendly_names: &HashMap<String, String>) -> Option<Monitor> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `info` is writable MONITORINFOEXW storage whose cbSize names that size, which
+    // GetMonitorInfoW takes through its MONITORINFO head.
+    if unsafe { GetMonitorInfoW(handle, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO) } == 0 {
+        return None;
+    }
+
+    let device = from_wide(&info.szDevice);
+    // The current mode gives the size in pixels whatever the DPI awareness of this program;
+    // the rectangle is the fallback.
+    let rect = info.monitorInfo.rcMonitor;
+    let (width, height) = current_mode_size(&device)
+        .unwrap_or(((rect.right - rect.left).max(0) as u32, (rect.bottom - rect.top).max(0) as u32));
+    Some(Monitor {
+        friendly_name: friendly_names.get(&device).cloned().unwrap_or_default(),
+        device,
+        width,
+        height,
+        primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+    })
+}
+
+fn current_mode_size(device: &str) -> Option<(u32, u32)> {
+    let name = wide(device);
+    let mut mode = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    // SAFETY: the name is nul-terminated and outlives the call; mode is writable DEVMODEW
+    // storage with dmSize initialized.
+    let found = unsafe { EnumDisplaySettingsW(name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    (found != 0).then_some((mode.dmPelsWidth, mode.dmPelsHeight))
+}
+
+/// The monitors' own names, by GDI device name, from the active display paths. A monitor that
+/// shows a copy of another (a duplicated display) shares its device: the first name stays.
+/// Empty when Windows gives none.
+fn friendly_names() -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    let (mut path_count, mut mode_count) = (0u32, 0u32);
+    // SAFETY: the two counts are writable u32s.
+    if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count) } != ERROR_SUCCESS {
+        return names;
+    }
+    let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+    let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
+    // SAFETY: the two arrays hold the counts that GetDisplayConfigBufferSizes gave, and the
+    // counts name them; the topology must be null with QDC_ONLY_ACTIVE_PATHS.
+    let queried = unsafe {
+        QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut path_count,
+            paths.as_mut_ptr(),
+            &mut mode_count,
+            modes.as_mut_ptr(),
+            std::ptr::null_mut(),
+        )
+    };
+    if queried != ERROR_SUCCESS {
+        return names;
+    }
+    paths.truncate(path_count as usize);
+
+    for path in &paths {
+        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+            header: device_info_header::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
+                DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                path.sourceInfo.adapterId,
+                path.sourceInfo.id,
+            ),
+            ..Default::default()
+        };
+        let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+            header: device_info_header::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(
+                DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                path.targetInfo.adapterId,
+                path.targetInfo.id,
+            ),
+            ..Default::default()
+        };
+        // SAFETY: each packet starts with its header, and the header's size is the size of
+        // the whole packet.
+        let read = unsafe {
+            DisplayConfigGetDeviceInfo(&mut source.header) == 0 && DisplayConfigGetDeviceInfo(&mut target.header) == 0
+        };
+        let name = from_wide(&target.monitorFriendlyDeviceName);
+        if read && !name.is_empty() {
+            names.entry(from_wide(&source.viewGdiDeviceName)).or_insert(name);
+        }
+    }
+    names
+}
+
+/// The header of a DisplayConfigGetDeviceInfo packet of the type `Packet`.
+fn device_info_header<Packet>(
+    kind: DISPLAYCONFIG_DEVICE_INFO_TYPE,
+    adapter: LUID,
+    id: u32,
+) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: kind,
+        size: size_of::<Packet>() as u32,
+        adapterId: adapter,
+        id,
+    }
+}
+
+/// A nul-terminated UTF-16 buffer as a string, up to its first nul.
+fn from_wide(buffer: &[u16]) -> String {
+    let end = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..end])
 }
 
 /// Morrowind's display mode. MWSE reads these five values from the
@@ -433,6 +641,43 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    fn monitor(device: &str, primary: bool) -> Monitor {
+        Monitor {
+            device: device.to_owned(),
+            friendly_name: String::new(),
+            width: 1920,
+            height: 1080,
+            primary,
+        }
+    }
+
+    #[test]
+    fn the_primary_monitor_is_adapter_0_and_the_others_keep_their_order() {
+        let ordered = adapter_order(vec![
+            monitor(r"\\.\DISPLAY3", false),
+            monitor(r"\\.\DISPLAY1", false),
+            monitor(r"\\.\DISPLAY2", true),
+        ]);
+        let devices = ordered.iter().map(|monitor| monitor.device.as_str()).collect::<Vec<_>>();
+        assert_eq!(devices, [r"\\.\DISPLAY2", r"\\.\DISPLAY3", r"\\.\DISPLAY1"]);
+    }
+
+    #[test]
+    fn an_adapter_past_the_monitors_is_the_primary() {
+        let monitors = [monitor(r"\\.\DISPLAY1", true), monitor(r"\\.\DISPLAY2", false)];
+        assert_eq!(adapter_monitor(&monitors, 1).unwrap().device, r"\\.\DISPLAY2");
+        assert_eq!(adapter_monitor(&monitors, 2).unwrap().device, r"\\.\DISPLAY1");
+        assert_eq!(adapter_monitor(&[], 0), None);
+    }
+
+    #[test]
+    fn a_monitor_label_names_the_device() {
+        let mut named = monitor(r"\\.\DISPLAY2", false);
+        assert_eq!(named.label(), "DISPLAY2");
+        named.friendly_name = "LG HDR 4K".to_owned();
+        assert_eq!(named.label(), "LG HDR 4K (DISPLAY2)");
+    }
 
     #[test]
     fn display_settings_use_the_profile_and_keep_other_lines() {

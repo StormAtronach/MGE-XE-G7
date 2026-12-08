@@ -200,6 +200,16 @@ bool sendViewOptions(UINT kind, void* key, const UINT* parts) {
     return viewOptionsExport(kind, key, parts ? *parts : 0, parts ? 0 : 1) != 0;
 }
 
+// The function of the nirender plugin that puts the borderless window on the monitor of the
+// game's Adapter (W732), or null.
+static UINT (__cdecl * placeBorderlessExport)(void* window, UINT width, UINT height, int alignX, int alignY) = nullptr;
+
+// Puts the borderless window on the monitor of the game's Adapter: true when the plugin placed
+// it. False also without the plugin's function (mwinitpatch.cpp's setupBorderlessWindow).
+bool placeBorderlessWindow(HWND window, UINT width, UINT height, int alignX, int alignY) {
+    return placeBorderlessExport && placeBorderlessExport(window, width, height, alignX, alignY) != 0;
+}
+
 static void* createStreamedD3D(UINT version) {
     char path[MAX_PATH];
     DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
@@ -227,6 +237,7 @@ static void* createStreamedD3D(UINT version) {
     streamExtension = (void (__cdecl *)(UINT, const void*, UINT))GetProcAddress(plugin, "nirender_stream_extension");
     viewOptionsExport = (UINT (__cdecl *)(UINT, void*, UINT, UINT))GetProcAddress(plugin, "nirender_view_options");
     viewOptionsGetExport = (UINT (__cdecl *)(UINT, void*, UINT*))GetProcAddress(plugin, "nirender_view_options_get");
+    placeBorderlessExport = (UINT (__cdecl *)(void*, UINT, UINT, int, int))GetProcAddress(plugin, "nirender_place_borderless");
     // The build id of the plugin, for the log. A plugin without the export has no handshake:
     // the game goes on with its device, and the helper refuses its stream (no stream format
     // in the HEADER) with one box and the exit code 10. No Direct3D 9 fallback:
@@ -257,6 +268,7 @@ static void* createStreamedD3D(UINT version) {
     streamExtension = nullptr;
     viewOptionsExport = nullptr;
     viewOptionsGetExport = nullptr;
+    placeBorderlessExport = nullptr;
     typedef const char* (__cdecl * RefusalProc) (UINT*);
     RefusalProc refusal = (RefusalProc)GetProcAddress(plugin, "nirender_refusal");
     if (!refusal) {

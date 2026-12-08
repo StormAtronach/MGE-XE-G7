@@ -384,7 +384,9 @@ change. That start can take some minutes. With an older file, set it below
   renderer too, drawn as the game draws its films.
 - The window can be resized, and the game's own menu changes the resolution during play: the
   picture scales into the window. A fullscreen game is a borderless window on its own monitor;
-  Alt-Tab leaves it and comes back. A game resolution below the monitor's does not yet fill the
+  Alt-Tab leaves it and comes back. The game's `Adapter` (MGEXEgui's Monitor choice) chooses
+  that monitor, and MGE XE's borderless window goes on the same monitor, with its alignment.
+  A fullscreen game that is not the foreground window waits for it: click it or Alt-Tab to it. A game resolution below the monitor's does not yet fill the
   fullscreen monitor (open). With the MWSE.dll of this build the window of a game that is not
   active can be dragged by its title bar or moved with the keyboard; while the game is active
   it holds the mouse, so a drag does not move the window.
