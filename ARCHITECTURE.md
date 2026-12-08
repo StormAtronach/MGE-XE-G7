@@ -80,8 +80,9 @@ removed. Now `d3d8.dll` makes no Direct3D device (namespace `Deviceless`), the M
 `akulakhan.dll` gives the game its Direct3D 8 and streams each frame through shared memory,
 and `numidium.exe --live` draws the frame with wgpu, with the distant land, water, shadows
 and post shaders of MGE XE. There is no IPC host. See
-[`docs/architecture/wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) and, for players,
-[`RENDERER.md`](RENDERER.md).
+[`docs/architecture/wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) and, for developers
+and mod authors, [`RENDERER.md`](RENDERER.md). The player's docs are in the nirender plugin:
+<https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
 
 `d3d8.dll` and `dinput8.dll` must stay 32-bit because Morrowind is a 32-bit process.
 `numidium.exe` and `MGEXEgui.exe` are deliberately 64-bit; only code loaded into the game
@@ -532,7 +533,7 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | [`README.md`](README.md) | User-facing overview and install instructions. |
 | [`BUILD.md`](BUILD.md) | Prerequisites, targets, profiles, packaging, deployment. Source of truth for building. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes. |
-| [`RENDERER.md`](RENDERER.md) | The wgpu renderer for testers: the switch, requirements, what it does, known issues, how to report. |
+| [`RENDERER.md`](RENDERER.md) | The wgpu renderer for developers and mod authors: the checks at the start, the `mgeXE.toml` keys, the mod API, known issues, the debug tools and the switches. It ships as `MGE XE Renderer Reference.md`. |
 | `ARCHITECTURE.md` | This reference. |
 
 ### Runtime deep-dives ([`docs/architecture/`](docs/architecture/))

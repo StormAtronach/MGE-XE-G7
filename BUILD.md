@@ -175,8 +175,10 @@ way to tell a slower build from a faster one once the archive leaves the machine
 `xtask` gives rustc a path remap for each build, so the binaries do not have the folders of
 the build machine in them (the folder of the user becomes `~`).
 
-The four binaries go in without their PDBs, alongside the `assets/` tree and `README.md`
-renamed to `MGE XE Readme.md`. Entries sit at the archive root with no wrapping folder, so it
+The four binaries go in without their PDBs, alongside the `assets/` tree and three texts
+under new names: `README.md` as `MGE XE Readme.md`, `RENDERER.md` as
+`MGE XE Renderer Reference.md`, and `mgeHost64/POST_SHADERS.md` as
+`MGE XE Post Shaders Readme.md`. Entries sit at the archive root with no wrapping folder, so it
 extracts directly into a Morrowind directory.
 
 It stages into `target\dist-staging\`, rebuilt from empty each run, rather than packing

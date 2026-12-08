@@ -1,5 +1,10 @@
 # The wgpu renderer of MGE XE G7 (test build)
 
+This file is the reference for developers and mod authors: the checks at the start, the
+`mgeXE.toml` keys, the mod API, the debug tools and the switches. The player's install,
+settings and help are in the nirender docs: `nirender docs\README.md` in the archive, or
+<https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
+
 This build of MGE XE G7 has a new renderer. With it, the game draws nothing with
 Direct3D: the `nirender` MWSE plugin gives the game a Direct3D 8 of its own, turns each
 draw of the game into a record, and the program `numidium.exe` draws the records with
@@ -12,216 +17,42 @@ Akulakhan the plugin (`akulakhan.dll`, `nirender.dll` before). The Lua module of
 
 It is a test build. Read the known issues before you report one.
 
-## The switch
-
-The new renderer is on by default. You do not have to set anything.
-
-If you used an earlier build, your `mgeXE.toml` can have the key `renderer_wgpu`. It has no
-effect in this build, with any value. `mgeXE.log` has a warning about an unknown key, and
-MGE XE removes the key when it saves the file.
-
-You can play without MGE XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`,
-below `[runtime]`, change `disabled = false` to `disabled = true`. To use MGE XE again,
-change `disabled = true` to `disabled = false`.
-
-This archive does not have the `d3d9.dll` (DXVK) of older MGE XE G7 releases, and the new
-renderer does not need it.
-
-How to know that the new renderer is in use:
-
-- `mgeXE.log` has the line `>> Using the wgpu renderer: no Direct3D device`.
-- `MWSE.log` has a line `[nirender] ... mode live`.
-- The file `nirender-host.log` is in the Morrowind folder.
-
-The renderer draws with Vulkan or with Direct3D 12. It takes the first choice for the
-machine; to name one, add a line under `[runtime]`:
-
-```toml
-renderer_backend = "dx12"
-```
-
-The values are `auto`, `vulkan` and `dx12`. The first lines of `nirender-host.log` name the
-adapter and the one in use.
-
-The renderer keeps the textures of a frame in one list on the graphics card. Its room is
-`renderer_texture_slots` under `[runtime]`: `0` (the default) lets the renderer choose, what
-the card allows and at most 16384. If some textures of a place draw white and
-`nirender-host.log` has the line `texture slots: the room of ... is full`, raise it:
-
-```toml
-renderer_texture_slots = 32768
-```
-
-The F10 panel shows the slots in use in the line `textures`.
-
-## Install, upgrade and uninstall
-
-Written for a player who installs mods with Mod Organizer 2 and has not seen this project
-before. The archive is a whole MGE XE G7 with the renderer; `MGE XE Readme.md` has the
-requirements of MGE XE G7 itself.
-
-### What is in the archive
-
-The files go into two places:
-
-- The Morrowind folder, the one with `Morrowind.exe`: `d3d8.dll`, `dinput8.dll`,
-  `MGEXEgui.exe`, `numidium.exe`, `MWSE.dll`, the folder `mge3`, and the readme and
-  license files.
-- `Data Files`: the shaders of MGE XE (`shaders\core`, `shaders\XEshaders`,
-  `shaders\core-mods`), its textures (`textures\MGE`) and meshes (the `_dist.nif` files
-  in `meshes\x`, `meshes\f` and `meshes\i`), `XE Sky Variations.esp`, the plugin
-  (`MWSE\lib\akulakhan.dll` and `MWSE\mods\nirender`), the options mod of MGE XE
-  (`MWSE\mods\MGE XE Options`), and True Water (`MWSE\lib\watervolumes.dll`,
-  `MWSE\mods\waterVolumes`, `meshes\wv`, `meshes\wvs`, `meshes\wvm`, `meshes\wvb` and
-  `Water Volumes Kit.esm`; its own readme is in the archive).
-
-Install the whole archive: the plugin and `numidium.exe` must come from the same one.
-
-### Before you install
-
-- You need MWSE 2.1 and the Morrowind Code Patch (see "Requirements" below).
-- Make a copy of your `MWSE.dll`. The archive has its own `MWSE.dll`, which replaces yours:
-  the renderer needs a part of MWSE that the public MWSE does not have yet. Do not run
-  `MWSE-Update.exe` while you use this build: it puts the public `MWSE.dll` back, and the
-  renderer turns off.
-- MSOC (the occlusion culling mod for MWSE): switch it off.
-
-### Install into the Morrowind folder (no mod manager)
-
-1. Extract the whole archive into the Morrowind folder, overwriting when asked.
-2. Run `MGEXEgui.exe` from the Morrowind folder: set the resolution and the graphics
-   options on the Graphics tab, and generate the distant land on the Distant Land tab
-   (once; see "A new settings file" for the automatic generation after that).
-3. Start the game. "The switch" above says how to see that the renderer is in use.
-
-### Install with Mod Organizer 2
-
-Mod Organizer 2 gives the game only `Data Files` through its virtual folder. The files of
-the Morrowind folder must be in the Morrowind folder itself, in one of two ways:
-
-- With the Root Builder plugin of Mod Organizer 2 (its copy mode, which is the default):
-  make one mod from the archive. In the mod, put the files of the Morrowind folder into a
-  folder named `Root` (`Root\d3d8.dll`, `Root\dinput8.dll`, `Root\MGEXEgui.exe`,
-  `Root\numidium.exe`, `Root\MWSE.dll`, `Root\mge3`), and the content of `Data Files` at
-  the top of the mod (`shaders`, `textures`, `meshes`, `MWSE`, the esm and the esp). Root
-  Builder copies `Root` into the Morrowind folder each time you start the game, and takes
-  it out again after. Files that the game or the GUI write into the Morrowind folder
-  (`mgeXE.toml`, the logs, a capture, a crash dump) are then in `overwrite\Root` of the
-  instance after the game has ended.
-- Without Root Builder: extract the files of the Morrowind folder into the Morrowind
-  folder by hand (your copy of `MWSE.dll` first), and make a mod of `Data Files` only.
-
-In both ways, add `MGEXEgui.exe` as an executable of Mod Organizer 2 and run it from
-there, so that the distant land generator sees your mods. Check that the mod has the
-`.dll` files (`MWSE\lib\akulakhan.dll`, `MWSE\lib\watervolumes.dll`): a mod manager that
-leaves them out gives you the game without MGE XE's renderer (a box says so), and `MWSE.log`
-has the line `[nirender] akulakhan.dll not loaded. If you use a mod manager, check that it
-did not leave .dll files out.`
-
-### The settings you may need
-
-`mgeXE.toml` in the Morrowind folder. A new file has the right values; a file you have keeps
-yours. Each key goes below its section line.
-
-| Key | Section | Set it to | When |
-| --- | --- | --- | --- |
-| `disabled` | `[runtime]` | `true` | to play without MGE XE, with no distant land and no MGE XE graphics |
-| `renderer_backend` | `[runtime]` | `"auto"`, `"vulkan"` or `"dx12"` | to name the backend; a window capture of the game (OBS) needs `"dx12"` |
-| `renderer_texture_slots` | `[runtime]` | `0` (automatic); a larger number only if `nirender-host.log` says the room is full | some textures draw white; see "The switch" above |
-| `automatic_rebuild` | `[distant_land]` | `true` | the distant land is made again at the start when your mods or the data version change; a new file has it |
-
-### Upgrade from an earlier test build
-
-- From v0.2.11 or later: extract the whole archive over the old files, overwriting. Every
-  file name of an archive since v0.2.11 is in the later archives too (True Water came in
-  with v0.2.15), so there is nothing to delete. With Mod
-  Organizer 2, replace the content of the mod. Read the release notes of the new build:
-  they say when the distant land must be generated again, when a setting changed, and
-  whether `MWSE.dll` changed.
-- From a build before v0.2.11: the plugin and the renderer had other names. Delete
-  `Data Files\MWSE\lib\nirender.dll` and `mgeHost64.exe` from the Morrowind folder (or
-  from the mod), then install as above.
-- Your `mgeXE.toml` keeps its values. "The switch" above tells you about the old key
-  `renderer_wgpu`.
-
-### Uninstall
-
-To play without MGE XE and keep the files: in `mgeXE.toml`, below `[runtime]`, change
-`disabled = false` to `disabled = true`.
-
-To remove the archive:
-
-1. From the Morrowind folder: `d3d8.dll`, `dinput8.dll`, `MGEXEgui.exe`, `numidium.exe`,
-   `mgeXE.toml`, `mge3\MGE XE Default Statics Classifiers.toml`, the readme and license
-   files of the archive, and the files the renderer wrote: `mgeXE.log` and
-   `nirender-host.log` (each with its `.1`, the log of the run before), `nirender.log` (from
-   an older build),
-   `mgeXE-shaders.txt` and the folder `nirender-captures` (the captures of the F11 key).
-2. `MWSE.dll`: put your copy back, or run `MWSE-Update.exe` to get the public MWSE back.
-3. From `Data Files`: `MWSE\lib\akulakhan.dll`, `MWSE\mods\nirender`,
-   `MWSE\config\nirender.json` (if it exists), `MWSE\mods\MGE XE Options`,
-   `shaders\core`, `shaders\XEshaders` and `shaders\core-mods` (the files of the archive;
-   keep shader mods of your own), `textures\MGE`, the `_dist.nif` meshes of `meshes\x`,
-   `meshes\f` and `meshes\i`, `XE Sky Variations.esp`, the generated `distantland` folder,
-   and True Water: `MWSE\lib\watervolumes.dll`, `MWSE\mods\waterVolumes`, `meshes\wv`,
-   `meshes\wvs`, `meshes\wvm`, `meshes\wvb` and `Water Volumes Kit.esm`.
-4. With Mod Organizer 2: remove the mod; the `Root` files go with it. `overwrite\Root` may
-   still hold `mgeXE.toml`, the logs and captures.
-
-## A new settings file
-
-A new `mgeXE.toml` (MGE XE writes one when there is none) starts with the settings that we
-test with: the distant land and the distant statics on, the draw distance 7 cells,
-per-pixel lighting on, and the post shaders SSAO S_A, Sunshafts and Bloom S_A. A file that
-you have keeps your values; a file without a shader chain gets this chain.
-
-Generate the distant land once in the MGE XE GUI (`MGEXEgui.exe`, the Distant Land page).
-After that, `automatic_rebuild = true` (on in a new file) generates it again at the start
-of the game when the load order, the generation settings or the version of the data
-change. That start can take some minutes. With an older file, set it below
-`[distant_land]`, or generate again in the GUI after you change your mods.
-
 ## Requirements
 
-- Everything that MGE XE G7 needs (see `MGE XE Readme.md`): a GPU with Vulkan 1.3, 64-bit
-  Windows 10 or 11.
+The player's list is in the nirender docs (`nirender docs\README.md`, "Before you install").
+The message boxes of the start, and what a player does, are in
+`nirender docs\docs\TROUBLESHOOTING.md`, "Message boxes at the start":
+<https://github.com/StormAtronach/nirender-plugin/blob/master/docs/TROUBLESHOOTING.md#message-boxes-at-the-start>.
+This section gives the checks behind them.
+
+- The hardware and Windows needs: `nirender docs\README.md`, "Before you install" (the URL
+  is at the top of this file).
 - MWSE 2.1 with the native ABI for DLL modules. Public MWSE does not have it yet, so this
-  test build ships an `MWSE.dll` in its Morrowind folder: install it over yours. With an
-  MWSE.dll without the ABI the renderer is not used for the session: the game runs as
-  without MGE XE, on its own Direct3D 8, a box says why, and `mgeXE.log` says "MWSE has no
-  native ABI of version 1". An MWSE.dll with the ABI but without its request of MGE XE's API
-  (request 7; our MWSE builds before `test/abi-fixes-23` b343305464) is too old in the same
-  way: `mgeXE.log` says "MWSE has no native ABI of version 1 with the request of MGE XE's
-  API". Install the MWSE.dll of this build before or with its `d3d8.dll`. Do not
-  run `MWSE-Update.exe` while you test this build: it puts the public MWSE.dll back. The
-  plugin loads as an MWSE plugin (`Data Files/MWSE/lib/akulakhan.dll`,
-  `Data Files/MWSE/mods/nirender/main.lua`); with a mod manager, check that it does not leave
-  `.dll` files out.
-- The Morrowind Code Patch, 2.5 beta 19 or later as shipped with recent MWSE. The plugin
-  replaces 301 functions of the game's renderer with its own code and follows the changes
-  that the Code Patch makes in them. At the start it compares the code of each function
-  with its database; a change that it does not know turns the renderer off. The plugin has
-  changed the game's code by then, so a box says so and the game closes with the exit code
-  12; the reasons are in `mgeXE.log`. Until the cause is known, you can play without MGE
-  XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`,
-  change `disabled = false` to `disabled = true`.
+  test build ships an `MWSE.dll` in its Morrowind folder. With an MWSE.dll without the ABI
+  the renderer is not used for the session: the game runs as without MGE XE, on its own
+  Direct3D 8, a box says why, and `mgeXE.log` says "MWSE has no native ABI of version 1". An
+  MWSE.dll with the ABI but without its request of MGE XE's API (request 7; our MWSE builds
+  before `test/abi-fixes-23` b343305464) is too old in the same way: `mgeXE.log` says "MWSE
+  has no native ABI of version 1 with the request of MGE XE's API". The plugin loads as an
+  MWSE plugin (`Data Files/MWSE/lib/akulakhan.dll`, `Data Files/MWSE/mods/nirender/main.lua`).
+- The Morrowind Code Patch 2.5 beta 19. The plugin replaces 301 functions of the game's
+  renderer with its own code and follows the changes that the Code Patch 2.4 and 2.5 beta 19
+  make in them, with each option on or off. At the start it compares the code of each
+  function with its database; a change that it does not know turns the renderer off. The
+  plugin has changed the game's code by then, so a box says so and the game closes with the
+  exit code 12. The reasons are in `mgeXE.log`, with the Code Patch option when the change is
+  in one of its records.
 - Another mod that changes the renderer code of the game (not its Lua) has the same effect.
 - A graphics card without the binding arrays of textures draws with texture tier C: each
   draw binds its own textures. The log names the tier (`texture tier: a` or `c`).
 - A graphics card or a driver that lacks what the renderer needs (the BC texture
   compression, 32 sampled textures in a shader stage, or an adapter at all on Vulkan and
-  Direct3D 12): the wgpu renderer refuses it at its start. A box names, for each backend,
-  the card and what it lacks; when you close the box, the game closes. When a backend did
-  not load or names no card, the box says so and tells you to update the graphics driver;
-  for Direct3D 12 it names each card with its reason, for example "without shader model 6".
-  When the graphics driver gives no answer for 30 s at the start, a box names the backend and
-  the step, and the game closes when you close it.
-  `nirender-host.log` has the details. You can play without MGE XE, with no distant land
-  and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`, change `disabled = false` to
-  `disabled = true`.
+  Direct3D 12): the wgpu renderer refuses it at its start, and the game closes after the box.
+  When the graphics driver gives no answer for 30 s at the start, the game closes in the same
+  way. `nirender-host.log` has the details.
 - When the renderer cannot be used in a session, the game runs as it does without MGE XE:
   its own renderer on its own Direct3D 8, with MWSE and its mods, and no distant land and no
-  graphics of MGE XE. One box at the start says why and what to do, and `mgeXE.log` has the
+  graphics of MGE XE. One box at the start says why, and `mgeXE.log` has the
   line `!! wgpu renderer: not in use, ...`. The cases:
   - `numidium.exe` or `MWSE.dll` is not in the Morrowind folder, or MWSE is turned off
     (`mwse_disabled`). A virus scanner can take a program away, and an archive can be
@@ -243,16 +74,12 @@ change. That start can take some minutes. With an older file, set it below
   grass, water, shadows and sky, and the post shader chain of `mgeXE.toml`.
 - Every post shader runs from its `.wgsl` file in `Data Files/shaders/XEshaders` (see
   `MGE XE Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
-  the log names it. The nine stock shaders are `.wgsl` files of this package. Three shaders
-  of this build are new: `Bloom S_A`, `SSAO S_A` and `Depth of Field S_A`; name them in the
-  chain like the others.
+  the log names it. Three shaders of this build are new: `Bloom S_A`, `SSAO S_A` and
+  `Depth of Field S_A`; name them in the chain like the others.
 - Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo)
-  holds the `.wgsl` files that port a mod's shaders. Install it after the mod that it ports,
-  and after MGE XE: a mod without its pack runs no post shader on wgpu.
-  Eternal Shine runs on wgpu only from its pack, "Eternal Shine - wgpu shaders": a player who
-  has the mod Eternal Shine and not the pack gets no glow on wgpu (the log names the shader as
-  skipped). Enhanced Water Shader 2.2 has the pack "Enhanced Water Shader - wgpu shaders"; without
-  it, the water is the built-in water.
+  holds the `.wgsl` files that port a mod's shaders. The player's install of the packs is in
+  `nirender docs\docs\INSTALL.md`, "Shader packs":
+  <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#shader-packs>.
 - The frame rate of the game thread goes up where the Direct3D 9 driver was the limit.
 - Multisampling as the Direct3D 9 path has it: the "Anti-aliasing" level of the MGE XE
   settings (`graphics.anti_aliasing`) gives the samples of each pixel of the world, and
@@ -341,7 +168,6 @@ change. That start can take some minutes. With an older file, set it below
   tell you to generate the distant land again in the MGE XE GUI.
 - While the game sends no picture for more than half a second (at its start, when it loads),
   a small line turns in the lower right corner of the window. The game is not stopped.
-- Alt+F4 closes the game. The game does not ask and does not save.
 - The screenshot key (PrintScreen, or the macro) writes the picture as on Direct3D 9: the
   folder, the name and the format of the screenshot settings. The status text of MGE XE and
   its frame rate counter show in the upper left corner, as on Direct3D 9.
@@ -382,17 +208,10 @@ change. That start can take some minutes. With an older file, set it below
   0 to 8) limits how many such views of a frame get the parts; 0 refuses every request.
 - MGE XE's menu background video (`Data Files\video\menu_background.bik`) plays on the wgpu
   renderer too, drawn as the game draws its films.
-- The window can be resized, and the game's own menu changes the resolution during play: the
-  picture scales into the window. A fullscreen game is a borderless window on its own monitor;
-  Alt-Tab leaves it and comes back. The game's `Adapter` (MGEXEgui's Monitor choice) chooses
-  that monitor, and MGE XE's borderless window goes on the same monitor, with its alignment.
-  A fullscreen game that is not the foreground window waits for it: click it or Alt-Tab to it. A game resolution below the monitor's does not yet fill the
-  fullscreen monitor (open). With the MWSE.dll of this build the window of a game that is not
-  active can be dragged by its title bar or moved with the keyboard; while the game is active
-  it holds the mouse, so a drag does not move the window.
-- If the renderer program stops (`numidium.exe` crashed or was ended), the game saves as
-  "MGE XE autosave <date>", and a message box says so and closes the game. Start again, load
-  that save, and send `nirender-host.log`, `mgeXE.log`, and `numidium.dmp` if it is there.
+- With the MWSE.dll of this build, the game takes the mouse only on a click in the game
+  area. Until that click, and again after a drag of the title bar or a maximize, the window
+  can be dragged by its title bar or moved with the keyboard. While the game holds the mouse,
+  a drag does not move the window.
 
 ## Licenses
 
@@ -451,18 +270,14 @@ Differences from MGE XE on Direct3D 9 that are by design, not issues:
 
 ## The debug overlay
 
-Press F10 in the game (the key is `overlayKey` in `Data Files/MWSE/config/nirender.json`;
-`"none"` turns it off). A panel shows the frame rate, the time of each of the last 600
-frames as a graph with the long frames in red, the memory of the renderer and of the GPU,
-and the memory of the game with its address space and the largest free block of it. The
-game is a 32-bit program: when the address space is near 4096 MB, or the largest free block
-is small, the game is near a crash for lack of memory. The panel is not in screenshots.
+Press F10 in the game. The player's view of the panel is in
+`nirender docs\docs\TROUBLESHOOTING.md`, "The frame rate drops after hours of play":
+<https://github.com/StormAtronach/nirender-plugin/blob/master/docs/TROUBLESHOOTING.md#the-frame-rate-drops-after-hours-of-play>.
 
-The line `picture` tells how old the picture is when the renderer gives it to the window,
-in ms, and where the time goes: the frame of the game, the wait between the game and the
-renderer, and the renderer. The numbers are those of a usual frame (the median of the last
-half second). The time that the GPU and Windows use after that is not in the number. If the
-mouse pointer of the menus follows your hand late, send us this line.
+For a developer, the line `picture` splits the age of the picture into the frame of the game,
+the wait between the game and the renderer, and the renderer. The numbers are those of a
+usual frame (the median of the last half second). The time that the GPU and Windows use after
+that is not in the number.
 
 ## Debug views
 
@@ -572,46 +387,11 @@ did work in the span.
 - `arrivals:` when subsets came onto the GPU: the subsets in play, those inside the draw
   distance, those shown late, the nearest of them, and those during a wait.
 
-## When something is wrong
-
-Report it at <https://github.com/StormAtronach/nirender-plugin/issues>. The form there
-asks for the files below. There is no other address.
-
-1. Press F11 in the game (the key is `captureKey` in `Data Files/MWSE/config/nirender.json`;
-   `"none"` turns it off). The plugin writes the next 3 frames into
-   `nirender-captures\nirender-<date>.nircap` in the Morrowind folder. We can draw that file without your
-   game and your mods, and see what you saw. The file holds the pictures and the textures
-   of that place, so it can be large (a few MB to some hundred MB). Zip it; if it is still
-   too large to attach, put it on a file host and paste the link. Some pictures of the
-   menus are not in the file (the game cannot give them a second time), so a menu can
-   have blank parts in it.
-2. Attach that file with `mgeXE.log`, `MWSE.log` and `nirender-host.log`
-   from the Morrowind folder, your `mgeXE.toml`, and a screenshot. Name the archive you
-   installed. The logs and the dump attach as they are; zip `mgeXE.toml` and a save
-   (`.ess`) before you attach them, since GitHub does not take those file types. The line of `mgeXE.log` that starts with `nirender: nirender v` and the first line
-   of `nirender-host.log` name the versions,
-   and the line `adapter:` of `nirender-host.log` names the graphics card, the backend and
-   the driver. With Mod Organizer 2 and Root Builder, these files are in `overwrite\Root`
-   of the instance after the game has ended.
-3. After a crash, attach `MWSE_MiniDump.dmp` from the Morrowind folder too, and `numidium.dmp`
-   if it is there. MWSE writes it
-   when the game crashes, and the next start of the game deletes it: copy it first.
-4. If the game does not start or shows nothing, send the same logs. You can play without
-   MGE XE, with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`,
-   change `disabled = false` to `disabled = true`.
-5. If an object is missing, comes late, or stays in an old pose: press F11 there, tell
-   us the place, and send the capture with the logs. The console function `engineWalk`
-   of the build v0.2.11 is gone: the game finds the objects itself in every build now.
-6. If a message box says that the graphics device was lost (the driver was reset, or it
-   stopped), the renderer cannot draw any more. Quit the game and start it again, and send
-   `nirender-host.log`. A fault of the GPU that is not a loss does not stop the game: a
-   part of the picture can be missing, and `nirender-host.log` has lines `gpu error`.
-
 ## Switches for a developer's test
 
 Never for a game. Each is an environment variable of the game process or of a replay, read
-by MGE XE's part of `numidium.exe`. The helper's other switches are in the README of the
-`nirender` plugin.
+by MGE XE's part of `numidium.exe`. The helper's other switches are in `DEVELOPERS.md` of
+the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/master/DEVELOPERS.md>.
 
 - `MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke`: the parts named are not
   drawn, for a replay that tests one suspect at a time. `glows` leaves out the glows of the
@@ -688,13 +468,13 @@ by MGE XE's part of `numidium.exe`. The helper's other switches are in the READM
   `load watch: statics at frame N` counts the subsets of distant statics that arrived in a part of
   a frame (the grass among them), and `load watch: the lamp grid of <block> at frame N` names a new
   grid of the distant lamps. The frame numbers are those of the plugin's `load watch: frame N`
-  lines (its README). Off by default.
+  lines (its `DEVELOPERS.md`). Off by default.
 - `MGE_XE_STALL_LOG=1` (d3d8.dll): a line in mgeXE.log for each scan of the vis groups with
   the time the cell worker stalled for it; without it, a line only when a scan or its waits
   take 2 ms or more.
 - `NIRENDER_HOST_EXE`: not a switch of a player. d3d8.dll sets it to `numidium.exe` of the
   game folder before it loads the plugin, which starts the program it names as the helper
-  (the plugin's README has the other `NIRENDER_*` variables).
+  (the plugin's `DEVELOPERS.md` has the other `NIRENDER_*` variables).
 - `MGE_XE_STATICS_CAP_MB=<n>`: a fixed cap of the merged subsets of the distant statics, in
   place of `distant_land.statics_fallback_cap_mb`.
 - `MGE_XE_LIST_WORLDS=1`: the report lists every interior world space of the distant
