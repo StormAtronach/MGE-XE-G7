@@ -170,6 +170,11 @@ per_pixel_light_fade_radius = 1.75
 # its own colour and its whole falloff. On: the lights as MGE XE on Direct3D 9
 # decodes them (the linear part of the falloff dropped, some lights grey).
 per_pixel_original_lights = false
+# The light of the PBR path of the wgpu renderer (MGE_XE_PBR=1). "game": each light
+# with the strength and the falloff of the game. "bright": like OpenMW's PBR shaders:
+# lights and the sun 2.4 times as strong and a falloff with the square of the
+# distance, so a light is brighter near its source and shorter in reach.
+pbr_lights = "game"
 # How the wgpu renderer lights particles while per_pixel_lighting is on. False: at
 # their four corners, as the original engine does, with the colour kept between 0
 # and 1 and no tone curve. True: at each pixel, as MGE XE does. This can make fire

@@ -358,6 +358,31 @@ impl PerPixelMode {
     }
 }
 
+/// The wgpu renderer: the light of the PBR path (the switch `MGE_XE_PBR`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PbrLights {
+    /// Each light with the strength and the falloff of the game.
+    #[default]
+    Game,
+    /// Lights and the sun 2.4 times as strong, and a falloff with the square of the distance.
+    Bright,
+}
+
+impl PbrLights {
+    pub fn runtime_value(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_runtime(value: u32) -> Option<Self> {
+        Some(match value {
+            0 => Self::Game,
+            1 => Self::Bright,
+            _ => return None,
+        })
+    }
+}
+
 /// The wgpu renderer: which merged distant statics stay on the GPU.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -605,6 +630,9 @@ pub struct DistantLandSettings {
     /// them (one falloff number of each light dropped, some lights grey): the look before the
     /// wgpu renderer. Off: each light with its own colour and its whole falloff.
     pub per_pixel_original_lights: bool,
+    /// The light of the PBR path of the wgpu renderer. It acts only with the switch
+    /// `MGE_XE_PBR=1`.
+    pub pbr_lights: PbrLights,
     /// The wgpu renderer lights each pixel of a particle (true, as MGE XE on Direct3D 9).
     /// False (the default) lights a particle as the original engine does: at its four corners,
     /// with the light kept between 0 and 1 and no tone curve. It acts only with
@@ -650,6 +678,7 @@ impl Default for DistantLandSettings {
             per_pixel_light_fade: false,
             per_pixel_light_fade_radius: 1.75,
             per_pixel_original_lights: false,
+            pbr_lights: PbrLights::Game,
             per_pixel_particles: false,
             clustered_lights: false,
             horizon: HorizonSettings::default(),

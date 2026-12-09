@@ -1,5 +1,5 @@
 use crate::schema::{
-    Alignment, Anisotropy, AntiAliasing, FogMode, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings,
+    Alignment, Anisotropy, AntiAliasing, FogMode, PbrLights, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings,
     StaticsResidency, VSync, WEATHER_NAMES, ZBufferFormat,
 };
 
@@ -201,6 +201,7 @@ impl Settings {
             "distant_land.per_pixel_light_fade" => bool_number(self.distant_land.per_pixel_light_fade),
             "distant_land.per_pixel_light_fade_radius" => self.distant_land.per_pixel_light_fade_radius.into(),
             "distant_land.per_pixel_original_lights" => bool_number(self.distant_land.per_pixel_original_lights),
+            "distant_land.pbr_lights" => self.distant_land.pbr_lights.runtime_value().into(),
             "distant_land.per_pixel_particles" => bool_number(self.distant_land.per_pixel_particles),
             "distant_land.horizon.culling" => bool_number(self.distant_land.horizon.culling),
             "distant_land.horizon.height_bias" => self.distant_land.horizon.height_bias.into(),
@@ -361,6 +362,10 @@ impl Settings {
             "distant_land.per_pixel_light_fade" => self.distant_land.per_pixel_light_fade = number_bool(value, path)?,
             "distant_land.per_pixel_original_lights" => {
                 self.distant_land.per_pixel_original_lights = number_bool(value, path)?
+            }
+            "distant_land.pbr_lights" => {
+                self.distant_land.pbr_lights = PbrLights::from_runtime(integer::<u32>(value, path)?)
+                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
             "distant_land.per_pixel_particles" => self.distant_land.per_pixel_particles = number_bool(value, path)?,
             "distant_land.per_pixel_light_fade_radius" => {

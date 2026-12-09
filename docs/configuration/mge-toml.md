@@ -248,6 +248,13 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 - `distant_land.per_pixel_original_lights` (default `false`): the wgpu renderer lights each
   pixel with each light of the game in its own colour and with its whole falloff. `true`
   decodes the lights as MGE XE on Direct3D 9 does.
+- `distant_land.pbr_lights` (default `"game"`): the light of the PBR path of the wgpu
+  renderer. The key acts only with the environment variable `MGE_XE_PBR=1`. `"game"` lights
+  each PBR draw with the strength and the falloff of the game. `"bright"` lights it as
+  OpenMW's PBR shaders do: the lights and the sun 2.4 times as strong, a falloff of
+  1 / ((d^2 + 16) * linear^2), and half the specular light on a surface that is not metal. A
+  light with no linear part of its falloff keeps the falloff of the game. Read when
+  numidium.exe starts.
 - `distant_land.per_pixel_particles` (default `false`): how the wgpu renderer lights the
   particle systems of the game where `per_pixel_lighting` acts.
   - `false` follows the rules of the original engine. A lit particle takes its lights at its

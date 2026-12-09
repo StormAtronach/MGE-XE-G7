@@ -416,6 +416,7 @@ mod tests {
         ambient: 0.5,
         fade: 1.75,
         original: false,
+        bright: false,
     };
 
     /// The multipliers are the two numbers of the light for each pixel, and 1 and 1 without it.

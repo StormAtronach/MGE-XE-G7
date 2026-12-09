@@ -1292,6 +1292,8 @@ pub struct DistantLand {
     /// that the radius of a light is multiplied with for its end (0: no end), and the
     /// original lights of the game (`distant_land.per_pixel_original_lights`).
     per_pixel: (bool, bool, f32, bool),
+    /// `distant_land.pbr_lights` is "bright": [`PerPixel::bright`].
+    pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
     clustered_lights: bool,
     /// The tune `lights world` or `lights engine`: [`FrameParameters::world_lights`].
@@ -2066,6 +2068,7 @@ impl DistantLand {
                 },
                 settings.per_pixel_original_lights,
             ),
+            pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
             world_lights: false,
             debug_view: DebugView::default(),
@@ -3212,7 +3215,14 @@ struct PerPixel {
     /// The lights as MGE XE on Direct3D 9 decodes them
     /// (`distant_land.per_pixel_original_lights`); else the lights of the game.
     original: bool,
+    /// The PBR path lights its draws as OpenMW's PBR shaders do (`distant_land.pbr_lights`
+    /// "bright", [`PBR_BRIGHT_BIT`]); else with the strength and the falloff of the game.
+    bright: bool,
 }
+
+/// The bit of `counts.w` for `distant_land.pbr_lights` "bright". Only the PBR functions of the
+/// draw shader read it. It is outside the shade bits of a stage key, so it makes no new pipeline.
+const PBR_BRIGHT_BIT: u32 = 1 << 16;
 
 /// The constant of the falloff that the lights of a draw share when none of them has one.
 pub(crate) const ORIGINAL_SHARED_CONSTANT: f32 = 0.33;
@@ -3499,7 +3509,15 @@ fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
 }
 
 // The diffuse light, the specular light and the ambient light that one light gives a PBR pixel at
-// `p`, in linear values: the same reach, falloff, cone and fade as `light_terms`.
+// `p`, in linear values: the same reach, cone and fade as `light_terms`.
+// `distant_land.pbr_lights` (the bit 65536 of `counts.w`, PBR_BRIGHT_BIT of the renderer):
+// - game: the falloff of the game. The game scales a light's colour by the strength in gamma
+//   values, so in linear values the strength goes to the power 2.2, and one light alone keeps
+//   its strength of the light without PBR.
+// - bright: the colour of a light and of the sun 2.4 times as strong before it goes to linear
+//   values, a falloff of 1 / ((d^2 + 16) * linear^2) with the light's linear number of the
+//   falloff, and half the specular light on a surface that is not metal (as OpenMW's PBR
+//   shaders). A light with no linear number keeps the falloff of the game.
 struct PbrTerms {
     d: vec3f,
     s: vec3f,
@@ -3507,7 +3525,9 @@ struct PbrTerms {
 }
 fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
     var terms = PbrTerms(vec3f(0.0), vec3f(0.0), vec3f(0.0));
+    let bright = (draw.counts.w & 65536u) != 0u;
     var l: vec3f;
+    // The strength of the light in linear values.
     var strength = 1.0;
     // The part of an original light that does not depend on the normal (`light_terms`).
     var flat_part = 0.0;
@@ -3523,21 +3543,28 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
             if distance > light.direction.w {
                 return terms;
             }
-            strength = light_falloff(light.attenuation.xyz, distance, distance2);
+            let linear = light.attenuation.y;
+            if bright && linear > 0.0 {
+                strength = 1.0 / ((distance2 + 16.0) * linear * linear);
+            } else {
+                strength = pow(max(light_falloff(light.attenuation.xyz, distance, distance2), 0.0), 2.2);
+            }
         } else {
-            strength = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+            let falloff = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+            strength = pow(max(falloff, 0.0), 2.2);
             flat_part = light.ambient.x;
         }
-        strength *= spot_cone(light, l);
-        strength *= light_end_fade(distance, light.cone.w);
+        strength *= pow(max(spot_cone(light, l) * light_end_fade(distance, light.cone.w), 0.0), 2.2);
         if (draw.counts.w & 512u) != 0u {
             terms.a = strength * pbr_linear(light.ambient.rgb);
         }
     }
-    let radiance = strength * pbr_linear(light.diffuse.rgb);
+    let colour_scale = select(1.0, 2.4, bright);
+    let radiance = strength * pbr_linear(colour_scale * light.diffuse.rgb);
+    let specular_weight = select(1.0, mix(0.5, 1.0, s.metal), bright);
     let n_l = clamp(dot(s.n, l), 0.0, 1.0);
     terms.d = (n_l + flat_part) * radiance;
-    terms.s = n_l * radiance * pbr_reflection(s, l);
+    terms.s = n_l * radiance * pbr_reflection(s, l) * specular_weight;
     return terms;
 }
 
@@ -7281,7 +7308,8 @@ impl DistantLand {
     /// The bits of `counts.w` that `shade` sets for a draw with these facts: 1 the extension
     /// shades, 2 a draw that adds (no fog colour), 16 and 128 the light for each pixel, 32 the
     /// sun's shadow, 64 the shadow takes the alpha, 256 a draw that adds under water, 512 the
-    /// game's lights with MGE XE's fade (not the original lights). A particle system with the
+    /// game's lights with MGE XE's fade (not the original lights), 65536 the bright light of the
+    /// PBR path ([`PBR_BRIGHT_BIT`]). A particle system with the
     /// light of the original engine ([`DistantLand::takes_engine_light`]) has none of 16, 128 and
     /// 512. The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] (32768) after `shade` for a
     /// draw lit for each pixel with no lights.
@@ -7308,6 +7336,9 @@ impl DistantLand {
         bits |= 16 | 128;
         if !p.original {
             bits |= 512;
+        }
+        if p.bright {
+            bits |= PBR_BRIGHT_BIT;
         }
         bits | 1
     }
@@ -7430,6 +7461,7 @@ impl DistantLand {
             ambient,
             fade,
             original,
+            bright: self.pbr_bright,
         })
     }
 }
@@ -7983,6 +8015,7 @@ mod per_pixel_tests {
                 ambient: 1.0,
                 fade: 2.0,
                 original,
+                bright: false,
             };
             let mut lights = [
                 spot_light(),
@@ -10521,6 +10554,7 @@ mod frame_value_tests {
         ambient: 0.25,
         fade: 0.0,
         original: false,
+        bright: false,
     };
 
     /// A scene like an exterior with a sun colour and both parts of the ambient light. It has no
@@ -10867,6 +10901,35 @@ mod frame_value_tests {
         }
         drop(land);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// `distant_land.pbr_lights` "bright" adds [`PBR_BRIGHT_BIT`] to a draw lit for each pixel,
+    /// with the game's lights and with the original ones. "game", and no key in the file, add
+    /// nothing, so the draws are as without the key.
+    #[test]
+    fn the_bright_pbr_light_has_its_own_bit() {
+        let facts = DrawFacts {
+            particles: false,
+            ..SMOKE
+        };
+        let files = [
+            ("", false),
+            ("pbr_lights = \"game\"", false),
+            ("pbr_lights = \"bright\"", true),
+        ];
+        for (text, bright) in files {
+            let (mut land, root) = land_with_settings("pbr-lights", text);
+            for original in [false, true] {
+                choose_light(&mut land, original, 1.0, 0);
+                let drawn = shaded(&mut land, &facts, true);
+
+                let light_bits = 1 | 16 | 128 | if original { 0 } else { 512 };
+                let expected = if bright { light_bits | PBR_BRIGHT_BIT } else { light_bits };
+                assert_eq!(drawn.record.counts[3], expected, "{text:?}, original {original}");
+            }
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
     }
 
     /// Without the light for each pixel, the tune changes nothing: the record and the lights of a

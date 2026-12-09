@@ -1994,6 +1994,7 @@ mod tests {
                 ambient: 1.0,
                 fade: 1.75,
                 original: true,
+                bright: false,
             };
             per_pixel.shade_lights(&mut near, [0.0, 0.0, 1.0], false);
             let [near] = near;
