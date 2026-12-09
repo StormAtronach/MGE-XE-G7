@@ -3380,6 +3380,8 @@ var<private> light_term_set: bool;
 var<private> pbr_specular: vec3f;
 var<private> pbr_sun_specular: vec3f;
 var<private> shadow_map_v: f32;
+// The pixel took the PBR light of `extension_shade`, with the sun's shadow in it.
+var<private> pbr_lit: bool;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame in the
 // texture of the extension, and its values (`Shadow::frame_values`).
@@ -3407,6 +3409,22 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let row = select(4u * cascade, 5u + 4u * cascade, cascade >= 2u);
     let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
     return vec3f(s.xy, s.z / s.w);
+}
+// How much of the sun's shadow stays in the fog (`clear` 1 is no fog), as the overlay of the
+// shadow: the square of `clear` above the sea (frame.values[10].y 1), else four times that, at
+// most 1.
+fn shadow_fog_fade(clear: f32) -> f32 {
+    let fogatt = clear * clear;
+    return select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+}
+// The `clear` of the pixel from its fog distance, as the crate's fragment stage makes it for
+// `extension_finish`, for the shade before the stages.
+fn pixel_clear(fog_distance: f32) -> f32 {
+    let fog = draw_fog();
+    if fog.z == 0.0 {
+        return 1.0;
+    }
+    return clamp((fog.y - fog_distance) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);
 }
 
 // The diffuse and the ambient light that one light gives a pixel at `p` with `normal`.
@@ -3494,9 +3512,10 @@ fn pbr_surface(normal: vec3f, p: vec3f) -> PbrSurface {
 
 // The specular reflection of one light of direction `l`, for the light that reaches the surface
 // at a right angle: GGX (Trowbridge-Reitz) for the spread of the micro-facets, Smith with the
-// Schlick-GGX form for their shadows, Schlick for the Fresnel term. The diffuse light has no
-// 1 / pi (the convention of games, so a white surface lit by a light of colour c shows c), so the
-// reflection is pi times the textbook BRDF, and the pi of the GGX term goes.
+// Schlick-GGX form for their shadows, Schlick for the Fresnel term. The diffuse light of the
+// game's light has no 1 / pi (the convention of games, so a white surface lit by a light of colour
+// c shows c), so the reflection is pi times the textbook BRDF, and the pi of the GGX term goes.
+// The bright light divides both by pi (`pbr_light_terms`).
 fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
     let h = normalize(l + s.v + vec3f(0.0, 0.0, 1e-20));
     let n_l = max(dot(s.n, l), 0.0);
@@ -3520,8 +3539,9 @@ fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
 //   its strength of the light without PBR.
 // - bright: the colour of a light and of the sun 2.4 times as strong before it goes to linear
 //   values, a falloff of 1 / ((d^2 + 16) * linear^2) with the light's linear number of the
-//   falloff, and half the specular light on a surface that is not metal (as OpenMW's PBR
-//   shaders). A light with no linear number keeps the falloff of the game.
+//   falloff, half the specular light on a surface that is not metal, and the diffuse and the
+//   specular light divided by pi (as OpenMW's PBR shaders). A light with no linear number keeps
+//   the falloff of the game. The ambient light of a light is not divided.
 struct PbrTerms {
     d: vec3f,
     s: vec3f,
@@ -3564,7 +3584,8 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
         }
     }
     let colour_scale = select(1.0, 2.4, bright);
-    let radiance = strength * pbr_linear(colour_scale * light.diffuse.rgb);
+    let brdf_scale = select(1.0, 0.31830988, bright);
+    let radiance = strength * brdf_scale * pbr_linear(colour_scale * light.diffuse.rgb);
     let specular_weight = select(1.0, mix(0.5, 1.0, s.metal), bright);
     let n_l = clamp(dot(s.n, l), 0.0, 1.0);
     terms.d = (n_l + flat_part) * radiance;
@@ -3589,6 +3610,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
     shadow_map_v = 0.0;
     pbr_specular = vec3f(0.0);
     pbr_sun_specular = vec3f(0.0);
+    pbr_lit = false;
     if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
         shadow_layer = -1.0;
         shadow_hit = 0.0;
@@ -3653,6 +3675,8 @@ fn extension_shade(in: VertexOut) -> vec4f {
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
     var specular = vec3f(0.0);
+    // The sun's light of a PBR draw, apart: the sun's shadow takes it (design W755 v3.4 B).
+    var sun_diffuse = vec3f(0.0);
     var sun_specular = vec3f(0.0);
     var surface: PbrSurface;
     if pbr {
@@ -3695,11 +3719,12 @@ fn extension_shade(in: VertexOut) -> vec4f {
         }
         if pbr {
             let terms = pbr_light_terms(light, surface, in.world_position);
-            d += terms.d;
             // The game's only directional light is the sun (the weather's sky light).
             if light.position.w == 3.0 {
+                sun_diffuse += terms.d;
                 sun_specular += terms.s;
             } else {
+                d += terms.d;
                 specular += terms.s;
             }
             a += terms.a;
@@ -3725,6 +3750,11 @@ fn extension_shade(in: VertexOut) -> vec4f {
             a += terms.a;
         }
     }
+    if pbr {
+        // In the sun's shadow only the ambient light and the other lights stay: the test of the
+        // cascades alone, with the fade of the shadow in the fog. A PBR draw gets no overlay.
+        d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));
+    }
     if DEBUG_VIEW == VIEW_LIGHTS {
         light_term = d + a;
         light_term_set = true;
@@ -3736,6 +3766,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
         let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
         pbr_specular = specular;
         pbr_sun_specular = sun_specular;
+        pbr_lit = true;
         return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
     return material_color(d, a, in.vertex_color);
@@ -3785,13 +3816,13 @@ fn water_transmission(clear: f32) -> vec3f {
 
 // The curve of MGE XE for a colour with light for each pixel: 0 stays 0, 1 becomes 0.84,
 // and 2.2 becomes 1. Then the shadow, as the overlay of the Direct3D 9 path: the colour
-// times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that blends.
+// times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that blends; not
+// on a pixel with the PBR light, whose shadow takes the sun's light in `extension_shade`.
 fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
     let under_water = (draw.counts.w & 258u) == 258u;
     // The shadow fades in the fog: the overlay below and the sun's highlight of a PBR draw.
-    let fogatt = clear * clear;
-    let shadow_fade = select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+    let shadow_fade = shadow_fog_fade(clear);
     if (draw.counts.w & 16u) != 0u {
         var shaded = color;
         if draw_pbr() {
@@ -3813,7 +3844,9 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     } else {
         out = vec4f(fogged(color, clear), alpha);
     }
-    if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 {
+    // So the shadow colour of a shadow shader mod acts only on draws without PBR maps (design
+    // W755 v3.4 B).
+    if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 && !pbr_lit {
         var v = shadow_v * shadow_fade;
         if (draw.counts.w & 64u) != 0u {
             v *= alpha;
@@ -7924,6 +7957,66 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert_eq!(own & nirender_wgpu::PBR_BIT, 0);
         assert!(!DRAW_SHADER.contains(&format!("{}u", nirender_wgpu::PBR_BIT)));
         assert_eq!(DRAW_SHADER.matches("draw_pbr()").count(), 2);
+    }
+
+    /// W755 v3.4 A: "bright" divides the diffuse and the specular light of each light by pi, the
+    /// sun too, as OpenMW's PBR shaders. The ambient light of a light does not take the factor.
+    /// The null: the text of fa39c343, whose radiance had no factor.
+    #[test]
+    fn the_bright_pbr_light_divides_by_pi() {
+        assert!((0.318_309_88_f32 - std::f32::consts::FRAC_1_PI).abs() < 1e-7);
+        assert_eq!(
+            DRAW_SHADER
+                .matches("let brdf_scale = select(1.0, 0.31830988, bright);")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("let radiance = strength * brdf_scale * pbr_linear(colour_scale * light.diffuse.rgb);")
+                .count(),
+            1
+        );
+        assert!(!DRAW_SHADER.contains("let radiance = strength * pbr_linear("));
+        assert_eq!(
+            DRAW_SHADER
+                .matches("terms.a = strength * pbr_linear(light.ambient.rgb);")
+                .count(),
+            1
+        );
+    }
+
+    /// W755 v3.4 B: on a pixel with the PBR light, the sun's shadow takes the sun's diffuse light
+    /// in `extension_shade` (the test of the cascades, with the fade in the fog), and the overlay
+    /// of the shadow colour does not act. The null: the text of fa39c343, whose `d` had the sun
+    /// and whose overlay acted on every draw. The fade before the stages takes the crate's
+    /// `clear`: the crate's fragment stage has the same line.
+    #[test]
+    fn the_suns_shadow_takes_the_suns_light_of_a_pbr_pixel() {
+        assert_eq!(DRAW_SHADER.matches("sun_diffuse += terms.d;").count(), 1);
+        assert_eq!(
+            DRAW_SHADER
+                .matches("d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));")
+                .count(),
+            1
+        );
+        assert_eq!(DRAW_SHADER.matches("pbr_lit = true;").count(), 1);
+        assert_eq!(DRAW_SHADER.matches("&& shadow_v > 0.0 && !pbr_lit {").count(), 1);
+        assert!(!DRAW_SHADER.contains("&& shadow_v > 0.0 {"));
+
+        let crate_shader = include_str!("../../../nirender-plugin/host/src/shader.wgsl");
+        assert_eq!(
+            crate_shader
+                .matches("clear = clamp((fog.y - inp.fog) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("return clamp((fog.y - fog_distance) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);")
+                .count(),
+            1
+        );
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
