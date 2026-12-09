@@ -3374,8 +3374,12 @@ var<private> shadow_hit: f32;
 var<private> light_term: vec3f;
 var<private> light_term_set: bool;
 // The light of the specular reflection of a PBR pixel (W755), in linear values: `extension_shade`
-// makes it, and `extension_finish` adds it after the texture stages.
+// makes it, and `extension_finish` adds it after the texture stages. The sun's part is kept
+// apart, because the sun's shadow takes it (design W755 v3.2): `shadow_map_v` is the test of the
+// cascades alone (1 in a full shadow), 0 for a draw without the sun's shadow.
 var<private> pbr_specular: vec3f;
+var<private> pbr_sun_specular: vec3f;
+var<private> shadow_map_v: f32;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame in the
 // texture of the extension, and its values (`Shadow::frame_values`).
@@ -3582,7 +3586,9 @@ fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
 
 fn extension_shade(in: VertexOut) -> vec4f {
     shadow_v = 0.0;
+    shadow_map_v = 0.0;
     pbr_specular = vec3f(0.0);
+    pbr_sun_specular = vec3f(0.0);
     if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
         shadow_layer = -1.0;
         shadow_hit = 0.0;
@@ -3613,6 +3619,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
                 shadow_hit = 1.0;
             }
             shadow_v = v * light;
+            shadow_map_v = v;
         }
     }
     if (draw.counts.w & 16u) == 0u {
@@ -3646,6 +3653,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
     var specular = vec3f(0.0);
+    var sun_specular = vec3f(0.0);
     var surface: PbrSurface;
     if pbr {
         surface = pbr_surface(normal, in.world_position);
@@ -3688,7 +3696,12 @@ fn extension_shade(in: VertexOut) -> vec4f {
         if pbr {
             let terms = pbr_light_terms(light, surface, in.world_position);
             d += terms.d;
-            specular += terms.s;
+            // The game's only directional light is the sun (the weather's sky light).
+            if light.position.w == 3.0 {
+                sun_specular += terms.s;
+            } else {
+                specular += terms.s;
+            }
             a += terms.a;
             continue;
         }
@@ -3722,6 +3735,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
         let diffuse_part = 1.0 - surface.metal;
         let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
         pbr_specular = specular;
+        pbr_sun_specular = sun_specular;
         return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
     return material_color(d, a, in.vertex_color);
@@ -3775,12 +3789,17 @@ fn water_transmission(clear: f32) -> vec3f {
 fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
     let under_water = (draw.counts.w & 258u) == 258u;
+    // The shadow fades in the fog: the overlay below and the sun's highlight of a PBR draw.
+    let fogatt = clear * clear;
+    let shadow_fade = select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
     if (draw.counts.w & 16u) != 0u {
         var shaded = color;
         if draw_pbr() {
-            // The specular light of the PBR shade after the stages, in linear values; then the
-            // same curve as every draw lit for each pixel.
-            shaded = pbr_gamma(pbr_linear(color) + pbr_specular);
+            // The specular light of the PBR shade after the stages, in linear values; the sun's
+            // part goes where the map has the sun's shadow. Then the same curve as every draw
+            // lit for each pixel.
+            let sun_specular = pbr_sun_specular * (1.0 - shadow_map_v * shadow_fade);
+            shaded = pbr_gamma(pbr_linear(color) + pbr_specular + sun_specular);
         }
         let c = clamp(shaded, vec3f(0.0), vec3f(2.2));
         let lit = (((0.0548303 * c - 0.189786) * c - 0.154732) * c + 1.12969) * c;
@@ -3795,8 +3814,7 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
         out = vec4f(fogged(color, clear), alpha);
     }
     if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 {
-        let fogatt = clear * clear;
-        var v = shadow_v * select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+        var v = shadow_v * shadow_fade;
         if (draw.counts.w & 64u) != 0u {
             v *= alpha;
         }
