@@ -3363,6 +3363,9 @@ var<private> shadow_hit: f32;
 // shows its normal colour: a particle with the light of the original engine too.
 var<private> light_term: vec3f;
 var<private> light_term_set: bool;
+// The light of the specular reflection of a PBR pixel (W755), in linear values: `extension_shade`
+// makes it, and `extension_finish` adds it after the texture stages.
+var<private> pbr_specular: vec3f;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame in the
 // texture of the extension, and its values (`Shadow::frame_values`).
@@ -3429,8 +3432,130 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     return terms;
 }
 
+// The PBR light (W755): the crate's `draw_pbr` draws, whose stage 0 has a normal map and a spec
+// map. The light is summed in linear values: a colour of the game goes to the power 2.2, and the
+// sum back to the power 1 / 2.2. The stages multiply the base texel by the shade colour in gamma
+// values, and a power of a product is the product of the powers, so the stage gives the base
+// texel in linear values times the light (design W755 section 3.2).
+fn pbr_linear(c: vec3f) -> vec3f {
+    return pow(max(c, vec3f(0.0)), vec3f(2.2));
+}
+fn pbr_gamma(c: vec3f) -> vec3f {
+    return pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2));
+}
+
+// The surface of a PBR pixel: the normal from the normal map, the direction to the camera, the
+// colour of the reflection at a right angle (0.04 for a surface that is not metal, the base
+// colour for a metal), the GGX alpha (the spec map's roughness squared), the metal part and the
+// ambient occlusion.
+struct PbrSurface {
+    n: vec3f,
+    v: vec3f,
+    f0: vec3f,
+    alpha: f32,
+    metal: f32,
+    occlusion: f32,
+}
+fn pbr_surface(normal: vec3f, p: vec3f) -> PbrSurface {
+    let maps = pbr_spec();
+    let metal = clamp(maps.r, 0.0, 1.0);
+    let base = pbr_linear(pbr_base().rgb);
+    // The direction to the camera. The view matrix turns the world (`turn`) and then moves it
+    // (its last column), so the eye is at minus the move turned back.
+    let view = draw.view;
+    let turn = mat3x3f(view[0].xyz, view[1].xyz, view[2].xyz);
+    let eye = -(transpose(turn) * view[3].xyz);
+    let to_camera = eye - p;
+    // A smaller alpha gives a highlight of one pixel from a point light.
+    let roughness = clamp(maps.g, 0.0, 1.0);
+    return PbrSurface(
+        pbr_normal(normal),
+        normalize(to_camera + vec3f(0.0, 0.0, 1e-20)),
+        mix(vec3f(0.04), base, metal),
+        max(roughness * roughness, 0.02),
+        metal,
+        clamp(maps.b, 0.0, 1.0),
+    );
+}
+
+// The specular reflection of one light of direction `l`, for the light that reaches the surface
+// at a right angle: GGX (Trowbridge-Reitz) for the spread of the micro-facets, Smith with the
+// Schlick-GGX form for their shadows, Schlick for the Fresnel term. The diffuse light has no
+// 1 / pi (the convention of games, so a white surface lit by a light of colour c shows c), so the
+// reflection is pi times the textbook BRDF, and the pi of the GGX term goes.
+fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
+    let h = normalize(l + s.v + vec3f(0.0, 0.0, 1e-20));
+    let n_l = max(dot(s.n, l), 0.0);
+    let n_v = max(dot(s.n, s.v), 1e-4);
+    let n_h = max(dot(s.n, h), 0.0);
+    let v_h = max(dot(s.v, h), 0.0);
+    let a2 = s.alpha * s.alpha;
+    let spread = n_h * n_h * (a2 - 1.0) + 1.0;
+    let facets = a2 / max(spread * spread, 1e-8);
+    let k = s.alpha * 0.5;
+    let shadows = (n_l / (n_l * (1.0 - k) + k)) * (n_v / (n_v * (1.0 - k) + k));
+    let fresnel = s.f0 + (vec3f(1.0) - s.f0) * pow(1.0 - v_h, 5.0);
+    return fresnel * (facets * shadows / max(4.0 * n_l * n_v, 1e-4));
+}
+
+// The diffuse light, the specular light and the ambient light that one light gives a PBR pixel at
+// `p`, in linear values: the same reach, falloff, cone and fade as `light_terms`.
+struct PbrTerms {
+    d: vec3f,
+    s: vec3f,
+    a: vec3f,
+}
+fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
+    var terms = PbrTerms(vec3f(0.0), vec3f(0.0), vec3f(0.0));
+    var l: vec3f;
+    var strength = 1.0;
+    // The part of an original light that does not depend on the normal (`light_terms`).
+    var flat_part = 0.0;
+    if light.position.w == 3.0 {
+        l = normalize(-light.direction.xyz + vec3f(0.0, 0.0, 1e-20));
+        terms.a = pbr_linear(light.ambient.rgb);
+    } else {
+        let to_light = light.position.xyz - p;
+        let distance2 = dot(to_light, to_light);
+        let distance = sqrt(distance2);
+        l = to_light / max(distance, 0.0001);
+        if (draw.counts.w & 512u) != 0u {
+            if distance > light.direction.w {
+                return terms;
+            }
+            strength = light_falloff(light.attenuation.xyz, distance, distance2);
+        } else {
+            strength = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+            flat_part = light.ambient.x;
+        }
+        strength *= spot_cone(light, l);
+        strength *= light_end_fade(distance, light.cone.w);
+        if (draw.counts.w & 512u) != 0u {
+            terms.a = strength * pbr_linear(light.ambient.rgb);
+        }
+    }
+    let radiance = strength * pbr_linear(light.diffuse.rgb);
+    let n_l = clamp(dot(s.n, l), 0.0, 1.0);
+    terms.d = (n_l + flat_part) * radiance;
+    terms.s = n_l * radiance * pbr_reflection(s, l);
+    return terms;
+}
+
+// The colour of a lit PBR draw before the texture stages, in linear values: `material_color` with
+// the material's colours to the power 2.2.
+fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
+    if draw.more.x == 1u {
+        return vec4f(pbr_linear(vertex_color.rgb) * (d + a) + pbr_linear(draw.material_emissive.rgb), vertex_color.a);
+    }
+    if draw.more.y == 1u {
+        return vec4f(pbr_linear(draw.material_diffuse.rgb) * d + pbr_linear(draw.material_ambient.rgb) * a + pbr_linear(vertex_color.rgb), draw.material_diffuse.a);
+    }
+    return vec4f(pbr_linear(draw.material_diffuse.rgb) * d + pbr_linear(draw.material_ambient.rgb) * a + pbr_linear(draw.material_emissive.rgb), draw.material_diffuse.a);
+}
+
 fn extension_shade(in: VertexOut) -> vec4f {
     shadow_v = 0.0;
+    pbr_specular = vec3f(0.0);
     if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
         shadow_layer = -1.0;
         shadow_hit = 0.0;
@@ -3474,10 +3599,13 @@ fn extension_shade(in: VertexOut) -> vec4f {
     // of the clusters, no lights of the world, no loop. The bit is a fact of the stage key, so
     // the stage shader of such a draw has none of that code.
     let no_lights = (draw.counts.w & 32768u) != 0u;
+    // The PBR light (W755): a fact of the stage key (the crate's PBR_BIT) and of the frame (128).
+    let pbr = draw_pbr();
     // Such a draw that is not flat-shaded: the vertex stage made its colour from the scene's
     // ambient light (`extension_no_lights_shade`). The sun's shadow above stays for each pixel.
-    // Flat shading (bit 16 of `light_range.w`) is a fact of the stage key too.
-    if no_lights && (draw.light_range.w & 16u) == 0u {
+    // Flat shading (bit 16 of `light_range.w`) is a fact of the stage key too. A PBR draw takes
+    // the ambient light at the pixel, with the occlusion of its spec map.
+    if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {
         light_term = draw.scene_ambient.rgb;
         light_term_set = true;
         return in.color;
@@ -3490,6 +3618,12 @@ fn extension_shade(in: VertexOut) -> vec4f {
     }
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
+    var specular = vec3f(0.0);
+    var surface: PbrSurface;
+    if pbr {
+        surface = pbr_surface(normal, in.world_position);
+        a = pbr_linear(a);
+    }
     // The lights of the world (`world_lights_here`): the point lights with an end of the
     // cluster of the pixel, in place of the draw's own lights with an end. The draw keeps its
     // directional lights and its point lights with no end (`cone.w` 0): the engine's own and
@@ -3524,6 +3658,13 @@ fn extension_shade(in: VertexOut) -> vec4f {
         if world && light.position.w != 3.0 && light.cone.w > 0.0 {
             continue;
         }
+        if pbr {
+            let terms = pbr_light_terms(light, surface, in.world_position);
+            d += terms.d;
+            specular += terms.s;
+            a += terms.a;
+            continue;
+        }
         let terms = light_terms(light, normal, in.world_position);
         d += terms.d;
         a += terms.a;
@@ -3532,6 +3673,13 @@ fn extension_shade(in: VertexOut) -> vec4f {
         let view_z = (draw.view * vec4f(in.world_position, 1.0)).z;
         let cluster = world_cluster(in.clip.xy, view_z);
         for (var i = 0u; i < cluster.y; i++) {
+            if pbr {
+                let terms = pbr_light_terms(world_light(cluster.x + i), surface, in.world_position);
+                d += terms.d;
+                specular += terms.s;
+                a += terms.a;
+                continue;
+            }
             let terms = light_terms(world_light(cluster.x + i), normal, in.world_position);
             d += terms.d;
             a += terms.a;
@@ -3540,6 +3688,14 @@ fn extension_shade(in: VertexOut) -> vec4f {
     if DEBUG_VIEW == VIEW_LIGHTS {
         light_term = d + a;
         light_term_set = true;
+    }
+    if pbr {
+        // The metal part has no diffuse light; the occlusion takes from the ambient light only.
+        // The stages multiply the result by the base texel, so it is in gamma values.
+        let diffuse_part = 1.0 - surface.metal;
+        let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
+        pbr_specular = specular;
+        return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
     return material_color(d, a, in.vertex_color);
 }
@@ -3593,7 +3749,13 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
     let under_water = (draw.counts.w & 258u) == 258u;
     if (draw.counts.w & 16u) != 0u {
-        let c = clamp(color, vec3f(0.0), vec3f(2.2));
+        var shaded = color;
+        if draw_pbr() {
+            // The specular light of the PBR shade after the stages, in linear values; then the
+            // same curve as every draw lit for each pixel.
+            shaded = pbr_gamma(pbr_linear(color) + pbr_specular);
+        }
+        let c = clamp(shaded, vec3f(0.0), vec3f(2.2));
         let lit = (((0.0548303 * c - 0.189786) * c - 0.154732) * c + 1.12969) * c;
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
@@ -7668,14 +7830,15 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the draw part calls it in
-    /// both forms of `light_terms` (the game's lights and the original lights) and has no cone of
-    /// its own, and the world shader with the draw part has the crate's text once.
+    /// both forms of `light_terms` (the game's lights and the original lights) and once in
+    /// `pbr_light_terms` (W755), and has no cone of its own, and the world shader with the draw
+    /// part has the crate's text once.
     #[test]
     fn the_draw_shader_takes_the_cone_of_the_crate() {
         assert_eq!(
             DRAW_SHADER.matches("spot_cone(light, ").count(),
-            2,
-            "one call in each form of light_terms"
+            3,
+            "one call in each form of light_terms, one in pbr_light_terms"
         );
         assert!(!DRAW_SHADER.contains("fn spot_cone") && !DRAW_SHADER.contains("light.cone.x"));
         let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
@@ -7706,19 +7869,25 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert_eq!(DRAW_SHADER.matches(bit.as_str()).count(), 1);
         let own = 1 | 2 | 16 | 32 | 64 | 128 | 256 | 512;
         assert_eq!(own & nirender_wgpu::NO_LIGHTS_BIT, 0);
+        // The crate's PBR bit (W755) is outside them too: the crate sets it, and the draw part
+        // reads it only through the crate's `draw_pbr`.
+        assert_eq!(own & nirender_wgpu::PBR_BIT, 0);
+        assert!(!DRAW_SHADER.contains(&format!("{}u", nirender_wgpu::PBR_BIT)));
+        assert_eq!(DRAW_SHADER.matches("draw_pbr()").count(), 2);
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
     /// not add the one that keeps the vertex colour; `extension_shade` takes that colour only for
     /// a draw that is not flat-shaded, as the crate's vertex stage calls the function. The crate
     /// tests the flat bit by one function (W530): the test holds its name and its return, not a
-    /// line of the crate's code. The crate's own test holds the line of its vertex stage.
+    /// line of the crate's code. The crate's own test holds the line of its vertex stage. A PBR
+    /// draw (W755) makes its ambient light at the pixel, with the occlusion of its spec map.
     #[test]
     fn the_draw_shader_makes_the_no_lights_colour_in_the_vertex_stage() {
         assert_eq!(DRAW_SHADER.matches("fn extension_no_lights_shade(").count(), 1);
         assert_eq!(
             DRAW_SHADER
-                .matches("if no_lights && (draw.light_range.w & 16u) == 0u {")
+                .matches("if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {")
                 .count(),
             1
         );
