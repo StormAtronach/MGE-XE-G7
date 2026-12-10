@@ -17,6 +17,7 @@
 //! reads them with its own position (the plane; on the Direct3D 9 path a water volume reads
 //! the same two).
 
+use half::f16;
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::{SceneView, wgpu};
 
@@ -88,20 +89,6 @@ pub fn drop_parts(x: i32, y: i32) -> Vec<([u32; 2], [u32; 2], f32)> {
         })
     })
     .collect()
-}
-
-/// The bits of a 16-bit float for a value that is 0 or an ordinary number.
-pub fn half_bits(value: f32) -> u16 {
-    let bits = value.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exponent = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
-    if value == 0.0 || exponent <= 0 {
-        return sign;
-    }
-    if exponent >= 31 {
-        return sign | 0x7C00;
-    }
-    sign | ((exponent as u16) << 10) | ((bits >> 13) & 0x3FF) as u16
 }
 
 /// The places of the drops. Its numbers repeat from run to run, so that a replay of a
@@ -383,7 +370,8 @@ impl Ripples {
         if inputs.like_exterior {
             for (x, y) in self.drops.of_frame(inputs.precipitation, frame_time) {
                 for (corner, size, value) in drop_parts(x, y) {
-                    let pixel = [0u16, half_bits(value), half_bits(value), 0];
+                    let bits = f16::from_f32(value).to_bits();
+                    let pixel = [0u16, bits, bits, 0];
                     let pixels: Vec<u16> = (0..size[0] * size[1]).flat_map(|_| pixel).collect();
                     scene.queue.write_texture(
                         wgpu::TexelCopyTextureInfo {
@@ -652,14 +640,13 @@ mod tests {
     }
 
     #[test]
-    fn the_bits_of_a_16_bit_float() {
-        assert_eq!(half_bits(0.0), 0);
-        assert_eq!(half_bits(1.0), 0x3C00);
-        assert_eq!(half_bits(0.5), 0x3800);
-        assert_eq!(half_bits(-1.0), 0xBC00);
-        assert_eq!(half_bits(-2.0), 0xC000);
-        // 96 / 255 is between 0.25 and 0.5.
-        assert_eq!(half_bits(96.0 / 255.0) >> 10, 13);
+    fn the_values_of_a_drop_keep_their_bits() {
+        // The bits that the hand-written conversion gave before the half crate (W774).
+        let bits: Vec<u16> = drop_parts(100, 100)
+            .iter()
+            .map(|&(_, _, value)| f16::from_f32(value).to_bits())
+            .collect();
+        assert_eq!(bits, [0x3606, 0x3606, 0x3404]);
     }
 
     /// The shader compiles: the WGSL is read and checked as the device does it.

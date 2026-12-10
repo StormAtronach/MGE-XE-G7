@@ -48,6 +48,7 @@ smallvec = { version = "1.15", features = ["const_generics", "const_new", "may_d
 str-utils = "0.3"
 tempfile = "3"
 tes3 = { git = "https://github.com/Greatness7/tes3.git", features = ["nightly", "simd", "bsa", "esp", "nif"] }
+toml = "1.2"
 tracing = { version = "0.1", features = ["release_max_level_info"] }
 winreg = "0.55"
 bytes_io = { git = "https://github.com/Greatness7/tes3.git", features = ["nightly", "simd", "glam"] }
