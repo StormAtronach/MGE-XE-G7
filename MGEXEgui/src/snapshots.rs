@@ -1,4 +1,4 @@
-//! Off-screen snapshot tests of the main window (the owner's D1204).
+//! Off-screen snapshot tests of the main window and the generator window (the owner's D1204).
 //!
 //! egui_kittest draws each view with egui-wgpu into a texture in memory and compares it with the
 //! PNG of the same name in `tests/snapshots`. Nothing reads the screen and no window opens. A view
@@ -11,15 +11,19 @@
 
 use std::path::PathBuf;
 
+use distantland::{DistantLandGpuMemoryEstimate, GenerationStage};
 use eframe::egui;
 use egui_kittest::{Harness, SnapshotError, SnapshotResults, try_image_snapshot_options};
 use mge_config::{DEFAULT_DOCUMENT, FILE_NAME};
+use rust_i18n::t;
 
 use crate::{
     app::{GuiApp, Machine},
+    generate::{self, Run},
     last_start::LastStart,
     platform::{DisplayMode, Monitor, RegistrySettings},
-    ui::Pane,
+    precheck,
+    ui::{GenTab, GeneratorState, Pane, Phase, render_for_snapshot},
 };
 
 /// The start size of the main window (main.rs).
@@ -27,6 +31,14 @@ const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0, 524.0);
 
 /// A window height that holds the whole Distant Land page without a scroll bar.
 const DISTANT_LAND_PAGE_HEIGHT: f32 = 800.0;
+
+/// The start size of the generator window (`GuiApp::show_generator`).
+const GENERATOR_WINDOW_SIZE: egui::Vec2 = egui::vec2(580.0, 500.0);
+
+/// The texture limit of the generator's size pickers, in place of the GPU's.
+const MAX_TEXTURE_DIMENSION: u32 = 16384;
+
+const MIB: u64 = 1024 * 1024;
 
 /// Fixed machine facts, so that a picture does not depend on the machine that runs the test.
 pub(crate) struct FixedMachine;
@@ -158,6 +170,112 @@ fn the_panes_of_the_main_window() {
     harness.set_size(egui::vec2(MAIN_WINDOW_SIZE.x, DISTANT_LAND_PAGE_HEIGHT));
     harness.run();
     snapshot(&mut harness, &mut results, "main_distant_land_whole");
+
+    results.unwrap();
+}
+
+/// The generator window alone, drawn as eframe draws its viewport. The app is there for its
+/// clear colour: eframe clears every viewport of the GUI with it.
+struct GeneratorWindow {
+    app: GuiApp,
+    generator: GeneratorState,
+}
+
+impl eframe::App for GeneratorWindow {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        render_for_snapshot(ui, &mut self.generator);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.app.clear_color(visuals)
+    }
+}
+
+/// The progress view at `stage`.
+fn generating(stage: GenerationStage, cancel_requested: bool, writing: bool) -> Phase {
+    let (index, key) = generate::stage_progress(stage);
+    let run = Run::without_worker();
+    if cancel_requested {
+        run.request_cancel();
+    }
+    Phase::Generating {
+        run,
+        index,
+        label: t!(key).into_owned(),
+        writing,
+    }
+}
+
+#[test]
+fn the_views_of_the_generator_window() {
+    let fixture = Fixture::new("generator");
+    let mut harness = Harness::builder().with_size(GENERATOR_WINDOW_SIZE).build_eframe(|creation| {
+        // The app installs the style and the locale, and loads the job, as before a real open.
+        let app = fixture.app(&creation.egui_ctx);
+        let generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing, Some(MAX_TEXTURE_DIMENSION));
+        GeneratorWindow { app, generator }
+    });
+    let mut results = SnapshotResults::new();
+
+    for (tab, name) in [
+        (GenTab::Plugins, "generator_plugins"),
+        (GenTab::Grass, "generator_grass"),
+        (GenTab::Landscape, "generator_landscape"),
+        (GenTab::Statics, "generator_statics"),
+        (GenTab::Advanced, "generator_advanced"),
+    ] {
+        harness.state_mut().generator.tab = tab;
+        harness.run();
+        snapshot(&mut harness, &mut results, name);
+    }
+
+    let estimate = DistantLandGpuMemoryEstimate {
+        static_geometry_bytes: 1536 * MIB,
+        static_texture_bytes: 640 * MIB,
+        terrain_geometry_bytes: 96 * MIB,
+        terrain_texture_bytes: 256 * MIB,
+    };
+    for (phase, name) in [
+        (
+            generating(GenerationStage::ParsePlugins, false, false),
+            "generator_generating",
+        ),
+        (generating(GenerationStage::ParsePlugins, true, false), "generator_cancelling"),
+        (
+            generating(GenerationStage::WriteStaticMeshes, false, true),
+            "generator_writing",
+        ),
+        (
+            Phase::Finished {
+                warnings: Vec::new(),
+                gpu_memory: Some(estimate),
+                vram_bytes: Some(8 * 1024 * MIB),
+            },
+            "generator_finished",
+        ),
+        (
+            Phase::Failed {
+                message: t!("generator.messages.output_in_use").into_owned(),
+            },
+            "generator_failed",
+        ),
+        (
+            Phase::Consent {
+                message: precheck::MSG_OLD_OR_CORRUPT,
+            },
+            "generator_consent",
+        ),
+        (
+            Phase::Blocked {
+                message: precheck::MSG_NEWER_FORMAT,
+            },
+            "generator_blocked",
+        ),
+    ] {
+        harness.state_mut().generator.phase = phase;
+        harness.run();
+        snapshot(&mut harness, &mut results, name);
+    }
 
     results.unwrap();
 }

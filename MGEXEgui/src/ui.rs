@@ -23,6 +23,8 @@ use crate::{
 
 use config::ConfigUiState;
 use distant::DistantUiState;
+#[cfg(test)]
+pub(crate) use generate::{GenTab, GeneratorState, Phase, render_for_snapshot};
 use graphics::GraphicsUiState;
 use input::InputDialogs;
 use shaders::ShaderDialogs;
