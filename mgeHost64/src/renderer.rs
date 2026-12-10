@@ -2691,7 +2691,11 @@ fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
     use ddsfile::D3DFormat;
     let header = dds_header(name, dds)?;
     let (height, width) = (header.height, header.width);
-    let levels = header.mip_map_count.unwrap_or(1).max(1);
+    // ddsfile gives the level count only with the flag MIPMAPCOUNT. A file without the flag
+    // keeps the count of its field (bytes 28 to 31), as before ddsfile: Tamriel Data (HD)
+    // has a file with 11 levels and no flag.
+    let raw_levels = || u32::from_le_bytes([dds[28], dds[29], dds[30], dds[31]]);
+    let levels = header.mip_map_count.unwrap_or_else(raw_levels).max(1);
     let format = match D3DFormat::try_from_pixel_format(&header.spf) {
         Some(D3DFormat::DXT1) => wgpu::TextureFormat::Bc1RgbaUnorm,
         Some(D3DFormat::DXT3) => wgpu::TextureFormat::Bc2RgbaUnorm,
@@ -8339,6 +8343,17 @@ mod dds_tests {
         // The bytes from the offset are level 1, then level 2.
         assert!(file[layout.offset..layout.offset + 16].iter().all(|&byte| byte == 2));
         assert!(file[layout.offset + 16..].iter().all(|&byte| byte == 3));
+    }
+
+    #[test]
+    fn a_file_without_the_flag_of_the_level_count_keeps_its_levels() {
+        let mut file = dds();
+        // The flags CAPS, HEIGHT, WIDTH and PIXELFORMAT, and not MIPMAPCOUNT.
+        put(&mut file, 8, 0x1007);
+        assert_eq!(dds_layout("test.dds", &file, 16).unwrap().levels, 3);
+        // A field of 0 is 1 level.
+        put(&mut file, 28, 0);
+        assert_eq!(dds_layout("test.dds", &file, 16).unwrap().levels, 1);
     }
 
     #[test]
