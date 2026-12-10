@@ -1292,6 +1292,8 @@ pub struct DistantLand {
     /// that the radius of a light is multiplied with for its end (0: no end), and the
     /// original lights of the game (`distant_land.per_pixel_original_lights`).
     per_pixel: (bool, bool, f32, bool),
+    /// `distant_land.pbr_lights` is "bright": [`PerPixel::bright`].
+    pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
     clustered_lights: bool,
     /// The tune `lights world` or `lights engine`: [`FrameParameters::world_lights`].
@@ -2066,6 +2068,7 @@ impl DistantLand {
                 },
                 settings.per_pixel_original_lights,
             ),
+            pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
             world_lights: false,
             debug_view: DebugView::default(),
@@ -3212,7 +3215,14 @@ struct PerPixel {
     /// The lights as MGE XE on Direct3D 9 decodes them
     /// (`distant_land.per_pixel_original_lights`); else the lights of the game.
     original: bool,
+    /// The PBR path lights its draws as OpenMW's PBR shaders do (`distant_land.pbr_lights`
+    /// "bright", [`PBR_BRIGHT_BIT`]); else with the strength and the falloff of the game.
+    bright: bool,
 }
+
+/// The bit of `counts.w` for `distant_land.pbr_lights` "bright". Only the PBR functions of the
+/// draw shader read it. It is outside the shade bits of a stage key, so it makes no new pipeline.
+const PBR_BRIGHT_BIT: u32 = 1 << 16;
 
 /// The constant of the falloff that the lights of a draw share when none of them has one.
 pub(crate) const ORIGINAL_SHARED_CONSTANT: f32 = 0.33;
@@ -3363,6 +3373,15 @@ var<private> shadow_hit: f32;
 // shows its normal colour: a particle with the light of the original engine too.
 var<private> light_term: vec3f;
 var<private> light_term_set: bool;
+// The light of the specular reflection of a PBR pixel (W755), in linear values: `extension_shade`
+// makes it, and `extension_finish` adds it after the texture stages. The sun's part is kept
+// apart, because the sun's shadow takes it (design W755 v3.2): `shadow_map_v` is the test of the
+// cascades alone (1 in a full shadow), 0 for a draw without the sun's shadow.
+var<private> pbr_specular: vec3f;
+var<private> pbr_sun_specular: vec3f;
+var<private> shadow_map_v: f32;
+// The pixel took the PBR light of `extension_shade`, with the sun's shadow in it.
+var<private> pbr_lit: bool;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame in the
 // texture of the extension, and its values (`Shadow::frame_values`).
@@ -3390,6 +3409,22 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let row = select(4u * cascade, 5u + 4u * cascade, cascade >= 2u);
     let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
     return vec3f(s.xy, s.z / s.w);
+}
+// How much of the sun's shadow stays in the fog (`clear` 1 is no fog), as the overlay of the
+// shadow: the square of `clear` above the sea (frame.values[10].y 1), else four times that, at
+// most 1.
+fn shadow_fog_fade(clear: f32) -> f32 {
+    let fogatt = clear * clear;
+    return select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+}
+// The `clear` of the pixel from its fog distance, as the crate's fragment stage makes it for
+// `extension_finish`, for the shade before the stages.
+fn pixel_clear(fog_distance: f32) -> f32 {
+    let fog = draw_fog();
+    if fog.z == 0.0 {
+        return 1.0;
+    }
+    return clamp((fog.y - fog_distance) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);
 }
 
 // The diffuse and the ambient light that one light gives a pixel at `p` with `normal`.
@@ -3429,8 +3464,167 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     return terms;
 }
 
+// The PBR light (W755): the crate's `draw_pbr` draws, whose stage 0 has a normal map and a spec
+// map. The light is summed in linear values: a colour of the game goes to the power 2.2, and the
+// sum back to the power 1 / 2.2. The stages multiply the base texel by the shade colour in gamma
+// values, and a power of a product is the product of the powers, so the stage gives the base
+// texel in linear values times the light (design W755 section 3.2).
+fn pbr_linear(c: vec3f) -> vec3f {
+    return pow(max(c, vec3f(0.0)), vec3f(2.2));
+}
+fn pbr_gamma(c: vec3f) -> vec3f {
+    return pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2));
+}
+
+// The surface of a PBR pixel: the normal from the normal map, the direction to the camera, the
+// colour of the reflection at a right angle (0.04 for a surface that is not metal, the base
+// colour for a metal), the GGX alpha (the spec map's roughness squared), the metal part and the
+// ambient occlusion.
+struct PbrSurface {
+    n: vec3f,
+    v: vec3f,
+    f0: vec3f,
+    alpha: f32,
+    metal: f32,
+    occlusion: f32,
+}
+fn pbr_surface(normal: vec3f, p: vec3f) -> PbrSurface {
+    let maps = pbr_spec();
+    let metal = clamp(maps.r, 0.0, 1.0);
+    let base = pbr_linear(pbr_base().rgb);
+    // The direction to the camera. The view matrix turns the world (`turn`) and then moves it
+    // (its last column), so the eye is at minus the move turned back.
+    let view = draw.view;
+    let turn = mat3x3f(view[0].xyz, view[1].xyz, view[2].xyz);
+    let eye = -(transpose(turn) * view[3].xyz);
+    let to_camera = eye - p;
+    // A smaller alpha gives a highlight of one pixel from a point light.
+    let roughness = clamp(maps.g, 0.0, 1.0);
+    return PbrSurface(
+        pbr_normal(normal),
+        normalize(to_camera + vec3f(0.0, 0.0, 1e-20)),
+        mix(vec3f(0.04), base, metal),
+        max(roughness * roughness, 0.02),
+        metal,
+        clamp(maps.b, 0.0, 1.0),
+    );
+}
+
+// The specular reflection of one light of direction `l`, for the light that reaches the surface
+// at a right angle: GGX (Trowbridge-Reitz) for the spread of the micro-facets, Smith with the
+// Schlick-GGX form for their shadows, Schlick for the Fresnel term. The diffuse light of the
+// game's light has no 1 / pi (the convention of games, so a white surface lit by a light of colour
+// c shows c), so the reflection is pi times the textbook BRDF, and the pi of the GGX term goes.
+// The bright light divides both by pi (`pbr_light_terms`).
+fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
+    let h = normalize(l + s.v + vec3f(0.0, 0.0, 1e-20));
+    let n_l = max(dot(s.n, l), 0.0);
+    let n_v = max(dot(s.n, s.v), 1e-4);
+    let n_h = max(dot(s.n, h), 0.0);
+    let v_h = max(dot(s.v, h), 0.0);
+    let a2 = s.alpha * s.alpha;
+    let spread = n_h * n_h * (a2 - 1.0) + 1.0;
+    let facets = a2 / max(spread * spread, 1e-8);
+    let k = s.alpha * 0.5;
+    let shadows = (n_l / (n_l * (1.0 - k) + k)) * (n_v / (n_v * (1.0 - k) + k));
+    let fresnel = s.f0 + (vec3f(1.0) - s.f0) * pow(1.0 - v_h, 5.0);
+    return fresnel * (facets * shadows / max(4.0 * n_l * n_v, 1e-4));
+}
+
+// The diffuse light, the specular light and the ambient light that one light gives a PBR pixel at
+// `p`, in linear values: the same reach, cone and fade as `light_terms`.
+// `distant_land.pbr_lights` (the bit 65536 of `counts.w`, PBR_BRIGHT_BIT of the renderer):
+// - game: the falloff of the game. The game scales a light's colour by the strength in gamma
+//   values, so in linear values the strength goes to the power 2.2, and one light alone keeps
+//   its strength of the light without PBR.
+// - bright: the colour of a light and of the sun 2.4 times as strong before it goes to linear
+//   values, a falloff of 1 / ((d^2 + 16) * linear^2) with the light's linear number of the
+//   falloff, half the specular light on a surface that is not metal, and the diffuse and the
+//   specular light divided by pi (as OpenMW's PBR shaders). A light with no linear number keeps
+//   the falloff of the game. The ambient light of a light is not divided.
+struct PbrTerms {
+    d: vec3f,
+    s: vec3f,
+    a: vec3f,
+}
+fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
+    var terms = PbrTerms(vec3f(0.0), vec3f(0.0), vec3f(0.0));
+    let bright = (draw.counts.w & 65536u) != 0u;
+    var l: vec3f;
+    // The strength of the light in linear values.
+    var strength = 1.0;
+    // The part of an original light that does not depend on the normal (`light_terms`).
+    var flat_part = 0.0;
+    if light.position.w == 3.0 {
+        l = normalize(-light.direction.xyz + vec3f(0.0, 0.0, 1e-20));
+        terms.a = pbr_linear(light.ambient.rgb);
+    } else {
+        let to_light = light.position.xyz - p;
+        let distance2 = dot(to_light, to_light);
+        let distance = sqrt(distance2);
+        l = to_light / max(distance, 0.0001);
+        if (draw.counts.w & 512u) != 0u {
+            if distance > light.direction.w {
+                return terms;
+            }
+            let linear = light.attenuation.y;
+            if bright && linear > 0.0 {
+                strength = 1.0 / ((distance2 + 16.0) * linear * linear);
+            } else {
+                strength = pow(max(light_falloff(light.attenuation.xyz, distance, distance2), 0.0), 2.2);
+            }
+        } else {
+            let falloff = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+            strength = pow(max(falloff, 0.0), 2.2);
+            flat_part = light.ambient.x;
+        }
+        strength *= pow(max(spot_cone(light, l) * light_end_fade(distance, light.cone.w), 0.0), 2.2);
+        if (draw.counts.w & 512u) != 0u {
+            terms.a = strength * pbr_linear(light.ambient.rgb);
+        }
+    }
+    let colour_scale = select(1.0, 2.4, bright);
+    let brdf_scale = select(1.0, 0.31830988, bright);
+    let radiance = strength * brdf_scale * pbr_linear(colour_scale * light.diffuse.rgb);
+    let specular_weight = select(1.0, mix(0.5, 1.0, s.metal), bright);
+    let n_l = clamp(dot(s.n, l), 0.0, 1.0);
+    terms.d = (n_l + flat_part) * radiance;
+    terms.s = n_l * radiance * pbr_reflection(s, l) * specular_weight;
+    return terms;
+}
+
+// The colour of a lit PBR draw before the texture stages, in linear values: `material_color` with
+// the material's colours to the power 2.2.
+fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
+    if draw.more.x == 1u {
+        return vec4f(pbr_linear(vertex_color.rgb) * (d + a) + pbr_linear(draw.material_emissive.rgb), vertex_color.a);
+    }
+    if draw.more.y == 1u {
+        return vec4f(pbr_linear(draw.material_diffuse.rgb) * d + pbr_linear(draw.material_ambient.rgb) * a + pbr_linear(vertex_color.rgb), draw.material_diffuse.a);
+    }
+    return vec4f(pbr_linear(draw.material_diffuse.rgb) * d + pbr_linear(draw.material_ambient.rgb) * a + pbr_linear(draw.material_emissive.rgb), draw.material_diffuse.a);
+}
+
+// The diffuse colour of a lit PBR draw in linear values, as `pbr_material_color` takes it: the
+// vertex colour when the draw takes its diffuse colour from the vertices, otherwise the
+// material's diffuse colour. It multiplies the sun's specular light as it multiplies the sun's
+// diffuse light (design W755 v3.5 A). The colour is clamped to 0..1, so the highlight never gets
+// stronger: with multisampling, a pixel on the edge of a triangle reads the vertex colour at its
+// centre, outside the triangle, where the colour can be above 1.
+fn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {
+    var color = draw.material_diffuse.rgb;
+    if draw.more.x == 1u {
+        color = vertex_color.rgb;
+    }
+    return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));
+}
+
 fn extension_shade(in: VertexOut) -> vec4f {
     shadow_v = 0.0;
+    shadow_map_v = 0.0;
+    pbr_specular = vec3f(0.0);
+    pbr_sun_specular = vec3f(0.0);
+    pbr_lit = false;
     if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
         shadow_layer = -1.0;
         shadow_hit = 0.0;
@@ -3461,6 +3655,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
                 shadow_hit = 1.0;
             }
             shadow_v = v * light;
+            shadow_map_v = v;
         }
     }
     if (draw.counts.w & 16u) == 0u {
@@ -3474,10 +3669,13 @@ fn extension_shade(in: VertexOut) -> vec4f {
     // of the clusters, no lights of the world, no loop. The bit is a fact of the stage key, so
     // the stage shader of such a draw has none of that code.
     let no_lights = (draw.counts.w & 32768u) != 0u;
+    // The PBR light (W755): a fact of the stage key (the crate's PBR_BIT) and of the frame (128).
+    let pbr = draw_pbr();
     // Such a draw that is not flat-shaded: the vertex stage made its colour from the scene's
     // ambient light (`extension_no_lights_shade`). The sun's shadow above stays for each pixel.
-    // Flat shading (bit 16 of `light_range.w`) is a fact of the stage key too.
-    if no_lights && (draw.light_range.w & 16u) == 0u {
+    // Flat shading (bit 16 of `light_range.w`) is a fact of the stage key too. A PBR draw takes
+    // the ambient light at the pixel, with the occlusion of its spec map.
+    if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {
         light_term = draw.scene_ambient.rgb;
         light_term_set = true;
         return in.color;
@@ -3490,6 +3688,15 @@ fn extension_shade(in: VertexOut) -> vec4f {
     }
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
+    var specular = vec3f(0.0);
+    // The sun's light of a PBR draw, apart: the sun's shadow takes it (design W755 v3.4 B).
+    var sun_diffuse = vec3f(0.0);
+    var sun_specular = vec3f(0.0);
+    var surface: PbrSurface;
+    if pbr {
+        surface = pbr_surface(normal, in.world_position);
+        a = pbr_linear(a);
+    }
     // The lights of the world (`world_lights_here`): the point lights with an end of the
     // cluster of the pixel, in place of the draw's own lights with an end. The draw keeps its
     // directional lights and its point lights with no end (`cone.w` 0): the engine's own and
@@ -3524,6 +3731,19 @@ fn extension_shade(in: VertexOut) -> vec4f {
         if world && light.position.w != 3.0 && light.cone.w > 0.0 {
             continue;
         }
+        if pbr {
+            let terms = pbr_light_terms(light, surface, in.world_position);
+            // The game's only directional light is the sun (the weather's sky light).
+            if light.position.w == 3.0 {
+                sun_diffuse += terms.d;
+                sun_specular += terms.s;
+            } else {
+                d += terms.d;
+                specular += terms.s;
+            }
+            a += terms.a;
+            continue;
+        }
         let terms = light_terms(light, normal, in.world_position);
         d += terms.d;
         a += terms.a;
@@ -3532,14 +3752,36 @@ fn extension_shade(in: VertexOut) -> vec4f {
         let view_z = (draw.view * vec4f(in.world_position, 1.0)).z;
         let cluster = world_cluster(in.clip.xy, view_z);
         for (var i = 0u; i < cluster.y; i++) {
+            if pbr {
+                let terms = pbr_light_terms(world_light(cluster.x + i), surface, in.world_position);
+                d += terms.d;
+                specular += terms.s;
+                a += terms.a;
+                continue;
+            }
             let terms = light_terms(world_light(cluster.x + i), normal, in.world_position);
             d += terms.d;
             a += terms.a;
         }
     }
+    if pbr {
+        // In the sun's shadow only the ambient light and the other lights stay: the test of the
+        // cascades alone, with the fade of the shadow in the fog. A PBR draw gets no overlay.
+        d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));
+    }
     if DEBUG_VIEW == VIEW_LIGHTS {
         light_term = d + a;
         light_term_set = true;
+    }
+    if pbr {
+        // The metal part has no diffuse light; the occlusion takes from the ambient light only.
+        // The stages multiply the result by the base texel, so it is in gamma values.
+        let diffuse_part = 1.0 - surface.metal;
+        let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
+        pbr_specular = specular;
+        pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);
+        pbr_lit = true;
+        return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
     return material_color(d, a, in.vertex_color);
 }
@@ -3588,12 +3830,23 @@ fn water_transmission(clear: f32) -> vec3f {
 
 // The curve of MGE XE for a colour with light for each pixel: 0 stays 0, 1 becomes 0.84,
 // and 2.2 becomes 1. Then the shadow, as the overlay of the Direct3D 9 path: the colour
-// times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that blends.
+// times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that blends; not
+// on a pixel with the PBR light, whose shadow takes the sun's light in `extension_shade`.
 fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
     let under_water = (draw.counts.w & 258u) == 258u;
+    // The shadow fades in the fog: the overlay below and the sun's highlight of a PBR draw.
+    let shadow_fade = shadow_fog_fade(clear);
     if (draw.counts.w & 16u) != 0u {
-        let c = clamp(color, vec3f(0.0), vec3f(2.2));
+        var shaded = color;
+        if draw_pbr() {
+            // The specular light of the PBR shade after the stages, in linear values; the sun's
+            // part goes where the map has the sun's shadow. Then the same curve as every draw
+            // lit for each pixel.
+            let sun_specular = pbr_sun_specular * (1.0 - shadow_map_v * shadow_fade);
+            shaded = pbr_gamma(pbr_linear(color) + pbr_specular + sun_specular);
+        }
+        let c = clamp(shaded, vec3f(0.0), vec3f(2.2));
         let lit = (((0.0548303 * c - 0.189786) * c - 0.154732) * c + 1.12969) * c;
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
@@ -3605,9 +3858,10 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     } else {
         out = vec4f(fogged(color, clear), alpha);
     }
-    if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 {
-        let fogatt = clear * clear;
-        var v = shadow_v * select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+    // So the shadow colour of a shadow shader mod acts only on draws without PBR maps (design
+    // W755 v3.4 B).
+    if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 && !pbr_lit {
+        var v = shadow_v * shadow_fade;
         if (draw.counts.w & 64u) != 0u {
             v *= alpha;
         }
@@ -7119,7 +7373,8 @@ impl DistantLand {
     /// The bits of `counts.w` that `shade` sets for a draw with these facts: 1 the extension
     /// shades, 2 a draw that adds (no fog colour), 16 and 128 the light for each pixel, 32 the
     /// sun's shadow, 64 the shadow takes the alpha, 256 a draw that adds under water, 512 the
-    /// game's lights with MGE XE's fade (not the original lights). A particle system with the
+    /// game's lights with MGE XE's fade (not the original lights), 65536 the bright light of the
+    /// PBR path ([`PBR_BRIGHT_BIT`]). A particle system with the
     /// light of the original engine ([`DistantLand::takes_engine_light`]) has none of 16, 128 and
     /// 512. The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] (32768) after `shade` for a
     /// draw lit for each pixel with no lights.
@@ -7146,6 +7401,9 @@ impl DistantLand {
         bits |= 16 | 128;
         if !p.original {
             bits |= 512;
+        }
+        if p.bright {
+            bits |= PBR_BRIGHT_BIT;
         }
         bits | 1
     }
@@ -7268,6 +7526,7 @@ impl DistantLand {
             ambient,
             fade,
             original,
+            bright: self.pbr_bright,
         })
     }
 }
@@ -7668,14 +7927,15 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the draw part calls it in
-    /// both forms of `light_terms` (the game's lights and the original lights) and has no cone of
-    /// its own, and the world shader with the draw part has the crate's text once.
+    /// both forms of `light_terms` (the game's lights and the original lights) and once in
+    /// `pbr_light_terms` (W755), and has no cone of its own, and the world shader with the draw
+    /// part has the crate's text once.
     #[test]
     fn the_draw_shader_takes_the_cone_of_the_crate() {
         assert_eq!(
             DRAW_SHADER.matches("spot_cone(light, ").count(),
-            2,
-            "one call in each form of light_terms"
+            3,
+            "one call in each form of light_terms, one in pbr_light_terms"
         );
         assert!(!DRAW_SHADER.contains("fn spot_cone") && !DRAW_SHADER.contains("light.cone.x"));
         let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
@@ -7706,19 +7966,115 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert_eq!(DRAW_SHADER.matches(bit.as_str()).count(), 1);
         let own = 1 | 2 | 16 | 32 | 64 | 128 | 256 | 512;
         assert_eq!(own & nirender_wgpu::NO_LIGHTS_BIT, 0);
+        // The crate's PBR bit (W755) is outside them too: the crate sets it, and the draw part
+        // reads it only through the crate's `draw_pbr`.
+        assert_eq!(own & nirender_wgpu::PBR_BIT, 0);
+        assert!(!DRAW_SHADER.contains(&format!("{}u", nirender_wgpu::PBR_BIT)));
+        assert_eq!(DRAW_SHADER.matches("draw_pbr()").count(), 2);
+    }
+
+    /// W755 v3.4 A: "bright" divides the diffuse and the specular light of each light by pi, the
+    /// sun too, as OpenMW's PBR shaders. The ambient light of a light does not take the factor.
+    /// The null: the text of fa39c343, whose radiance had no factor.
+    #[test]
+    fn the_bright_pbr_light_divides_by_pi() {
+        assert!((0.318_309_88_f32 - std::f32::consts::FRAC_1_PI).abs() < 1e-7);
+        assert_eq!(
+            DRAW_SHADER
+                .matches("let brdf_scale = select(1.0, 0.31830988, bright);")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("let radiance = strength * brdf_scale * pbr_linear(colour_scale * light.diffuse.rgb);")
+                .count(),
+            1
+        );
+        assert!(!DRAW_SHADER.contains("let radiance = strength * pbr_linear("));
+        assert_eq!(
+            DRAW_SHADER
+                .matches("terms.a = strength * pbr_linear(light.ambient.rgb);")
+                .count(),
+            1
+        );
+    }
+
+    /// W755 v3.4 B: on a pixel with the PBR light, the sun's shadow takes the sun's diffuse light
+    /// in `extension_shade` (the test of the cascades, with the fade in the fog), and the overlay
+    /// of the shadow colour does not act. The null: the text of fa39c343, whose `d` had the sun
+    /// and whose overlay acted on every draw. The fade before the stages takes the crate's
+    /// `clear`: the crate's fragment stage has the same line.
+    #[test]
+    fn the_suns_shadow_takes_the_suns_light_of_a_pbr_pixel() {
+        assert_eq!(DRAW_SHADER.matches("sun_diffuse += terms.d;").count(), 1);
+        assert_eq!(
+            DRAW_SHADER
+                .matches("d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));")
+                .count(),
+            1
+        );
+        assert_eq!(DRAW_SHADER.matches("pbr_lit = true;").count(), 1);
+        assert_eq!(DRAW_SHADER.matches("&& shadow_v > 0.0 && !pbr_lit {").count(), 1);
+        assert!(!DRAW_SHADER.contains("&& shadow_v > 0.0 {"));
+
+        let crate_shader = include_str!("../../../nirender-plugin/host/src/shader.wgsl");
+        assert_eq!(
+            crate_shader
+                .matches("clear = clamp((fog.y - inp.fog) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("return clamp((fog.y - fog_distance) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);")
+                .count(),
+            1
+        );
+    }
+
+    /// W755 v3.5 A: the sun's specular light of a PBR pixel is multiplied by the draw's diffuse
+    /// colour (the vertex colour or the material's), as its diffuse light is. The point lights'
+    /// specular light does not change. The colour is clamped to 0..1 (Reviewer f603dce31, C2):
+    /// with multisampling, an edge pixel reads the vertex colour outside its triangle, above 1.
+    /// The null: the text of d34c9e8e, whose sun's specular light had no such colour, and of
+    /// d09bf904, which had no clamp.
+    #[test]
+    fn the_suns_specular_light_takes_the_draws_diffuse_colour() {
+        assert_eq!(
+            DRAW_SHADER
+                .matches("\nfn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("    return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));\n}")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);")
+                .count(),
+            1
+        );
+        assert!(!DRAW_SHADER.contains("pbr_sun_specular = sun_specular;"));
+        assert_eq!(DRAW_SHADER.matches("pbr_specular = specular;").count(), 1);
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
     /// not add the one that keeps the vertex colour; `extension_shade` takes that colour only for
     /// a draw that is not flat-shaded, as the crate's vertex stage calls the function. The crate
     /// tests the flat bit by one function (W530): the test holds its name and its return, not a
-    /// line of the crate's code. The crate's own test holds the line of its vertex stage.
+    /// line of the crate's code. The crate's own test holds the line of its vertex stage. A PBR
+    /// draw (W755) makes its ambient light at the pixel, with the occlusion of its spec map.
     #[test]
     fn the_draw_shader_makes_the_no_lights_colour_in_the_vertex_stage() {
         assert_eq!(DRAW_SHADER.matches("fn extension_no_lights_shade(").count(), 1);
         assert_eq!(
             DRAW_SHADER
-                .matches("if no_lights && (draw.light_range.w & 16u) == 0u {")
+                .matches("if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {")
                 .count(),
             1
         );
@@ -7814,6 +8170,7 @@ mod per_pixel_tests {
                 ambient: 1.0,
                 fade: 2.0,
                 original,
+                bright: false,
             };
             let mut lights = [
                 spot_light(),
@@ -10352,6 +10709,7 @@ mod frame_value_tests {
         ambient: 0.25,
         fade: 0.0,
         original: false,
+        bright: false,
     };
 
     /// A scene like an exterior with a sun colour and both parts of the ambient light. It has no
@@ -10698,6 +11056,35 @@ mod frame_value_tests {
         }
         drop(land);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// `distant_land.pbr_lights` "bright" adds [`PBR_BRIGHT_BIT`] to a draw lit for each pixel,
+    /// with the game's lights and with the original ones. "game", and no key in the file, add
+    /// nothing, so the draws are as without the key.
+    #[test]
+    fn the_bright_pbr_light_has_its_own_bit() {
+        let facts = DrawFacts {
+            particles: false,
+            ..SMOKE
+        };
+        let files = [
+            ("", false),
+            ("pbr_lights = \"game\"", false),
+            ("pbr_lights = \"bright\"", true),
+        ];
+        for (text, bright) in files {
+            let (mut land, root) = land_with_settings("pbr-lights", text);
+            for original in [false, true] {
+                choose_light(&mut land, original, 1.0, 0);
+                let drawn = shaded(&mut land, &facts, true);
+
+                let light_bits = 1 | 16 | 128 | if original { 0 } else { 512 };
+                let expected = if bright { light_bits | PBR_BRIGHT_BIT } else { light_bits };
+                assert_eq!(drawn.record.counts[3], expected, "{text:?}, original {original}");
+            }
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
     }
 
     /// Without the light for each pixel, the tune changes nothing: the record and the lights of a

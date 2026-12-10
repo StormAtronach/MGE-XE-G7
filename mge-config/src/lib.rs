@@ -434,6 +434,52 @@ mod tests {
         }
     }
 
+    /// W755: the default document has `distant_land.pbr_lights = "game"`; "bright" reads as
+    /// Bright; a value that is not known reads as the default, with a warning of its path. The
+    /// binding gives the runtime number and takes it back.
+    #[test]
+    fn pbr_lights_reads_its_two_values_and_defaults_one_not_known() {
+        assert!(DEFAULT_DOCUMENT.contains("pbr_lights = \"game\""));
+        for (written, read) in [
+            ("game", PbrLights::Game),
+            ("bright", PbrLights::Bright),
+            ("dim", PbrLights::Game),
+        ] {
+            let root = test_root(&format!("pbr-lights-{written}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(
+                &path,
+                DEFAULT_DOCUMENT.replace("pbr_lights = \"game\"", &format!("pbr_lights = \"{written}\"")),
+            )
+            .unwrap();
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(
+                document.settings().distant_land.pbr_lights,
+                read,
+                "written {written}: {:?}",
+                document.warnings()
+            );
+            assert_eq!(
+                document
+                    .warnings()
+                    .iter()
+                    .any(|warning| warning.path == "distant_land.pbr_lights"),
+                written == "dim",
+                "written {written}: {:?}",
+                document.warnings()
+            );
+            assert_eq!(
+                document.get_number("distant_land.pbr_lights"),
+                Some(f64::from(read.runtime_value()))
+            );
+            document.set_number("distant_land.pbr_lights", 1.0).unwrap();
+            assert_eq!(document.settings().distant_land.pbr_lights, PbrLights::Bright);
+            assert!(document.set_number("distant_land.pbr_lights", 2.0).is_err());
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     /// W299: the two values of `distant_land.water.reflection_resolution` read as they are and
     /// a save keeps them. A file without the key reads "full", and a save adds it. A value that is
     /// not known reads as "full" with a warning of its path, and a save writes "full".
