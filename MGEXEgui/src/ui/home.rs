@@ -8,20 +8,21 @@ use crate::{app::GuiApp, last_start::LastStart, style};
 
 use super::{Pane, widgets::tooltip};
 
-/// The steps of the first-time path after the renderer, each with its page.
+/// The steps of the first-time path, each with its page. The renderer is no step: there is no
+/// choice to make (D1217).
 const FIRST_TIME_STEPS: [(&str, Pane); 3] = [
     ("home.first_time.display", Pane::Display),
     ("home.first_time.distant_land", Pane::DistantLand),
-    ("home.first_time.mods", Pane::ShaderMods),
+    ("home.first_time.shader_mods", Pane::ShaderMods),
 ];
 
-/// The last line of the first-time card. The set-up is complete only when the Distant land card
-/// asks for nothing.
+/// The last line of the first-time card. It claims only what the card checks: the distant land
+/// (D1217).
 fn first_time_last_line(distant_land_blocked: bool) -> &'static str {
     if distant_land_blocked {
         "home.first_time.generate"
     } else {
-        "home.first_time.done"
+        "home.first_time.start"
     }
 }
 
@@ -80,8 +81,6 @@ impl GuiApp {
 fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane, distant_land_blocked: bool) {
     style::card(ui, t!("home.first_time.title"), |ui| {
         ui.horizontal_wrapped(|ui| {
-            // The renderer has no choice: there is only wgpu. Its state is the line above.
-            tooltip(ui.label(t!("home.first_time.renderer")), t!("home.first_time.renderer_tip"));
             for (key, pane) in FIRST_TIME_STEPS {
                 if ui.button(t!(key)).clicked() {
                     *selected_pane = pane;
@@ -96,10 +95,11 @@ fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane, distant_land_blocked: 
 mod tests {
     use super::*;
 
-    /// "Set-up complete" never shows beside a Distant land card that asks for the generator.
+    /// The last line never says to start the game beside a Distant land card that asks for the
+    /// generator.
     #[test]
     fn the_set_up_is_complete_only_when_distant_land_asks_for_nothing() {
         assert_eq!(first_time_last_line(true), "home.first_time.generate");
-        assert_eq!(first_time_last_line(false), "home.first_time.done");
+        assert_eq!(first_time_last_line(false), "home.first_time.start");
     }
 }

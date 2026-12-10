@@ -20,9 +20,7 @@ use super::{
 };
 
 /// The log files the Logs card offers, all of them written into the game root.
-/// `Morrowind_d3d9.log` is DXVK's own log and is absent unless the game runs
-/// through it.
-const LOG_FILES: [&str; 3] = ["mgeXE.log", "mgeHost64.log", "Morrowind_d3d9.log"];
+const LOG_FILES: [&str; 2] = ["mgeXE.log", "mgeHost64.log"];
 
 /// Log-viewer window geometry. Wide enough for the runtime's longest banner
 /// lines without a horizontal scroll, and freely resizable below that.
