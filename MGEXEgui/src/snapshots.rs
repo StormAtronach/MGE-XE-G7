@@ -19,6 +19,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{GuiApp, Machine},
+    distant::{LastRun, PluginChanges},
     generate::{self, Run},
     last_start::LastStart,
     localization::LOCALE_OVERRIDE,
@@ -214,6 +215,28 @@ fn the_pages_of_the_main_window() {
         // A page that only shows the settings makes no change: the save bar stays empty.
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
+
+    // Home after a run of the generator: its time, its plugins, and the changes since. The
+    // fixture has no distant land, so the state is set here and put back after the picture.
+    let pane = harness.state().ui.selected_pane;
+    let status = harness.state().ui.distant.status.clone();
+    let distant = &mut harness.state_mut().ui.distant;
+    distant.status.complete = true;
+    distant.status.missing.clear();
+    distant.status.last_run = Some(LastRun {
+        made: Some("2026-12-10 23:40".to_owned()),
+        plugins: Some(["Morrowind.esm", "Tribunal.esm", "Bloodmoon.esm"].map(str::to_owned).to_vec()),
+    });
+    distant.plugin_changes = Some(Ok(PluginChanges {
+        added_or_removed: 1,
+        order_changed: true,
+    }));
+    harness.state_mut().ui.selected_pane = Pane::Home;
+    harness.run();
+    snapshot(&mut harness, &mut results, "main_home_last_run");
+    harness.state_mut().ui.distant.status = status;
+    harness.state_mut().ui.distant.plugin_changes = None;
+    harness.state_mut().ui.selected_pane = pane;
 
     // "Find a setting" lists the settings that match, over the page; a click opens the page of
     // the setting and empties the field.

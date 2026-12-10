@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use distantland::{
-    DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, resolve_generation_job_paths, sync_plugins_from_load_order,
+    DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, morrowind_data_dirs,
+    parse_morrowind_game_files_with_data_dirs, resolve_generation_job_paths, sync_plugins_from_load_order,
 };
 use eframe::egui::{
     Align, Button, CentralPanel, Color32, Context, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
@@ -29,6 +30,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{CloseAction, GuiApp, close_action},
+    distant::PluginChanges,
     generate::{self, Message, Outcome},
     job,
     plugins::{PluginUniverse, SortMode},
@@ -463,6 +465,7 @@ impl GuiApp {
         let document = job::serialize_for_persist(generation_job)?;
         self.store.save_generation_job(&document)?;
         self.job = generation_job.clone();
+        self.refresh_plugin_changes();
         Ok(job::remove_legacy(self.store.root())
             .err()
             .map(|error| t!("generator.messages.legacy_cleanup_failed", error = format!("{error:#}")).into_owned()))
@@ -587,6 +590,45 @@ fn sync_plugins(job: &mut GenerationJob, root: &Path) -> Result<()> {
         sync_plugins_from_load_order(job, &root.join("Morrowind.ini"), data_dirs.as_deref())?;
     }
     Ok(())
+}
+
+/// The file names of the plugins that a run of `job` takes now, in load order: the job's list
+/// after [`sync_plugins`], or with no list the load order of `Morrowind.ini`, as the run's VFS
+/// does.
+fn planned_plugin_names(job: &GenerationJob, root: &Path) -> Result<Vec<String>> {
+    let mut job = job.clone();
+    sync_plugins(&mut job, root)?;
+    let plugins = match job.plugins {
+        Some(plugins) => plugins,
+        None => {
+            let ini = root.join("Morrowind.ini");
+            let data_dirs = match job.data_dirs {
+                Some(data_dirs) => data_dirs,
+                None => morrowind_data_dirs(&ini)?,
+            };
+            parse_morrowind_game_files_with_data_dirs(&ini, &data_dirs)?
+        }
+    };
+    Ok(plugins
+        .iter()
+        .filter_map(|plugin| plugin.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect())
+}
+
+impl GuiApp {
+    /// Compares the plugins of the last run with the plugins that a run takes now, for Home.
+    /// It reads Morrowind.ini, so it runs at the start, at a reload, after a run and after a
+    /// save of the generator settings, not in each frame.
+    pub(crate) fn refresh_plugin_changes(&mut self) {
+        let last_run = self.ui.distant.status.last_run.as_ref();
+        let run_plugins = last_run.and_then(|run| run.plugins.as_deref());
+        self.ui.distant.plugin_changes = run_plugins.map(|run_plugins| {
+            planned_plugin_names(&self.job, self.store.root())
+                .map(|current| PluginChanges::between(run_plugins, &current))
+                .map_err(|error| format!("{error:#}"))
+        });
+    }
 }
 
 /// The question at a close of the generator window with unsaved settings: Save, Don't save or

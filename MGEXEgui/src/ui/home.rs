@@ -1,10 +1,10 @@
 //! The Home page: the state of the install and the first-time path (W336 piece 6; the drawing
 //! of designs/mgexegui-session-addendum-1-2026-11-29.md section 2). No Launch button (D283).
 
-use eframe::egui::{Button, Label, RichText, Ui};
+use eframe::egui::{Button, Color32, Label, RichText, Ui};
 use rust_i18n::t;
 
-use crate::{app::GuiApp, last_start::LastStart, style};
+use crate::{app::GuiApp, distant::PluginChanges, last_start::LastStart, style};
 
 use super::{Pane, widgets::tooltip};
 
@@ -73,9 +73,57 @@ impl GuiApp {
         }
     }
 
-    /// The report of the last generation. Piece 7 of W336 fills it: the plugins added or removed
-    /// since, and a change of their order.
-    fn show_generation_report(&self, _ui: &mut Ui) {}
+    /// The last run: when it was made, from how many plugins, and the plugins added or removed
+    /// since and a change of their order. Nothing when the files are not complete: the state
+    /// line above says why.
+    fn show_generation_report(&self, ui: &mut Ui) {
+        let Some(last_run) = &self.ui.distant.status.last_run else {
+            return;
+        };
+        let time_unknown = t!("home.distant.time_unknown");
+        let date = last_run.made.as_deref().unwrap_or(&time_unknown);
+        let made = match &last_run.plugins {
+            Some(plugins) if plugins.len() == 1 => t!("home.distant.made_one", date = date),
+            Some(plugins) => t!("home.distant.made_other", date = date, count = plugins.len()),
+            None => t!("home.distant.made", date = date),
+        };
+        ui.label(made);
+
+        let (line, color) = plugin_changes_line(self.ui.distant.plugin_changes.as_ref());
+        tooltip(
+            ui.add(Label::new(RichText::new(line).color(color)).wrap()),
+            t!("home.distant.changes_tip"),
+        );
+    }
+}
+
+/// The line of the plugin changes since the last run, and its colour.
+fn plugin_changes_line(changes: Option<&Result<PluginChanges, String>>) -> (String, Color32) {
+    let changes = match changes {
+        None => return (t!("home.distant.no_plugin_list").into_owned(), style::MUTED),
+        Some(Err(error)) => {
+            return (
+                t!("home.distant.load_order_unreadable", error = error).into_owned(),
+                style::WARN,
+            );
+        }
+        Some(Ok(changes)) => *changes,
+    };
+
+    let mut parts = Vec::new();
+    match changes.added_or_removed {
+        0 => {}
+        1 => parts.push(t!("home.distant.changed_one")),
+        count => parts.push(t!("home.distant.changed_other", count = count)),
+    }
+    if changes.order_changed {
+        parts.push(t!("home.distant.order_changed"));
+    }
+    if parts.is_empty() {
+        (t!("home.distant.unchanged").into_owned(), style::TEXT)
+    } else {
+        (parts.join(" "), style::WARN)
+    }
 }
 
 fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane, distant_land_blocked: bool) {
@@ -101,5 +149,28 @@ mod tests {
     fn the_set_up_is_complete_only_when_distant_land_asks_for_nothing() {
         assert_eq!(first_time_last_line(true), "home.first_time.generate");
         assert_eq!(first_time_last_line(false), "home.first_time.start");
+    }
+
+    #[test]
+    fn the_line_of_the_plugin_changes() {
+        let line = |changes: Option<Result<PluginChanges, String>>| plugin_changes_line(changes.as_ref());
+        let changes = |added_or_removed, order_changed| {
+            Some(Ok(PluginChanges {
+                added_or_removed,
+                order_changed,
+            }))
+        };
+
+        assert_eq!(line(None).1, style::MUTED);
+        assert_eq!(line(Some(Err("no file".to_owned()))).1, style::WARN);
+        assert_eq!(line(changes(0, false)).1, style::TEXT);
+        assert_eq!(line(changes(1, false)).0, "1 plugin added or removed since then.");
+        assert_eq!(
+            line(changes(2, true)),
+            (
+                "2 plugins added or removed since then. The order of the plugins changed since then.".to_owned(),
+                style::WARN
+            )
+        );
     }
 }

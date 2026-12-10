@@ -282,6 +282,7 @@ fn generation_report_describes_outputs_and_serializes_without_nulls() {
         &metrics,
         &warnings,
         "load-order-fingerprint",
+        &sample_plugins(),
         &UnitsReport::default(),
         Some("settings changed"),
     );
@@ -294,6 +295,8 @@ fn generation_report_describes_outputs_and_serializes_without_nulls() {
     assert_eq!(report.trace_summary.total_elapsed_ms, 7);
     assert_eq!(report.trace_summary.stage_timings.len(), 1);
     assert_eq!(report.warnings, warnings);
+    // The report keeps the file names only, in load order.
+    assert_eq!(report.plugins, ["Morrowind.esm", "Tribunal.esm"]);
 
     assert_eq!(report.metrics.gpu_memory, metrics.gpu_memory);
 
@@ -325,6 +328,7 @@ fn generation_report_loader_round_trips_a_current_report() {
         &sample_generation_metrics(),
         &[],
         "load-order-fingerprint",
+        &sample_plugins(),
         &UnitsReport::default(),
         None,
     );
@@ -334,6 +338,7 @@ fn generation_report_loader_round_trips_a_current_report() {
 
     assert_eq!(loaded.report_version, GENERATION_REPORT_VERSION);
     assert_eq!(loaded.metrics.gpu_memory, report.metrics.gpu_memory);
+    assert_eq!(loaded.plugins, ["Morrowind.esm", "Tribunal.esm"]);
 }
 
 #[test]
@@ -353,6 +358,7 @@ fn generation_report_loader_rejects_another_report_version() {
         &sample_generation_metrics(),
         &[],
         "load-order-fingerprint",
+        &sample_plugins(),
         &UnitsReport::default(),
         None,
     );
@@ -483,6 +489,13 @@ fn finalized_static_order_is_shard_major_and_stabilizes_usage_indices() {
     assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 2);
     assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 0);
     assert_eq!(u32::from_le_bytes(bytes[48..52].try_into().unwrap()), 1);
+}
+
+fn sample_plugins() -> Vec<PathBuf> {
+    vec![
+        PathBuf::from("C:/Morrowind/Data Files/Morrowind.esm"),
+        PathBuf::from("Tribunal.esm"),
+    ]
 }
 
 fn sample_generation_metrics() -> GenerationMetrics {

@@ -444,6 +444,7 @@ impl GuiApp {
                     let job_load = crate::job::load(self.store.root());
                     self.job = job_load.job;
                     self.job_writes_disabled = job_load.error.is_some();
+                    self.refresh_plugin_changes();
                     if let Some(error) = job_load.error {
                         self.set_error(error);
                     } else {

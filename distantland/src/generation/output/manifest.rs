@@ -15,7 +15,7 @@ use crate::generation::job::{GenerationJob, GenerationSettings};
 use crate::generation::metrics::{CacheMetadata, GenerationMetrics, OutputWriteDecision};
 
 /// Generation-report schema version written by this crate.
-pub const GENERATION_REPORT_VERSION: u32 = 3;
+pub const GENERATION_REPORT_VERSION: u32 = 4;
 
 /// Non-fatal generation warning recorded in logs and the advisory report.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,6 +49,9 @@ pub struct GenerationReportData {
     pub request_fingerprint: String,
     /// Content identity of the resolved active load order.
     pub load_order_identity: String,
+    /// File names of the plugins of the run, in load order. The GUI's Home page compares them
+    /// with the current load order; `load_order_identity` is a hash and cannot give a count.
+    pub plugins: Vec<String>,
     pub settings: GenerationSettings,
     /// Summary of reportable tracing spans captured during generation.
     pub trace_summary: TraceSummary,
@@ -91,10 +94,16 @@ pub(crate) fn build_generation_report_data(
     metrics: &GenerationMetrics,
     warnings: &[GenerationWarning],
     load_order_identity: &str,
+    plugins: &[PathBuf],
     units: &UnitsReport,
     rebuild_cause: Option<&str>,
 ) -> GenerationReportData {
     let contract = output_paths.validate_mge_xe_contract();
+    let plugins = plugins
+        .iter()
+        .filter_map(|plugin| plugin.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
     GenerationReportData {
         report_version: GENERATION_REPORT_VERSION,
         generator_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -103,6 +112,7 @@ pub(crate) fn build_generation_report_data(
         output_root: output_paths.output_root.clone(),
         request_fingerprint: fingerprint_generation_request(job),
         load_order_identity: load_order_identity.to_string(),
+        plugins,
         settings: job.settings.clone(),
         trace_summary,
         cache: cache.clone(),

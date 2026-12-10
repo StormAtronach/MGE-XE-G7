@@ -977,6 +977,7 @@ fn run_generation(
             &metrics,
             &warnings,
             &load_order_identity,
+            vfs.active_plugins(),
             &units,
             rebuild_cause.as_deref(),
         );
@@ -1171,6 +1172,7 @@ fn run_generation(
             &metrics,
             &warnings,
             &load_order_identity,
+            vfs.active_plugins(),
             &units,
             rebuild_cause.as_deref(),
         );

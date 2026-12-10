@@ -183,6 +183,7 @@ impl GuiApp {
             machine,
         };
         app.sync_derived_settings();
+        app.refresh_plugin_changes();
         // The values that the load derives are no change of the player: the save bar does not
         // count them. A save writes them with the player's changes.
         app.mark_saved();
@@ -325,6 +326,7 @@ impl GuiApp {
     /// While the game runs, the changes stay in the live settings, and the save bar shows them.
     pub(crate) fn save_generation_result(&mut self) -> Result<()> {
         self.ui.distant.status = DistantLandStatus::inspect(self.store.root());
+        self.refresh_plugin_changes();
         let status = &self.ui.distant.status;
         config::apply_generation_result(&mut self.settings.mge, status);
         if self.machine.game_running() {
