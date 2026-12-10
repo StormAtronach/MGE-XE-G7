@@ -20,6 +20,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use nirender_wgpu::objects::Create;
+use nirender_wgpu::ranges::Ranges;
 use nirender_wgpu::wgpu;
 
 /// The bytes of a vertex of a statics file.
@@ -32,67 +33,6 @@ const FIRST_INDEXES: u32 = 1 << 20;
 /// The bytes of a draw's arguments, the shader's `Draw`: wgpu's indexed indirect arguments.
 const DRAW: u64 = size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u64;
 
-/// Free ranges of a pool, first fit. The ranges are in units (vertices or indexes).
-#[derive(Debug)]
-pub struct Ranges {
-    /// Start and length, sorted by the start, not touching each other.
-    free: Vec<(u32, u32)>,
-    capacity: u32,
-}
-
-impl Ranges {
-    pub fn new(capacity: u32) -> Ranges {
-        Ranges {
-            free: if capacity > 0 { vec![(0, capacity)] } else { Vec::new() },
-            capacity,
-        }
-    }
-
-    pub fn alloc(&mut self, length: u32) -> Option<u32> {
-        let at = self.free.iter().position(|&(_, free)| free >= length)?;
-        let (start, free) = self.free[at];
-        if free == length {
-            self.free.remove(at);
-        } else {
-            self.free[at] = (start + length, free - length);
-        }
-        Some(start)
-    }
-
-    pub fn free(&mut self, start: u32, length: u32) {
-        if length == 0 {
-            return;
-        }
-        let at = self.free.partition_point(|&(other, _)| other < start);
-        self.free.insert(at, (start, length));
-        // Join with the range after, then with the range before.
-        if at + 1 < self.free.len() && self.free[at].0 + self.free[at].1 == self.free[at + 1].0 {
-            self.free[at].1 += self.free[at + 1].1;
-            self.free.remove(at + 1);
-        }
-        if at > 0 && self.free[at - 1].0 + self.free[at - 1].1 == self.free[at].0 {
-            self.free[at - 1].1 += self.free[at].1;
-            self.free.remove(at);
-        }
-    }
-
-    /// A larger capacity: the new units at the end are free.
-    pub fn grow(&mut self, capacity: u32) {
-        let old = self.capacity;
-        self.capacity = capacity;
-        self.free(old, capacity - old);
-    }
-
-    pub fn capacity(&self) -> u32 {
-        self.capacity
-    }
-
-    /// The free units in all ranges.
-    pub fn free_units(&self) -> u32 {
-        self.free.iter().map(|&(_, length)| length).sum()
-    }
-}
-
 /// The place of a subset in the pool of its texture.
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -104,6 +44,7 @@ pub struct Slot {
     index_count: u32,
 }
 
+/// A pool: its ranges are in units, vertices or indexes (nirender's [`Ranges`], W773).
 struct Pool {
     vertices: wgpu::Buffer,
     indexes: wgpu::Buffer,
@@ -166,8 +107,8 @@ impl Pools {
             self.bytes += vertex_capacity as u64 * VERTEX + index_capacity as u64 * 2;
         }
         let pool = pool.as_mut()?;
-        let base_vertex = match pool.vertex_ranges.alloc(vertex_count) {
-            Some(start) => start,
+        let base_vertex = match pool.vertex_ranges.take(vertex_count) {
+            Some(range) => range.start,
             None => {
                 let grown = grow(
                     device,
@@ -179,11 +120,11 @@ impl Pools {
                     self.max_bytes,
                 )?;
                 self.bytes += grown;
-                pool.vertex_ranges.alloc(vertex_count)?
+                pool.vertex_ranges.take(vertex_count)?.start
             }
         };
-        let first_index = match pool.index_ranges.alloc(index_count) {
-            Some(start) => start,
+        let first_index = match pool.index_ranges.take(index_count) {
+            Some(range) => range.start,
             None => match grow(
                 device,
                 queue,
@@ -195,10 +136,10 @@ impl Pools {
             ) {
                 Some(grown) => {
                     self.bytes += grown;
-                    pool.index_ranges.alloc(index_count)?
+                    pool.index_ranges.take(index_count)?.start
                 }
                 None => {
-                    pool.vertex_ranges.free(base_vertex, vertex_count);
+                    pool.vertex_ranges.give(base_vertex..base_vertex + vertex_count);
                     return None;
                 }
             },
@@ -251,7 +192,7 @@ impl Pools {
         let Some(pool) = pool.as_mut() else { return };
         let (free_vertices, free_indexes) = (pool.vertex_ranges.free_units(), pool.index_ranges.free_units());
         if vertex_count > free_vertices {
-            let capacity = pool.vertex_ranges.capacity() as u64 + (vertex_count - free_vertices) as u64;
+            let capacity = pool.vertex_ranges.size() as u64 + (vertex_count - free_vertices) as u64;
             if let Some(grown) = grow_to(
                 device,
                 queue,
@@ -265,7 +206,7 @@ impl Pools {
             }
         }
         if index_count > free_indexes {
-            let capacity = pool.index_ranges.capacity() as u64 + (index_count - free_indexes) as u64;
+            let capacity = pool.index_ranges.size() as u64 + (index_count - free_indexes) as u64;
             if let Some(grown) = grow_to(
                 device,
                 queue,
@@ -291,8 +232,9 @@ impl Pools {
         let mut freed = Vec::new();
         for slot in self.pending.drain(..) {
             if let Some(Some(pool)) = self.pools.get_mut(slot.texture as usize) {
-                pool.vertex_ranges.free(slot.base_vertex, slot.vertex_count);
-                pool.index_ranges.free(slot.first_index, slot.index_count);
+                pool.vertex_ranges
+                    .give(slot.base_vertex..slot.base_vertex + slot.vertex_count);
+                pool.index_ranges.give(slot.first_index..slot.first_index + slot.index_count);
                 if !freed.contains(&slot.texture) {
                     freed.push(slot.texture);
                 }
@@ -324,7 +266,7 @@ fn grow(
     unit: u64,
     max_bytes: u64,
 ) -> Option<u64> {
-    let old = ranges.capacity() as u64;
+    let old = ranges.size() as u64;
     let wanted = old + (old / 4).max(needed as u64);
     if wanted.min(max_bytes / unit).min(u32::MAX as u64) < old + needed as u64 {
         return None;
@@ -352,7 +294,7 @@ fn grow_to(
     unit: u64,
     max_bytes: u64,
 ) -> Option<u64> {
-    let old = ranges.capacity();
+    let old = ranges.size();
     let capacity = aligned_capacity(capacity, unit, max_bytes);
     if capacity <= old {
         return None;
@@ -368,7 +310,7 @@ fn grow_to(
     encoder.copy_buffer_to_buffer(buffer, 0, &larger, 0, old as u64 * unit);
     nirender_wgpu::gpu::submit(queue, [encoder.finish()]);
     *buffer = larger;
-    ranges.grow(capacity);
+    ranges.grow_to(capacity);
     Some((capacity - old) as u64 * unit)
 }
 
@@ -1056,7 +998,7 @@ impl Culling {
 
 #[cfg(test)]
 mod tests {
-    use super::{CullUniforms, Culling, Place, Ranges, Subset, wgpu};
+    use super::{CullUniforms, Culling, Place, Subset, wgpu};
 
     /// The compute shader of the cull compiles as the device checks it, with the 8 storage
     /// buffers of a stage that the limits allow.
@@ -1161,30 +1103,7 @@ mod tests {
         assert_eq!(drawn(2.0), (3, 150));
     }
 
-    #[test]
-    fn ranges_give_the_first_fit_and_join_the_free_ones() {
-        let mut ranges = Ranges::new(100);
-        assert_eq!(ranges.alloc(30), Some(0));
-        assert_eq!(ranges.alloc(30), Some(30));
-        assert_eq!(ranges.alloc(30), Some(60));
-        assert_eq!(ranges.alloc(30), None);
-        ranges.free(30, 30);
-        assert_eq!(ranges.alloc(40), None);
-        ranges.free(0, 30);
-        assert_eq!(ranges.alloc(40), Some(0));
-        ranges.free(0, 40);
-        ranges.free(60, 30);
-        assert_eq!(ranges.free, vec![(0, 100)]);
-    }
-
-    #[test]
-    fn ranges_grow_at_the_end() {
-        let mut ranges = Ranges::new(10);
-        assert_eq!(ranges.alloc(10), Some(0));
-        ranges.grow(25);
-        assert_eq!(ranges.alloc(15), Some(10));
-        assert_eq!(ranges.capacity(), 25);
-    }
+    // The tests of the ranges of a pool are in nirender's host/src/ranges.rs since W773.
 
     #[test]
     fn a_pool_capacity_is_a_multiple_of_four_units_under_the_largest_buffer() {
@@ -1193,17 +1112,5 @@ mod tests {
         assert_eq!(super::aligned_capacity(1_638_400, 2, 1 << 40), 1_638_400);
         // The largest buffer of 1 GB, 20 bytes a vertex: at most 53687088 vertices, a multiple of 4.
         assert_eq!(super::aligned_capacity(u32::MAX as u64, 20, 1 << 30), 53_687_088);
-    }
-
-    #[test]
-    fn ranges_count_their_free_units_in_all_ranges() {
-        let mut ranges = Ranges::new(100);
-        assert_eq!(ranges.free_units(), 100);
-        assert_eq!(ranges.alloc(30), Some(0));
-        assert_eq!(ranges.alloc(30), Some(30));
-        ranges.free(0, 30);
-        assert_eq!(ranges.free_units(), 70);
-        ranges.grow(130);
-        assert_eq!(ranges.free_units(), 100);
     }
 }
