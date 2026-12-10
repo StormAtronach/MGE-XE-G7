@@ -452,9 +452,8 @@ impl RegistrySettings {
         .collect()
     }
 
-    /// Writes the display mode to the profile and `Pixelshader` to the
-    /// registry. The five display values in the registry stay as they are.
-    /// Writes the display settings to Morrowind.ini. The registry's `Pixelshader` flag is the
+    /// Writes the display settings to Morrowind.ini. The five display values in the registry
+    /// stay as they are. The registry's `Pixelshader` flag is the
     /// other part of the save: `save_pixel_shader`, through the GUI's `Machine`.
     pub fn save_to_profile(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
         profile.set_u32(APPLICATION_SECTION, "Screen Width", self.width)?;

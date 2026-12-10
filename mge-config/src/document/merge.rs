@@ -121,6 +121,22 @@ pub(super) fn merge_changed_tables(
             None => insert_changed_item(destination, template, key, baseline_item, current_item, next),
         }
     }
+
+    for key in removed_keys(baseline, current) {
+        destination.remove(&key);
+    }
+}
+
+/// The keys that `baseline` has and `current` does not: settings that the player removed, such
+/// as a cleared key remap. They leave the file too. The baseline holds schema keys only, so
+/// `[generation]` and the entries that the schema does not know stay.
+fn removed_keys(baseline: &dyn TableLike, current: &dyn TableLike) -> Vec<String> {
+    baseline
+        .iter()
+        .map(|(key, _)| key)
+        .filter(|key| current.get(key).is_none())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Inserts a changed entry that the destination lacks. A table of the template comes in as a
@@ -231,6 +247,10 @@ fn merge_into_inline(destination: &mut InlineTable, baseline: &dyn TableLike, cu
             },
         };
         append_to_inline(destination, key, value);
+    }
+
+    for key in removed_keys(baseline, current) {
+        destination.remove(&key);
     }
 }
 

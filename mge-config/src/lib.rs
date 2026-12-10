@@ -323,6 +323,38 @@ mod tests {
         assert_eq!(changed_paths(&remapped, &defaults).unwrap(), ["input.remap.30"]);
     }
 
+    /// W336, verdict 1073 C1: a key remap that the player clears leaves the file, in the inline
+    /// form and in the table form. Otherwise the bar says all is saved, and the remap comes back
+    /// at the next start. Entries outside the schema stay.
+    #[test]
+    fn save_removes_a_cleared_key_remap() {
+        for (form, remap) in [
+            ("inline", "[input]\nremap = { 30 = 31 }\n"),
+            ("table", "[input.remap]\n30 = 31\n"),
+        ] {
+            let root = test_root(&format!("cleared-remap-{form}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            let source = format!("schema_version = {SCHEMA_VERSION}\n\n{remap}\n[generation]\nversion = 3\n");
+            fs::write(&path, &source).unwrap();
+
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(document.settings().input.remap.len(), 1, "{form}");
+            let mut settings = document.settings().clone();
+            settings.input.remap.remove(&30);
+            document.replace_settings(settings).unwrap();
+            document.save().unwrap();
+
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(
+                ConfigDocument::open(&path).settings().input.remap.is_empty(),
+                "{form}:\n{written}"
+            );
+            assert!(written.contains("[generation]\nversion = 3"), "{form}:\n{written}");
+            fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
     #[test]
     fn complete_inline_tables_are_left_alone() {
         let root = test_root("completion-complete-inline");

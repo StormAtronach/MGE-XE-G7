@@ -237,18 +237,23 @@ impl SettingsStore {
     pub fn save_mge_change(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
         let mut file_settings = self.mge.settings().clone();
         change(&mut file_settings);
-        self.mge
-            .replace_settings(file_settings)
-            .and_then(|()| self.mge.save())
-            .context("save mgeXE.toml")
+        self.save_mge_settings(file_settings)
     }
 
     /// Saves the mgeXE.toml settings only. Morrowind.ini and the registry stay as they are.
     pub fn save_mge(&mut self, settings: &AppSettings) -> Result<()> {
-        self.mge
-            .replace_settings(settings.persistable())
-            .and_then(|()| self.mge.save())
-            .context("save mgeXE.toml")
+        self.save_mge_settings(settings.persistable())
+    }
+
+    /// The document takes `settings` only when the save works. So after a failed save, the
+    /// document still has the file's settings, and a later `save_mge_change` writes no other
+    /// change.
+    fn save_mge_settings(&mut self, settings: Settings) -> Result<()> {
+        let mut candidate = self.mge.clone();
+        candidate.replace_settings(settings)?;
+        candidate.save().context("save mgeXE.toml")?;
+        self.mge = candidate;
+        Ok(())
     }
 
     /// Atomically replaces and saves the generator-owned root table.
@@ -423,6 +428,31 @@ mod tests {
         assert!(written.settings().distant_land.enabled);
         assert_ne!(written.settings().render.fov, 100.0);
         assert_eq!(settings.changed_paths(&saved), ["render.fov"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Verdict 1073 N3: after a failed save, a partial save writes its own change only, not the
+    /// player's changes of the failed save.
+    #[test]
+    fn a_partial_save_after_a_failed_save_writes_only_its_change() {
+        let root = store_with_toml("failed-save", "[render]\nfov = 75.0\n");
+        let path = root.join(mge_config::FILE_NAME);
+        let (mut store, loaded) = SettingsStore::load(&root).unwrap();
+        let mut settings = loaded;
+        settings.mge.render.fov = 100.0;
+
+        let original = fs::metadata(&path).unwrap().permissions();
+        let mut read_only = original.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only).unwrap();
+        let failed = store.save_mge(&settings);
+        fs::set_permissions(&path, original).unwrap();
+        assert!(failed.is_err(), "the save of a read-only file must fail");
+
+        store.save_mge_change(|file| file.gui.save_on_exit = true).unwrap();
+        let written = ConfigDocument::open(&path);
+        assert!(written.settings().gui.save_on_exit);
+        assert_eq!(written.settings().render.fov, 75.0);
         fs::remove_dir_all(root).unwrap();
     }
 
