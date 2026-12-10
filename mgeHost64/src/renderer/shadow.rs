@@ -1065,11 +1065,7 @@ mod tests {
 
     /// The value of the f16 map nearest to `v`.
     fn f16_round(v: f32) -> f32 {
-        if v <= 0.0 {
-            return 0.0;
-        }
-        let step = 2f32.powi(v.log2().floor() as i32 - 10);
-        (v / step).round() * step
+        if v <= 0.0 { 0.0 } else { half::f16::from_f32(v).to_f32() }
     }
 
     /// The ESM in world units: a caster 100 units above a receiver toward the sun gives the
