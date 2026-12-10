@@ -24,6 +24,8 @@ use crate::{
 
 use config::ConfigUiState;
 use distant::DistantUiState;
+#[cfg(test)]
+pub(crate) use generate::{GenTab, GeneratorState, Phase, render_for_snapshot};
 use graphics::GraphicsUiState;
 use input::InputDialogs;
 pub(crate) use save_bar::SAVE_BAR_HEIGHT;

@@ -15,7 +15,7 @@ use crate::{
     job,
     last_start::LastStart,
     localization,
-    platform::{self, RegistrySettings},
+    platform::{self, DisplayMode, Monitor, RegistrySettings},
     shaders::ShaderCatalog,
     style,
     ui::UiState,
@@ -53,6 +53,47 @@ pub(crate) fn close_action(has_changes: bool, game_running: bool) -> CloseAction
     }
 }
 
+/// The facts of the machine that the window reads at its start. The GUI reads them from
+/// Windows ([`WindowsMachine`]); the snapshot tests give fixed values, so that a picture does
+/// not depend on the machine that runs the test.
+pub(crate) trait Machine {
+    /// The game's display settings in the registry, before the profile's values.
+    fn registry(&self) -> RegistrySettings;
+    /// The monitors in the order of the game's adapters.
+    fn monitors(&self) -> Vec<Monitor>;
+    /// The display modes of the monitor `device`, or of the primary monitor for `None`.
+    fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode>;
+    /// The renderer of the game's last start.
+    fn last_start(&self) -> Option<LastStart>;
+    /// Whether Morrowind runs. The GUI writes no file while it runs.
+    fn game_running(&self) -> bool;
+}
+
+/// The machine that the GUI runs on.
+pub(crate) struct WindowsMachine;
+
+impl Machine for WindowsMachine {
+    fn registry(&self) -> RegistrySettings {
+        RegistrySettings::load_registry()
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        platform::monitors()
+    }
+
+    fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode> {
+        platform::display_modes(device)
+    }
+
+    fn last_start(&self) -> Option<LastStart> {
+        LastStart::load()
+    }
+
+    fn game_running(&self) -> bool {
+        platform::morrowind_is_running()
+    }
+}
+
 pub struct GuiApp {
     pub store: SettingsStore,
     pub settings: AppSettings,
@@ -69,11 +110,18 @@ pub struct GuiApp {
     /// Malformed TOML must not be overwritten by an implicit default job.
     pub(crate) job_writes_disabled: bool,
     pub(crate) ui: UiState,
+    /// The machine's facts. The window asks it again whether the game runs.
+    pub(crate) machine: Box<dyn Machine>,
 }
 
 impl GuiApp {
     pub fn new(creation: &eframe::CreationContext<'_>, root: PathBuf) -> Result<Self> {
-        style::install(&creation.egui_ctx);
+        Self::with_machine(&creation.egui_ctx, root, Box::new(WindowsMachine))
+    }
+
+    /// [`Self::new`] with the machine's facts from `machine`.
+    pub(crate) fn with_machine(egui_ctx: &egui::Context, root: PathBuf, machine: Box<dyn Machine>) -> Result<Self> {
+        style::install(egui_ctx);
         let (store, mut settings, shader_catalog) = load_settings(&root)?;
         let config_diagnostic = store.diagnostic().map(str::to_owned);
         let mut load_warnings = store
@@ -92,12 +140,11 @@ impl GuiApp {
         let distant_status = DistantLandStatus::inspect(&root);
         settings.mge.distant_land.enabled &= distant_status.complete;
 
-        let registry = RegistrySettings::load(store.morrowind());
+        let registry = machine.registry().with_profile_values(store.morrowind());
         // The resolution dialog offers the modes of the monitor that the game's Adapter chooses.
-        let monitors = platform::monitors();
-        let display_modes = platform::display_modes(
-            platform::adapter_monitor(&monitors, registry.adapter).map(|monitor| monitor.device.as_str()),
-        );
+        let monitors = machine.monitors();
+        let display_modes = machine
+            .display_modes(platform::adapter_monitor(&monitors, registry.adapter).map(|monitor| monitor.device.as_str()));
         let job_load = job::load(&root);
         let job_error = job_load.error;
         let legacy_job_present = job_load.legacy_present;
@@ -111,7 +158,7 @@ impl GuiApp {
             },
             settings,
             registry,
-            last_start: LastStart::load(),
+            last_start: machine.last_start(),
             job: job_load.job,
             job_writes_disabled: job_error.is_some(),
             ui: UiState::new(
@@ -121,6 +168,7 @@ impl GuiApp {
                 distant_status,
                 Instant::now() + STATUS_LIFETIME,
             ),
+            machine,
         };
         app.sync_derived_settings();
         // The values that the load derives are no change of the player: the save bar does not
@@ -152,6 +200,7 @@ impl GuiApp {
     pub fn sync_derived_settings(&mut self) {
         localization::apply_saved_locale(&mut self.settings.mge.gui.language);
         config::refresh_auto_fov(&mut self.settings.mge, self.registry.width, self.registry.height);
+        self.derive_distant_settings();
     }
 
     /// Takes the live settings as the saved ones.
@@ -183,7 +232,7 @@ impl GuiApp {
     /// The guard of each write. While the game runs, the GUI writes nothing: the game's own
     /// save refuses an mgeXE.toml that changed after the game read it.
     pub(crate) fn allow_persistence(&mut self) -> bool {
-        if platform::morrowind_is_running() {
+        if self.machine.game_running() {
             self.set_error(t!("messages.morrowind_running"));
             return false;
         }
@@ -261,7 +310,7 @@ impl GuiApp {
         self.ui.distant.status = DistantLandStatus::inspect(self.store.root());
         let status = &self.ui.distant.status;
         self.settings.apply_generation_result(status);
-        if platform::morrowind_is_running() {
+        if self.machine.game_running() {
             bail!("{}", t!("messages.morrowind_running"));
         }
 

@@ -71,6 +71,15 @@ impl Run {
     pub fn cancel_requested(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
+
+    /// A run with no worker, for the snapshot tests of the progress view. Its channel is closed.
+    #[cfg(test)]
+    pub fn without_worker() -> Self {
+        Self {
+            receiver: mpsc::channel().1,
+            cancel: Arc::default(),
+        }
+    }
 }
 
 /// Spawn the detached generation worker for `job`.

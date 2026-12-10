@@ -403,13 +403,9 @@ impl Default for RegistrySettings {
 const APPLICATION_SECTION: &str = "Application";
 
 impl RegistrySettings {
-    pub fn load(profile: &MorrowindProfile) -> Self {
-        Self::load_registry().with_profile_values(profile)
-    }
-
     /// These settings, with each value that the profile has in place of
     /// this one.
-    fn with_profile_values(self, profile: &MorrowindProfile) -> Self {
+    pub(crate) fn with_profile_values(self, profile: &MorrowindProfile) -> Self {
         let read = |key: &str| profile.get_optional_i32(APPLICATION_SECTION, key).ok().flatten();
         // A negative number is no valid value of these settings: it shows as 0.
         let read_u32 = |key: &str, fallback: u32| read(key).map_or(fallback, |value| u32::try_from(value).unwrap_or(0));
@@ -423,7 +419,8 @@ impl RegistrySettings {
         }
     }
 
-    fn load_registry() -> Self {
+    /// The game's display settings in the registry, before the profile's values.
+    pub(crate) fn load_registry() -> Self {
         // Read in the order the game resolves values: a virtualized copy shadows
         // the machine key value by value, so a partial copy still falls through.
         let keys = [open_virtual_store(KEY_READ).ok().flatten(), open_machine_key(KEY_READ)]

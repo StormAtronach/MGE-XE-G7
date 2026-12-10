@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{CloseAction, GuiApp, close_action},
-    platform, style,
+    style,
 };
 
 /// The height of the save bar. main.rs makes the window this much taller, so that the tabs
@@ -61,7 +61,7 @@ impl GuiApp {
         match self.ui.save_bar.game_check {
             Some((checked, running)) if now.duration_since(checked) < GAME_CHECK_LIFETIME => running,
             _ => {
-                let running = platform::morrowind_is_running();
+                let running = self.machine.game_running();
                 self.ui.save_bar.game_check = Some((now, running));
                 running
             }
