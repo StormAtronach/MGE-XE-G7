@@ -3608,12 +3608,15 @@ fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
 // The diffuse colour of a lit PBR draw in linear values, as `pbr_material_color` takes it: the
 // vertex colour when the draw takes its diffuse colour from the vertices, otherwise the
 // material's diffuse colour. It multiplies the sun's specular light as it multiplies the sun's
-// diffuse light (design W755 v3.5 A).
+// diffuse light (design W755 v3.5 A). The colour is clamped to 0..1, so the highlight never gets
+// stronger: with multisampling, a pixel on the edge of a triangle reads the vertex colour at its
+// centre, outside the triangle, where the colour can be above 1.
 fn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {
+    var color = draw.material_diffuse.rgb;
     if draw.more.x == 1u {
-        return pbr_linear(vertex_color.rgb);
+        color = vertex_color.rgb;
     }
-    return pbr_linear(draw.material_diffuse.rgb);
+    return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));
 }
 
 fn extension_shade(in: VertexOut) -> vec4f {
@@ -8032,13 +8035,21 @@ fn clouds_color(p: CloudPixel) -> vec4f {
 
     /// W755 v3.5 A: the sun's specular light of a PBR pixel is multiplied by the draw's diffuse
     /// colour (the vertex colour or the material's), as its diffuse light is. The point lights'
-    /// specular light does not change. The null: the text of d34c9e8e, whose sun's specular
-    /// light had no such colour.
+    /// specular light does not change. The colour is clamped to 0..1 (Reviewer f603dce31, C2):
+    /// with multisampling, an edge pixel reads the vertex colour outside its triangle, above 1.
+    /// The null: the text of d34c9e8e, whose sun's specular light had no such colour, and of
+    /// d09bf904, which had no clamp.
     #[test]
     fn the_suns_specular_light_takes_the_draws_diffuse_colour() {
         assert_eq!(
             DRAW_SHADER
                 .matches("\nfn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("    return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));\n}")
                 .count(),
             1
         );
