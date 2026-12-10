@@ -156,17 +156,22 @@ impl GeneratorState {
             },
         };
 
-        let universe = PluginUniverse::load(root, job);
+        let mut generator = Self::new(root, job, phase, crate::platform::max_texture_dimension());
         // Kicked here rather than when the Grass tab is first shown: the Plugins
         // tab annotates rows from the same result, and it is the tab that opens.
-        let mut grass_scan = GrassScan::default();
-        grass_scan.start(universe.plugin_paths(), universe.data_dirs());
+        let (paths, data_dirs) = (generator.universe.plugin_paths(), generator.universe.data_dirs());
+        generator.grass_scan.start(paths, data_dirs);
+        generator
+    }
 
+    /// The window in `phase`, before its grass scan starts. The snapshot tests make the window
+    /// with this, with a fixed texture limit and no scan thread.
+    pub(crate) fn new(root: &Path, job: &GenerationJob, phase: Phase, max_texture_dimension: Option<u32>) -> Self {
         Self {
             job: job.clone(),
-            universe,
+            universe: PluginUniverse::load(root, job),
             dirs_editor: None,
-            grass_scan,
+            grass_scan: GrassScan::default(),
             grass_sort: SortMode::Name,
             override_selected: None,
             force_rebuild: false,
@@ -176,7 +181,7 @@ impl GeneratorState {
             phase,
             error: String::new(),
             notice: String::new(),
-            max_texture_dimension: crate::platform::max_texture_dimension(),
+            max_texture_dimension,
         }
     }
 
@@ -417,25 +422,7 @@ impl GuiApp {
             }
         }
 
-        let act = match &mut generator.phase {
-            Phase::Consent { message } => render_consent(ui, message),
-            Phase::Blocked { message } => render_blocked(ui, message),
-            Phase::Editing => render_editing(ui, &mut generator),
-            Phase::Generating {
-                run,
-                index,
-                label,
-                writing,
-            } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
-            Phase::Finished {
-                warnings,
-                gpu_memory,
-                vram_bytes,
-            } => render_finished(ui, warnings, *gpu_memory, *vram_bytes),
-            Phase::Failed { message } => render_failed(ui, message),
-        };
-
-        match act {
+        match render_phase(ui, &mut generator) {
             None => self.ui.distant.generator = Some(generator),
             Some(Act::Back) => {
                 generator.phase = Phase::Editing;
@@ -528,6 +515,34 @@ impl GuiApp {
             writing: false,
         };
     }
+}
+
+/// Draws the window's body for its phase.
+fn render_phase(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
+    match &mut generator.phase {
+        Phase::Consent { message } => render_consent(ui, message),
+        Phase::Blocked { message } => render_blocked(ui, message),
+        Phase::Editing => render_editing(ui, generator),
+        Phase::Generating {
+            run,
+            index,
+            label,
+            writing,
+        } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
+        Phase::Finished {
+            warnings,
+            gpu_memory,
+            vram_bytes,
+        } => render_finished(ui, warnings, *gpu_memory, *vram_bytes),
+        Phase::Failed { message } => render_failed(ui, message),
+    }
+}
+
+/// Draws the window's body as [`GuiApp::show_generator`] does, and ignores the clicks. For the
+/// snapshot tests.
+#[cfg(test)]
+pub(crate) fn render_for_snapshot(ui: &mut Ui, generator: &mut GeneratorState) {
+    let _ = render_phase(ui, generator);
 }
 
 /// The footer used by every phase whose controls are a single right-aligned
@@ -662,7 +677,12 @@ fn render_generating(ui: &mut Ui, index: u32, label: &str, cancel_requested: boo
         // "stage N started" reads as that fraction complete; the bar reaches full
         // on the last stage and is pinned there on success.
         let fraction = (index as f32 + 1.0) / generate::NUM_STAGES as f32;
-        ui.add(ProgressBar::new(fraction.min(1.0)).text(label));
+        ui.scope(|ui| {
+            // egui draws the bar's empty part in `extreme_bg_color`, which is the
+            // panel's own colour in this style: the track would not show.
+            ui.visuals_mut().extreme_bg_color = style::CARD;
+            ui.add(ProgressBar::new(fraction.min(1.0)).text(label));
+        });
         ui.add_space(8.0);
         ui.label(t!("generator.generating.hint"));
     });

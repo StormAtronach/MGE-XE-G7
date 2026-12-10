@@ -15,7 +15,7 @@ use crate::{
     job,
     last_start::LastStart,
     localization,
-    platform::{self, RegistrySettings},
+    platform::{self, DisplayMode, Monitor, RegistrySettings},
     shaders::ShaderCatalog,
     style,
     ui::UiState,
@@ -23,6 +23,41 @@ use crate::{
 
 /// How long a non-error status message stays on screen.
 const STATUS_LIFETIME: Duration = Duration::from_secs(5);
+
+/// The facts of the machine that the window reads at its start. The GUI reads them from
+/// Windows ([`WindowsMachine`]); the snapshot tests give fixed values, so that a picture does
+/// not depend on the machine that runs the test.
+pub(crate) trait Machine {
+    /// The game's display settings in the registry, before the profile's values.
+    fn registry(&self) -> RegistrySettings;
+    /// The monitors in the order of the game's adapters.
+    fn monitors(&self) -> Vec<Monitor>;
+    /// The display modes of the monitor `device`, or of the primary monitor for `None`.
+    fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode>;
+    /// The renderer of the game's last start.
+    fn last_start(&self) -> Option<LastStart>;
+}
+
+/// The machine that the GUI runs on.
+pub(crate) struct WindowsMachine;
+
+impl Machine for WindowsMachine {
+    fn registry(&self) -> RegistrySettings {
+        RegistrySettings::load_registry()
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        platform::monitors()
+    }
+
+    fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode> {
+        platform::display_modes(device)
+    }
+
+    fn last_start(&self) -> Option<LastStart> {
+        LastStart::load()
+    }
+}
 
 pub struct GuiApp {
     pub store: SettingsStore,
@@ -43,7 +78,12 @@ pub struct GuiApp {
 
 impl GuiApp {
     pub fn new(creation: &eframe::CreationContext<'_>, root: PathBuf) -> Result<Self> {
-        style::install(&creation.egui_ctx);
+        Self::with_machine(&creation.egui_ctx, root, &WindowsMachine)
+    }
+
+    /// [`Self::new`] with the machine's facts from `machine`.
+    pub(crate) fn with_machine(egui_ctx: &egui::Context, root: PathBuf, machine: &dyn Machine) -> Result<Self> {
+        style::install(egui_ctx);
         let (store, mut settings, shader_catalog) = load_settings(&root)?;
         let config_diagnostic = store.diagnostic().map(str::to_owned);
         let mut load_warnings = store
@@ -62,12 +102,11 @@ impl GuiApp {
         let distant_status = DistantLandStatus::inspect(&root);
         settings.mge.distant_land.enabled &= distant_status.complete;
 
-        let registry = RegistrySettings::load(store.morrowind());
+        let registry = machine.registry().with_profile_values(store.morrowind());
         // The resolution dialog offers the modes of the monitor that the game's Adapter chooses.
-        let monitors = platform::monitors();
-        let display_modes = platform::display_modes(
-            platform::adapter_monitor(&monitors, registry.adapter).map(|monitor| monitor.device.as_str()),
-        );
+        let monitors = machine.monitors();
+        let display_modes = machine
+            .display_modes(platform::adapter_monitor(&monitors, registry.adapter).map(|monitor| monitor.device.as_str()));
         let job_load = job::load(&root);
         let job_error = job_load.error;
         let legacy_job_present = job_load.legacy_present;
@@ -77,7 +116,7 @@ impl GuiApp {
             store,
             settings,
             registry,
-            last_start: LastStart::load(),
+            last_start: machine.last_start(),
             job: job_load.job,
             job_writes_disabled: job_error.is_some(),
             ui: UiState::new(
