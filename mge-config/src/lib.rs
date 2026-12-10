@@ -1433,6 +1433,93 @@ function = 3
     }
 
     #[test]
+    fn ffi_auto_distance_state_reads_the_setup_programs_keys() {
+        let root = test_root("ffi-auto-distance-state");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join(FILE_NAME);
+        assert_eq!(DEFAULT_DOCUMENT.matches("auto_distances = true").count(), 1);
+        assert_eq!(DEFAULT_DOCUMENT.matches("auto_distance_mode = 0").count(), 1);
+        let open = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let path = CString::new(file.to_string_lossy().as_bytes()).unwrap();
+            let mut document = ptr::null_mut();
+            unsafe { ffi::open(path.as_ptr(), &mut document) };
+            assert!(!document.is_null());
+            document
+        };
+        let read = |document| {
+            let (mut enabled, mut mode) = (99, 99);
+            let status = unsafe { ffi::auto_distance_state(document, &mut enabled, &mut mode) };
+            (status, enabled, mode)
+        };
+
+        // The defaults: on, by the draw distance.
+        let document = open(DEFAULT_DOCUMENT);
+        assert_eq!(read(document), (ffi::FfiStatus::Ok, 1, 0));
+
+        // A null pointer gives a status and writes nothing.
+        let mut untouched = 99;
+        assert_eq!(
+            unsafe { ffi::auto_distance_state(document, &mut untouched, ptr::null_mut()) },
+            ffi::FfiStatus::InvalidArgument
+        );
+        assert_eq!(
+            unsafe { ffi::auto_distance_state(document, ptr::null_mut(), &mut untouched) },
+            ffi::FfiStatus::InvalidArgument
+        );
+        assert_eq!(untouched, 99);
+        unsafe { ffi::close(document) };
+        assert_eq!(read(ptr::null_mut()), (ffi::FfiStatus::InvalidArgument, 99, 99));
+
+        // The file's values: off, by the fog end.
+        let document = open(
+            &DEFAULT_DOCUMENT
+                .replace("auto_distances = true", "auto_distances = false")
+                .replace("auto_distance_mode = 0", "auto_distance_mode = 2"),
+        );
+        assert_eq!(read(document), (ffi::FfiStatus::Ok, 0, 2));
+        unsafe { ffi::close(document) };
+
+        // A mode over 2 never reads as more than 2. The load repairs such a value before the
+        // reader sees it; the reader's own bound is the guard if that changes.
+        let document = open(&DEFAULT_DOCUMENT.replace("auto_distance_mode = 0", "auto_distance_mode = 7"));
+        let (status, enabled, mode) = read(document);
+        assert_eq!((status, enabled), (ffi::FfiStatus::Ok, 1));
+        assert!(mode <= 2, "mode {mode}");
+        unsafe { ffi::close(document) };
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn menu_setting_values_follow_the_schema() {
+        use ffi::{MENU_SETTING_CUSTOM_CAMERA as CAMERA, MENU_SETTING_INTERIOR_WIND as WIND, menu_setting_value};
+
+        // The custom camera is on for any value but 0.
+        assert_eq!(menu_setting_value(CAMERA, 0.0), Some(0.0));
+        assert_eq!(menu_setting_value(CAMERA, -0.0), Some(0.0));
+        assert_eq!(menu_setting_value(CAMERA, 1.0), Some(1.0));
+        assert_eq!(menu_setting_value(CAMERA, 0.25), Some(1.0));
+        assert_eq!(menu_setting_value(CAMERA, f32::INFINITY), Some(1.0));
+
+        // The interior grass wind stays in its schema range.
+        let (min, max) = GRASS_INTERIOR_WIND_RANGE;
+        assert_eq!((min, max), (0.0, 1.0));
+        assert_eq!(menu_setting_value(WIND, 0.4), Some(0.4));
+        assert_eq!(menu_setting_value(WIND, min), Some(min));
+        assert_eq!(menu_setting_value(WIND, max), Some(max));
+        assert_eq!(menu_setting_value(WIND, -0.1), Some(min));
+        assert_eq!(menu_setting_value(WIND, 1.5), Some(max));
+        assert_eq!(menu_setting_value(WIND, f32::NEG_INFINITY), Some(min));
+        assert_eq!(menu_setting_value(WIND, f32::INFINITY), Some(max));
+
+        // A value that is not a number and an unknown id change nothing.
+        assert_eq!(menu_setting_value(CAMERA, f32::NAN), None);
+        assert_eq!(menu_setting_value(WIND, f32::NAN), None);
+        assert_eq!(menu_setting_value(2, 0.5), None);
+        assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
+    }
+
+    #[test]
     fn runtime_numeric_setters_reject_unrepresentable_values() {
         let mut settings = Settings::default();
 

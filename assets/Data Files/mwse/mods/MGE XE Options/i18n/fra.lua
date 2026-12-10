@@ -1,6 +1,5 @@
 return {
     ["PleaseUpgrade"] = "Veuillez mettre à jour MGE XE vers la version 0.14+.",
-	["OpenSettings"] = "Ouvrir la fenêtre des réglages",
 	["Parameters"] = "Paramètres",
 	["ParamsNote"] = "Pour un réglage à l'œil. Les valeurs ne sont pas enregistrées.",
 	["ResetAll"] = "Tout réinitialiser",
@@ -16,21 +15,12 @@ return {
 	["ShaderSeeLog"] = "Le shader n'a pas été rechargé. Voir mgeXE.log.",
 	["ShaderNoAnswer"] = "pas de réponse du moteur de rendu, le résultat n'est pas connu. Un numidium.exe plus ancien que ces options ne répond pas.",
 
-    ["MsgLoaded"] = "Configuration chargée.",
     ["MsgSaved"] = "Configuration enregistrée.",
-    ["MsgSaveFailed"] = "Impossible d'enregistrer. Si mgeXE.toml a été modifié hors du jeu, cliquez sur Charger, puis à nouveau sur Enregistrer.",
-    ["Load"] = "Charger",
-    ["Save"] = "Enregistrer",
     ["Close"] = "Fermer",
 	["On"] = "Marche",
 	["Off"] = "Arrêt",
 	["Reset"] = "Réinit.",
 
-    ["TabRendering"] = "Graphismes",
-    ["TabDistantLand"] = "Paysages distants",
-    ["TabWater"] = "Eau",
-    ["TabWeather"] = "Météo",
-    ["TabLighting"] = "Eclairage",
 
 	["fpsCounter"] = "Afficher les FPS",
 	["crosshairAutoHide"] = "Masquage auto. du curseur",
@@ -57,7 +47,6 @@ return {
 	["ShaderList"] = "Liste des shaders :",
 
 	["drawDistance"] = "Distance d'affichage",
-	["autoSetDist"] = "Réglage automatique des autres distances",
 	["nearStaticEnd"] = "Statiques proches",
 	["farStaticEnd"] = "Statiques lointains",
 	["veryFarStaticEnd"] = "Statiques très lointains",

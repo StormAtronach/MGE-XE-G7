@@ -17,3 +17,6 @@ MGE_LightFadeRadius
 MGE_DistantLandReadyNext
 MGE_LogLine
 MGE_AutoDistances=mge_config_auto_distances
+MGE_AutoDistanceState
+MGE_MenuSettingGet
+MGE_MenuSettingSet

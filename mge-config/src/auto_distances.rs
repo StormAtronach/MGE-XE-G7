@@ -34,8 +34,8 @@ impl AutoDistanceMode {
     }
 }
 
-/// The values that the automatic distances set, in cells. The C layout is the one that
-/// `gui.lua` declares for `MGE_AutoDistances`.
+/// The values that the automatic distances set, in cells. The C layout is `MgeAutoDistances`,
+/// which the game menu's `autodistances.lua` declares for `MGE_AutoDistances`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AutoDistances {

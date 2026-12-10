@@ -1,6 +1,5 @@
 return {
     ["PleaseUpgrade"] = "Обновите MGE XE до версии 0.14+.",
-	["OpenSettings"] = "Открыть окно настроек",
 	["Parameters"] = "Параметры",
 	["ParamsNote"] = "Для подбора на глаз. Значения не сохраняются.",
 	["ResetAll"] = "Сбросить всё",
@@ -16,21 +15,12 @@ return {
 	["ShaderSeeLog"] = "Шейдер не перезагружен. См. mgeXE.log.",
 	["ShaderNoAnswer"] = "нет ответа от рендерера, результат неизвестен. numidium.exe старее этих настроек не отвечает.",
 
-    ["MsgLoaded"] = "Конфигурация загруженa.",
     ["MsgSaved"] = "Конфигурация сохранена.",
-    ["MsgSaveFailed"] = "Не удалось сохранить. Если файл mgeXE.toml был изменён вне игры, нажмите «Загрузка», затем снова «Сохранить».",
-    ["Load"] = "Загрузка",
-    ["Save"] = "Сохранить",
     ["Close"] = "Закрыть",
 	["On"] = "вкл",
 	["Off"] = "выкл",
 	["Reset"] = "Сброс",
 
-    ["TabRendering"] = "Графика",
-    ["TabDistantLand"] = "Distant Land",
-    ["TabWater"] = "Вода",
-    ["TabWeather"] = "Погода",
-    ["TabLighting"] = "Освещения",
 
 	["fpsCounter"] = "Счетчик FPS",
 	["crosshairAutoHide"] = "Автоскрытие прицела",
@@ -57,7 +47,6 @@ return {
 	["ShaderList"] = "Шейдеры:",
 
 	["drawDistance"] = "Дистанция обзора",
-	["autoSetDist"] = "Расчет остальных расстояний",
 	["nearStaticEnd"] = "Близкие объекты",
 	["farStaticEnd"] = "Отдалённые объекты",
 	["veryFarStaticEnd"] = "Очень далёкие объекты",
