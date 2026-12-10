@@ -9,10 +9,15 @@ use rust_i18n::t;
 use crate::{
     app::GuiApp,
     localization::{self, AUTO_LOCALE},
-    platform, style,
+    platform,
+    setting_facts::{self, Place},
+    style,
 };
 
-use super::{labeled_row, tooltip};
+use super::{
+    input::{support_card, turn_off_card},
+    labeled_row, tooltip,
+};
 
 /// The log files the Logs card offers, all of them written into the game root.
 /// `Morrowind_d3d9.log` is DXVK's own log and is absent unless the game runs
@@ -167,6 +172,27 @@ fn log_pane(ui: &mut Ui, contents: &str, longest_line: usize) {
         });
 }
 
+/// The settings that only mgeXE.toml holds (D1196): the rows of the place `TomlOnly`. Their default
+/// fits almost every player, so the pages have no control for them. Not listed: `schema_version`,
+/// which the writer sets, and `gui.exponential_distance_multiplier`, a state of this program.
+fn toml_only_keys() -> Vec<&'static str> {
+    const NOT_LISTED: [&str; 2] = ["schema_version", "gui.exponential_distance_multiplier"];
+    setting_facts::FACTS
+        .iter()
+        .filter(|fact| fact.place == Place::TomlOnly && !NOT_LISTED.contains(&fact.key))
+        .map(|fact| fact.key)
+        .collect()
+}
+
+fn toml_only_card(ui: &mut Ui) {
+    style::card(ui, t!("config.toml_only.title"), |ui| {
+        tooltip(
+            ui.label(t!("config.toml_only.line")),
+            format!("{}\n\n{}", t!("config.toml_only.tip"), toml_only_keys().join("\n")),
+        );
+    });
+}
+
 fn import_export_card(ui: &mut Ui) -> Option<ConfigRequest> {
     let mut request = None;
     style::card(ui, t!("config.import_export.title"), |ui| {
@@ -197,33 +223,44 @@ fn reset_card(ui: &mut Ui, clear_settings: &mut bool) -> bool {
 }
 
 impl GuiApp {
-    pub(crate) fn show_config(&mut self, ui: &mut Ui) {
-        ui.columns(2, |columns| {
-            let mut save_on_exit = self.settings.mge.gui.save_on_exit;
-            if let Some(error) = help_card(
-                &mut columns[0],
-                &mut self.settings.mge.gui.language,
-                &mut save_on_exit,
-                &mut self.ui.config.about_open,
-            ) {
-                self.set_error(error);
-            }
-            if save_on_exit != self.settings.mge.gui.save_on_exit {
-                self.set_save_on_exit(save_on_exit);
-            }
-            columns[0].add_space(3.0);
-            if let Some(log_name) = logs_card(&mut columns[0]) {
-                self.open_log(log_name);
-            }
+    /// The Advanced page: the switches that turn things off, and the file actions.
+    pub(crate) fn show_advanced(&mut self, ui: &mut Ui) {
+        turn_off_card(ui, &mut self.settings.mge.runtime);
+        ui.add_space(3.0);
+        support_card(ui, &mut self.settings.ini);
+        ui.add_space(3.0);
+        toml_only_card(ui);
+        ui.add_space(3.0);
+        if let Some(request) = import_export_card(ui) {
+            self.request_config_action(request);
+        }
+        ui.add_space(3.0);
+        if reset_card(ui, &mut self.ui.config.clear_settings_on_reset) {
+            self.request_config_action(ConfigRequest::Reset(self.ui.config.clear_settings_on_reset));
+        }
+        setting_facts::next_start_line(ui);
+    }
 
-            if let Some(request) = import_export_card(&mut columns[1]) {
-                self.request_config_action(request);
-            }
-            columns[1].add_space(3.0);
-            if reset_card(&mut columns[1], &mut self.ui.config.clear_settings_on_reset) {
-                self.request_config_action(ConfigRequest::Reset(self.ui.config.clear_settings_on_reset));
-            }
-        });
+    /// The Help page: the preferences of this program, the logs and the instructions.
+    pub(crate) fn show_help(&mut self, ui: &mut Ui) {
+        let mut save_on_exit = self.settings.mge.gui.save_on_exit;
+        if let Some(error) = help_card(
+            ui,
+            &mut self.settings.mge.gui.language,
+            &mut save_on_exit,
+            &mut self.ui.config.about_open,
+        ) {
+            self.set_error(error);
+        }
+        if save_on_exit != self.settings.mge.gui.save_on_exit {
+            self.set_save_on_exit(save_on_exit);
+        }
+        ui.add_space(3.0);
+        if let Some(log_name) = logs_card(ui) {
+            self.open_log(log_name);
+        }
+        ui.add_space(3.0);
+        instruction_cards(ui);
     }
 
     /// Restore defaults and Import write mgeXE.toml, and a reload drops the changes that are
@@ -436,25 +473,56 @@ impl GuiApp {
             ConfigRequest::Reset(clear) => self.reset_now(clear),
         }
     }
+}
 
-    pub(crate) fn show_instructions(&mut self, ui: &mut Ui) {
-        style::card(ui, t!("instructions.getting_started.title"), |ui| {
-            ui.label(t!("instructions.getting_started.graphics"));
-            ui.label(t!("instructions.getting_started.generate"));
-            ui.label(t!("instructions.getting_started.adjust"));
-            ui.label(t!("instructions.getting_started.save"));
-        });
-        ui.add_space(3.0);
-        style::card(ui, t!("instructions.shaders.title"), |ui| {
-            ui.label(t!("instructions.shaders.management"));
-            ui.label(t!("instructions.shaders.runtime"));
-        });
-        ui.add_space(3.0);
-        style::card(ui, t!("instructions.troubleshooting.title"), |ui| {
-            ui.label(t!("instructions.troubleshooting.location"));
-            ui.label(t!("instructions.troubleshooting.close_game"));
-            ui.label(t!("instructions.troubleshooting.logs"));
-            ui.label(t!("instructions.troubleshooting.regenerate"));
-        });
+fn instruction_cards(ui: &mut Ui) {
+    style::card(ui, t!("instructions.getting_started.title"), |ui| {
+        ui.label(t!("instructions.getting_started.graphics"));
+        ui.label(t!("instructions.getting_started.generate"));
+        ui.label(t!("instructions.getting_started.adjust"));
+        ui.label(t!("instructions.getting_started.save"));
+    });
+    ui.add_space(3.0);
+    style::card(ui, t!("instructions.shaders.title"), |ui| {
+        ui.label(t!("instructions.shaders.management"));
+        ui.label(t!("instructions.shaders.runtime"));
+    });
+    ui.add_space(3.0);
+    style::card(ui, t!("instructions.troubleshooting.title"), |ui| {
+        ui.label(t!("instructions.troubleshooting.location"));
+        ui.label(t!("instructions.troubleshooting.close_game"));
+        ui.label(t!("instructions.troubleshooting.logs"));
+        ui.label(t!("instructions.troubleshooting.regenerate"));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::toml_only_keys;
+    use crate::setting_facts;
+
+    /// Each setting that the Advanced page names as "only in mgeXE.toml" is a key of the file,
+    /// and no page has a control for it. The list holds the keys of D1196.
+    #[test]
+    fn the_toml_only_keys_are_keys_of_the_file_with_no_control() {
+        let defaults: toml::Table = toml::from_str(mge_config::DEFAULT_DOCUMENT).unwrap();
+        let keys = toml_only_keys();
+        for key in &keys {
+            let mut parts = key.split('.');
+            let mut item = defaults.get(parts.next().unwrap());
+            for part in parts {
+                item = item.and_then(|value| value.get(part));
+            }
+            assert!(item.is_some(), "{key} is not a key of the default mgeXE.toml");
+            assert!(setting_facts::of(key).unwrap().file.is_empty(), "{key} has a control");
+        }
+        for key in [
+            "views.full_tier_max",
+            "distant_land.clustered_lights",
+            "runtime.renderer_backend",
+        ] {
+            assert!(keys.contains(&key), "{key}");
+        }
+        assert!(!keys.contains(&"schema_version"));
     }
 }

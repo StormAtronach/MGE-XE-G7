@@ -96,24 +96,6 @@ fn detail_card(ui: &mut Ui, settings: &mut GenerationSettings, min_height: f32) 
                 }
             },
         );
-        ui.add_space(6.0);
-        // The setting is a `0.0..=1.0` fraction, edited as the percentage its
-        // label promises.
-        field(
-            ui,
-            t!("generator.statics.grass_density").as_ref(),
-            t!("generator.statics.grass_density_hint").as_ref(),
-            |ui| {
-                spinner_width(ui, SPIN_W);
-                let mut percent = (settings.grass_density * 100.0).round();
-                if ui
-                    .add(DragValue::new(&mut percent).range(0.0..=100.0).speed(1.0).fixed_decimals(0))
-                    .changed()
-                {
-                    settings.grass_density = percent / 100.0;
-                }
-            },
-        );
     })
     .1
 }

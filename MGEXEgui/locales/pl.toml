@@ -54,12 +54,14 @@ interior = "Wnętrza"
 enabled = "Użyj odległego terenu"
 auto_rebuild = "Automatycznie przebudowuje nieaktualny odległy teren podczas uruchamiania gry."
 wait_on_load = "Czekaj na ekranie ładowania na odległy teren."
-full_tier_max = "Widoki moda z pełnym poziomem"
+water_without_land = "Water without distant land"
+water_without_land_tip = "Draws MGE XE's water, with its reflections and waves, also when distant land is off."
+render_grass = "Grass"
+render_grass_tip = "Draws the grass that the distant land generator made. Needs distant land."
 
 enabled_tip = "Wyświetla teren i obiekty poza standardowym zasięgiem widzenia Morrowinda."
 auto_rebuild_tip = "Automatycznie przebudowuje odległy teren przy starcie gry po zmianie wtyczek, zasobów lub ustawień generowania."
 wait_on_load_tip = "Po wczytaniu gry ekran ładowania pozostaje, dopóki odległe obiekty wokół gracza nie będą gotowe (najwyżej 5 s). Bez tej opcji pojawiają się po wczytaniu, w miarę jak docierają. Drzwi lub podróż w trakcie gry nie czekają."
-full_tier_max_tip = "Ile widoków w klatce może otrzymać elementy MGE XE, o które prosi mod (odległy teren, odległe obiekty, trawa, woda, shadery, poświaty), na przykład lustra moda. 0 odrzuca każde żądanie. Każdy taki widok kosztuje około czasu rozszerzenia widoku głównego."
 grass_core_mod = "Mod rdzenia trawy: %{file} wczytany przy ostatnim uruchomieniu"
 grass_core_mod_none = "Mod rdzenia trawy: brak przy ostatnim uruchomieniu"
 grass_core_mod_tip = "Wygląd trawy Remiros' Groundcover (łagodny koniec, kołysanie według koloru wierzchołków, oświetlenie otulające) to mod rdzenia: plik XE Mod Grass.wgsl w Data Files/shaders/core-mods, z paczki \"Remiros Groundcover - wgpu shaders\". MGE XE zapisuje mody rdzenia każdego uruchomienia."
@@ -132,6 +134,7 @@ dialog_title = "Ustawienia oświetlenia typu per-pixel"
 sun_multiplier = "Jasność słońca"
 ambient_multiplier = "Jasność otoczenia"
 reset_tip = "Resetuje wszystkie ustawienia oświetlenia do wartości domyślnych."
+needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
 
 solar_shadows_tip = "Włącza dynamiczne cienie rzucane przez słońce."
 shadow_detail_tip = "Wybiera mapę cieni słonecznych 1024 lub 2048 pikseli. Dostępne przy włączonych cieniach."
@@ -382,6 +385,8 @@ vsync = "Synchronizacja pionowa"
 windowed = "Tryb okienkowy"
 borderless = "Bez obramowania"
 window_location = "Położenie okna"
+transparency_antialiasing = "Smooth leaf edges"
+transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences with the samples of the anti-aliasing (alpha to coverage). Needs anti-aliasing."
 
 resolution_tip = "Pokazuje skonfigurowaną rozdzielczość ekranu lub rozmiar okna Morrowinda. Jest zapisana w Morrowind.ini [Application], który MWSE czyta zamiast rejestru przy każdym uruchomieniu: zmiana ustawienia z tej sekcji, np. gammy, w menu opcji gry lub w Morrowind Launcherze nie zostaje zachowana."
 aspect_ratio_tip = "Pokazuje proporcje obliczone z wybranej rozdzielczości."
@@ -735,12 +740,18 @@ report_only = "Tylko zgłoś"
 downscale_opaque = "Zmniejsz tekstury nieprzezroczyste"
 downscale = "Zmniejsz wszystkie tekstury"
 
-[tabs]
-config = "Konfiguracja"
+[pages]
 distant_land = "Odległy teren"
-graphics = "Grafika"
-in_game = "W grze"
-instructions = "Instrukcje"
+home = "Home"
+display = "Display"
+water = "Water"
+light_and_shadow = "Light and shadow"
+sky_and_weather = "Sky and weather"
+effects = "Effects"
+controls = "Controls"
+shader_mods = "Shader mods"
+advanced = "Advanced"
+help = "Help"
 
 [config]
 language = "Język"
@@ -835,8 +846,6 @@ weather_applied = "Zastosowano ustawienia pogody."
 lighting_applied = "Zastosowano ustawienia oświetlenia."
 
 [facts]
-hidden = "Ukryte opcje renderera Direct3D 9: %{count}"
-hidden_tip = "Te opcje nie działają z rendererem wgpu. Ich wartości pozostają w pliku bez zmian."
 next_start = "Zmiany działają przy następnym uruchomieniu gry."
 
 [tests]
@@ -861,3 +870,107 @@ reset = "Przywrócenie domyślnych zapisuje domyślne ustawienia w mgeXE.toml."
 import = "Import zapisuje ustawienia z wybranego pliku w mgeXE.toml."
 reload = "Ponowne wczytanie odczytuje mgeXE.toml i Morrowind.ini od nowa."
 lost = "Niezapisane zmiany zostaną utracone. %{changes}"
+
+[input.turn_off]
+title = "Turn off MGE XE or MWSE"
+disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+
+[input.game]
+title = "In the game"
+
+[graphics.view]
+title = "View"
+frame_latency = "Frames queued for the GPU"
+frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
+
+[graphics.post_shaders]
+title = "Post shaders"
+
+[home]
+core_mods = "Core mods at the last start: %{names}"
+core_mods_none = "Core mods at the last start: none"
+core_mods_no_start = "Core mods: no start recorded yet"
+
+[home.distant]
+title = "Distant land"
+on = "Distant land is on, and its generated files are complete."
+off = "Distant land is off. Its generated files are complete."
+
+[home.mods]
+title = "Mods"
+
+[home.first_time]
+title = "First time"
+renderer = "1 Renderer"
+renderer_tip = "MGE XE draws with wgpu. The Renderer line above shows how the last start went."
+display = "2 Display"
+distant_land = "3 Distant land"
+mods = "4 Mods"
+done = "Set-up complete. Start the game the usual way."
+generate = "Run the distant land generator (step 3) before the first start."
+
+[shader_mods.post]
+title = "Post shaders"
+none = "No post shaders in Data Files/shaders/XEshaders."
+active = "in the chain"
+available = "available"
+problem = "cannot be used"
+unreadable = "The file cannot be read."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+
+[shader_mods.core]
+title = "Core mods at the last start"
+hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+
+[config.toml_only]
+title = "Settings in mgeXE.toml only"
+line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
+tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"
+
+[setting]
+screen_width = "Screen width"
+screen_height = "Screen height"
+window_x = "Window location: horizontal"
+window_y = "Window location: vertical"
+fov = "Horizontal field of view"
+morrowind_fps = "Morrowind's own FPS display"
+auto_distance_mode = "Automatic distances: rule"
+near_static_end = "Distant statics, near: end distance"
+far_static_min_size = "Distant statics, far: minimum size"
+far_static_end = "Distant statics, far: end distance"
+very_far_static_min_size = "Distant statics, very far: minimum size"
+very_far_static_end = "Distant statics, very far: end distance"
+reflect_sky = "Water reflects the sky"
+reflect_land = "Water reflects the landscape"
+reflect_near_statics = "Water reflects nearby statics"
+reflect_interiors = "Water reflects in interiors"
+volume_shadows = "Water volumes: shadows"
+volume_point_lights = "Water volumes: lamps and fires"
+volume_caustics = "Water volumes: caustics"
+shadow_detail = "Sun shadow detail"
+per_pixel_mode = "Per-pixel lighting: where"
+light_fade_radius = "Smooth point-light falloff: radius"
+light_constant = "Morrowind's lights: constant"
+light_linear = "Morrowind's lights: linear"
+light_quadratic = "Morrowind's lights: quadratic"
+fog_above_start = "Above water fog: start"
+fog_above_end = "Above water fog: end"
+fog_below_start = "Below water fog: start"
+fog_below_end = "Below water fog: end"
+fog_interior_start = "Distant interiors fog: start"
+fog_interior_end = "Distant interiors fog: end"
+interior_wind = "Wind speed factor (Interior)"
+shader_chain = "Post shader list"
+macros = "Macros"
+triggers = "Timed triggers"
+key_remap = "Key remap"
+camera_x = "Third-person camera: X offset"
+camera_y = "Third-person camera: Y offset"
+camera_z = "Third-person camera: Z offset"
+
+[find]
+hint = "Find a setting"
+title = "Settings that match"
+none = "No setting matches."
+open_tip = "Opens the page of this setting."

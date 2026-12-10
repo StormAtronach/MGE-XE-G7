@@ -18,6 +18,7 @@ mod platform;
 mod plugins;
 mod precheck;
 mod setting_facts;
+mod setting_labels;
 mod shaders;
 #[cfg(test)]
 mod snapshots;
@@ -63,10 +64,10 @@ fn run() -> Result<(), String> {
     };
 
     let mut viewport = ViewportBuilder::default()
-        // The save bar is below the tabs: the window is that much taller, so that the tabs
-        // keep their room.
-        .with_inner_size([724.0, 524.0 + ui::SAVE_BAR_HEIGHT])
-        .with_min_inner_size([700.0, 480.0 + ui::SAVE_BAR_HEIGHT])
+        // The side list is left of the pages and the save bar is below them: the window is
+        // that much wider and taller, so that the pages keep the room of the old tabs.
+        .with_inner_size([724.0 + ui::SIDE_LIST_W, 524.0 + ui::SAVE_BAR_HEIGHT])
+        .with_min_inner_size([700.0 + ui::SIDE_LIST_W, 480.0 + ui::SAVE_BAR_HEIGHT])
         .with_resizable(true);
 
     if let Some(icon) = load_icon() {

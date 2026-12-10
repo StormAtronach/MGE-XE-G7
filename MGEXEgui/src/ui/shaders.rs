@@ -1,4 +1,4 @@
-//! The **Set active shaders** window.
+//! The **Set active shaders** window, and the Shader mods page of the main window.
 //!
 //! A preset-and-feature pane on the left and the manual chain editor on the
 //! right behind the `Modding >>>` toggle. The seven feature dropdowns are
@@ -8,13 +8,14 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, DragValue, Frame, Id, Label, Layout, Margin, Modal, Panel, Response, RichText,
-    ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    Align, Button, CentralPanel, Context, DragValue, Frame, Grid, Id, Label, Layout, Margin, Modal, Panel, Response,
+    RichText, ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
 };
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
+    last_start::LastStart,
     shaders::{
         CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderProblem, chain_problems, effect_selections, matching_preset,
         preset_labels,
@@ -250,6 +251,63 @@ impl GuiApp {
             Some(Act::Close) => {}
             None => self.ui.shaders.setup = Some(state),
         }
+    }
+
+    /// The Shader mods page: the post shaders of the shader folder and the core mods of the last
+    /// start. Only `.wgsl` files act on wgpu, so an `.fx` without one is named.
+    pub(crate) fn show_shader_mods(&mut self, ui: &mut Ui) {
+        let catalog = &self.ui.shaders.catalog;
+        let chain = &self.settings.mge.shaders.chain;
+        style::card(ui, t!("shader_mods.post.title"), |ui| {
+            if catalog.shaders.is_empty() {
+                style::hint(ui, t!("shader_mods.post.none").as_ref());
+            }
+            Grid::new("shader_mods").num_columns(3).show(ui, |ui| {
+                for shader in &catalog.shaders {
+                    ui.label(shader.name.as_str());
+                    ui.label(RichText::new(shader.category.as_str()).color(style::MUTED));
+                    match &shader.problem {
+                        Some(problem) => {
+                            let reason = match problem {
+                                ShaderProblem::NotFound => t!("shader_mods.post.unreadable").into_owned(),
+                                ShaderProblem::BadHeader(reason) => reason.clone(),
+                            };
+                            tooltip(
+                                ui.label(RichText::new(t!("shader_mods.post.problem")).color(style::BAD)),
+                                reason,
+                            );
+                        }
+                        None if chain.contains(&shader.name) => {
+                            ui.label(RichText::new(t!("shader_mods.post.active")).color(style::GOOD));
+                        }
+                        None => {
+                            ui.label(RichText::new(t!("shader_mods.post.available")).color(style::MUTED));
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+            if !catalog.fx_only.is_empty() {
+                tooltip(
+                    ui.label(
+                        RichText::new(t!("shader_mods.post.fx_only", count = catalog.fx_only.len())).color(style::WARN),
+                    ),
+                    catalog.fx_only.join("\n"),
+                );
+            }
+        });
+
+        ui.add_space(3.0);
+        let core_mods = LastStart::loaded_core_mods(self.last_start.as_ref());
+        style::card(ui, t!("shader_mods.core.title"), |ui| {
+            if core_mods.is_empty() {
+                ui.label(LastStart::core_mods_line(self.last_start.as_ref()));
+            }
+            for name in core_mods {
+                ui.label(name.as_str());
+            }
+            style::hint(ui, t!("shader_mods.core.hint").as_ref());
+        });
     }
 }
 

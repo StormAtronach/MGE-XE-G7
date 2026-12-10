@@ -55,7 +55,6 @@ pub struct Fact {
     #[cfg_attr(not(test), allow(dead_code))]
     pub field: &'static str,
     pub renderer: Renderer,
-    #[cfg_attr(not(test), allow(dead_code))]
     pub place: Place,
 }
 
@@ -99,6 +98,22 @@ pub const FACTS: &[Fact] = &[
     fact("Morrowind.ini [Application] Screen Height", GRAPHICS, "height", Both, Gui),
     // mgeHost64 renderer.rs:2106 (samples).
     fact("graphics.anti_aliasing", GRAPHICS, "anti_aliasing", Both, Gui),
+    // mgeHost64 renderer/statics.rs:2077; d3d8 inidata.h:58.
+    fact(
+        "graphics.transparency_antialiasing",
+        GRAPHICS,
+        "transparency_antialiasing",
+        Both,
+        Gui,
+    ),
+    // mgeHost64 renderer.rs:2223 (read when numidium.exe starts).
+    fact(
+        "runtime.renderer_frame_latency",
+        GRAPHICS,
+        "renderer_frame_latency",
+        Wgpu,
+        Gui,
+    ),
     // mgeHost64 renderer.rs:2101 (anisotropy).
     fact("graphics.anisotropy", GRAPHICS, "anisotropy", Both, Gui),
     // mgeHost64 renderer.rs:2113 (vsync).
@@ -320,12 +335,14 @@ pub const FACTS: &[Fact] = &[
     ),
     // mgeHost64 renderer.rs:2004, config.rs:85.
     fact("distant_land.enabled", DISTANT, "enabled", Both, GuiAndGameMenu),
+    // mgeHost64 renderer.rs:2117 (`water_on`); d3d8 inidata.h:34.
+    fact("distant_land.water_without_land", DISTANT, "water_without_land", Both, Gui),
+    // mgeHost64 renderer.rs:2328, 6953; d3d8 inidata.h:43.
+    fact("distant_land.render_grass", DISTANT, "render_grass", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2207, config.rs:86.
     fact("distant_land.automatic_rebuild", DISTANT, "automatic_rebuild", Both, Gui),
     // d3d8 mged3d8device.cpp:2026, 2074 (namespace Deviceless).
     fact("distant_land.wait_on_load", DISTANT, "wait_on_load", Wgpu, Gui),
-    // mgeHost64 renderer.rs:2000.
-    fact("views.full_tier_max", DISTANT, "full_tier_max", Wgpu, TomlOnly),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
     fact("render.tone_curve", DISTANT, "tone_curve", Wgpu, Gui),
     // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.
@@ -419,13 +436,10 @@ pub const FACTS: &[Fact] = &[
     setting("gui.save_on_exit", Both, Gui),
     // The control is in ui/shaders.rs.
     setting("render.hdr_reaction_time", Both, GuiAndGameMenu),
-    // New controls of D1197 (piece 6 adds them).
-    setting("graphics.transparency_antialiasing", Both, Gui),
-    setting("runtime.renderer_frame_latency", Both, Gui),
-    setting("distant_land.water_without_land", Both, Gui),
-    setting("distant_land.render_grass", Both, GuiAndGameMenu),
     // Only in mgeXE.toml (D1196).
     setting("schema_version", Both, TomlOnly),
+    // mgeHost64 renderer.rs:2000. Its control went with D1196.
+    setting("views.full_tier_max", Wgpu, TomlOnly),
     setting("render.mip_budget_ms", Both, TomlOnly),
     setting("runtime.renderer_backend", Both, TomlOnly),
     setting("runtime.renderer_texture_slots", Both, TomlOnly),
@@ -457,8 +471,9 @@ pub fn of(key: &str) -> Option<&'static Fact> {
 
 /// The controls of one section: which are drawn, and how many are hidden. The
 /// controls of `Direct3D9` rows are always hidden: MGE XE has no Direct3D 9
-/// renderer (W327).
+/// renderer (W327). No line names the count: the player cannot act on it.
 pub struct Shown {
+    #[cfg_attr(not(test), allow(dead_code))]
     hidden: usize,
 }
 
@@ -477,14 +492,6 @@ impl Shown {
             return false;
         }
         true
-    }
-
-    /// The section's last line when it hides controls.
-    pub fn hidden_line(&self, ui: &mut Ui) {
-        if self.hidden > 0 {
-            ui.label(t!("facts.hidden", count = self.hidden))
-                .on_hover_text(t!("facts.hidden_tip"));
-        }
     }
 }
 
