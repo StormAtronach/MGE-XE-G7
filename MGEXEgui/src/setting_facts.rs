@@ -680,4 +680,77 @@ mod tests {
         }
         assert!(of("runtime.proxy_only").is_none());
     }
+
+    /// The rows of the game menu (the mod's `bindings.lua`), one text for each row: from its
+    /// `{ key = "` to the next.
+    const GAME_MENU: &str = include_str!("../../assets/Data Files/mwse/mods/MGE XE Options/bindings.lua");
+
+    fn game_menu_rows() -> Vec<&'static str> {
+        let starts: Vec<usize> = GAME_MENU.match_indices("{ key = \"").map(|(at, _)| at).collect();
+        assert!(starts.len() > 30, "bindings.lua gave only {} rows", starts.len());
+        starts
+            .iter()
+            .enumerate()
+            .map(|(index, &start)| &GAME_MENU[start..starts.get(index + 1).copied().unwrap_or(GAME_MENU.len())])
+            .collect()
+    }
+
+    /// Each key of the place "setup program and in-game menu" has a row in the game menu, and
+    /// the game menu has no other key (D1195; the plan of W336 piece 5).
+    #[test]
+    fn game_menu_keys() {
+        let named = Regex::new(r#"\b(?:key|also) = "([^"]+)""#).unwrap();
+        let mut menu = Vec::new();
+        for row in game_menu_rows() {
+            menu.extend(named.captures_iter(row).map(|found| found[1].to_owned()));
+        }
+        let unique: BTreeSet<&str> = menu.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), menu.len(), "bindings.lua names a key twice: {menu:?}");
+
+        let placed: BTreeSet<&str> = FACTS
+            .iter()
+            .filter(|fact| fact.place == GuiAndGameMenu)
+            .flat_map(|fact| fact.key.split(", "))
+            .collect();
+        let missing: Vec<&&str> = placed.difference(&unique).collect();
+        let extra: Vec<&&str> = unique.difference(&placed).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "the game menu (bindings.lua) lacks the keys {missing:?} and has the keys {extra:?} \
+             that are not of the place GuiAndGameMenu"
+        );
+    }
+
+    /// Each slider of the game menu whose key has a range in the schema has that range.
+    #[test]
+    fn game_menu_ranges_are_the_schemas() {
+        let ranges: &[(&str, (f32, f32))] = &[
+            ("render.fov", mge_config::FOV_RANGE),
+            ("distant_land.draw_distance", mge_config::DRAW_DISTANCE_RANGE),
+            ("distant_land.near_static_end", mge_config::NEAR_STATIC_END_RANGE),
+            ("distant_land.far_static_end", mge_config::FAR_STATIC_END_RANGE),
+            ("distant_land.very_far_static_end", mge_config::VERY_FAR_STATIC_END_RANGE),
+            ("distant_land.fog.above_water_start", mge_config::FOG_ABOVE_START_RANGE),
+            ("distant_land.fog.above_water_end", mge_config::FOG_ABOVE_END_RANGE),
+            ("distant_land.fog.below_water_start", mge_config::FOG_BELOW_START_RANGE),
+            ("distant_land.fog.below_water_end", mge_config::FOG_BELOW_END_RANGE),
+            ("distant_land.fog.interior_start", mge_config::FOG_INTERIOR_START_RANGE),
+            ("distant_land.fog.interior_end", mge_config::FOG_INTERIOR_END_RANGE),
+            ("distant_land.grass.interior_wind", mge_config::GRASS_INTERIOR_WIND_RANGE),
+        ];
+        let key = Regex::new(r#"\{ key = "([^"]+)""#).unwrap();
+        let bound = |row: &str, name: &str| -> f32 {
+            let pattern = Regex::new(&format!(r"\b{name} = (-?[0-9.]+)")).unwrap();
+            let found = pattern.captures(row).unwrap_or_else(|| panic!("no {name} in the row {row}"));
+            found[1].parse().unwrap()
+        };
+        let rows = game_menu_rows();
+        for (name, (min, max)) in ranges {
+            let row = rows
+                .iter()
+                .find(|row| &key.captures(row).unwrap()[1] == *name)
+                .unwrap_or_else(|| panic!("bindings.lua has no row {name}"));
+            assert_eq!((bound(row, "min"), bound(row, "max")), (*min, *max), "the range of {name}");
+        }
+    }
 }

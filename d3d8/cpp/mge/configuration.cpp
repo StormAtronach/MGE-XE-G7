@@ -242,6 +242,13 @@ bool ConfigurationStruct::SaveSettings() {
     return true;
 }
 
+unsigned int ConfigurationStruct::ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const {
+    if (!configDocument) {
+        return static_cast<unsigned int>(MgeConfigStatus::InvalidArgument);
+    }
+    return static_cast<unsigned int>(mge_config_auto_distance_state(configDocument, enabled, mode));
+}
+
 bool ConfigurationStruct::EnsureSettingsFile() {
     if (!configDocument || !mge_config_needs_creation(configDocument)) {
         return true;

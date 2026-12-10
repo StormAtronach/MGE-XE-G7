@@ -281,6 +281,52 @@ pub unsafe fn get_lines(
     FfiStatus::Ok
 }
 
+/// Writes the setup program's switch of the automatic distances (`gui.auto_distances`, 1 for
+/// on) and its mode (`gui.auto_distance_mode`, at most 2) as the document holds them. The
+/// game menu shows them and reads no other `gui.*` key, so `get_number` does not cover them.
+/// Nothing is written on a failure.
+///
+/// # Safety
+/// `document` is null or a live document handle; `out_enabled` and `out_mode` are null or
+/// writable for one `u32` each.
+pub unsafe fn auto_distance_state(document: *const FfiDocument, out_enabled: *mut u32, out_mode: *mut u32) -> FfiStatus {
+    if document.is_null() || out_enabled.is_null() || out_mode.is_null() {
+        return FfiStatus::InvalidArgument;
+    }
+    // SAFETY: The caller retains a live immutable document handle.
+    let gui = &unsafe { &*document }.config.settings().gui;
+    // SAFETY: Both output pointers were checked above.
+    unsafe {
+        *out_enabled = u32::from(gui.auto_distances);
+        *out_mode = u32::from(gui.auto_distance_mode.min(2));
+    }
+    FfiStatus::Ok
+}
+
+/// The id of `runtime.custom_camera` in the game menu's `MGE_MenuSettingGet` and
+/// `MGE_MenuSettingSet` (d3d8 apiffi.cpp).
+pub const MENU_SETTING_CUSTOM_CAMERA: u32 = 0;
+/// The id of `distant_land.grass.interior_wind` in the same pair.
+pub const MENU_SETTING_INTERIOR_WIND: u32 = 1;
+
+/// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
+/// 1 for the custom camera (on for any value but 0), the interior grass wind clamped to its
+/// schema range. `None` for an unknown id or a value that is not a number; the setting then
+/// keeps its value.
+pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
+    if value.is_nan() {
+        return None;
+    }
+    match id {
+        MENU_SETTING_CUSTOM_CAMERA => Some(if value != 0.0 { 1.0 } else { 0.0 }),
+        MENU_SETTING_INTERIOR_WIND => {
+            let (min, max) = crate::GRASS_INTERIOR_WIND_RANGE;
+            Some(value.clamp(min, max))
+        }
+        _ => None,
+    }
+}
+
 /// Transactionally reloads a repaired/changed live document.
 ///
 /// # Safety

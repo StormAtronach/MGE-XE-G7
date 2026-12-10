@@ -206,6 +206,9 @@ struct ConfigurationStruct {
     bool ReloadSettings();
     bool SaveSettings();
     bool EnsureSettingsFile();
+    // The setup program's switch of the automatic distances and its mode, as the loaded
+    // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
+    unsigned int ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const;
 };
 
 extern ConfigurationStruct Configuration;
