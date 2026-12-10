@@ -504,6 +504,8 @@ advanced = "Advanced"
 
 [generator.actions]
 save_generate = "Save & Generate…"
+save_settings = "Save settings"
+cancel_run = "Cancel"
 force_rebuild = "Force rebuild"
 force_rebuild_tip = "Rebuilds all distant-land files from scratch, even when existing files already match your current settings."
 back_to_settings = "Back to settings"
@@ -515,9 +517,16 @@ old_or_corrupt = "Distant land files already exist, but are either incomplete, c
 different_version = "Distant land files already exist, but are from a different version of MGE. They will be replaced if generation succeeds.\n\nDo you wish to continue?"
 newer_format = "The existing distant-land output uses a newer format. Update MGE-XE before generating. This version will not replace it."
 
+[generator.steps]
+settings = "1. Settings"
+run = "2. Run"
+game_closed = "Morrowind must be closed while the generator runs."
+
 [generator.generating]
 title = "Generating distant land"
 hint = "This can take several minutes. The window cannot be closed until it finishes."
+cancelling = "Cancelling after this stage…"
+writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
 
 [generator.finished]
 title = "Distant land generated"
@@ -549,6 +558,9 @@ job_save_blocked_invalid = "Fix the invalid TOML in mgeXE.toml before saving [ge
 legacy_job_notice = "A legacy distantland-job.json was found. Reselect and save the generation settings to move them into mgeXE.toml."
 legacy_cleanup_failed = "The new settings were saved, but the legacy job file could not be removed: %{error}"
 plugin_sync_failed = "The plugin list could not be read from Morrowind.ini, so nothing was saved: %{error}"
+cancelled = "Cancelled. The distant land did not change."
+settings_saved = "Generator settings saved."
+settings_not_saved = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Starting…"

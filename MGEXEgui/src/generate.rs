@@ -5,12 +5,14 @@
 //! release profile is `panic = "abort"` so a worker panic takes the whole
 //! process, so a `catch_unwind` guard would be dead code.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use distantland::{
-    DistantLandGpuMemoryEstimate, GenerationJob, GenerationOutcome, GenerationStage, ProgressReporter, ensure_generated,
-    load_generation_report_data, output_has_live_session,
+    DistantLandGpuMemoryEstimate, GenerationCancelled, GenerationJob, GenerationOutcome, GenerationStage, ProgressReporter,
+    ensure_generated, load_generation_report_data, output_has_live_session,
 };
 
 /// Number of `GenerationStage` variants, the denominator for the progress bar.
@@ -21,6 +23,9 @@ pub const NUM_STAGES: u32 = 14;
 pub enum Message {
     /// A generation stage began. The UI maps this value to localized text.
     Progress(GenerationStage),
+    /// The run began to write to the live tree. From here on a cancel request
+    /// has no effect, so the UI takes its Cancel button away.
+    WritesBegun,
     /// Generation finished, the terminal message.
     Done(Outcome),
 }
@@ -39,24 +44,56 @@ pub enum Outcome {
     },
     /// The live output is locked, normally because Morrowind is running.
     OutputInUse,
+    /// The run stopped on a cancel request before it wrote anything. The
+    /// distant land is as it was before the run.
+    Cancelled,
     /// Generation failed or was refused; `message` is the human-readable reason.
     Failure { message: String },
 }
 
-/// Spawn the detached generation worker, returning the receiver the viewport
-/// polls each frame. Dropping the receiver (closing the viewport) makes the
-/// worker's sends fail silently; the run itself cannot be cancelled once
-/// entered.
-pub fn spawn(job: GenerationJob) -> Receiver<Message> {
+/// One run of the worker, as the viewport holds it.
+pub struct Run {
+    /// The worker's messages, polled each frame. Dropping the receiver (closing
+    /// the viewport) makes the worker's sends fail silently.
+    pub receiver: Receiver<Message>,
+    /// The cancel request of this run only. Each run gets a new flag, so a
+    /// cancel of an earlier run cannot stop a later one.
+    cancel: Arc<AtomicBool>,
+}
+
+impl Run {
+    /// Asks the run to stop at the start of its next stage. The run stops only
+    /// if it has not begun to write; else it goes on to the end.
+    pub fn request_cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn cancel_requested(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// Spawn the detached generation worker for `job`.
+pub fn spawn(job: GenerationJob) -> Run {
+    let cancel = Arc::new(AtomicBool::new(false));
+    Run {
+        receiver: spawn_with_cancel(job, Arc::clone(&cancel)),
+        cancel,
+    }
+}
+
+/// Spawn the worker with a given cancel flag: the run's own in [`spawn`], and a
+/// flag set before the start in the tests.
+fn spawn_with_cancel(job: GenerationJob, cancel: Arc<AtomicBool>) -> Receiver<Message> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let outcome = run_worker(&sender, job);
+        let outcome = run_worker(&sender, job, cancel);
         let _ = sender.send(Message::Done(outcome));
     });
     receiver
 }
 
-fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
+fn run_worker(sender: &Sender<Message>, job: GenerationJob, cancel: Arc<AtomicBool>) -> Outcome {
     // Advisory pre-check: the real exclusive lock inside `ensure_generated` is
     // authoritative, so a probe error is not fatal. A held lock, though, is the
     // everyday "Morrowind is open" case and deserves the clear message.
@@ -70,7 +107,10 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
         }
     }
 
-    let mut reporter = ChannelReporter { sender: sender.clone() };
+    let mut reporter = ChannelReporter {
+        sender: sender.clone(),
+        cancel,
+    };
     match ensure_generated(&job, &mut reporter) {
         Ok(GenerationOutcome::Generated { report, .. }) => {
             let warnings = report
@@ -92,6 +132,7 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
                 .ok()
                 .map(|report| report.metrics.gpu_memory),
         },
+        Err(error) if error.downcast_ref::<GenerationCancelled>().is_some() => Outcome::Cancelled,
         Err(error) => Outcome::Failure {
             message: format!("{error:#}"),
         },
@@ -100,16 +141,26 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
 
 struct ChannelReporter {
     sender: Sender<Message>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl ProgressReporter for ChannelReporter {
     fn begin_stage(&mut self, stage: GenerationStage) {
         let _ = self.sender.send(Message::Progress(stage));
     }
+
+    fn cancel_requested(&mut self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn writes_begin(&mut self) {
+        let _ = self.sender.send(Message::WritesBegun);
+    }
 }
 
 /// Map a stage to its progress-bar index and localization key. The indices are
-/// a curated display order, not the enum's declaration order.
+/// the order in which a run begins the stages (distantland's `run_generation`),
+/// not the enum's declaration order, so the bar only moves forward.
 pub fn stage_progress(stage: GenerationStage) -> (u32, &'static str) {
     use GenerationStage::*;
     match stage {
@@ -118,8 +169,8 @@ pub fn stage_progress(stage: GenerationStage) -> (u32, &'static str) {
         ParsePlugins => (2, "generator.stages.parse_plugins"),
         GenerateStatics => (3, "generator.stages.generate_statics"),
         AnalyzeTextureDensity => (4, "generator.stages.analyze_texture_density"),
-        CreateTextureAtlas => (5, "generator.stages.create_texture_atlas"),
-        ComputeUnitDiff => (6, "generator.stages.compute_unit_diff"),
+        ComputeUnitDiff => (5, "generator.stages.compute_unit_diff"),
+        CreateTextureAtlas => (6, "generator.stages.create_texture_atlas"),
         OptimizeMeshes => (7, "generator.stages.optimize_meshes"),
         ConvertStatics => (8, "generator.stages.convert_statics"),
         WriteVersionFile => (9, "generator.stages.write_version"),
@@ -180,6 +231,96 @@ mod tests {
         outcome.expect("the worker always sends exactly one Done")
     }
 
+    /// A new folder with the hermetic fixture's inputs, and a job that generates
+    /// into the folder's `Data Files`.
+    fn fixture_job(name: &str) -> (std::path::PathBuf, GenerationJob) {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("mge-gui-{name}-{nonce}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let inputs = distantland_test_support::build_hermetic_fixture(
+            distantland_test_support::BASELINE_WORLD_V1,
+            &root.join("inputs"),
+        )
+        .unwrap();
+        let job = distantland_test_support::hermetic_generation_job(&inputs, &root.join("Data Files"));
+        (root, job)
+    }
+
+    /// C1 of verdict 1066: a cancel belongs to its own run. A run cancelled
+    /// before its first stage writes nothing, and the next run completes.
+    #[test]
+    fn a_cancelled_run_writes_nothing_and_the_next_run_completes() {
+        let (root, job) = fixture_job("cancel");
+        let state_path = distantland::OutputPaths::new(job.output_root.as_ref().unwrap()).generation_state_path;
+
+        let cancelled = drain(spawn_with_cancel(job.clone(), Arc::new(AtomicBool::new(true))));
+        assert!(matches!(cancelled, Outcome::Cancelled));
+        assert!(!state_path.exists(), "a cancelled run must not publish");
+
+        let next = drain(spawn(job).receiver);
+        assert!(
+            matches!(next, Outcome::Success { .. }),
+            "the next run must not inherit the cancel"
+        );
+        assert!(state_path.exists());
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A cancel that comes after the run began to write does not stop it, and
+    /// the run ends as a success, not as "cancelled".
+    #[test]
+    fn a_cancel_after_the_writes_begin_ends_as_a_success() {
+        let (root, job) = fixture_job("late-cancel");
+
+        let run = spawn(job);
+        let mut writes_begun = false;
+        let mut outcome = None;
+        for message in &run.receiver {
+            match message {
+                Message::WritesBegun => {
+                    writes_begun = true;
+                    run.request_cancel();
+                }
+                Message::Done(done) => outcome = Some(done),
+                Message::Progress(_) => {}
+            }
+        }
+
+        assert!(writes_begun, "a first run must write");
+        assert!(run.cancel_requested());
+        assert!(matches!(outcome, Some(Outcome::Success { .. })));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The bar never moves back: the stages of a full run arrive in the order of
+    /// their indices.
+    #[test]
+    fn the_progress_bar_follows_the_order_of_the_run() {
+        let (root, job) = fixture_job("bar-order");
+
+        let indices: Vec<u32> = spawn(job)
+            .receiver
+            .iter()
+            .filter_map(|message| match message {
+                Message::Progress(stage) => Some(stage_progress(stage).0),
+                _ => None,
+            })
+            .collect();
+
+        assert!(indices.len() > 1);
+        assert!(
+            indices.windows(2).all(|pair| pair[0] <= pair[1]),
+            "the bar moves back: {indices:?}"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// Covers all three ways the finished page can be reached: a fresh run, a no-op
     /// run reading the report back off disk, and a no-op run whose advisory report is
     /// gone. The last one must still be a success, because the output is valid either way.
@@ -201,14 +342,14 @@ mod tests {
         let output_root = root.join("Data Files");
         let job = distantland_test_support::hermetic_generation_job(&inputs, &output_root);
 
-        let generated = drain(spawn(job.clone()));
+        let generated = drain(spawn(job.clone()).receiver);
         let Outcome::Success { gpu_memory, .. } = generated else {
             panic!("a hermetic fixture must generate successfully");
         };
         let generated_estimate = gpu_memory.expect("a fresh run reports its own metrics");
         assert!(generated_estimate.total_bytes() > 0);
 
-        let already_valid = drain(spawn(job.clone()));
+        let already_valid = drain(spawn(job.clone()).receiver);
         let Outcome::Success { gpu_memory, .. } = already_valid else {
             panic!("an unchanged tree must stay valid");
         };
@@ -220,7 +361,7 @@ mod tests {
 
         let report_path = distantland::OutputPaths::new(&output_root).generation_report_path;
         std::fs::write(&report_path, b"not a generation report").unwrap();
-        let without_report = drain(spawn(job));
+        let without_report = drain(spawn(job).receiver);
         let Outcome::Success { gpu_memory, .. } = without_report else {
             panic!("an unreadable advisory report must not fail the run");
         };

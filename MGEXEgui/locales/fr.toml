@@ -521,6 +521,8 @@ advanced = "Avancé"
 
 [generator.actions]
 save_generate = "Enregistrer et générer…"
+save_settings = "Save settings"
+cancel_run = "Cancel"
 force_rebuild = "Forcer la reconstruction"
 back_to_settings = "Retour aux paramètres"
 
@@ -533,9 +535,16 @@ old_or_corrupt = "Des fichiers de paysages distants existent déjà, mais ils so
 different_version = "Des fichiers de paysages distants existent déjà, mais ils proviennent d’une autre version de MGE. Ils seront remplacés si la génération réussit.\n\nVoulez-vous continuer ?"
 newer_format = "Les paysages distants existants utilisent un format plus récent. Mettez MGE-XE à jour avant de lancer la génération ; cette version ne les remplacera pas."
 
+[generator.steps]
+settings = "1. Settings"
+run = "2. Run"
+game_closed = "Morrowind must be closed while the generator runs."
+
 [generator.generating]
 title = "Génération des paysages distants"
 hint = "Cette opération peut prendre plusieurs minutes. La fenêtre ne peut pas être fermée avant la fin."
+cancelling = "Cancelling after this stage…"
+writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
 
 [generator.finished]
 title = "Paysages distants générés"
@@ -567,6 +576,9 @@ job_save_blocked_invalid = "Corrigez le TOML invalide dans mgeXE.toml avant d’
 legacy_job_notice = "Un ancien fichier distantland-job.json a été trouvé. Resélectionnez et enregistrez les paramètres de génération pour les déplacer dans mgeXE.toml."
 legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l’ancien fichier de tâche n’a pas pu être supprimé : %{error}"
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
+cancelled = "Cancelled. The distant land did not change."
+settings_saved = "Generator settings saved."
+settings_not_saved = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Démarrage…"

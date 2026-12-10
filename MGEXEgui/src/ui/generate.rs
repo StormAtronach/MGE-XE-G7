@@ -14,7 +14,7 @@ mod statics;
 mod widgets;
 
 use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -22,7 +22,7 @@ use distantland::{
     DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, resolve_generation_job_paths, sync_plugins_from_load_order,
 };
 use eframe::egui::{
-    Align, CentralPanel, Color32, Context, Layout, Panel, ProgressBar, RichText, ScrollArea, Ui, ViewportBuilder,
+    Align, Button, CentralPanel, Color32, Context, Layout, Panel, ProgressBar, RichText, ScrollArea, Ui, ViewportBuilder,
     ViewportCommand, ViewportId,
 };
 use rust_i18n::t;
@@ -62,11 +62,14 @@ pub(crate) enum Phase {
     Blocked { message: &'static str },
     /// Editing settings across the tabs; footer active.
     Editing,
-    /// A run is in flight: controls gone, close vetoed (no cancellation).
+    /// A run is in flight: the settings are gone and a close is refused. Until
+    /// the run writes, a Cancel stops it at the start of its next stage.
     Generating {
-        rx: Receiver<Message>,
+        run: generate::Run,
         index: u32,
         label: String,
+        /// The run began to write, so a cancel no longer acts.
+        writing: bool,
     },
     /// A run finished and left a valid tree.
     Finished {
@@ -122,6 +125,8 @@ pub(crate) struct GeneratorState {
     /// shown in the footer so the message is not stranded on the parent window
     /// behind this one.
     pub(crate) error: String,
+    /// In-window information line (a save, a cancelled run). Empty means none.
+    pub(crate) notice: String,
     /// Largest square texture the default adapter can create, queried once per
     /// window open. `None` when it could not be queried (rare). Caps the
     /// atlas/control-map size pickers on the Landscape, Statics, and Advanced
@@ -170,6 +175,7 @@ impl GeneratorState {
             tab: GenTab::Plugins,
             phase,
             error: String::new(),
+            notice: String::new(),
             max_texture_dimension: crate::platform::max_texture_dimension(),
         }
     }
@@ -203,6 +209,18 @@ impl GeneratorState {
         }
         Ok(())
     }
+
+    /// Refuses a write of mgeXE.toml while Morrowind runs, and says why in the
+    /// window. The game's own Save refuses a file that another program wrote
+    /// after the game loaded it, and a run writes distant-land files that the
+    /// game reads.
+    fn refuse_while_game_runs(&mut self, game_running: bool) -> bool {
+        if game_running {
+            self.notice.clear();
+            self.error = t!("messages.morrowind_running").into_owned();
+        }
+        game_running
+    }
 }
 
 /// The in-window error line for a failed load-order sync. The window stays open:
@@ -215,7 +233,12 @@ fn plugin_sync_error(error: &anyhow::Error) -> String {
 /// `&mut self` actions (save, generate, close) run after the `GeneratorState`
 /// borrow is released.
 enum Act {
+    /// Step 1: save the generator settings, with no run.
+    SaveSettings,
+    /// Step 2: save the generator settings, then run.
     Generate,
+    /// Ask the run in flight to stop at the start of its next stage.
+    CancelRun,
     Close,
     /// Return from the `Failed` state to editing.
     Back,
@@ -292,16 +315,23 @@ impl GuiApp {
             let Some(generator) = self.ui.distant.generator.as_mut() else {
                 return;
             };
-            let Phase::Generating { rx, index, label } = &mut generator.phase else {
+            let Phase::Generating {
+                run,
+                index,
+                label,
+                writing,
+            } = &mut generator.phase
+            else {
                 return;
             };
             loop {
-                match rx.try_recv() {
+                match run.receiver.try_recv() {
                     Ok(Message::Progress(stage)) => {
                         let (stage_index, key) = generate::stage_progress(stage);
                         *index = stage_index;
                         *label = t!(key).into_owned();
                     }
+                    Ok(Message::WritesBegun) => *writing = true,
                     Ok(Message::Done(outcome)) => {
                         result = Some(outcome);
                         break;
@@ -331,6 +361,14 @@ impl GuiApp {
                     };
                 }
                 self.set_success(t!("generator.messages.generated").into_owned());
+            }
+            // The run wrote nothing: back to the settings, and nothing to reconcile.
+            Some(Outcome::Cancelled) => {
+                if let Some(generator) = self.ui.distant.generator.as_mut() {
+                    generator.error.clear();
+                    generator.notice = t!("generator.messages.cancelled").into_owned();
+                    generator.phase = Phase::Editing;
+                }
             }
             Some(Outcome::OutputInUse) => {
                 if let Some(generator) = self.ui.distant.generator.as_mut() {
@@ -385,10 +423,12 @@ impl GuiApp {
             Phase::Consent { message } => render_consent(ui, message),
             Phase::Blocked { message } => render_blocked(ui, message),
             Phase::Editing => render_editing(ui, &mut generator),
-            Phase::Generating { index, label, .. } => {
-                render_generating(ui, *index, label);
-                None
-            }
+            Phase::Generating {
+                run,
+                index,
+                label,
+                writing,
+            } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
             Phase::Finished {
                 warnings,
                 gpu_memory,
@@ -410,14 +450,50 @@ impl GuiApp {
                 self.ui.distant.generator = Some(generator);
             }
             Some(Act::Close) => {} // dropped: the window closes next frame
-            Some(Act::Generate) => {
-                let root = self.store.root().to_owned();
-                if let Err(error) = generator.commit_plugins(&root) {
-                    generator.error = plugin_sync_error(&error);
-                } else {
-                    self.begin_generation(&mut generator);
+            Some(Act::SaveSettings) => {
+                if !generator.refuse_while_game_runs(crate::platform::morrowind_is_running()) {
+                    self.save_generator_settings(&mut generator);
                 }
                 self.ui.distant.generator = Some(generator);
+            }
+            Some(Act::Generate) => {
+                if !generator.refuse_while_game_runs(crate::platform::morrowind_is_running()) {
+                    let root = self.store.root().to_owned();
+                    if let Err(error) = generator.commit_plugins(&root) {
+                        generator.error = plugin_sync_error(&error);
+                    } else {
+                        self.begin_generation(&mut generator);
+                    }
+                }
+                self.ui.distant.generator = Some(generator);
+            }
+            Some(Act::CancelRun) => {
+                if let Phase::Generating { run, .. } = &generator.phase {
+                    run.request_cancel();
+                }
+                self.ui.distant.generator = Some(generator);
+            }
+        }
+    }
+
+    /// Step 1: save the generator settings with no run.
+    fn save_generator_settings(&mut self, generator: &mut GeneratorState) {
+        generator.error.clear();
+        generator.notice.clear();
+        let root = self.store.root().to_owned();
+        if let Err(error) = generator.commit_plugins(&root) {
+            generator.error = plugin_sync_error(&error);
+            return;
+        }
+        match self.persist_generator_job(&generator.job) {
+            Ok(warning) => {
+                if let Some(warning) = warning {
+                    self.set_warning(warning);
+                }
+                generator.notice = t!("generator.messages.settings_saved").into_owned();
+            }
+            Err(error) => {
+                generator.error = t!("generator.messages.settings_not_saved", error = format!("{error:#}")).into_owned();
             }
         }
     }
@@ -440,6 +516,7 @@ impl GuiApp {
     /// `Morrowind.ini`, and the footer's `force_rebuild`.
     fn begin_generation(&mut self, generator: &mut GeneratorState) {
         generator.error.clear();
+        generator.notice.clear();
         let root = self.store.root().to_owned();
 
         // Persist first; a save failure aborts the run.
@@ -474,11 +551,12 @@ impl GuiApp {
             return;
         }
 
-        let rx = generate::spawn(run);
+        generator.notice.clear();
         generator.phase = Phase::Generating {
-            rx,
+            run: generate::spawn(run),
             index: 0,
             label: t!("generator.stages.starting").into_owned(),
+            writing: false,
         };
     }
 }
@@ -544,11 +622,27 @@ fn render_blocked(ui: &mut Ui, message: &str) -> Option<Act> {
 fn render_editing(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
     let mut act = None;
 
+    // Two steps: save the settings, then run. The run saves first as well, so a
+    // run never uses settings that are not in the file.
     Panel::bottom("gen_footer").show_separator_line(true).show(ui, |ui| {
         ui.add_space(4.0);
         if !generator.error.is_empty() {
             ui.colored_label(style::BAD, generator.error.as_str());
         }
+        if !generator.notice.is_empty() {
+            ui.label(generator.notice.as_str());
+        }
+        ui.horizontal(|ui| {
+            ui.label(t!("generator.steps.settings"));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(t!("generator.actions.save_settings")).clicked() {
+                    act = Some(Act::SaveSettings);
+                }
+            });
+        });
+        ui.separator();
+        ui.label(t!("generator.steps.run"));
+        style::hint(ui, t!("generator.steps.game_closed"));
         ui.horizontal(|ui| {
             tooltip(
                 ui.checkbox(&mut generator.force_rebuild, t!("generator.actions.force_rebuild")),
@@ -592,7 +686,18 @@ fn render_editing(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
     act
 }
 
-fn render_generating(ui: &mut Ui, index: u32, label: &str) {
+/// The run's progress, and its Cancel until the run begins to write.
+fn render_generating(ui: &mut Ui, index: u32, label: &str, cancel_requested: bool, writing: bool) -> Option<Act> {
+    let mut act = None;
+    button_footer(ui, |ui| {
+        if writing {
+            ui.label(t!("generator.generating.writing"));
+        } else if cancel_requested {
+            ui.add_enabled(false, Button::new(t!("generator.generating.cancelling")));
+        } else if ui.button(t!("generator.actions.cancel_run")).clicked() {
+            act = Some(Act::CancelRun);
+        }
+    });
     CentralPanel::default().show(ui, |ui| {
         ui.add_space(12.0);
         ui.heading(t!("generator.generating.title"));
@@ -604,6 +709,7 @@ fn render_generating(ui: &mut Ui, index: u32, label: &str) {
         ui.add_space(8.0);
         ui.label(t!("generator.generating.hint"));
     });
+    act
 }
 
 const MIB: u64 = 1024 * 1024;
