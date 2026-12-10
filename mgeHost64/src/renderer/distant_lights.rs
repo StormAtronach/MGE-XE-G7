@@ -387,6 +387,8 @@ struct Source {
 @group(0) @binding(1) var<storage, read> sources: array<Source>;
 @group(0) @binding(2) var<storage, read_write> columns: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> args: array<atomic<u32>, 4>;
+// The puffs of a column: the pipeline's constant `SMOKE_PUFFS`.
+override PUFFS: u32;
 
 // The seed of a column, from its place: `hash` of the fork's distantlights.cpp, so that each
 // column keeps its own cycle and drift.
@@ -415,7 +417,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
         }
     }
     let h = seed(s.position.x, s.position.y);
-    let slot = atomicAdd(&args[1], {puffs}u) / {puffs}u;
+    let slot = atomicAdd(&args[1], PUFFS) / PUFFS;
     columns[slot * 2u] = vec4f(s.position, s.strength);
     // The seed's three bytes, as the fork's vertex colour; the fade in by the source's distance,
     // as a point's, so that the game's own smoke is used near.
@@ -526,10 +528,14 @@ fn puff(vertex: u32, instance: u32, side: f32) -> Out {
 /// The puffs of one smoke column: the runtime's six, as the fork has them.
 const SMOKE_PUFFS: u32 = 6;
 
-/// The cull shader of the smoke, with [`SMOKE_PUFFS`].
-fn smoke_cull_source() -> String {
-    SMOKE_CULL_SHADER.replace("{puffs}", &SMOKE_PUFFS.to_string())
-}
+/// The arguments of the draw before the cull: six corners for each sprite, and no sprites. The
+/// cull adds the sprites to `instance_count`.
+const SPRITE_ARGS: wgpu::util::DrawIndirectArgs = wgpu::util::DrawIndirectArgs {
+    vertex_count: 6,
+    instance_count: 0,
+    first_vertex: 0,
+    first_instance: 0,
+};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -711,10 +717,18 @@ impl Kind {
         }
     }
 
-    fn cull_source(self) -> String {
+    fn cull_source(self) -> &'static str {
         match self {
-            Kind::Points => CULL_SHADER.to_owned(),
-            Kind::Smoke => smoke_cull_source(),
+            Kind::Points => CULL_SHADER,
+            Kind::Smoke => SMOKE_CULL_SHADER,
+        }
+    }
+
+    /// The override constants of the cull shader: the smoke's `PUFFS`.
+    fn cull_constants(self) -> &'static [(&'static str, f64)] {
+        match self {
+            Kind::Points => &[],
+            Kind::Smoke => &[("PUFFS", SMOKE_PUFFS as f64)],
         }
     }
 
@@ -786,7 +800,7 @@ impl Sprites {
         });
         let args = device.counted_buffer(&wgpu::BufferDescriptor {
             label: Some(labels.args),
-            size: 16,
+            size: size_of::<wgpu::util::DrawIndirectArgs>() as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -881,9 +895,7 @@ impl Sprites {
         // Six corners for each sprite; the cull adds the sprites. Written before the block's
         // check, so that the draw of a block without sources draws none, not the sprites of an
         // earlier frame.
-        scene
-            .queue
-            .write_buffer(&buffers.args, 0, bytemuck::cast_slice(&[6u32, 0, 0, 0]));
+        scene.queue.write_buffer(&buffers.args, 0, SPRITE_ARGS.as_bytes());
         let range = self.ranges.get(block).ok_or(NO_BLOCK)?;
         cull.counts = [range.count, range.first, 0, 0];
         scene.queue.write_buffer(&buffers.cull_uniforms, 0, bytemuck::bytes_of(&cull));
@@ -1232,7 +1244,10 @@ fn make_sprites(
         layout: Some(&cull_pipeline_layout),
         module: &cull_module,
         entry_point: Some("cull"),
-        compilation_options: Default::default(),
+        compilation_options: wgpu::PipelineCompilationOptions {
+            constants: kind.cull_constants(),
+            ..Default::default()
+        },
         cache: None,
     });
     let draw_stages = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -1430,11 +1445,39 @@ mod tests {
         let check = crate::renderer::shader_check::check;
         check("distant lights, cull", CULL_SHADER).unwrap();
         check("distant lights, glows", &glow_source()).unwrap();
-        check("distant lights, smoke cull", &smoke_cull_source()).unwrap();
+        check("distant lights, smoke cull", SMOKE_CULL_SHADER).unwrap();
         check("distant lights, smoke", &smoke_source()).unwrap();
-        // The cull adds the puffs of a column, the number of the draw's values.
-        assert!(!smoke_cull_source().contains("{puffs}"));
-        assert!(smoke_cull_source().contains(&format!("atomicAdd(&args[1], {SMOKE_PUFFS}u) / {SMOKE_PUFFS}u")));
+    }
+
+    /// Each override constant of a cull shader gets its value from the pipeline: an override
+    /// without a value fails the make of the pipeline, which the check of the module does not
+    /// see (W771, verdict 1039 C2). The smoke's cull adds `PUFFS` values for each column, the
+    /// puffs of the draw's values.
+    #[test]
+    fn the_pipeline_gives_each_override_of_a_cull_shader_its_value() {
+        for kind in [Kind::Points, Kind::Smoke] {
+            let module = crate::renderer::shader_check::check("a cull shader", kind.cull_source()).unwrap();
+            let constants = kind.cull_constants();
+            for (_, constant) in module.overrides.iter() {
+                let name = constant.name.as_deref().unwrap();
+                assert!(constants.iter().any(|(given, _)| *given == name), "{name} has no value");
+            }
+            assert_eq!(module.overrides.len(), constants.len());
+        }
+        assert_eq!(Kind::Smoke.cull_constants(), &[("PUFFS", SMOKE_PUFFS as f64)]);
+        assert!(SMOKE_CULL_SHADER.contains("atomicAdd(&args[1], PUFFS) / PUFFS"));
+    }
+
+    /// The draw's arguments before the cull are the bytes that the hand-written words gave
+    /// (W771), and `args[1]`, which the culls add to, is wgpu's `instance_count`.
+    #[test]
+    fn the_sprite_args_are_the_old_words() {
+        assert_eq!(SPRITE_ARGS.as_bytes(), bytemuck::cast_slice::<u32, u8>(&[6, 0, 0, 0]));
+        let counted = wgpu::util::DrawIndirectArgs {
+            instance_count: 7,
+            ..SPRITE_ARGS
+        };
+        assert_eq!(counted.as_bytes()[4..8], 7u32.to_le_bytes());
     }
 
     /// The smoke sources of every block go into one buffer in the file's layout, with the place

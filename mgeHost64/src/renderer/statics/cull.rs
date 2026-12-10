@@ -29,6 +29,8 @@ const GROUP: u32 = 256;
 /// The first size of a pool, in vertices and in indexes.
 const FIRST_VERTICES: u32 = 1 << 18;
 const FIRST_INDEXES: u32 = 1 << 20;
+/// The bytes of a draw's arguments, the shader's `Draw`: wgpu's indexed indirect arguments.
+const DRAW: u64 = size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u64;
 
 /// Free ranges of a pool, first fit. The ranges are in units (vertices or indexes).
 #[derive(Debug)]
@@ -838,7 +840,7 @@ impl Culling {
         );
         let draws = make(
             "distant statics, the draws",
-            slots * 20,
+            slots * DRAW,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
         );
         let counts = make(
@@ -1011,7 +1013,7 @@ impl Culling {
             }
             pass.multi_draw_indexed_indirect_count(
                 &buffers.draws,
-                start as u64 * 20,
+                start as u64 * DRAW,
                 &buffers.counts,
                 texture as u64 * 4,
                 length,
@@ -1064,6 +1066,46 @@ mod tests {
         for entry in ["cull", "compact"] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
+    }
+
+    /// The shader's `Draw` has the fields of wgpu's indexed indirect arguments, in their order and
+    /// at their offsets, and their size (W771, verdict 1039 C1): `draw` reads the buffer with
+    /// that size for each draw.
+    #[test]
+    fn the_cull_shaders_draw_is_wgpus_indexed_indirect_args() {
+        use wgpu::naga::TypeInner;
+        let module = crate::renderer::shader_check::check("distant statics, cull", super::SHADER).unwrap();
+        let (members, span) = module
+            .types
+            .iter()
+            .find_map(|(_, kind)| match (&kind.inner, kind.name.as_deref()) {
+                (TypeInner::Struct { members, span }, Some("Draw")) => Some((members, *span)),
+                _ => None,
+            })
+            .expect("the struct Draw");
+        let fields: Vec<(&str, u32)> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset)).collect();
+        let args = wgpu::util::DrawIndexedIndirectArgs {
+            index_count: 1,
+            instance_count: 2,
+            first_index: 3,
+            base_vertex: 4,
+            first_instance: 5,
+        };
+        // The value of each field of wgpu's type, at the offset of the shader's field of that name.
+        let bytes = args.as_bytes();
+        let word = |offset: u32| u32::from_le_bytes(bytes[offset as usize..offset as usize + 4].try_into().unwrap());
+        let expected = [
+            "index_count",
+            "instance_count",
+            "first_index",
+            "base_vertex",
+            "first_instance",
+        ];
+        assert_eq!(fields.iter().map(|f| f.0).collect::<Vec<_>>(), expected);
+        for (number, (_, offset)) in fields.iter().enumerate() {
+            assert_eq!(word(*offset), number as u32 + 1, "{:?}", fields[number]);
+        }
+        assert_eq!(span as u64, super::DRAW);
     }
 
     /// W437 step 2: the least level of a set raises the level of the places that draw. A raised
