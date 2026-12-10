@@ -123,8 +123,8 @@ draw distances can see 2x improvements around dense modded cells.
 
 With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
 wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
-with no distant land and no MGE XE graphics. In `mgeXE.toml`, below `[runtime]`, change
-`disabled = false` to `disabled = true`. How to install and use it, its known issues and
+with no distant land and no MGE XE graphics. To do so, close the game, start `MGEXEgui.exe`,
+and tick "Disable MGE in-game" on the In-Game tab. How to install and use it, its known issues and
 how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
 or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the
 reference for developers and mod authors.
