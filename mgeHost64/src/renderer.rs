@@ -2655,10 +2655,6 @@ fn version_byte_problem(bytes: Option<&[u8]>) -> Option<String> {
     }
 }
 
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
 /// The part of a DDS file that a texture is made from ([`dds_layout`]).
 #[derive(Debug, PartialEq)]
 struct DdsLayout {
@@ -2674,36 +2670,42 @@ struct DdsLayout {
     offset: usize,
 }
 
-/// Reads the head of a DDS file. The files of the terrain have DXT1 pixels, or 4 bytes for
-/// each pixel with red first.
-///
-/// A DDS file: `DDS `, a header of 124 bytes with the height at 12, the width at 16 and the
-/// number of levels at 28; the four letters of a block format at 84, or the bits of a pixel
-/// at 88 and the mask of red at 92. The levels follow the header, the largest first.
+/// The header of a DDS file: `DDS ` and 124 bytes, read by ddsfile. The pixels follow it.
+/// A file with the DX10 header is refused later, by its format.
+fn dds_header(name: &str, dds: &[u8]) -> Result<ddsfile::Header, String> {
+    if dds.len() < 128 || &dds[0..4] != b"DDS " {
+        return Err(format!("{name} is not a DDS file"));
+    }
+    ddsfile::Header::read(&dds[4..128])
+        .map_err(|problem| format!("{name} has a DDS header that this program does not read: {problem}"))
+}
+
+/// Reads the head of a DDS file ([`dds_header`]). The texture formats: DXT1, DXT3 and DXT5,
+/// and 4 bytes for each pixel, red first or blue first. The levels follow the header, the
+/// largest first.
 ///
 /// A file larger than the GPU's `limit` with mip levels starts at its first level that fits:
 /// the top levels are left out (the atlas of the distant statics is 16384 wide, and a GPU can
 /// take less). A file without such a level is refused.
 fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
-    if dds.len() < 128 || &dds[0..4] != b"DDS " {
-        return Err(format!("{name} is not a DDS file"));
-    }
-    let (height, width, levels) = (word(dds, 12), word(dds, 16), word(dds, 28).max(1));
-    let block = match &dds[84..88] {
-        b"DXT1" => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
-        b"DXT3" => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
-        b"DXT5" => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
-        _ => None,
+    use ddsfile::D3DFormat;
+    let header = dds_header(name, dds)?;
+    let (height, width) = (header.height, header.width);
+    // ddsfile gives the level count only with the flag MIPMAPCOUNT. A file without the flag
+    // keeps the count of its field (bytes 28 to 31), as before ddsfile: Tamriel Data (HD)
+    // has a file with 11 levels and no flag.
+    let raw_levels = || u32::from_le_bytes([dds[28], dds[29], dds[30], dds[31]]);
+    let levels = header.mip_map_count.unwrap_or_else(raw_levels).max(1);
+    let format = match D3DFormat::try_from_pixel_format(&header.spf) {
+        Some(D3DFormat::DXT1) => wgpu::TextureFormat::Bc1RgbaUnorm,
+        Some(D3DFormat::DXT3) => wgpu::TextureFormat::Bc2RgbaUnorm,
+        Some(D3DFormat::DXT5) => wgpu::TextureFormat::Bc3RgbaUnorm,
+        // The 4th byte goes to the GPU as alpha also when the file says that it has none.
+        Some(D3DFormat::A8B8G8R8 | D3DFormat::X8B8G8R8) => wgpu::TextureFormat::Rgba8Unorm,
+        Some(D3DFormat::A8R8G8B8 | D3DFormat::X8R8G8B8) => wgpu::TextureFormat::Bgra8Unorm,
+        _ => return Err(format!("{name} has a pixel format that this program does not read")),
     };
-    let format = if let Some(format) = block {
-        format
-    } else if word(dds, 88) == 32 && word(dds, 92) == 0xFF {
-        wgpu::TextureFormat::Rgba8Unorm
-    } else if word(dds, 88) == 32 && word(dds, 92) == 0x00FF_0000 {
-        wgpu::TextureFormat::Bgra8Unorm
-    } else {
-        return Err(format!("{name} has a pixel format that this program does not read"));
-    };
+    let block = format.is_compressed();
     let size_of = |level: u32| ((width >> level).max(1), (height >> level).max(1));
     let Some(skipped) = (0..levels).find(|&level| {
         let (w, h) = size_of(level);
@@ -2720,7 +2722,7 @@ fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
         w.div_ceil(block_width) as usize * h.div_ceil(block_height) as usize * block_bytes
     };
     let (taken_width, taken_height) = size_of(skipped);
-    if block.is_some() && (taken_width % 4 != 0 || taken_height % 4 != 0) {
+    if block && (taken_width % 4 != 0 || taken_height % 4 != 0) {
         return Err(format!(
             "{name} has the size {taken_width} x {taken_height}, not a multiple of 4"
         ));
@@ -2773,63 +2775,26 @@ fn dds_texture(scene: &SceneView, name: &str, dds: &[u8]) -> Result<wgpu::Textur
     Ok(texture.counted_view(&Default::default()))
 }
 
-/// The pixels of a TGA file as red, green, blue, alpha, the top row first: a true-colour
-/// file of 24 or 32 bits, with or without run lengths. A mod can name such a file as the
-/// texture of its post shader.
+/// The pixels of a TGA file as red, green, blue, alpha, the top row first, decoded by the
+/// image crate: a true-colour file of 24 or 32 bits, with or without run lengths. A mod can
+/// name such a file as the texture of its post shader. Other kinds of TGA file (colour map,
+/// grey, 16 bits) are refused before the decoder, as before it: to read them would change
+/// what a post shader shows.
 fn tga_pixels(name: &str, tga: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if tga.len() < 18 {
         return Err(format!("{name} is not a TGA file"));
     }
-    let (kind, depth, top_first) = (tga[2], tga[16] as usize / 8, tga[17] & 0x20 != 0);
-    let (width, height) = (
-        u16::from_le_bytes([tga[12], tga[13]]) as usize,
-        u16::from_le_bytes([tga[14], tga[15]]) as usize,
-    );
-    if !matches!(kind, 2 | 10) || !matches!(depth, 3 | 4) || width == 0 || height == 0 {
+    let (kind, bits) = (tga[2], tga[16]);
+    let (width, height) = (u16::from_le_bytes([tga[12], tga[13]]), u16::from_le_bytes([tga[14], tga[15]]));
+    if !matches!(kind, 2 | 10) || !matches!(bits / 8, 3 | 4) || width == 0 || height == 0 {
         return Err(format!(
-            "{name} is a TGA file of a kind that this program does not read (type {kind}, {} bits)",
-            tga[16]
+            "{name} is a TGA file of a kind that this program does not read (type {kind}, {bits} bits)"
         ));
     }
-    // The pixels start after the head, the identification and the colour map.
-    let map = if tga[1] != 0 {
-        u16::from_le_bytes([tga[5], tga[6]]) as usize * (tga[7] as usize).div_ceil(8)
-    } else {
-        0
-    };
-    let mut at = 18 + tga[0] as usize + map;
-    let short = || format!("{name} ends before its pixels");
-    let mut pixels: Vec<u8> = Vec::with_capacity(width * height * 4);
-    let pixel = |bytes: &[u8]| [bytes[2], bytes[1], bytes[0], if depth == 4 { bytes[3] } else { 255 }];
-    while pixels.len() < width * height * 4 {
-        if kind == 2 {
-            pixels.extend(pixel(tga.get(at..at + depth).ok_or_else(short)?));
-            at += depth;
-        } else {
-            // A packet: one pixel that repeats, or a count of plain pixels.
-            let head = *tga.get(at).ok_or_else(short)?;
-            let count = (head & 0x7F) as usize + 1;
-            at += 1;
-            if head & 0x80 != 0 {
-                let one = pixel(tga.get(at..at + depth).ok_or_else(short)?);
-                at += depth;
-                for _ in 0..count {
-                    pixels.extend(one);
-                }
-            } else {
-                for _ in 0..count {
-                    pixels.extend(pixel(tga.get(at..at + depth).ok_or_else(short)?));
-                    at += depth;
-                }
-            }
-        }
-    }
-    pixels.truncate(width * height * 4);
-    if !top_first {
-        let rows: Vec<&[u8]> = pixels.chunks_exact(width * 4).rev().collect();
-        pixels = rows.concat();
-    }
-    Ok((width as u32, height as u32, pixels))
+    let image = image::load_from_memory_with_format(tga, image::ImageFormat::Tga)
+        .map_err(|problem| format!("{name} is not read: {problem}"))?;
+    let pixels = image.into_rgba8();
+    Ok((pixels.width(), pixels.height(), pixels.into_raw()))
 }
 
 /// The texture of a post shader: a DDS file, or a TGA file by its name.
@@ -8307,15 +8272,44 @@ mod version_tests {
 mod dds_tests {
     use super::*;
 
+    fn put(head: &mut [u8], at: usize, value: u32) {
+        head[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// The first 128 bytes of a DDS file as the writers of DDS files make them: the sizes of
+    /// the header (124) and of its pixel format (32), the flags of the fields that are set,
+    /// and the pixel format: a block format by its four letters, else 32 bits, red first.
+    pub(super) fn dds_head(width: u32, height: u32, levels: u32, block: Option<&[u8; 4]>) -> Vec<u8> {
+        let mut head = vec![0u8; 128];
+        head[0..4].copy_from_slice(b"DDS ");
+        // The flags CAPS, HEIGHT, WIDTH, PIXELFORMAT and MIPMAPCOUNT.
+        for (at, value) in [(4, 124), (8, 0x2_1007), (12, height), (16, width), (28, levels), (76, 32)] {
+            put(&mut head, at, value);
+        }
+        if let Some(letters) = block {
+            // The flag FOURCC.
+            put(&mut head, 80, 0x4);
+            head[84..88].copy_from_slice(letters);
+        } else {
+            // The flags RGB and ALPHAPIXELS, the bits of a pixel and the masks of R, G, B, A.
+            for (at, value) in [
+                (80, 0x41),
+                (88, 32),
+                (92, 0xFF),
+                (96, 0xFF00),
+                (100, 0xFF_0000),
+                (104, 0xFF00_0000),
+            ] {
+                put(&mut head, at, value);
+            }
+        }
+        head
+    }
+
     /// A DXT1 file of 16 x 8 pixels with 3 levels (64, 16 and 8 bytes), each level's bytes
     /// the number of the level plus 1.
     fn dds() -> Vec<u8> {
-        let mut bytes = vec![0u8; 128];
-        bytes[0..4].copy_from_slice(b"DDS ");
-        bytes[12..16].copy_from_slice(&8u32.to_le_bytes());
-        bytes[16..20].copy_from_slice(&16u32.to_le_bytes());
-        bytes[28..32].copy_from_slice(&3u32.to_le_bytes());
-        bytes[84..88].copy_from_slice(b"DXT1");
+        let mut bytes = dds_head(16, 8, 3, Some(b"DXT1"));
         for (level, size) in [64usize, 16, 8].into_iter().enumerate() {
             bytes.extend(std::iter::repeat_n(level as u8 + 1, size));
         }
@@ -8352,6 +8346,39 @@ mod dds_tests {
     }
 
     #[test]
+    fn a_file_without_the_flag_of_the_level_count_keeps_its_levels() {
+        let mut file = dds();
+        // The flags CAPS, HEIGHT, WIDTH and PIXELFORMAT, and not MIPMAPCOUNT.
+        put(&mut file, 8, 0x1007);
+        assert_eq!(dds_layout("test.dds", &file, 16).unwrap().levels, 3);
+        // A field of 0 is 1 level.
+        put(&mut file, 28, 0);
+        assert_eq!(dds_layout("test.dds", &file, 16).unwrap().levels, 1);
+    }
+
+    #[test]
+    fn the_wave_texture_is_a_volume_of_bgra_pixels() {
+        use super::water::wave_size;
+        // A volume of 2 x 2 x 3 pixels: the flag DEPTH, the depth at 24, blue first.
+        let mut file = dds_head(2, 2, 1, None);
+        put(&mut file, 8, 0x2_1007 | 0x80_0000);
+        put(&mut file, 24, 3);
+        put(&mut file, 92, 0xFF_0000);
+        put(&mut file, 100, 0xFF);
+        file.extend([0u8; 2 * 2 * 3 * 4]);
+        assert_eq!(wave_size(&file), Ok((2, 2, 3)));
+        assert!(wave_size(&file[..file.len() - 1]).unwrap_err().contains("too short"));
+        // Red first, or no flag DEPTH: refused.
+        let mut red_first = file.clone();
+        put(&mut red_first, 92, 0xFF);
+        put(&mut red_first, 100, 0xFF_0000);
+        assert!(wave_size(&red_first).is_err());
+        let mut flat = file.clone();
+        put(&mut flat, 8, 0x2_1007);
+        assert!(wave_size(&flat).is_err());
+    }
+
+    #[test]
     fn a_file_without_a_level_that_fits_is_refused() {
         // Level 2 (4 x 2) fits a limit of 4, but a block texture needs a multiple of 4.
         let problem = dds_layout("test.dds", &dds(), 4).unwrap_err();
@@ -8362,6 +8389,54 @@ mod dds_tests {
         let mut short = dds();
         short.truncate(128 + 70);
         assert!(dds_layout("test.dds", &short, 16).unwrap_err().contains("ends before"));
+    }
+}
+
+#[cfg(test)]
+mod tga_tests {
+    use super::*;
+
+    /// The 18 bytes of a TGA head: the type, the size, the bits of a pixel and the byte of
+    /// the image description (the alpha bits, and 0x20 for the top row first).
+    fn head(kind: u8, width: u16, height: u16, bits: u8, description: u8) -> Vec<u8> {
+        let mut head = vec![0u8; 18];
+        head[2] = kind;
+        head[12..14].copy_from_slice(&width.to_le_bytes());
+        head[14..16].copy_from_slice(&height.to_le_bytes());
+        head[16] = bits;
+        head[17] = description;
+        head
+    }
+
+    #[test]
+    fn a_file_of_24_bits_with_the_bottom_row_first_is_read_top_row_first() {
+        let mut file = head(2, 2, 2, 24, 0);
+        // Blue, green, red: the bottom row (1, 2), then the top row (3, 4).
+        for value in [1u8, 2, 3, 4] {
+            file.extend([0, 0, value]);
+        }
+        let (width, height, pixels) = tga_pixels("test.tga", &file).unwrap();
+        assert_eq!((width, height), (2, 2));
+        assert_eq!(pixels, [3, 0, 0, 255, 4, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_file_of_32_bits_with_run_lengths_is_read() {
+        // The top row first, 8 bits of alpha; one packet of 3 pixels that repeat, one plain.
+        let mut file = head(10, 2, 2, 32, 0x28);
+        file.extend([0x82, 10, 20, 30, 40, 0x00, 50, 60, 70, 80]);
+        let (_, _, pixels) = tga_pixels("test.tga", &file).unwrap();
+        assert_eq!(pixels, [30, 20, 10, 40, 30, 20, 10, 40, 30, 20, 10, 40, 70, 60, 50, 80]);
+    }
+
+    #[test]
+    fn other_kinds_of_tga_file_are_refused() {
+        // A colour map, and 16 bits.
+        for file in [head(1, 1, 1, 8, 0), head(2, 1, 1, 16, 0)] {
+            let problem = tga_pixels("test.tga", &file).unwrap_err();
+            assert!(problem.contains("does not read"), "{problem}");
+        }
+        assert!(tga_pixels("test.tga", &head(2, 1, 1, 24, 0)).is_err());
     }
 }
 
@@ -9683,12 +9758,8 @@ mod frame_value_tests {
 
     /// A DDS file of one RGBA pixel, as `dds_layout` reads it.
     fn one_pixel_dds() -> Vec<u8> {
-        let mut dds = vec![0u8; 132];
-        dds[0..4].copy_from_slice(b"DDS ");
-        // The height, the width, the levels, the bits of a pixel and the mask of red.
-        for (at, value) in [(12, 1u32), (16, 1), (28, 1), (88, 32), (92, 0xFF)] {
-            dds[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        }
+        let mut dds = super::dds_tests::dds_head(1, 1, 1, None);
+        dds.extend([0u8; 4]);
         dds
     }
 
