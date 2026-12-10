@@ -3605,6 +3605,17 @@ fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
     return vec4f(pbr_linear(draw.material_diffuse.rgb) * d + pbr_linear(draw.material_ambient.rgb) * a + pbr_linear(draw.material_emissive.rgb), draw.material_diffuse.a);
 }
 
+// The diffuse colour of a lit PBR draw in linear values, as `pbr_material_color` takes it: the
+// vertex colour when the draw takes its diffuse colour from the vertices, otherwise the
+// material's diffuse colour. It multiplies the sun's specular light as it multiplies the sun's
+// diffuse light (design W755 v3.5 A).
+fn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {
+    if draw.more.x == 1u {
+        return pbr_linear(vertex_color.rgb);
+    }
+    return pbr_linear(draw.material_diffuse.rgb);
+}
+
 fn extension_shade(in: VertexOut) -> vec4f {
     shadow_v = 0.0;
     shadow_map_v = 0.0;
@@ -3765,7 +3776,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
         let diffuse_part = 1.0 - surface.metal;
         let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
         pbr_specular = specular;
-        pbr_sun_specular = sun_specular;
+        pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);
         pbr_lit = true;
         return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
@@ -8017,6 +8028,28 @@ fn clouds_color(p: CloudPixel) -> vec4f {
                 .count(),
             1
         );
+    }
+
+    /// W755 v3.5 A: the sun's specular light of a PBR pixel is multiplied by the draw's diffuse
+    /// colour (the vertex colour or the material's), as its diffuse light is. The point lights'
+    /// specular light does not change. The null: the text of d34c9e8e, whose sun's specular
+    /// light had no such colour.
+    #[test]
+    fn the_suns_specular_light_takes_the_draws_diffuse_colour() {
+        assert_eq!(
+            DRAW_SHADER
+                .matches("\nfn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {")
+                .count(),
+            1
+        );
+        assert_eq!(
+            DRAW_SHADER
+                .matches("pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);")
+                .count(),
+            1
+        );
+        assert!(!DRAW_SHADER.contains("pbr_sun_specular = sun_specular;"));
+        assert_eq!(DRAW_SHADER.matches("pbr_specular = specular;").count(), 1);
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
