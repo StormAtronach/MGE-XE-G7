@@ -470,6 +470,48 @@ mod tests {
         }
     }
 
+    /// W770: the default document has `render.mip_budget_ms = 0.5`; 0 stays 0 (the fixed
+    /// budget of blocks); a time outside 0.1 to 4.0 in the file reads as the default, with a
+    /// warning of its path; a file without the key reads 0.5.
+    #[test]
+    fn mip_budget_ms_keeps_0_and_defaults_a_time_outside_its_range() {
+        let default_line = "mip_budget_ms = 0.5";
+        assert!(DEFAULT_DOCUMENT.contains(default_line));
+        for (written, read, warned) in [
+            (Some("0.5"), 0.5, false),
+            (Some("0.1"), 0.1, false),
+            (Some("4.0"), 4.0, false),
+            (Some("0.0"), 0.0, false),
+            (Some("0.05"), 0.5, true),
+            (Some("-1.0"), 0.5, true),
+            (Some("8.0"), 0.5, true),
+            (None, 0.5, false),
+        ] {
+            let root = test_root(&format!("mip-budget-{}", written.unwrap_or("no-key")));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            let line = written.map_or(String::new(), |value| format!("mip_budget_ms = {value}"));
+            fs::write(&path, DEFAULT_DOCUMENT.replace(default_line, &line)).unwrap();
+            let document = ConfigDocument::open(&path);
+            assert_eq!(
+                document.settings().render.mip_budget_ms,
+                read,
+                "written {written:?}: {:?}",
+                document.warnings()
+            );
+            assert_eq!(
+                document
+                    .warnings()
+                    .iter()
+                    .any(|warning| warning.path == "render.mip_budget_ms"),
+                warned,
+                "written {written:?}: {:?}",
+                document.warnings()
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     /// W755: the default document has `distant_land.pbr_lights = "game"`; "bright" reads as
     /// Bright; a value that is not known reads as the default, with a warning of its path. The
     /// binding gives the runtime number and takes it back.

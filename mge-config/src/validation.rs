@@ -265,6 +265,16 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         &mut warnings,
     );
     clamp_f32(&mut settings.render.ui_scale, 0.5, 5.0, "render.ui_scale", &mut warnings)?;
+    // 0 is the fixed budget of blocks; another time is 0.1 to 4.0 ms (W770).
+    if settings.render.mip_budget_ms != 0.0 {
+        clamp_f32(
+            &mut settings.render.mip_budget_ms,
+            0.1,
+            4.0,
+            "render.mip_budget_ms",
+            &mut warnings,
+        )?;
+    }
     if settings.render.screenshot_directory.len() >= 208 {
         return Err(ValidationError::new(
             "render.screenshot_directory",
