@@ -21,6 +21,8 @@ distantland = { path = "../distantland" }
 ddsfile.workspace = true
 # The TGA files of the post shaders.
 image.workspace = true
+# The 16-bit floats of the ripple maps and of the positions of the distant statics.
+half.workspace = true
 arc-swap = "1.9"
 # The wgpu renderer for the stream of the nirender plugin. The crate is in the repository of
 # the plugin for now: the two repositories are side by side.

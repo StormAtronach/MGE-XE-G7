@@ -196,14 +196,7 @@ const RING_MARGIN_MOST: f32 = 4.0;
 
 /// An IEEE half float (the positions of a statics vertex) as f32.
 fn half(bytes: &[u8], at: usize) -> f32 {
-    let h = u16::from_le_bytes([bytes[at], bytes[at + 1]]) as u32;
-    let (sign, exponent, mantissa) = (h >> 15, (h >> 10) & 0x1F, h & 0x3FF);
-    let magnitude = match exponent {
-        0 => mantissa as f32 * (1.0 / 16_777_216.0),
-        31 => f32::INFINITY,
-        e => f32::from_bits(((e + 112) << 23) | (mantissa << 13)),
-    };
-    if sign == 1 { -magnitude } else { magnitude }
+    half::f16::from_bits(u16::from_le_bytes([bytes[at], bytes[at + 1]])).to_f32()
 }
 
 /// A grass subset has bent normals when at least this share of the corners of its triangles
