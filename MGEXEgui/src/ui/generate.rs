@@ -233,9 +233,7 @@ fn plugin_sync_error(error: &anyhow::Error) -> String {
 /// `&mut self` actions (save, generate, close) run after the `GeneratorState`
 /// borrow is released.
 enum Act {
-    /// Step 1: save the generator settings, with no run.
-    SaveSettings,
-    /// Step 2: save the generator settings, then run.
+    /// Save the generator settings, then run (D1199: no run without a save).
     Generate,
     /// Ask the run in flight to stop at the start of its next stage.
     CancelRun,
@@ -450,12 +448,6 @@ impl GuiApp {
                 self.ui.distant.generator = Some(generator);
             }
             Some(Act::Close) => {} // dropped: the window closes next frame
-            Some(Act::SaveSettings) => {
-                if !generator.refuse_while_game_runs(crate::platform::morrowind_is_running()) {
-                    self.save_generator_settings(&mut generator);
-                }
-                self.ui.distant.generator = Some(generator);
-            }
             Some(Act::Generate) => {
                 if !generator.refuse_while_game_runs(crate::platform::morrowind_is_running()) {
                     let root = self.store.root().to_owned();
@@ -472,28 +464,6 @@ impl GuiApp {
                     run.request_cancel();
                 }
                 self.ui.distant.generator = Some(generator);
-            }
-        }
-    }
-
-    /// Step 1: save the generator settings with no run.
-    fn save_generator_settings(&mut self, generator: &mut GeneratorState) {
-        generator.error.clear();
-        generator.notice.clear();
-        let root = self.store.root().to_owned();
-        if let Err(error) = generator.commit_plugins(&root) {
-            generator.error = plugin_sync_error(&error);
-            return;
-        }
-        match self.persist_generator_job(&generator.job) {
-            Ok(warning) => {
-                if let Some(warning) = warning {
-                    self.set_warning(warning);
-                }
-                generator.notice = t!("generator.messages.settings_saved").into_owned();
-            }
-            Err(error) => {
-                generator.error = t!("generator.messages.settings_not_saved", error = format!("{error:#}")).into_owned();
             }
         }
     }
@@ -551,7 +521,6 @@ impl GuiApp {
             return;
         }
 
-        generator.notice.clear();
         generator.phase = Phase::Generating {
             run: generate::spawn(run),
             index: 0,
@@ -622,8 +591,6 @@ fn render_blocked(ui: &mut Ui, message: &str) -> Option<Act> {
 fn render_editing(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
     let mut act = None;
 
-    // Two steps: save the settings, then run. The run saves first as well, so a
-    // run never uses settings that are not in the file.
     Panel::bottom("gen_footer").show_separator_line(true).show(ui, |ui| {
         ui.add_space(4.0);
         if !generator.error.is_empty() {
@@ -632,17 +599,7 @@ fn render_editing(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
         if !generator.notice.is_empty() {
             ui.label(generator.notice.as_str());
         }
-        ui.horizontal(|ui| {
-            ui.label(t!("generator.steps.settings"));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t!("generator.actions.save_settings")).clicked() {
-                    act = Some(Act::SaveSettings);
-                }
-            });
-        });
-        ui.separator();
-        ui.label(t!("generator.steps.run"));
-        style::hint(ui, t!("generator.steps.game_closed"));
+        style::hint(ui, t!("generator.actions.game_closed"));
         ui.horizontal(|ui| {
             tooltip(
                 ui.checkbox(&mut generator.force_rebuild, t!("generator.actions.force_rebuild")),
