@@ -4,8 +4,8 @@ use eframe::egui::{self, Align, DragValue, Layout, RichText, Ui};
 use mge_config::{
     DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE, FOG_ABOVE_START_RANGE,
     FOG_BELOW_END_RANGE, FOG_BELOW_START_RANGE, FOG_INTERIOR_END_RANGE, FOG_INTERIOR_START_RANGE, FogSettings, GuiSettings,
-    NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, STATIC_MIN_SIZE_RANGE, Settings, VERY_FAR_STATIC_END_RANGE,
-    WaterSettings,
+    NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, STATIC_MIN_SIZE_RANGE, Settings, ToneCurve,
+    VERY_FAR_STATIC_END_RANGE, WaterSettings,
 };
 use rust_i18n::t;
 
@@ -242,6 +242,7 @@ fn apply_per_pixel_light_attenuation(settings: &mut IniSettings, enabled: bool) 
 fn lighting_and_shadows_card(
     ui: &mut Ui,
     settings: &mut DistantLandSettings,
+    tone_curve: &mut ToneCurve,
     ini_settings: &mut IniSettings,
     enablement: DistantEnablement,
     open_lighting: &mut bool,
@@ -309,6 +310,13 @@ fn lighting_and_shadows_card(
             );
             tooltip(fade_checkbox, t!("distant.lighting.light_fade_tip"));
             tooltip(fade_spinner, t!("distant.lighting.light_fade_radius_tip"));
+            // The curve acts only on the draws that the per-pixel shader lights.
+            tooltip(
+                labeled_row(ui, t!("distant.lighting.tone_curve").as_ref(), |ui| {
+                    combo_value_localized_sized(ui, "tone_curve", tone_curve, &config::TONE_CURVE_VALUES, Some(150.0));
+                }),
+                t!("distant.lighting.tone_curve_tip"),
+            );
         });
         right_aligned(ui, |ui| {
             if tooltip(
@@ -589,6 +597,7 @@ impl GuiApp {
             lighting_and_shadows_card(
                 &mut columns[0],
                 &mut self.settings.mge.distant_land,
+                &mut self.settings.mge.render.tone_curve,
                 &mut self.settings.ini,
                 enablement,
                 &mut open_lighting,
