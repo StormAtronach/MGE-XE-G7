@@ -63,6 +63,10 @@ window_align_y = "center"
 # Both are the engine's order. grouped draws together the draws whose order cannot show,
 # in fewer calls; engine draws each at its place. Read once when the renderer starts.
 table_order = "grouped"
+# The tone curve of the wgpu renderer's draws lit for each pixel: mge, khronos_pbr_neutral or
+# none. mge is the curve of MGE XE; khronos_pbr_neutral compresses only the highlights; none
+# cuts the colour at 1. Read once when the renderer starts.
+tone_curve = "mge"
 
 # General runtime options.
 [runtime]

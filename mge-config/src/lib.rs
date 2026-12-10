@@ -434,6 +434,42 @@ mod tests {
         }
     }
 
+    /// W765: the default document has `render.tone_curve = "mge"`; the other two values read as
+    /// theirs; a value that is not known and a file without the key read as Mge, the first with
+    /// a warning of its path.
+    #[test]
+    fn tone_curve_reads_its_three_values_and_defaults_one_not_known() {
+        let default_line = "tone_curve = \"mge\"";
+        assert!(DEFAULT_DOCUMENT.contains(default_line));
+        for (written, read) in [
+            (Some("mge"), ToneCurve::Mge),
+            (Some("khronos_pbr_neutral"), ToneCurve::KhronosPbrNeutral),
+            (Some("none"), ToneCurve::None),
+            (Some("no_such_curve"), ToneCurve::Mge),
+            (None, ToneCurve::Mge),
+        ] {
+            let root = test_root(&format!("tone-curve-{}", written.unwrap_or("no-key")));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            let line = written.map_or(String::new(), |value| format!("tone_curve = \"{value}\""));
+            fs::write(&path, DEFAULT_DOCUMENT.replace(default_line, &line)).unwrap();
+            let document = ConfigDocument::open(&path);
+            assert_eq!(
+                document.settings().render.tone_curve,
+                read,
+                "written {written:?}: {:?}",
+                document.warnings()
+            );
+            assert_eq!(
+                document.warnings().iter().any(|warning| warning.path == "render.tone_curve"),
+                written == Some("no_such_curve"),
+                "written {written:?}: {:?}",
+                document.warnings()
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     /// W755: the default document has `distant_land.pbr_lights = "game"`; "bright" reads as
     /// Bright; a value that is not known reads as the default, with a warning of its path. The
     /// binding gives the runtime number and takes it back.
