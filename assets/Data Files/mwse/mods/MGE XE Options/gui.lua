@@ -556,22 +556,42 @@ function this.undo()
 	end
 end
 
--- After a close with changes: Keep or Undo.
+-- Shows the options menu again after the close question.
+local function showOptionsMenu()
+	local options = tes3ui.findMenu("MenuOptions")
+	if options then
+		options.visible = true
+	end
+end
+
+-- After a close with changes: Keep or Undo. The Mod Config menu shows the options menu again
+-- after this callback, and the question box lets the menus behind it show through. So the
+-- question waits one frame and hides the options menu until it has an answer.
 local function askAfterClose()
 	local count = changes.count(currentValue)
 	if count == 0 then
 		return
 	end
-	tes3ui.showMessageMenu{
-		message = i18n("CloseQuestion", { count = count }),
-		buttons = {
-			{ text = i18n("Keep"), callback = function()
-				changes.keep()
-				tes3.messageBox{ message = i18n("MsgSaved") }
-			end },
-			{ text = i18n("Undo"), callback = function() changes.undo() end },
-		},
-	}
+	timer.delayOneFrame(function()
+		local options = tes3ui.findMenu("MenuOptions")
+		if options then
+			options.visible = false
+		end
+		tes3ui.showMessageMenu{
+			message = i18n("CloseQuestion", { count = count }),
+			buttons = {
+				{ text = i18n("Keep"), callback = function()
+					showOptionsMenu()
+					changes.keep()
+					tes3.messageBox{ message = i18n("MsgSaved") }
+				end },
+				{ text = i18n("Undo"), callback = function()
+					showOptionsMenu()
+					changes.undo()
+				end },
+			},
+		}
+	end, timer.real)
 end
 
 -- Registers the entry "MGE XE" of the Mod Config menu.
