@@ -1458,6 +1458,9 @@ pub struct DistantLand {
     /// The tone curve of the draws lit for each pixel (`render.tone_curve`, W765), in
     /// [`TONE_CURVE_SLOT`] of the frame values.
     tone_curve: mge_config::ToneCurve,
+    /// The GPU time in ms of a frame's made mip levels (`render.mip_budget_ms`, W770): 0 is
+    /// the fixed budget of blocks.
+    mip_budget_ms: f32,
     /// Whether the window waits for the refresh of the screen (`graphics.vsync`, any
     /// interval but `immediate`).
     vsync: bool,
@@ -2223,6 +2226,7 @@ impl DistantLand {
                 mge_config::TableOrder::Engine => nirender_wgpu::TableOrder::Engine,
             },
             tone_curve: document.settings().render.tone_curve,
+            mip_budget_ms: document.settings().render.mip_budget_ms,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
             menu_keep: None,
@@ -4038,6 +4042,10 @@ impl Extension for DistantLand {
 
     fn table_order(&self) -> Option<nirender_wgpu::TableOrder> {
         Some(self.table_order)
+    }
+
+    fn made_levels_ms(&self) -> Option<f64> {
+        Some(f64::from(self.mip_budget_ms))
     }
 
     fn vsync(&self) -> bool {

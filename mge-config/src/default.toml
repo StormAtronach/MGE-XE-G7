@@ -67,6 +67,11 @@ table_order = "grouped"
 # none. mge is the curve of MGE XE; khronos_pbr_neutral compresses only the highlights; none
 # cuts the colour at 1. Read once when the renderer starts.
 tone_curve = "mge"
+# The GPU time in milliseconds that each frame of the wgpu renderer can use to make the mip
+# levels of textures that have only one level, 0.1 to 4.0. A higher value makes the levels of
+# a new area sooner and costs more GPU time in the frames after a load. 0 uses a fixed amount
+# of work in each frame instead of a time. Read once when the renderer starts.
+mip_budget_ms = 0.5
 
 # General runtime options.
 [runtime]

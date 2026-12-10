@@ -120,6 +120,7 @@ the same mapping ten times.
 | (new, no INI key) | `render.camera_relative` |
 | (new, no INI key) | `render.table_order` |
 | (new, no INI key) | `render.tone_curve` |
+| (new, no INI key) | `render.mip_budget_ms` |
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws
@@ -142,6 +143,12 @@ cuts each colour at 1.
 - `none`: no curve. The colour is cut at 0 and 1.
 
 A value that is not known reads as `mge`, with a warning. Read by numidium.exe when it starts.
+
+`render.mip_budget_ms` (default `0.5`, the range `0.1` to `4.0`, or `0`): the GPU time in milliseconds
+that each frame can use to make the mip levels of textures that have only one level. A higher value
+makes the levels of a new area sooner and costs more GPU time in the frames after a load. `0` uses a
+fixed amount of work in each frame instead of a time. Read by numidium.exe when it starts; a time
+outside the range reads as the default, `0.5`, with a warning. For a test, `MGE_XE_MADE_LEVELS_MS` overrides it.
 
 `render.indexed_skinning` has no obsolete INI predecessor. It enables the
 indexed bone-palette skinning path: MGE XE rebuilds Morrowind's skin partitions

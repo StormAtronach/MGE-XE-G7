@@ -490,6 +490,10 @@ pub struct RenderSettings {
     /// The tone curve of the wgpu renderer's draws lit for each pixel. Read by numidium.exe
     /// when it starts.
     pub tone_curve: ToneCurve,
+    /// The GPU time in milliseconds of each frame's made mip levels (W770, the owner's
+    /// D1183): 0.1 to 4.0, or 0 for the fixed budget of blocks in each frame. Read by
+    /// numidium.exe when it starts.
+    pub mip_budget_ms: f32,
 }
 
 /// The tone curve of the wgpu renderer (W765, the owner's D1134): the curve that a colour lit
@@ -541,6 +545,7 @@ impl Default for RenderSettings {
             window_align_y: Alignment::Center,
             table_order: TableOrder::Grouped,
             tone_curve: ToneCurve::Mge,
+            mip_budget_ms: 0.5,
         }
     }
 }
