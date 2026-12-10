@@ -7,6 +7,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{CloseAction, GuiApp, close_action},
+    setting_labels::label_of,
     style,
 };
 
@@ -38,12 +39,12 @@ enum CloseAnswer {
     Cancel,
 }
 
-/// "Not saved (5): a, b, c and 2 more".
+/// "Not saved (5): a, b, c and 2 more", with the labels of the changed settings.
 pub(crate) fn change_summary(changes: &[String]) -> String {
     let named = changes
         .iter()
         .take(NAMED_CHANGES)
-        .map(String::as_str)
+        .map(|path| label_of(path))
         .collect::<Vec<_>>()
         .join(", ");
     let names = if changes.len() > NAMED_CHANGES {
@@ -52,6 +53,19 @@ pub(crate) fn change_summary(changes: &[String]) -> String {
         named
     };
     t!("save_bar.not_saved", count = changes.len(), names = names).into_owned()
+}
+
+/// The tip of the summary: "label: path", a line for each change. A path with no label is
+/// alone on its line.
+pub(crate) fn change_lines(changes: &[String]) -> String {
+    changes
+        .iter()
+        .map(|path| match label_of(path) {
+            label if label == *path => label,
+            label => format!("{label}: {path}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl GuiApp {
@@ -105,7 +119,7 @@ impl GuiApp {
                         } else {
                             let color = if game_running { style::WARN } else { style::TEXT };
                             ui.add(Label::new(RichText::new(change_summary(&changes)).color(color)).truncate())
-                                .on_hover_text(changes.join("\n"));
+                                .on_hover_text(change_lines(&changes));
                         }
                     });
                 });
@@ -356,5 +370,29 @@ mod tests {
         assert_eq!(change_summary(&names(1)), "Not saved (1): key1");
         assert_eq!(change_summary(&names(3)), "Not saved (3): key1, key2, key3");
         assert_eq!(change_summary(&names(5)), "Not saved (5): key1, key2, key3 and 2 more");
+    }
+
+    /// The bar names the labels, and its tip names the paths too (the Reviewer's N4).
+    #[test]
+    fn the_summary_names_labels_and_the_tip_names_the_paths() {
+        rust_i18n::set_locale("en");
+        let changes = [
+            "render.fov",
+            "lighting.weather.rain.sun",
+            "Morrowind.ini [General] Disable Audio",
+            "mgeXE.toml",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            change_summary(&changes),
+            "Not saved (4): Horizontal field of view, Sun brightness multiplier (Rain), Disable audio and 1 more"
+        );
+        assert_eq!(
+            change_lines(&changes),
+            "Horizontal field of view: render.fov\n\
+             Sun brightness multiplier (Rain): lighting.weather.rain.sun\n\
+             Disable audio: Morrowind.ini [General] Disable Audio\n\
+             mgeXE.toml"
+        );
     }
 }

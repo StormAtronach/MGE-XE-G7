@@ -57,6 +57,9 @@ pub(crate) struct UiState {
     pub(crate) shaders: ShaderDialogs,
     pub(crate) config: ConfigUiState,
     pub(crate) save_bar: SaveBarState,
+    /// The text of "Find a setting". While it has text, the page area lists the settings that
+    /// match it.
+    pub(crate) find: String,
 }
 
 impl UiState {
@@ -96,6 +99,7 @@ impl UiState {
                 question: None,
             },
             save_bar: SaveBarState::default(),
+            find: String::new(),
         }
     }
 }

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use distantland::{DistantLandGpuMemoryEstimate, GenerationStage};
 use eframe::egui;
-use egui_kittest::{Harness, SnapshotError, SnapshotResults, try_image_snapshot_options};
+use egui_kittest::{Harness, SnapshotError, SnapshotResults, kittest::Queryable, try_image_snapshot_options};
 use mge_config::{DEFAULT_DOCUMENT, FILE_NAME};
 use rust_i18n::t;
 
@@ -180,6 +180,16 @@ fn the_pages_of_the_main_window() {
         // A page that only shows the settings makes no change: the save bar stays empty.
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
+
+    // "Find a setting" lists the settings that match, over the page; a click opens the page of
+    // the setting and empties the field.
+    harness.state_mut().ui.find = "fog".to_owned();
+    harness.run();
+    snapshot(&mut harness, &mut results, "main_find");
+    harness.get_by_label(&t!("setting.fog_above_start")).click();
+    harness.run();
+    assert_eq!(harness.state().ui.selected_pane, Pane::SkyAndWeather);
+    assert!(harness.state().ui.find.is_empty());
 
     // The close question (D1189) with "Always save on exit" (D1209), over one change.
     harness.state_mut().ui.selected_pane = Pane::Help;
