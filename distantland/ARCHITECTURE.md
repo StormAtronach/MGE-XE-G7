@@ -143,6 +143,13 @@ Two scheduling details matter:
   publish, so an accidental overwrite of a carried artifact or a write missing from the inventory
   fails while state is still invalid. State invalidation/publication and pruning remain exclusively
   owned by `WriterSession`.
+- **A cancel stops a run only before its first write.** `run_stage` asks the reporter's
+  `cancel_requested` at the start of each stage, and `run_generation` asks once more just before
+  `begin_dirty`. A `true` returns `GenerationCancelled`: the run has written nothing, no payload
+  writer has started, and dropping the `WriterSession` releases `.writer.lock`, so the committed
+  tree stays valid. At `begin_dirty` the reporter gets `writes_begin` and is wrapped in a
+  `WritingReporter`, which never cancels: a stop after the invalidation would leave the tree
+  without valid state. On a full rebuild the merge of the statics runs after this point.
 
 ## Repository layout
 

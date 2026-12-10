@@ -1015,7 +1015,14 @@ fn run_generation(
         }));
     }
 
+    // The last cancel point: begin_dirty invalidates the committed state, and a stop after it
+    // leaves the tree without valid state until a run publishes again.
+    if reporter.cancel_requested() {
+        return Err(GenerationCancelled.into());
+    }
     writer.begin_dirty(preflight_bytes)?;
+    let mut writing = WritingReporter::begin(reporter);
+    let reporter: &mut dyn ProgressReporter = &mut writing;
 
     let version = if version_unchanged && !migration {
         base_committed
@@ -1287,8 +1294,14 @@ impl<T> Drop for JoinOnDrop<T> {
     }
 }
 
-/// Notifies the reporter, runs `f`, then reports elapsed time regardless of outcome.
+/// Stops with [`GenerationCancelled`] when the reporter asks for it, else notifies the reporter,
+/// runs `f`, then reports elapsed time regardless of outcome.
+///
+/// After the run's first write the reporter is a [`WritingReporter`], which never cancels.
 fn run_stage<T>(stage: GenerationStage, reporter: &mut dyn ProgressReporter, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    if reporter.cancel_requested() {
+        return Err(GenerationCancelled.into());
+    }
     reporter.begin_stage(stage);
     let started_at = Instant::now();
     let result = f();
