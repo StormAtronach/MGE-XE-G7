@@ -82,36 +82,55 @@ pub struct Tunables {
     list: Vec<Tunable>,
 }
 
-/// Reads the file: a line `[[parameter]]` starts a parameter, and each line `key = value`
-/// after it is one of its keys, with a text between quotation marks or a number.
+/// Reads the file: a line `[[parameter]]` starts a parameter, and the TOML lines after it, up
+/// to the next such line, are its keys. The toml crate reads each parameter alone: a
+/// parameter that it cannot read is left out with a line in the log, and the others stay.
+/// The lines before the first parameter are not read.
 fn parse(text: &str) -> Vec<Tunable> {
-    let mut list: Vec<Tunable> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line == "[[parameter]]" {
-            list.push(Tunable::default());
-            continue;
-        }
-        if line.starts_with('#') {
-            continue;
-        }
-        let (Some(tunable), Some((key, value))) = (list.last_mut(), line.split_once('=')) else {
-            continue;
-        };
-        let value = value.trim();
-        let text = value.trim_matches('"').to_string();
-        let number = value.parse::<f32>().unwrap_or(0.0);
-        match key.trim() {
-            "name" => tunable.name = text,
-            "label" => tunable.label = text,
-            "start" => (tunable.start, tunable.value) = (number, number),
-            "least" => tunable.least = number,
-            "most" => tunable.most = number,
-            "step" => tunable.step = number,
-            _ => {}
+    // The parameters: the line number of the header in the file, and the lines after it.
+    let mut blocks: Vec<(usize, String)> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        if line.trim() == "[[parameter]]" {
+            blocks.push((index + 1, String::new()));
+        } else if let Some((_, block)) = blocks.last_mut() {
+            block.push_str(line);
+            block.push('\n');
         }
     }
-    list
+
+    let read = |(header, block): &(usize, String)| match block.parse::<toml::Table>() {
+        Ok(keys) => Some(Tunable::from_keys(&keys)),
+        Err(error) => {
+            tracing::warn!("tunables.toml: the parameter at line {header} is left out: {error}");
+            None
+        }
+    };
+    blocks.iter().filter_map(read).collect()
+}
+
+/// A number of the file, an integer or a float.
+fn number(value: Option<&toml::Value>) -> Option<f64> {
+    let value = value?;
+    value.as_float().or(value.as_integer().map(|integer| integer as f64))
+}
+
+impl Tunable {
+    /// The parameter of the keys of one entry: a key that is not there, or not of its type,
+    /// gives an empty text or 0.
+    fn from_keys(keys: &toml::Table) -> Tunable {
+        let text = |key: &str| keys.get(key).and_then(toml::Value::as_str).unwrap_or("").to_string();
+        let float = |key: &str| number(keys.get(key)).unwrap_or(0.0) as f32;
+        let start = float("start");
+        Tunable {
+            name: text("name"),
+            label: text("label"),
+            value: start,
+            start,
+            least: float("least"),
+            most: float("most"),
+            step: float("step"),
+        }
+    }
 }
 
 impl Tunables {
@@ -349,5 +368,34 @@ mod tests {
             ("a.b", "A label: with = signs", 1.5, 1.5, 0.0, 3.0, 0.5)
         );
         assert_eq!(list[1].name, "c");
+    }
+
+    /// A parameter with a line that the toml crate cannot read is left out; the others stay.
+    #[test]
+    fn a_bad_line_leaves_out_its_parameter_only() {
+        let list = parse(
+            "[[parameter]]\nname = \"a\"\nstart = 1\n\n[[parameter]]\nname = \"b\"\nstart = = 2\n\n[[parameter]]\nname = \"c\"\nstart = 3\n",
+        );
+        let read: Vec<(&str, f32)> = list.iter().map(|tunable| (tunable.name.as_str(), tunable.start)).collect();
+        assert_eq!(read, [("a", 1.0), ("c", 3.0)]);
+    }
+
+    /// The MGE XE options mod reads the file as one TOML document, and keeps an entry with a
+    /// name, the four numbers, a step over 0 and a range. Each entry of the file is such an
+    /// entry, and this program reads each one too.
+    #[test]
+    fn the_options_mod_and_this_program_read_each_entry() {
+        let document: toml::Table = FILE.parse().expect("the file is one TOML document");
+        let entries = document["parameter"].as_array().expect("the file has parameters");
+        assert_eq!(parse(FILE).len(), entries.len(), "a parameter is left out");
+
+        for entry in entries {
+            let name = entry.get("name").and_then(toml::Value::as_str);
+            let [start, least, most, step] = ["start", "least", "most", "step"].map(|key| number(entry.get(key)));
+            let (Some(name), Some(_), Some(least), Some(most), Some(step)) = (name, start, least, most, step) else {
+                panic!("an entry is not complete: {entry:?}");
+            };
+            assert!(step > 0.0 && most > least, "the options mod leaves out {name}");
+        }
     }
 }
