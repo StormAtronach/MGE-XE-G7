@@ -161,6 +161,11 @@ enabled_tip = "Автоматически вычисляет границы ту
 by_draw_distance_tip = "Использует дальность прорисовки в ячейках как базу для расчёта дистанций тумана и объектов."
 by_fog_end_tip = "Использует конец тумана над водой как основу и задаёт такую же дальность отображения."
 by_no_pop_tip = "Использует границу тумана над водой как базу и рисует все уровни статики до конца тумана, чтобы объекты плавно исчезали в тумане. Снижает производительность."
+derived_from_draw_distance = "Set from the draw distance"
+derived_from_fog_end = "Set from the fog end"
+derived_tip = "The automatic distances set the grey values of this card. They follow their source."
+set_by_hand = "Set by hand"
+set_by_hand_tip = "Turns off the automatic distances. The values stay as they are, and you can change each one."
 
 [distant.statics]
 title = "Удалённые статические объекты"

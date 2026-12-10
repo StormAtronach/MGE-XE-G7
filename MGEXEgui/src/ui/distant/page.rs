@@ -2,10 +2,10 @@
 
 use eframe::egui::{self, Align, DragValue, Layout, RichText, Ui};
 use mge_config::{
-    DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE, FOG_ABOVE_START_RANGE,
-    FOG_BELOW_END_RANGE, FOG_BELOW_START_RANGE, FOG_INTERIOR_END_RANGE, FOG_INTERIOR_START_RANGE, FogSettings, GuiSettings,
-    NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, STATIC_MIN_SIZE_RANGE, Settings, ToneCurve,
-    VERY_FAR_STATIC_END_RANGE, WaterSettings,
+    AutoDistanceMode, DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE,
+    FOG_ABOVE_START_RANGE, FOG_BELOW_END_RANGE, FOG_BELOW_START_RANGE, FOG_INTERIOR_END_RANGE, FOG_INTERIOR_START_RANGE,
+    FogSettings, GuiSettings, NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, STATIC_MIN_SIZE_RANGE, Settings,
+    ToneCurve, VERY_FAR_STATIC_END_RANGE, WaterSettings,
 };
 use rust_i18n::t;
 
@@ -46,6 +46,8 @@ struct DistantEnablement {
     sun_shadows: bool,
     per_pixel: bool,
     light_fade: bool,
+    /// The locale key of the derived values' source while the automatic distances are on.
+    derived_from: Option<&'static str>,
 }
 
 impl DistantEnablement {
@@ -56,6 +58,10 @@ impl DistantEnablement {
         let by_fog_end = matches!(settings.gui.auto_distance_mode, 1 | 2);
         let manual = !auto_distances;
         let statics = distant.statics;
+        let derived_from = config::auto_distance_mode(settings).map(|mode| match mode {
+            AutoDistanceMode::ByDrawDistance => "distant.automatic.derived_from_draw_distance",
+            AutoDistanceMode::ByFogEnd | AutoDistanceMode::NoPopIn => "distant.automatic.derived_from_fog_end",
+        });
         Self {
             distant_land: distant.enabled,
             auto_distances,
@@ -70,8 +76,33 @@ impl DistantEnablement {
             sun_shadows: distant.shadows.enabled,
             per_pixel: distant.per_pixel_lighting,
             light_fade: distant.per_pixel_lighting && distant.per_pixel_light_fade,
+            derived_from,
         }
     }
+}
+
+/// The last line of a card with values that the automatic distances set: their source, and a
+/// button that turns the automatic distances off, so that the player sets each value.
+fn derived_line(ui: &mut Ui, enablement: DistantEnablement, set_by_hand: &mut bool) {
+    let Some(source) = enablement.derived_from else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        tooltip(
+            ui.label(RichText::new(t!(source)).color(style::MUTED)),
+            t!("distant.automatic.derived_tip"),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if tooltip(
+                ui.small_button(t!("distant.automatic.set_by_hand")),
+                t!("distant.automatic.set_by_hand_tip"),
+            )
+            .clicked()
+            {
+                *set_by_hand = true;
+            }
+        });
+    });
 }
 
 /// A cell-distance spinner. The range constants are the schema's, so a bound
@@ -85,6 +116,7 @@ fn draw_distance_card(
     settings: &mut DistantLandSettings,
     enablement: DistantEnablement,
     generator_open: bool,
+    set_by_hand: &mut bool,
 ) -> bool {
     let mut open_generator = false;
     style::card(ui, t!("distant.draw_distance.title"), |ui| {
@@ -117,6 +149,10 @@ fn draw_distance_card(
             });
             tooltip(row.response, t!("distant.draw_distance.distance_tip"));
         });
+        // In the fog modes, the draw distance is the derived value of this card.
+        if !enablement.draw_distance {
+            ui.add_enabled_ui(enablement.distant_land, |ui| derived_line(ui, enablement, set_by_hand));
+        }
     });
 
     open_generator
@@ -357,6 +393,7 @@ fn distant_statics_card(
     settings: &mut DistantLandSettings,
     enablement: DistantEnablement,
     status: &DistantLandStatus,
+    set_by_hand: &mut bool,
 ) {
     // The near-static minimum size is baked into the generated data, so the
     // original showed it in a read-only text box rather than a spinner.
@@ -435,11 +472,18 @@ fn distant_statics_card(
                 .response,
                 t!("distant.statics.very_far_tip"),
             );
+            derived_line(ui, enablement, set_by_hand);
         });
     });
 }
 
-fn fog_card(ui: &mut Ui, settings: &mut FogSettings, enablement: DistantEnablement, open_weather: &mut bool) {
+fn fog_card(
+    ui: &mut Ui,
+    settings: &mut FogSettings,
+    enablement: DistantEnablement,
+    open_weather: &mut bool,
+    set_by_hand: &mut bool,
+) {
     style::card_enabled(ui, enablement.distant_land, t!("distant.fog.title"), |ui| {
         range_header(ui, t!("distant.fog.start").as_ref(), t!("distant.fog.end").as_ref());
         tooltip(
@@ -473,6 +517,7 @@ fn fog_card(ui: &mut Ui, settings: &mut FogSettings, enablement: DistantEnableme
             ),
             t!("distant.fog.interiors_tip"),
         );
+        derived_line(ui, enablement, set_by_hand);
         ui.separator();
         tooltip(
             ui.checkbox(&mut settings.exponential, t!("distant.fog.exponential").as_ref()),
@@ -582,12 +627,14 @@ impl GuiApp {
 
         let mut open_lighting = false;
         let mut open_weather = false;
+        let mut set_by_hand = false;
         ui.columns(2, |columns| {
             if draw_distance_card(
                 &mut columns[0],
                 &mut self.settings.mge.distant_land,
                 enablement,
                 self.ui.distant.generator.is_some(),
+                &mut set_by_hand,
             ) {
                 self.open_generator();
             }
@@ -610,6 +657,7 @@ impl GuiApp {
                 &mut self.settings.mge.distant_land,
                 enablement,
                 &self.ui.distant.status,
+                &mut set_by_hand,
             );
             columns[1].add_space(3.0);
             fog_card(
@@ -617,6 +665,7 @@ impl GuiApp {
                 &mut self.settings.mge.distant_land.fog,
                 enablement,
                 &mut open_weather,
+                &mut set_by_hand,
             );
         });
         crate::setting_facts::next_start_line(ui);
@@ -626,6 +675,10 @@ impl GuiApp {
         }
         if open_weather {
             self.open_weather_settings();
+        }
+        if set_by_hand {
+            // The derived values stay; from now on they are the player's.
+            self.settings.mge.gui.auto_distances = false;
         }
 
         self.derive_distant_settings();

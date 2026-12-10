@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
+use mge_config::AutoDistances;
 use mge_config::ffi::FfiDocument;
 use mge_config::post_header::{self, Header};
 use mge_config::post_values::{self, Saver};
@@ -97,6 +98,26 @@ pub unsafe extern "C" fn mge_config_get_num(document: *const FfiDocument, path: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mge_config_set_num(document: *mut FfiDocument, path: *const c_char, value: f64) -> u32 {
     unsafe { mge_config::ffi::set_number(document, path, value) as u32 }
+}
+
+/// Writes the automatic distances of `mode` (the value of `gui.auto_distance_mode`) to
+/// `out_values` and sets nothing else. The game menu calls it as `MGE_AutoDistances`
+/// (exports.def).
+///
+/// # Safety
+/// - `out_values` must be null or a valid, writable pointer for one [`AutoDistances`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_auto_distances(
+    mode: u32,
+    draw_distance: f32,
+    above_water_fog_start: f32,
+    above_water_fog_end: f32,
+    out_values: *mut AutoDistances,
+) -> u32 {
+    install_panic_hook();
+    unsafe {
+        mge_config::ffi::auto_distances(mode, draw_distance, above_water_fog_start, above_water_fog_end, out_values) as u32
+    }
 }
 
 /// Retrieves a string value at key `path`.

@@ -156,6 +156,11 @@ by_fog_end = "By Above Water Fog End"
 by_fog_end_tip = "Uses Above Water Fog End as the base and sets Cell Draw Distance to the same value."
 by_no_pop = "Fog-limited (no pop-in)"
 by_no_pop_tip = "Uses Above Water Fog End as the base and keeps every static tier drawn out to the fog end, so statics fade into fog instead of popping out. Drawing distant statics farther lowers performance."
+derived_from_draw_distance = "Set from the draw distance"
+derived_from_fog_end = "Set from the fog end"
+derived_tip = "The automatic distances set the grey values of this card. They follow their source."
+set_by_hand = "Set by hand"
+set_by_hand_tip = "Turns off the automatic distances. The values stay as they are, and you can change each one."
 
 [distant.statics]
 title = "Distant statics"
