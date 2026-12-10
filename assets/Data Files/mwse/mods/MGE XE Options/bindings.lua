@@ -134,7 +134,7 @@ local rows = {
 			end,
 		} },
 	{ key = "render.fov", page = "display", common = true, control = "slider",
-		min = 5, max = 150, step = 1, decimals = 0,
+		min = 5, max = 150, step = 0.1, decimals = 1,
 		label = "FOV", help = "FOVHelp",
 		binding = {
 			get = function() return mge.camera.fov end,

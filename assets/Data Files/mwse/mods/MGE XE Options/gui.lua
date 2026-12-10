@@ -244,6 +244,12 @@ local function addControl(parent, row, weather, label)
 		data.step = row.step
 		data.jump = row.step * 10
 		data.decimalPlaces = row.decimals
+		-- mwse.mcm prints the raw value when decimalPlaces is 0; a value that is not on a step
+		-- (the field of view that the aspect ratio gives) then shows all its digits.
+		local labelFormat = string.format("%%.%df", row.decimals)
+		data.convertToLabelValue = function(_, value)
+			return string.format(labelFormat, value)
+		end
 		component = parent:createSlider(data)
 	elseif row.control == "dropdown" then
 		data.options = {}
