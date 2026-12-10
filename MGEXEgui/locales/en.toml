@@ -224,7 +224,7 @@ thread_loading_tip = "Allows Morrowind to load new cells on a separate thread. W
 subtitles = "Show subtitles"
 subtitles_tip = "Shows spoken dialogue as subtitles through Morrowind.ini."
 screenshots = "Allow screenshots"
-screenshots_tip = "Enables Morrowind's own screenshot setting. MGE XE screenshot behavior is configured on the Graphics tab."
+screenshots_tip = "Enables Morrowind's own screenshot setting. The settings below are MGE XE's screenshots."
 actor_shadows = "High detail actor shadows"
 actor_shadows_tip = "Enables Morrowind's high-detail actor shadows."
 disable_audio = "Disable audio"
@@ -243,8 +243,16 @@ y_offset_tip = "Moves the camera forward or back along the view direction. More 
 z_offset = "Z offset"
 z_offset_tip = "Moves the third-person camera vertically. Negative values move down, and positive values move up."
 
+[input.turn_off]
+title = "Turn off MGE XE or MWSE"
+disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+
+[input.game]
+title = "In the game"
+
 [input.lighting]
-title = "Light attenuation"
+title = "Morrowind's lights and shadows"
 constant = "Constant"
 constant_tip = "Constant coefficient in light = 1 / (quadratic × distance² + linear × distance + constant). Morrowind's default is 0."
 linear = "Linear"
@@ -405,6 +413,12 @@ ui_scaling = "Menu UI scaling"
 ui_scaling_tip = "Scales Morrowind's menus and interface. The default is 1.0."
 fog_mode = "Fog mode"
 fog_mode_tip = "Selects how Morrowind calculates fog. Range vertex is the most accurate, while depth pixel favors speed and compatibility."
+
+[graphics.view]
+title = "View"
+
+[graphics.post_shaders]
+title = "Post shaders"
 
 [graphics.fog_mode]
 depth_pixel = "Depth pixel (Fast)"
@@ -709,12 +723,53 @@ report_only = "Report only"
 downscale_opaque = "Downscale opaque"
 downscale = "Downscale all"
 
-[tabs]
-config = "Config"
-distant_land = "Distant Land"
-graphics = "Graphics"
-in_game = "In-Game"
-instructions = "Instructions"
+[pages]
+home = "Home"
+display = "Display"
+distant_land = "Distant land"
+water = "Water"
+light_and_shadow = "Light and shadow"
+sky_and_weather = "Sky and weather"
+effects = "Effects"
+controls = "Controls"
+shader_mods = "Shader mods"
+advanced = "Advanced"
+help = "Help"
+
+[home]
+core_mods = "Core mods at the last start: %{names}"
+core_mods_none = "Core mods at the last start: none"
+core_mods_no_start = "Core mods: no start recorded yet"
+
+[home.distant]
+title = "Distant land"
+on = "Distant land is on, and its generated files are complete."
+off = "Distant land is off. Its generated files are complete."
+
+[home.mods]
+title = "Mods"
+
+[home.first_time]
+title = "First time"
+renderer = "1 Renderer"
+renderer_tip = "MGE XE draws with wgpu. The Renderer line above shows how the last start went."
+display = "2 Display"
+distant_land = "3 Distant land"
+mods = "4 Mods"
+done = "Set-up complete. Start the game the usual way."
+
+[shader_mods.post]
+title = "Post shaders"
+none = "No post shaders in Data Files/shaders/XEshaders."
+active = "in the chain"
+available = "available"
+problem = "cannot be used"
+unreadable = "The file cannot be read."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+
+[shader_mods.core]
+title = "Core mods at the last start"
+hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
 
 [config]
 language = "Language"
@@ -746,8 +801,8 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"
-graphics = "1. Choose display and image-quality options on the Graphics tab."
-generate = "2. Generate distant land from the Distant Land tab and wait for it to finish."
+graphics = "1. Choose display and image-quality options on the Display page."
+generate = "2. Generate distant land from the Home page or the Distant land page and wait for it to finish."
 adjust = "3. Adjust distant rendering, fog, water, and lighting to taste."
 save = "4. Save settings, launch Morrowind, and tune using MGE XE live reload."
 

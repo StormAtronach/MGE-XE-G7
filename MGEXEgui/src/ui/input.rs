@@ -7,7 +7,8 @@ use eframe::egui::Ui;
 use crate::app::GuiApp;
 
 use macro_editor::MacroEditorState;
-use page::{camera_card, input_card, light_attenuation_card, mge_ini_card, morrowind_ini_card};
+use page::{camera_card, game_card, input_card};
+pub(super) use page::{light_attenuation_card, screenshot_switch, support_card, turn_off_card};
 use remapper::RemapEditorState;
 
 pub(crate) struct InputDialogs {
@@ -164,23 +165,18 @@ const MACRO_KEYS: &[KeyVisual] = &[
 ];
 
 impl GuiApp {
-    pub(crate) fn show_in_game(&mut self, ui: &mut Ui) {
-        ui.columns(2, |columns| {
-            mge_ini_card(&mut columns[0], &mut self.settings.mge);
-            columns[0].add_space(3.0);
-            morrowind_ini_card(&mut columns[0], &mut self.settings.ini);
-
-            camera_card(&mut columns[1], &mut self.settings.mge.runtime);
-            columns[1].add_space(3.0);
-            light_attenuation_card(&mut columns[1], &mut self.settings.ini);
-            columns[1].add_space(3.0);
-            input_card(
-                &mut columns[1],
-                &self.settings.input,
-                &mut self.ui.input.macro_editor,
-                &mut self.ui.input.remap_editor,
-            );
-        });
+    /// The Controls page: the input, the camera and what the game does around the player.
+    pub(crate) fn show_controls(&mut self, ui: &mut Ui) {
+        input_card(
+            ui,
+            &self.settings.input,
+            &mut self.ui.input.macro_editor,
+            &mut self.ui.input.remap_editor,
+        );
+        ui.add_space(3.0);
+        camera_card(ui, &mut self.settings.mge.runtime);
+        ui.add_space(3.0);
+        game_card(ui, &mut self.settings.mge, &mut self.settings.ini);
         crate::setting_facts::next_start_line(ui);
     }
 }

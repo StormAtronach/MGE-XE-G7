@@ -1,4 +1,5 @@
-//! The Distant Land settings tab.
+//! The pages of the distant land and its looks: Distant land, Water, Light and shadow, and
+//! Sky and weather.
 
 use eframe::egui::{self, Align, DragValue, Layout, RichText, Ui};
 use mge_config::{
@@ -12,8 +13,8 @@ use rust_i18n::t;
 use crate::{app::GuiApp, config, distant::DistantLandStatus, morrowind_profile::IniSettings, style};
 
 use crate::ui::{
-    SPIN_W, caption_row, check_row, combo_index_localized_sized, combo_value_localized_sized, labeled_row, range_header,
-    range_row, right_aligned, spin_row, spinner_width, split, tooltip, value_field,
+    SPIN_W, caption_row, check_row, combo_index_localized_sized, combo_value_localized_sized, input::light_attenuation_card,
+    labeled_row, range_header, range_row, right_aligned, spin_row, spinner_width, split, tooltip, value_field,
 };
 
 // Display-only labels; both settings are persisted by index/enum rather than caption.
@@ -501,35 +502,48 @@ fn fog_card(ui: &mut Ui, settings: &mut FogSettings, enablement: DistantEnableme
 }
 
 impl GuiApp {
-    pub(crate) fn show_distant_land(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    /// Why the generated distant land cannot be used; `None` when it is complete.
+    pub(crate) fn distant_land_blocked_reason(&self) -> Option<String> {
+        let status = &self.ui.distant.status;
+        if status.complete {
+            return None;
+        }
+        let count = status.missing.len();
+        let items = status.missing.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        let key = match (status.supported_version, status.version, count) {
+            (false, Some(_), 0) => "distant.blocked.format",
+            (false, Some(_), 1) => "distant.blocked.format_missing_one",
+            (false, Some(_), _) => "distant.blocked.format_missing_other",
+            (false, None, 0) => "distant.blocked.not_found",
+            (false, None, 1) => "distant.blocked.not_found_missing_one",
+            (false, None, _) => "distant.blocked.not_found_missing_other",
+            (true, _, 1) => "distant.blocked.missing_one",
+            (true, _, _) => "distant.blocked.missing_other",
+        };
+        Some(
+            t!(
+                key,
+                version = status.version.unwrap_or_default(),
+                count = count,
+                items = items
+            )
+            .into_owned(),
+        )
+    }
+
+    /// The Distant land page: the switch, the loading, the generator, the distances and the
+    /// distant statics.
+    pub(crate) fn show_distant_land(&mut self, ui: &mut Ui) {
         // Why an unusable generated set cannot be turned on, carried twice: as
         // a hover tooltip, so the reason is legible before the click, and
         // through `set_error` on the bounced tick.
-        let blocked_reason = if self.ui.distant.status.complete {
-            String::new()
-        } else {
-            let missing = &self.ui.distant.status.missing;
-            let count = missing.len();
-            let items = missing.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-            let version = self.ui.distant.status.version;
-            let key = match (self.ui.distant.status.supported_version, version, count) {
-                (false, Some(_), 0) => "distant.blocked.format",
-                (false, Some(_), 1) => "distant.blocked.format_missing_one",
-                (false, Some(_), _) => "distant.blocked.format_missing_other",
-                (false, None, 0) => "distant.blocked.not_found",
-                (false, None, 1) => "distant.blocked.not_found_missing_one",
-                (false, None, _) => "distant.blocked.not_found_missing_other",
-                (true, _, 1) => "distant.blocked.missing_one",
-                (true, _, _) => "distant.blocked.missing_other",
-            };
-            t!(key, version = version.unwrap_or_default(), count = count, items = items).into_owned()
-        };
+        let blocked_reason = self.distant_land_blocked_reason();
 
         // The enabled checkbox stays interactive even when the generated set is
         // unusable: unticking must never be refused, and a bounced tick explains
         // itself through `blocked_reason`.
         let mut response = ui.checkbox(&mut self.settings.mge.distant_land.enabled, t!("distant.enabled"));
-        if !self.ui.distant.status.complete {
+        if let Some(blocked_reason) = blocked_reason {
             response = response.on_hover_text(blocked_reason.as_str());
             if response.changed() && self.settings.mge.distant_land.enabled {
                 self.settings.mge.distant_land.enabled = false;
@@ -580,50 +594,58 @@ impl GuiApp {
         //  - exponential fog gates the multiplier and scattering.
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
 
-        let mut open_lighting = false;
-        let mut open_weather = false;
-        ui.columns(2, |columns| {
-            if draw_distance_card(
-                &mut columns[0],
-                &mut self.settings.mge.distant_land,
-                enablement,
-                self.ui.distant.generator.is_some(),
-            ) {
-                self.open_generator();
-            }
-            columns[0].add_space(3.0);
-            water_card(&mut columns[0], &mut self.settings.mge.distant_land.water, enablement);
-            columns[0].add_space(3.0);
-            lighting_and_shadows_card(
-                &mut columns[0],
-                &mut self.settings.mge.distant_land,
-                &mut self.settings.mge.render.tone_curve,
-                &mut self.settings.ini,
-                enablement,
-                &mut open_lighting,
-            );
+        if draw_distance_card(
+            ui,
+            &mut self.settings.mge.distant_land,
+            enablement,
+            self.ui.distant.generator.is_some(),
+        ) {
+            self.open_generator();
+        }
+        ui.add_space(3.0);
+        automatic_distances_card(ui, &mut self.settings.mge.gui, enablement);
+        ui.add_space(3.0);
+        distant_statics_card(ui, &mut self.settings.mge.distant_land, enablement, &self.ui.distant.status);
+        crate::setting_facts::next_start_line(ui);
 
-            automatic_distances_card(&mut columns[1], &mut self.settings.mge.gui, enablement);
-            columns[1].add_space(3.0);
-            distant_statics_card(
-                &mut columns[1],
-                &mut self.settings.mge.distant_land,
-                enablement,
-                &self.ui.distant.status,
-            );
-            columns[1].add_space(3.0);
-            fog_card(
-                &mut columns[1],
-                &mut self.settings.mge.distant_land.fog,
-                enablement,
-                &mut open_weather,
-            );
-        });
+        self.derive_distant_settings();
+    }
+
+    /// The Water page.
+    pub(crate) fn show_water(&mut self, ui: &mut Ui) {
+        let enablement = DistantEnablement::from_settings(&self.settings.mge);
+        water_card(ui, &mut self.settings.mge.distant_land.water, enablement);
+        crate::setting_facts::next_start_line(ui);
+    }
+
+    /// The Light and shadow page: MGE XE's light and shadows, then the game's own.
+    pub(crate) fn show_light_and_shadow(&mut self, ui: &mut Ui) {
+        let enablement = DistantEnablement::from_settings(&self.settings.mge);
+        let mut open_lighting = false;
+        lighting_and_shadows_card(
+            ui,
+            &mut self.settings.mge.distant_land,
+            &mut self.settings.mge.render.tone_curve,
+            &mut self.settings.ini,
+            enablement,
+            &mut open_lighting,
+        );
+        ui.add_space(3.0);
+        light_attenuation_card(ui, &mut self.settings.ini);
         crate::setting_facts::next_start_line(ui);
 
         if open_lighting {
             self.open_lighting_settings();
         }
+    }
+
+    /// The Sky and weather page: the fog and the weathers.
+    pub(crate) fn show_sky_and_weather(&mut self, ui: &mut Ui) {
+        let enablement = DistantEnablement::from_settings(&self.settings.mge);
+        let mut open_weather = false;
+        fog_card(ui, &mut self.settings.mge.distant_land.fog, enablement, &mut open_weather);
+        crate::setting_facts::next_start_line(ui);
+
         if open_weather {
             self.open_weather_settings();
         }
@@ -663,5 +685,30 @@ mod tests {
             (settings.light_constant, settings.light_linear, settings.light_quadratic),
             (0.0, 3.0, 0.0)
         );
+    }
+
+    /// W336 piece 6: in a fog mode of the automatic distances, the fog card is the source of the
+    /// derived distances. An edit on the Sky and weather page sets them in the same frame, as the
+    /// Distant land page did when the fog card was on it.
+    #[test]
+    fn the_sky_and_weather_page_derives_the_distances_in_its_frame() {
+        let fixture = crate::snapshots::Fixture::new("sky-derive");
+        let ctx = egui::Context::default();
+        let edit = |app: &mut GuiApp| {
+            app.settings.mge.gui.auto_distances = true;
+            app.settings.mge.gui.auto_distance_mode = 1;
+            app.settings.mge.distant_land.fog.above_water_end += 2.0;
+        };
+        let mut direct = fixture.app(&ctx);
+        let draw_distance_before = direct.settings.mge.distant_land.draw_distance;
+        edit(&mut direct);
+        direct.derive_distant_settings();
+        // The null: the edit moves the draw distance, so the page's frame has a change to make.
+        assert_ne!(direct.settings.mge.distant_land.draw_distance, draw_distance_before);
+
+        let mut page = fixture.app(&ctx);
+        edit(&mut page);
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| page.show_sky_and_weather(ui));
+        assert_eq!(page.settings.mge, direct.settings.mge);
     }
 }

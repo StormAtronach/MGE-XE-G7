@@ -730,12 +730,18 @@ report_only = "Только отчет"
 downscale_opaque = "Уменьшать непрозрачные текстуры"
 downscale = "Уменьшать все текстуры"
 
-[tabs]
-config = "Настройки"
+[pages]
 distant_land = "Удалённый ландшафт"
-graphics = "Графика"
-in_game = "В игре"
-instructions = "Инструкция"
+home = "Home"
+display = "Display"
+water = "Water"
+light_and_shadow = "Light and shadow"
+sky_and_weather = "Sky and weather"
+effects = "Effects"
+controls = "Controls"
+shader_mods = "Shader mods"
+advanced = "Advanced"
+help = "Help"
 
 [config]
 language = "Язык"
@@ -856,3 +862,52 @@ reset = "Сброс записывает настройки по умолчан�
 import = "Импорт записывает настройки выбранного файла в mgeXE.toml."
 reload = "Перезагрузка заново читает mgeXE.toml и Morrowind.ini."
 lost = "Несохранённые изменения будут потеряны. %{changes}"
+
+[input.turn_off]
+title = "Turn off MGE XE or MWSE"
+disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+
+[input.game]
+title = "In the game"
+
+[graphics.view]
+title = "View"
+
+[graphics.post_shaders]
+title = "Post shaders"
+
+[home]
+core_mods = "Core mods at the last start: %{names}"
+core_mods_none = "Core mods at the last start: none"
+core_mods_no_start = "Core mods: no start recorded yet"
+
+[home.distant]
+title = "Distant land"
+on = "Distant land is on, and its generated files are complete."
+off = "Distant land is off. Its generated files are complete."
+
+[home.mods]
+title = "Mods"
+
+[home.first_time]
+title = "First time"
+renderer = "1 Renderer"
+renderer_tip = "MGE XE draws with wgpu. The Renderer line above shows how the last start went."
+display = "2 Display"
+distant_land = "3 Distant land"
+mods = "4 Mods"
+done = "Set-up complete. Start the game the usual way."
+
+[shader_mods.post]
+title = "Post shaders"
+none = "No post shaders in Data Files/shaders/XEshaders."
+active = "in the chain"
+available = "available"
+problem = "cannot be used"
+unreadable = "The file cannot be read."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+
+[shader_mods.core]
+title = "Core mods at the last start"
+hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."

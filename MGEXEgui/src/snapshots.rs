@@ -21,16 +21,14 @@ use crate::{
     app::{GuiApp, Machine},
     generate::{self, Run},
     last_start::LastStart,
+    localization::LOCALE_OVERRIDE,
     platform::{DisplayMode, Monitor, RegistrySettings},
     precheck,
-    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, render_for_snapshot},
+    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W, render_for_snapshot},
 };
 
-/// The start size of the main window (main.rs), with the save bar.
-const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0, 524.0 + SAVE_BAR_HEIGHT);
-
-/// A window height that holds the whole Distant Land page and the save bar without a scroll bar.
-const DISTANT_LAND_PAGE_HEIGHT: f32 = 800.0 + SAVE_BAR_HEIGHT;
+/// The start size of the main window (main.rs), with the side list and the save bar.
+const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0 + SIDE_LIST_W, 524.0 + SAVE_BAR_HEIGHT);
 
 /// The start size of the generator window (`GuiApp::show_generator`).
 const GENERATOR_WINDOW_SIZE: egui::Vec2 = egui::vec2(580.0, 500.0);
@@ -90,6 +88,11 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     pub(crate) fn new(name: &str) -> Self {
+        // The variable wins over the file's language, and the pictures are of the English text.
+        assert!(
+            std::env::var_os(LOCALE_OVERRIDE).is_none(),
+            "{LOCALE_OVERRIDE} is set: the snapshot tests need the English text"
+        );
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -153,37 +156,33 @@ fn snapshot<App: eframe::App>(harness: &mut Harness<'_, App>, results: &mut Snap
     results.add(try_image_snapshot_options(&picture, name, harness.options()));
 }
 
+/// The picture name of each page: `main_` and the page's text key.
+fn page_picture(pane: Pane) -> String {
+    let key = pane.translation_key();
+    format!("main_{}", key.strip_prefix("pages.").unwrap_or(key))
+}
+
 #[test]
-fn the_panes_of_the_main_window() {
+fn the_pages_of_the_main_window() {
     let fixture = Fixture::new("main");
     let mut harness = Harness::builder()
         .with_size(MAIN_WINDOW_SIZE)
         .build_eframe(|creation| fixture.app(&creation.egui_ctx));
     let mut results = SnapshotResults::new();
 
-    for (pane, name) in [
-        (Pane::Graphics, "main_graphics"),
-        (Pane::DistantLand, "main_distant_land"),
-        (Pane::InGame, "main_in_game"),
-        (Pane::Config, "main_config"),
-        (Pane::Instructions, "main_instructions"),
-    ] {
+    // The window opens on Home.
+    assert_eq!(harness.state().ui.selected_pane, Pane::Home);
+    for pane in Pane::ALL {
+        let name = page_picture(pane);
         harness.state_mut().ui.selected_pane = pane;
         harness.run();
-        snapshot(&mut harness, &mut results, name);
-        // A pane that only shows the settings makes no change: the save bar stays empty.
+        snapshot(&mut harness, &mut results, &name);
+        // A page that only shows the settings makes no change: the save bar stays empty.
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
 
-    // The Distant Land page scrolls in the window: a tall window shows all of it.
-    harness.state_mut().ui.selected_pane = Pane::DistantLand;
-    harness.set_size(egui::vec2(MAIN_WINDOW_SIZE.x, DISTANT_LAND_PAGE_HEIGHT));
-    harness.run();
-    snapshot(&mut harness, &mut results, "main_distant_land_whole");
-
     // The close question (D1189) with "Always save on exit" (D1209), over one change.
-    harness.set_size(MAIN_WINDOW_SIZE);
-    harness.state_mut().ui.selected_pane = Pane::Config;
+    harness.state_mut().ui.selected_pane = Pane::Help;
     harness.state_mut().settings.mge.render.fov += 5.0;
     harness.state_mut().ui.save_bar.close_question = true;
     harness.run();
