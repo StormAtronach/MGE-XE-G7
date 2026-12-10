@@ -198,6 +198,8 @@ pub const FACTS: &[Fact] = &[
     fact("distant_land.wait_on_load", DISTANT, "wait_on_load", Wgpu),
     // mgeHost64 renderer.rs:2000.
     fact("views.full_tier_max", DISTANT, "full_tier_max", Wgpu),
+    // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
+    fact("render.tone_curve", DISTANT, "tone_curve", Wgpu),
     // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.
     fact("lighting.weather.*.sun", LIGHTING, "sun", Both),
     fact("lighting.weather.*.ambient", LIGHTING, "ambient", Both),
