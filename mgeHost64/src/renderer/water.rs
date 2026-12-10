@@ -1433,21 +1433,27 @@ impl WaveFile {
     }
 }
 
-/// The wave texture: a DDS volume of 32-bit BGRA pixels, its first level only.
-pub(super) fn wave_texture(scene: &SceneView, dds: &[u8]) -> Result<wgpu::TextureView, String> {
-    let word = |at: usize| u32::from_le_bytes(dds[at..at + 4].try_into().unwrap());
-    if dds.len() < 128 || &dds[0..4] != b"DDS " {
-        return Err("the wave texture is not a DDS file".into());
-    }
-    let (height, width, depth) = (word(12), word(16), word(24).max(1));
-    // DDSD_DEPTH is 0x800000; 32 bits with the red mask 0x00FF0000 is BGRA.
-    if word(8) & 0x80_0000 == 0 || word(88) != 32 || word(92) != 0x00FF_0000 {
+/// The width, the height and the depth of the wave texture: a DDS volume of 32-bit BGRA
+/// pixels, its first level only, after the 128 bytes of the head.
+pub(super) fn wave_size(dds: &[u8]) -> Result<(u32, u32, u32), String> {
+    use ddsfile::D3DFormat;
+    let header = super::dds_header("the wave texture", dds)?;
+    let (height, width) = (header.height, header.width);
+    let format = D3DFormat::try_from_pixel_format(&header.spf);
+    let (Some(depth), Some(D3DFormat::A8R8G8B8 | D3DFormat::X8R8G8B8)) = (header.depth, format) else {
         return Err("the wave texture is not a volume of 32-bit BGRA pixels".into());
-    }
-    let bytes = (width * height * depth * 4) as usize;
-    if dds.len() < 128 + bytes {
+    };
+    let depth = depth.max(1);
+    if dds.len() < 128 + (width * height * depth * 4) as usize {
         return Err("the wave texture is too short".into());
     }
+    Ok((width, height, depth))
+}
+
+/// The wave texture ([`wave_size`]).
+pub(super) fn wave_texture(scene: &SceneView, dds: &[u8]) -> Result<wgpu::TextureView, String> {
+    let (width, height, depth) = wave_size(dds)?;
+    let bytes = (width * height * depth * 4) as usize;
     let texture = scene.device.counted_texture_with_data(
         scene.queue,
         &wgpu::TextureDescriptor {
