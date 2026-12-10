@@ -161,6 +161,11 @@ enabled_tip = "Calcule automatiquement les distances du brouillard et des statiq
 by_draw_distance_tip = "Utilise la distance d'affichage en cellules comme base pour calculer les distances du brouillard et des statiques."
 by_fog_end_tip = "Utilise la fin du brouillard hors de l'eau comme base et donne la même valeur à la distance d'affichage."
 by_no_pop_tip = "Utilise la fin du brouillard hors de l'eau comme base et affiche tous les niveaux de statiques jusqu'à cette limite afin qu'ils s'estompent dans le brouillard. Réduit les performances."
+derived_from_draw_distance = "Set from the draw distance"
+derived_from_fog_end = "Set from the fog end"
+derived_tip = "The automatic distances set the grey values of this card. They follow their source."
+set_by_hand = "Set by hand"
+set_by_hand_tip = "Turns off the automatic distances. The values stay as they are, and you can change each one."
 
 [distant.statics]
 title = "Objets statiques distants"

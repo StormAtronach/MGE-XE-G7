@@ -1,3 +1,4 @@
+mod auto_distances;
 mod bindings;
 mod document;
 pub mod ffi;
@@ -6,6 +7,7 @@ pub mod post_values;
 mod schema;
 mod validation;
 
+pub use auto_distances::{AutoDistanceMode, AutoDistances};
 #[cfg(feature = "contract-test")]
 pub use bindings::RuntimeNumberRepr;
 pub use document::{ConfigDocument, ConfigError, DEFAULT_DOCUMENT, FILE_NAME, OpenState, changed_paths};

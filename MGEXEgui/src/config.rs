@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mge_config::{
-    Anisotropy, AntiAliasing, ConfigDocument, DRAW_DISTANCE_RANGE, FogMode, PerPixelMode, ReflectionResolution,
+    Anisotropy, AntiAliasing, AutoDistanceMode, AutoDistances, ConfigDocument, FogMode, PerPixelMode, ReflectionResolution,
     STATIC_MIN_SIZE_RANGE, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve, VSync,
 };
 use rust_i18n::t;
@@ -125,44 +125,21 @@ pub fn refresh_auto_fov(settings: &mut Settings, width: u32, height: u32) {
 
 /// Derive the distance and fog tiers the automatic modes own, then normalize.
 pub fn update_auto_distances(settings: &mut Settings, min_static_size: Option<f32>) {
-    let mode = settings.gui.auto_distance_mode;
-    if settings.gui.auto_distances {
-        let distant = &mut settings.distant_land;
-        // Modes 1 and 2 are fog-driven: the user sets the fog range and draw distance
-        // follows. Mode 0 is the inverse.
-        let by_fog_end = matches!(mode, 1 | 2);
-        if by_fog_end {
-            distant.draw_distance = distant
-                .fog
-                .above_water_end
-                .clamp(DRAW_DISTANCE_RANGE.0, DRAW_DISTANCE_RANGE.1);
-        }
-        let draw_distance = distant.draw_distance;
-        let minimum_static_distance = draw_distance.min(4.0);
-        if !by_fog_end {
-            distant.fog.above_water_start = draw_distance * 0.24 + 0.4;
-            distant.fog.above_water_end = draw_distance;
-        }
-        distant.fog.below_water_start = -0.5;
-        distant.fog.below_water_end = 0.3;
-        distant.fog.interior_start = 0.0;
-        distant.fog.interior_end = draw_distance * 0.5 + 0.5;
-        if mode == 2 {
-            // No pop-in: every tier runs to the draw distance (which equals the
-            // fog end here), and the renderer clamps statics to
-            // `cullDist = fogEnd` anyway, so statics are culled exactly where
-            // fog has already hidden them and the per-tier LOD bands never
-            // fire. Costs fill rate; that is the trade.
-            distant.near_static_end = draw_distance;
-            distant.far_static_end = draw_distance;
-            distant.very_far_static_end = draw_distance;
-        } else {
-            distant.near_static_end = (draw_distance * 0.3).max(minimum_static_distance);
-            distant.far_static_end = (draw_distance * 0.67).max(minimum_static_distance);
-            distant.very_far_static_end = (draw_distance * 0.98).max(minimum_static_distance);
-        }
+    if let Some(mode) = auto_distance_mode(settings) {
+        AutoDistances::derive(mode, &settings.distant_land).apply_to(&mut settings.distant_land);
     }
     normalize_distances(settings, min_static_size);
+}
+
+/// The automatic mode that owns the derived distances, or `None` while the player sets them.
+pub fn auto_distance_mode(settings: &Settings) -> Option<AutoDistanceMode> {
+    if !settings.gui.auto_distances {
+        return None;
+    }
+    // Validation bounds the mode to 0..=2; a higher value acts as the last mode, as the
+    // mode list shows it.
+    let index = u32::from(settings.gui.auto_distance_mode.min(2));
+    AutoDistanceMode::from_index(index)
 }
 
 /// Immediate feedback while a spinner is being dragged. The cross-field
@@ -544,6 +521,45 @@ mod tests {
         assert_eq!(settings.distant_land.near_static_end, 7.0);
         assert_eq!(settings.distant_land.far_static_end, 7.0);
         assert_eq!(settings.distant_land.very_far_static_end, 7.0);
+    }
+
+    /// "Set by hand" turns the automatic distances off. The derived values stay, and from
+    /// then on the rule does not change them.
+    #[test]
+    fn set_by_hand_keeps_the_derived_values_as_the_players() {
+        let mut settings = Settings::default();
+        settings.distant_land.draw_distance = 12.0;
+        update_auto_distances(&mut settings, None);
+        let derived = AutoDistances::of(&settings.distant_land);
+        assert!(auto_distance_mode(&settings).is_some());
+
+        settings.gui.auto_distances = false;
+        assert_eq!(auto_distance_mode(&settings), None);
+        update_auto_distances(&mut settings, None);
+        assert_eq!(AutoDistances::of(&settings.distant_land), derived);
+
+        settings.distant_land.near_static_end = 2.0;
+        update_auto_distances(&mut settings, None);
+        assert_eq!(settings.distant_land.near_static_end, 2.0);
+    }
+
+    /// The GUI and the game menu's export give the same values for the same inputs.
+    #[test]
+    fn the_gui_uses_the_rule_of_the_export() {
+        for mode in 0..=2u8 {
+            let mut settings = Settings::default();
+            settings.gui.auto_distance_mode = mode;
+            settings.distant_land.draw_distance = 9.0;
+            settings.distant_land.fog.above_water_start = 3.0;
+            settings.distant_land.fog.above_water_end = 15.0;
+            let mut exported = AutoDistances::default();
+            // SAFETY: exported is a live local.
+            let status = unsafe { mge_config::ffi::auto_distances(u32::from(mode), 9.0, 3.0, 15.0, &mut exported) };
+            assert_eq!(status, mge_config::ffi::FfiStatus::Ok);
+
+            update_auto_distances(&mut settings, None);
+            assert_eq!(AutoDistances::of(&settings.distant_land), exported, "mode {mode}");
+        }
     }
 
     #[test]

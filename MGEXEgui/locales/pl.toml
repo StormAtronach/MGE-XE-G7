@@ -161,6 +161,11 @@ enabled_tip = "Automatycznie oblicza odległości mgły i końców obiektów sta
 by_draw_distance_tip = "Używa zasięgu rysowania w komórkach jako bazy do obliczenia odległości mgły i obiektów statycznych."
 by_fog_end_tip = "Używa końca mgły nad wodą jako bazy i ustawia taką samą odległość rysowania."
 by_no_pop_tip = "Używa końca mgły nad wodą jako bazy i rysuje wszystkie poziomy obiektów aż do końca mgły, dzięki czemu płynnie zanikają we mgle. Obniża wydajność."
+derived_from_draw_distance = "Set from the draw distance"
+derived_from_fog_end = "Set from the fog end"
+derived_tip = "The automatic distances set the grey values of this card. They follow their source."
+set_by_hand = "Set by hand"
+set_by_hand_tip = "Turns off the automatic distances. The values stay as they are, and you can change each one."
 
 [distant.statics]
 title = "Odległe obiekty statyczne"

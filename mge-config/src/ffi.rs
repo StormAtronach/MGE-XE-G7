@@ -3,7 +3,7 @@ use std::os::raw::c_char;
 use std::path::PathBuf;
 use std::ptr;
 
-use crate::{ConfigDocument, OpenState};
+use crate::{AutoDistanceMode, AutoDistances, ConfigDocument, DistantLandSettings, OpenState};
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -335,6 +335,35 @@ pub unsafe fn needs_creation(document: *const FfiDocument) -> u32 {
     }
     // SAFETY: The caller retains a live immutable document handle.
     u32::from(unsafe { &*document }.config.needs_creation())
+}
+
+/// Writes the automatic distances of `mode` (the value of `gui.auto_distance_mode`) for the
+/// player's inputs to `out_values`. It reads no document and sets nothing else. `out_values`
+/// is not changed on a failure.
+///
+/// # Safety
+/// `out_values` is null or writable for one `AutoDistances`.
+pub unsafe fn auto_distances(
+    mode: u32,
+    draw_distance: f32,
+    above_water_fog_start: f32,
+    above_water_fog_end: f32,
+    out_values: *mut AutoDistances,
+) -> FfiStatus {
+    let inputs = [draw_distance, above_water_fog_start, above_water_fog_end];
+    if out_values.is_null() || !inputs.iter().all(|input| input.is_finite()) {
+        return FfiStatus::InvalidArgument;
+    }
+    let Some(mode) = AutoDistanceMode::from_index(mode) else {
+        return FfiStatus::InvalidArgument;
+    };
+    let mut distant = DistantLandSettings::default();
+    distant.draw_distance = draw_distance;
+    distant.fog.above_water_start = above_water_fog_start;
+    distant.fog.above_water_end = above_water_fog_end;
+    // SAFETY: out_values was checked above.
+    unsafe { *out_values = AutoDistances::derive(mode, &distant) };
+    FfiStatus::Ok
 }
 
 /// Copies the handle-local diagnostic without truncation.
