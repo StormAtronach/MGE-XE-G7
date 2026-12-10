@@ -586,6 +586,7 @@ legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
 result_save_failed = "Le paysage lointain a été généré, mais ses réglages n'ont pas pu être enregistrés : %{error}"
 cancelled = "Cancelled. The distant land did not change."
+settings_save_failed = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Démarrage…"
@@ -972,3 +973,7 @@ hint = "Find a setting"
 title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
+
+[generator.close_question]
+title = "Save the generator settings before the window closes?"
+line = "The settings of this window have changes that are not saved."

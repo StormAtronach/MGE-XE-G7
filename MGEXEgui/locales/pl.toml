@@ -586,6 +586,7 @@ legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć 
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
 result_save_failed = "Odległy teren został wygenerowany, ale nie udało się zapisać jego ustawień: %{error}"
 cancelled = "Cancelled. The distant land did not change."
+settings_save_failed = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Uruchamianie…"
@@ -972,3 +973,7 @@ hint = "Find a setting"
 title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
+
+[generator.close_question]
+title = "Save the generator settings before the window closes?"
+line = "The settings of this window have changes that are not saved."

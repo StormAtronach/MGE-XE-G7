@@ -17,7 +17,7 @@ pub(crate) const SAVE_BAR_HEIGHT: f32 = 30.0;
 /// How many changed settings the bar names before "and N more".
 const NAMED_CHANGES: usize = 3;
 /// The width of the close question, the width of the About modal.
-const QUESTION_W: f32 = 370.0;
+pub(crate) const QUESTION_W: f32 = 370.0;
 const BUTTON_W: f32 = 85.0;
 /// How long a check for a running game stays good. The check reads the process list, which
 /// is too slow for each frame.
@@ -32,11 +32,41 @@ pub(crate) struct SaveBarState {
     game_check: Option<(Instant, bool)>,
 }
 
-#[derive(Clone, Copy)]
-enum CloseAnswer {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CloseAnswer {
     Save,
     DontSave,
     Cancel,
+}
+
+/// The buttons of a close question, right to left: Cancel, Don't save, and Save, which is off
+/// while the game runs.
+pub(crate) fn close_buttons(ui: &mut Ui, save_allowed: bool) -> Option<CloseAnswer> {
+    let mut answer = None;
+    let height = ui.spacing().interact_size.y;
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add_sized([BUTTON_W, height], Button::new(t!("common.actions.cancel")))
+                .clicked()
+            {
+                answer = Some(CloseAnswer::Cancel);
+            }
+            if ui
+                .add_sized([BUTTON_W, height], Button::new(t!("save_bar.dont_save")))
+                .clicked()
+            {
+                answer = Some(CloseAnswer::DontSave);
+            }
+            let save = ui.add_enabled_ui(save_allowed, |ui| {
+                ui.add_sized([BUTTON_W, height], Button::new(t!("common.actions.save")))
+            });
+            if save.inner.clicked() {
+                answer = Some(CloseAnswer::Save);
+            }
+        });
+    });
+    answer
 }
 
 /// "Not saved (5): a, b, c and 2 more", with the labels of the changed settings.
@@ -195,29 +225,7 @@ impl GuiApp {
             ui.checkbox(&mut save_on_exit, t!("save_bar.save_on_exit"))
                 .on_hover_text(t!("save_bar.save_on_exit_tip"));
             ui.add_space(10.0);
-            let height = ui.spacing().interact_size.y;
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_sized([BUTTON_W, height], Button::new(t!("common.actions.cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CloseAnswer::Cancel);
-                    }
-                    if ui
-                        .add_sized([BUTTON_W, height], Button::new(t!("save_bar.dont_save")))
-                        .clicked()
-                    {
-                        answer = Some(CloseAnswer::DontSave);
-                    }
-                    let save = ui.add_enabled_ui(save_allowed, |ui| {
-                        ui.add_sized([BUTTON_W, height], Button::new(t!("common.actions.save")))
-                    });
-                    if save.inner.clicked() {
-                        answer = Some(CloseAnswer::Save);
-                    }
-                });
-            });
+            answer = close_buttons(ui, save_allowed);
         });
         if response.should_close() && answer.is_none() {
             answer = Some(CloseAnswer::Cancel);
