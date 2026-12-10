@@ -57,13 +57,17 @@ impl DistantEnablement {
     fn from_settings(settings: &Settings) -> Self {
         let distant = &settings.distant_land;
         let auto_distances = settings.gui.auto_distances;
+        let mode = config::auto_distance_mode(settings);
         // Both fog-based modes leave the fog spinners live and derive draw distance from them.
-        let by_fog_end = matches!(settings.gui.auto_distance_mode, 1 | 2);
+        let by_fog_end = mode.is_some_and(AutoDistanceMode::follows_fog_end);
         let manual = !auto_distances;
         let statics = distant.statics;
-        let derived_from = config::auto_distance_mode(settings).map(|mode| match mode {
-            AutoDistanceMode::ByDrawDistance => "distant.automatic.derived_from_draw_distance",
-            AutoDistanceMode::ByFogEnd | AutoDistanceMode::NoPopIn => "distant.automatic.derived_from_fog_end",
+        let derived_from = mode.map(|mode| {
+            if mode.follows_fog_end() {
+                "distant.automatic.derived_from_fog_end"
+            } else {
+                "distant.automatic.derived_from_draw_distance"
+            }
         });
         Self {
             distant_land: distant.enabled,

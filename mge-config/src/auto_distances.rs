@@ -29,7 +29,8 @@ impl AutoDistanceMode {
         }
     }
 
-    fn follows_fog_end(self) -> bool {
+    /// True in the modes where the player sets the fog range and the draw distance follows it.
+    pub fn follows_fog_end(self) -> bool {
         matches!(self, Self::ByFogEnd | Self::NoPopIn)
     }
 }
