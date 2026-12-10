@@ -71,9 +71,9 @@ local inputs = {
 	[2] = { aboveWaterFogStart = true, aboveWaterFogEnd = true },
 }
 
--- The switch and the mode: `on` (true or false) and `mode` (0 to 2). Read again at each call,
--- because the setup program can save a new value while the game runs; the game reads it only
--- at its next start, as it reads the rest of the file.
+-- The switch and the mode: `on` (true or false) and `mode` (0 to 2). d3d8 reads them from the
+-- document that it loaded at its start or at the last mge.loadConfig(); a value that the setup
+-- program saves while the game runs shows only after one of those.
 function this.state()
 	if not d3d8 then
 		return { on = false, mode = 0 }

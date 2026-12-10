@@ -290,7 +290,8 @@ local function addChangeLine(page)
 				block:getTopLevelMenu():updateLayout()
 			end
 			keep:register(tes3.uiEvent.mouseClick, function()
-				tes3.messageBox{ message = i18n(changes.keep() and "MsgSaved" or "MsgSaveFailed") }
+				changes.keep()
+				tes3.messageBox{ message = i18n("MsgSaved") }
 			end)
 			undo:register(tes3.uiEvent.mouseClick, function()
 				this.undo()
@@ -559,7 +560,8 @@ local function askAfterClose()
 		message = i18n("CloseQuestion", { count = count }),
 		buttons = {
 			{ text = i18n("Keep"), callback = function()
-				tes3.messageBox{ message = i18n(changes.keep() and "MsgSaved" or "MsgSaveFailed") }
+				changes.keep()
+				tes3.messageBox{ message = i18n("MsgSaved") }
 			end },
 			{ text = i18n("Undo"), callback = function() changes.undo() end },
 		},

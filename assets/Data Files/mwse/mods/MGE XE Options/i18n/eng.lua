@@ -16,7 +16,6 @@ return {
 	["ShaderNoAnswer"] = "no answer from the renderer, so the result is not known. An numidium.exe older than these options gives no answer.",
 
     ["MsgSaved"] = "Config saved.",
-    ["MsgSaveFailed"] = "Could not save. mgeXE.log tells why.",
     ["Close"] = "Close",
 	["On"] = "On",
 	["Off"] = "Off",

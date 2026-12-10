@@ -68,15 +68,13 @@ function this.listen(element, listener)
 	end)
 end
 
--- Writes the settings to mgeXE.toml. Returns true when the file was written.
+-- Writes the settings to mgeXE.toml. When the write fails, mge.saveConfig raises an error and
+-- the list of changes stays.
 function this.keep()
-	local ok = pcall(mge.saveConfig)
-	if ok then
-		before = {}
-		setters = {}
-	end
+	mge.saveConfig()
+	before = {}
+	setters = {}
 	notify()
-	return ok
 end
 
 -- Sets the old value of each changed setting again.
