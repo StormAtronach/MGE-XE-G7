@@ -170,6 +170,34 @@ fn log_pane(ui: &mut Ui, contents: &str, longest_line: usize) {
         });
 }
 
+/// The settings that only mgeXE.toml holds (D1196): their default fits almost every player, so
+/// the pages have no control for them. Not listed: `schema_version`, which the writer sets, and
+/// `gui.exponential_distance_multiplier`, a state of this program.
+const TOML_ONLY_KEYS: [&str; 13] = [
+    "runtime.renderer_backend",
+    "runtime.renderer_texture_slots",
+    "distant_land.statics_fallback_cap_mb",
+    "distant_land.statics_residency",
+    "distant_land.statics_resident_mb",
+    "distant_land.expanded_light_limit",
+    "distant_land.clustered_lights",
+    "distant_land.pbr_lights",
+    "render.table_order",
+    "views.full_tier_max",
+    "distant_land.per_pixel_original_lights",
+    "graphics.sky_map_filter",
+    "distant_land.per_pixel_particles",
+];
+
+fn toml_only_card(ui: &mut Ui) {
+    style::card(ui, t!("config.toml_only.title"), |ui| {
+        tooltip(
+            ui.label(t!("config.toml_only.line")),
+            format!("{}\n\n{}", t!("config.toml_only.tip"), TOML_ONLY_KEYS.join("\n")),
+        );
+    });
+}
+
 fn import_export_card(ui: &mut Ui) -> Option<ConfigRequest> {
     let mut request = None;
     style::card(ui, t!("config.import_export.title"), |ui| {
@@ -205,6 +233,8 @@ impl GuiApp {
         turn_off_card(ui, &mut self.settings.mge.runtime);
         ui.add_space(3.0);
         support_card(ui, &mut self.settings.ini);
+        ui.add_space(3.0);
+        toml_only_card(ui);
         ui.add_space(3.0);
         if let Some(request) = import_export_card(ui) {
             self.request_config_action(request);
@@ -469,4 +499,26 @@ fn instruction_cards(ui: &mut Ui) {
         ui.label(t!("instructions.troubleshooting.logs"));
         ui.label(t!("instructions.troubleshooting.regenerate"));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TOML_ONLY_KEYS;
+    use crate::setting_facts;
+
+    /// Each setting that the Advanced page names as "only in mgeXE.toml" is a key of the file,
+    /// and no page has a control for it.
+    #[test]
+    fn the_toml_only_keys_are_keys_of_the_file_with_no_control() {
+        let defaults: toml::Table = toml::from_str(mge_config::DEFAULT_DOCUMENT).unwrap();
+        for key in TOML_ONLY_KEYS {
+            let mut parts = key.split('.');
+            let mut item = defaults.get(parts.next().unwrap());
+            for part in parts {
+                item = item.and_then(|value| value.get(part));
+            }
+            assert!(item.is_some(), "{key} is not a key of the default mgeXE.toml");
+            assert!(setting_facts::of(key).is_none(), "{key} has a control");
+        }
+    }
 }

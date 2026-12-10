@@ -68,6 +68,15 @@ pub const FACTS: &[Fact] = &[
     fact("Morrowind.ini [Application] Screen Height", GRAPHICS, "height", Both),
     // mgeHost64 renderer.rs:2106 (samples).
     fact("graphics.anti_aliasing", GRAPHICS, "anti_aliasing", Both),
+    // mgeHost64 renderer/statics.rs:2077; d3d8 inidata.h:58.
+    fact(
+        "graphics.transparency_antialiasing",
+        GRAPHICS,
+        "transparency_antialiasing",
+        Both,
+    ),
+    // mgeHost64 renderer.rs:2223 (read when numidium.exe starts).
+    fact("runtime.renderer_frame_latency", GRAPHICS, "renderer_frame_latency", Wgpu),
     // mgeHost64 renderer.rs:2101 (anisotropy).
     fact("graphics.anisotropy", GRAPHICS, "anisotropy", Both),
     // mgeHost64 renderer.rs:2113 (vsync).
@@ -192,12 +201,14 @@ pub const FACTS: &[Fact] = &[
     ),
     // mgeHost64 renderer.rs:2004, config.rs:85.
     fact("distant_land.enabled", DISTANT, "enabled", Both),
+    // mgeHost64 renderer.rs:2117 (`water_on`); d3d8 inidata.h:34.
+    fact("distant_land.water_without_land", DISTANT, "water_without_land", Both),
+    // mgeHost64 renderer.rs:2328, 6953; d3d8 inidata.h:43.
+    fact("distant_land.render_grass", DISTANT, "render_grass", Both),
     // mgeHost64 renderer.rs:2207, config.rs:86.
     fact("distant_land.automatic_rebuild", DISTANT, "automatic_rebuild", Both),
     // d3d8 mged3d8device.cpp:2026, 2074 (namespace Deviceless).
     fact("distant_land.wait_on_load", DISTANT, "wait_on_load", Wgpu),
-    // mgeHost64 renderer.rs:2000.
-    fact("views.full_tier_max", DISTANT, "full_tier_max", Wgpu),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
     fact("render.tone_curve", DISTANT, "tone_curve", Wgpu),
     // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.

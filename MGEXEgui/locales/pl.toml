@@ -54,12 +54,14 @@ interior = "Wnętrza"
 enabled = "Użyj odległego terenu"
 auto_rebuild = "Automatycznie przebudowuje nieaktualny odległy teren podczas uruchamiania gry."
 wait_on_load = "Czekaj na ekranie ładowania na odległy teren."
-full_tier_max = "Widoki moda z pełnym poziomem"
+water_without_land = "Water without distant land"
+water_without_land_tip = "Draws MGE XE's water, with its reflections and waves, also when distant land is off."
+render_grass = "Grass"
+render_grass_tip = "Draws the grass that the distant land generator made. Needs distant land."
 
 enabled_tip = "Wyświetla teren i obiekty poza standardowym zasięgiem widzenia Morrowinda."
 auto_rebuild_tip = "Automatycznie przebudowuje odległy teren przy starcie gry po zmianie wtyczek, zasobów lub ustawień generowania."
 wait_on_load_tip = "Po wczytaniu gry ekran ładowania pozostaje, dopóki odległe obiekty wokół gracza nie będą gotowe (najwyżej 5 s). Bez tej opcji pojawiają się po wczytaniu, w miarę jak docierają. Drzwi lub podróż w trakcie gry nie czekają."
-full_tier_max_tip = "Ile widoków w klatce może otrzymać elementy MGE XE, o które prosi mod (odległy teren, odległe obiekty, trawa, woda, shadery, poświaty), na przykład lustra moda. 0 odrzuca każde żądanie. Każdy taki widok kosztuje około czasu rozszerzenia widoku głównego."
 grass_core_mod = "Mod rdzenia trawy: %{file} wczytany przy ostatnim uruchomieniu"
 grass_core_mod_none = "Mod rdzenia trawy: brak przy ostatnim uruchomieniu"
 grass_core_mod_tip = "Wygląd trawy Remiros' Groundcover (łagodny koniec, kołysanie według koloru wierzchołków, oświetlenie otulające) to mod rdzenia: plik XE Mod Grass.wgsl w Data Files/shaders/core-mods, z paczki \"Remiros Groundcover - wgpu shaders\". MGE XE zapisuje mody rdzenia każdego uruchomienia."
@@ -132,6 +134,7 @@ dialog_title = "Ustawienia oświetlenia typu per-pixel"
 sun_multiplier = "Jasność słońca"
 ambient_multiplier = "Jasność otoczenia"
 reset_tip = "Resetuje wszystkie ustawienia oświetlenia do wartości domyślnych."
+needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
 
 solar_shadows_tip = "Włącza dynamiczne cienie rzucane przez słońce."
 shadow_detail_tip = "Wybiera mapę cieni słonecznych 1024 lub 2048 pikseli. Dostępne przy włączonych cieniach."
@@ -377,6 +380,8 @@ vsync = "Synchronizacja pionowa"
 windowed = "Tryb okienkowy"
 borderless = "Bez obramowania"
 window_location = "Położenie okna"
+transparency_antialiasing = "Smooth leaf edges"
+transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences with the samples of the anti-aliasing (alpha to coverage). Needs anti-aliasing."
 
 resolution_tip = "Pokazuje skonfigurowaną rozdzielczość ekranu lub rozmiar okna Morrowinda. Jest zapisana w Morrowind.ini [Application], który MWSE czyta zamiast rejestru przy każdym uruchomieniu: zmiana ustawienia z tej sekcji, np. gammy, w menu opcji gry lub w Morrowind Launcherze nie zostaje zachowana."
 aspect_ratio_tip = "Pokazuje proporcje obliczone z wybranej rozdzielczości."
@@ -873,6 +878,8 @@ title = "In the game"
 
 [graphics.view]
 title = "View"
+frame_latency = "Frames queued for the GPU"
+frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
 
 [graphics.post_shaders]
 title = "Post shaders"
@@ -911,3 +918,8 @@ fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do no
 [shader_mods.core]
 title = "Core mods at the last start"
 hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+
+[config.toml_only]
+title = "Settings in mgeXE.toml only"
+line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
+tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"

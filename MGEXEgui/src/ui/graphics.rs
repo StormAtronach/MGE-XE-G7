@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Align, Button, ComboBox, Context, Id, Key, Layout, Modal, RichText, Ui};
-use mge_config::{Alignment, RenderSettings, Settings};
+use mge_config::{Alignment, AntiAliasing, FRAME_LATENCY_RANGE, RenderSettings, Settings};
 use rust_i18n::t;
 
 use crate::{
@@ -174,17 +174,30 @@ fn display_card(
                 // second group in the same column, one combo per row.
                 ui.add(egui::Separator::default().spacing(SEP_H));
 
-                let row = ui.horizontal(|ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "anti_alias",
-                        &mut settings.graphics.anti_aliasing,
-                        &AA_VALUES,
-                        Some(PIPE_COMBO_W),
+                ui.horizontal(|ui| {
+                    let row = ui.horizontal(|ui| {
+                        combo_value_localized_sized(
+                            ui,
+                            "anti_alias",
+                            &mut settings.graphics.anti_aliasing,
+                            &AA_VALUES,
+                            Some(PIPE_COMBO_W),
+                        );
+                        ui.label(t!("graphics.display.antialiasing"));
+                    });
+                    tooltip(row.response, t!("graphics.display.antialiasing_tip"));
+                    // Alpha to coverage needs the samples of the anti-aliasing.
+                    tooltip(
+                        ui.add_enabled(
+                            settings.graphics.anti_aliasing != AntiAliasing::None,
+                            egui::Checkbox::new(
+                                &mut settings.graphics.transparency_antialiasing,
+                                t!("graphics.display.transparency_antialiasing"),
+                            ),
+                        ),
+                        t!("graphics.display.transparency_antialiasing_tip"),
                     );
-                    ui.label(t!("graphics.display.antialiasing"));
                 });
-                tooltip(row.response, t!("graphics.display.antialiasing_tip"));
                 let row = ui.horizontal(|ui| {
                     combo_value_localized_sized(
                         ui,
@@ -326,6 +339,16 @@ fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
                     ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
                     t!("graphics.renderer.display_fps_tip"),
                 );
+                let row = ui.horizontal(|ui| {
+                    spinner_width(ui, FOV_SPIN_W);
+                    ui.add(
+                        egui::DragValue::new(&mut settings.runtime.renderer_frame_latency)
+                            .range(FRAME_LATENCY_RANGE.0..=FRAME_LATENCY_RANGE.1)
+                            .speed(0.05),
+                    );
+                    ui.label(t!("graphics.view.frame_latency"));
+                });
+                tooltip(row.response, t!("graphics.view.frame_latency_tip"));
                 ui.add_space(2.0);
             });
 

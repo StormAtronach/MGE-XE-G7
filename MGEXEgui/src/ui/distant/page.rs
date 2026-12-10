@@ -35,6 +35,8 @@ const AUTO_DISTANCE_MODE_TIPS: [&str; 3] = [
 #[derive(Clone, Copy)]
 struct DistantEnablement {
     distant_land: bool,
+    /// MGE XE draws its water with distant land, or alone (renderer.rs `water_on`).
+    water: bool,
     auto_distances: bool,
     manual: bool,
     statics: bool,
@@ -59,6 +61,7 @@ impl DistantEnablement {
         let statics = distant.statics;
         Self {
             distant_land: distant.enabled,
+            water: distant.enabled || distant.water_without_land,
             auto_distances,
             manual,
             statics,
@@ -124,7 +127,7 @@ fn draw_distance_card(
 }
 
 fn water_card(ui: &mut Ui, settings: &mut WaterSettings, enablement: DistantEnablement) {
-    style::card_enabled(ui, enablement.distant_land, t!("distant.water.title"), |ui| {
+    style::card_enabled(ui, enablement.water, t!("distant.water.title"), |ui| {
         caption_row(ui, t!("distant.water.reflections").as_ref());
         split(
             ui,
@@ -248,24 +251,31 @@ fn lighting_and_shadows_card(
     enablement: DistantEnablement,
     open_lighting: &mut bool,
 ) {
-    style::card_enabled(ui, enablement.distant_land, t!("distant.lighting.title"), |ui| {
-        // The schema stores a resolution; this control has always offered two.
-        let mut detail = usize::from(settings.shadows.map_resolution >= 2048);
-        let (shadow_checkbox, shadow_combo) = check_row(
-            ui,
-            &mut settings.shadows.enabled,
-            t!("distant.lighting.solar_shadows").as_ref(),
-            |ui| {
-                ui.add_enabled_ui(enablement.sun_shadows, |ui| {
-                    combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, Some(110.0))
-                })
-                .inner
-            },
-        );
-        settings.shadows.map_resolution = if detail == 0 { 1024 } else { 2048 };
-        tooltip(shadow_checkbox, t!("distant.lighting.solar_shadows_tip"));
-        if let Some(response) = shadow_combo {
-            tooltip(response, t!("distant.lighting.shadow_detail_tip"));
+    // Only the sun shadows and the light of the weathers need distant land. The per-pixel light
+    // does not: the renderer reads it from its own flag (renderer.rs `per_pixel`, verdict 1074 C1).
+    style::card(ui, t!("distant.lighting.title"), |ui| {
+        ui.add_enabled_ui(enablement.distant_land, |ui| {
+            // The schema stores a resolution; this control has always offered two.
+            let mut detail = usize::from(settings.shadows.map_resolution >= 2048);
+            let (shadow_checkbox, shadow_combo) = check_row(
+                ui,
+                &mut settings.shadows.enabled,
+                t!("distant.lighting.solar_shadows").as_ref(),
+                |ui| {
+                    ui.add_enabled_ui(enablement.sun_shadows, |ui| {
+                        combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, Some(110.0))
+                    })
+                    .inner
+                },
+            );
+            settings.shadows.map_resolution = if detail == 0 { 1024 } else { 2048 };
+            tooltip(shadow_checkbox, t!("distant.lighting.solar_shadows_tip"));
+            if let Some(response) = shadow_combo {
+                tooltip(response, t!("distant.lighting.shadow_detail_tip"));
+            }
+        });
+        if !enablement.distant_land {
+            style::hint(ui, t!("distant.lighting.needs_distant_land").as_ref());
         }
         let (per_pixel_checkbox, mode_combo) = check_row(
             ui,
@@ -321,7 +331,7 @@ fn lighting_and_shadows_card(
         });
         right_aligned(ui, |ui| {
             if tooltip(
-                ui.button(t!("distant.lighting.settings")),
+                ui.add_enabled(enablement.distant_land, egui::Button::new(t!("distant.lighting.settings"))),
                 t!("distant.lighting.settings_tip"),
             )
             .clicked()
@@ -542,16 +552,26 @@ impl GuiApp {
         // The enabled checkbox stays interactive even when the generated set is
         // unusable: unticking must never be refused, and a bounced tick explains
         // itself through `blocked_reason`.
-        let mut response = ui.checkbox(&mut self.settings.mge.distant_land.enabled, t!("distant.enabled"));
-        if let Some(blocked_reason) = blocked_reason {
-            response = response.on_hover_text(blocked_reason.as_str());
-            if response.changed() && self.settings.mge.distant_land.enabled {
-                self.settings.mge.distant_land.enabled = false;
-                self.set_error(blocked_reason);
+        ui.horizontal(|ui| {
+            let mut response = ui.checkbox(&mut self.settings.mge.distant_land.enabled, t!("distant.enabled"));
+            if let Some(blocked_reason) = blocked_reason {
+                response = response.on_hover_text(blocked_reason.as_str());
+                if response.changed() && self.settings.mge.distant_land.enabled {
+                    self.settings.mge.distant_land.enabled = false;
+                    self.set_error(blocked_reason);
+                }
+            } else {
+                tooltip(response, t!("distant.enabled_tip"));
             }
-        } else {
-            tooltip(response, t!("distant.enabled_tip"));
-        }
+            // The water of MGE XE also without distant land: so it is not under the switch.
+            tooltip(
+                ui.checkbox(
+                    &mut self.settings.mge.distant_land.water_without_land,
+                    t!("distant.water_without_land"),
+                ),
+                t!("distant.water_without_land_tip"),
+            );
+        });
         tooltip(
             ui.add_enabled(
                 self.settings.mge.distant_land.enabled,
@@ -570,14 +590,11 @@ impl GuiApp {
             t!("distant.wait_on_load_tip"),
         );
         tooltip(
-            spin_row(
-                ui,
-                t!("distant.full_tier_max").as_ref(),
-                true,
-                egui::DragValue::new(&mut self.settings.mge.views.full_tier_max)
-                    .range(mge_config::FULL_TIER_MAX_RANGE.0..=mge_config::FULL_TIER_MAX_RANGE.1),
+            ui.add_enabled(
+                self.settings.mge.distant_land.enabled,
+                egui::Checkbox::new(&mut self.settings.mge.distant_land.render_grass, t!("distant.render_grass")),
             ),
-            t!("distant.full_tier_max_tip"),
+            t!("distant.render_grass_tip"),
         );
         // The looks of the grass of Remiros' Groundcover are a core mod: the helper records the
         // core mods of a start in the last-start file.

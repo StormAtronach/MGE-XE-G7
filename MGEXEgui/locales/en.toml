@@ -55,10 +55,12 @@ enabled = "Use Distant Land"
 enabled_tip = "Renders landscape and objects beyond Morrowind's normal view distance."
 auto_rebuild = "Automatically rebuild outdated distant land at game startup."
 wait_on_load = "Wait on the loading screen for the distant land."
-full_tier_max = "Views of a mod with the full tier"
 auto_rebuild_tip = "Rebuilds distant land automatically at game startup when your plugins, assets, or generation settings change."
 wait_on_load_tip = "After a game load, the loading screen stays until the distant statics around the player are there (at most 5 s). Without it they appear as they arrive after the load. A door or a travel in play does not wait."
-full_tier_max_tip = "How many views of a frame may get the parts of MGE XE that a mod asks for (distant land, distant statics, grass, water, shaders, glows), for example the mirrors of a mod. 0 refuses every request. Each such view costs about the main view's extension time again."
+water_without_land = "Water without distant land"
+water_without_land_tip = "Draws MGE XE's water, with its reflections and waves, also when distant land is off."
+render_grass = "Grass"
+render_grass_tip = "Draws the grass that the distant land generator made. Needs distant land."
 grass_core_mod = "Grass core mod: %{file} loaded at the last start"
 grass_core_mod_none = "Grass core mod: none at the last start"
 grass_core_mod_tip = "The looks of the grass of Remiros' Groundcover (the soft end, the sway by the vertex colour, the wrap light) are a core mod: the file XE Mod Grass.wgsl in Data Files/shaders/core-mods, from the pack \"Remiros Groundcover - wgpu shaders\". MGE XE records the core mods of each start."
@@ -119,6 +121,7 @@ volume_reflection_tip = "Sets how far from the camera, in cells, a distant water
 title = "Lighting and shadows"
 solar_shadows = "Dynamic solar shadows"
 solar_shadows_tip = "Enables dynamic shadows cast by the sun."
+needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
 medium_detail = "Medium detail"
 high_detail = "High detail"
 shadow_detail_tip = "Selects a 1024 or 2048 pixel sun shadow map. Available when solar shadows are enabled."
@@ -373,6 +376,8 @@ refresh_rate = "Refresh rate"
 refresh_rate_tip = "Sets the monitor refresh rate for fullscreen mode. It has no effect in windowed mode. Default lets Direct3D choose."
 antialiasing = "Antialiasing"
 antialiasing_tip = "Smooths jagged polygon edges by increasing the multisample level."
+transparency_antialiasing = "Smooth leaf edges"
+transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences with the samples of the anti-aliasing (alpha to coverage). Needs anti-aliasing."
 anisotropic_filtering = "Anisotropic filtering"
 anisotropic_filtering_tip = "Sharpens textures viewed at glancing angles."
 vsync = "VSync"
@@ -416,6 +421,8 @@ fog_mode_tip = "Selects how Morrowind calculates fog. Range vertex is the most a
 
 [graphics.view]
 title = "View"
+frame_latency = "Frames queued for the GPU"
+frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
 
 [graphics.post_shaders]
 title = "Post shaders"
@@ -785,6 +792,11 @@ title = "Logs"
 reload = "Reload"
 reveal = "Show in folder"
 empty = "This log file is empty."
+
+[config.toml_only]
+title = "Settings in mgeXE.toml only"
+line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
+tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"
 
 [config.import_export]
 title = "Import and export"
