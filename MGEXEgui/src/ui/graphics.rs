@@ -433,7 +433,6 @@ fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
                 });
             });
         });
-        shown.hidden_line(ui);
     });
 }
 

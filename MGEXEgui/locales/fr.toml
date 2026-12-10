@@ -841,8 +841,6 @@ weather_applied = "Paramètres météo appliqués."
 lighting_applied = "Paramètres d'éclairage appliqués."
 
 [facts]
-hidden = "Options du moteur Direct3D 9 masquées : %{count}"
-hidden_tip = "Ces options n'ont aucun effet avec le moteur wgpu. Leurs valeurs restent telles quelles dans le fichier."
 next_start = "Les modifications prennent effet au prochain démarrage du jeu."
 
 [tests]
@@ -905,6 +903,7 @@ display = "2 Display"
 distant_land = "3 Distant land"
 mods = "4 Mods"
 done = "Set-up complete. Start the game the usual way."
+generate = "Run the distant land generator (step 3) before the first start."
 
 [shader_mods.post]
 title = "Post shaders"

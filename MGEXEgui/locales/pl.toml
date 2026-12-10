@@ -841,8 +841,6 @@ weather_applied = "Zastosowano ustawienia pogody."
 lighting_applied = "Zastosowano ustawienia oświetlenia."
 
 [facts]
-hidden = "Ukryte opcje renderera Direct3D 9: %{count}"
-hidden_tip = "Te opcje nie działają z rendererem wgpu. Ich wartości pozostają w pliku bez zmian."
 next_start = "Zmiany działają przy następnym uruchomieniu gry."
 
 [tests]
@@ -905,6 +903,7 @@ display = "2 Display"
 distant_land = "3 Distant land"
 mods = "4 Mods"
 done = "Set-up complete. Start the game the usual way."
+generate = "Run the distant land generator (step 3) before the first start."
 
 [shader_mods.post]
 title = "Post shaders"

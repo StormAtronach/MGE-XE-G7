@@ -4,12 +4,7 @@
 use eframe::egui::{Button, Label, RichText, Ui};
 use rust_i18n::t;
 
-use crate::{
-    app::GuiApp,
-    last_start::LastStart,
-    setting_facts::{FACTS, Renderer},
-    style,
-};
+use crate::{app::GuiApp, last_start::LastStart, style};
 
 use super::{Pane, widgets::tooltip};
 
@@ -20,9 +15,14 @@ const FIRST_TIME_STEPS: [(&str, Pane); 3] = [
     ("home.first_time.mods", Pane::ShaderMods),
 ];
 
-/// The options that the pages hide because only Direct3D 9 read them.
-fn hidden_option_count() -> usize {
-    FACTS.iter().filter(|fact| fact.renderer == Renderer::Direct3D9).count()
+/// The last line of the first-time card. The set-up is complete only when the Distant land card
+/// asks for nothing.
+fn first_time_last_line(distant_land_blocked: bool) -> &'static str {
+    if distant_land_blocked {
+        "home.first_time.generate"
+    } else {
+        "home.first_time.done"
+    }
 }
 
 impl GuiApp {
@@ -32,21 +32,14 @@ impl GuiApp {
                 ui.label(LastStart::summary(self.last_start.as_ref())),
                 t!("graphics.renderer.last_start_tip"),
             );
-            // MGE XE has no Direct3D 9 renderer (W327): the hidden options are not shown on
-            // request.
-            let hidden = hidden_option_count();
-            if hidden > 0 {
-                tooltip(
-                    ui.label(RichText::new(t!("facts.hidden", count = hidden)).color(style::MUTED)),
-                    t!("facts.hidden_tip"),
-                );
-            }
         });
 
         ui.add_space(3.0);
         let mut open_generator = false;
+        let blocked_reason = self.distant_land_blocked_reason();
+        let distant_land_blocked = blocked_reason.is_some();
         style::card(ui, t!("home.distant.title"), |ui| {
-            let (state, color) = match self.distant_land_blocked_reason() {
+            let (state, color) = match blocked_reason {
                 Some(reason) => (reason, style::WARN),
                 None if self.settings.mge.distant_land.enabled => (t!("home.distant.on").into_owned(), style::TEXT),
                 None => (t!("home.distant.off").into_owned(), style::MUTED),
@@ -75,7 +68,7 @@ impl GuiApp {
         // there.
         if self.last_start.is_none() {
             ui.add_space(3.0);
-            first_time_card(ui, &mut self.ui.selected_pane);
+            first_time_card(ui, &mut self.ui.selected_pane, distant_land_blocked);
         }
     }
 
@@ -84,7 +77,7 @@ impl GuiApp {
     fn show_generation_report(&self, _ui: &mut Ui) {}
 }
 
-fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane) {
+fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane, distant_land_blocked: bool) {
     style::card(ui, t!("home.first_time.title"), |ui| {
         ui.horizontal_wrapped(|ui| {
             // The renderer has no choice: there is only wgpu. Its state is the line above.
@@ -95,6 +88,18 @@ fn first_time_card(ui: &mut Ui, selected_pane: &mut Pane) {
                 }
             }
         });
-        ui.label(t!("home.first_time.done"));
+        ui.label(t!(first_time_last_line(distant_land_blocked)));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Set-up complete" never shows beside a Distant land card that asks for the generator.
+    #[test]
+    fn the_set_up_is_complete_only_when_distant_land_asks_for_nothing() {
+        assert_eq!(first_time_last_line(true), "home.first_time.generate");
+        assert_eq!(first_time_last_line(false), "home.first_time.done");
+    }
 }

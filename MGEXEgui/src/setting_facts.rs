@@ -277,8 +277,9 @@ pub fn of(key: &str) -> Option<&'static Fact> {
 
 /// The controls of one section: which are drawn, and how many are hidden. The
 /// controls of `Direct3D9` rows are always hidden: MGE XE has no Direct3D 9
-/// renderer (W327).
+/// renderer (W327). No line names the count: the player cannot act on it.
 pub struct Shown {
+    #[cfg_attr(not(test), allow(dead_code))]
     hidden: usize,
 }
 
@@ -297,14 +298,6 @@ impl Shown {
             return false;
         }
         true
-    }
-
-    /// The section's last line when it hides controls.
-    pub fn hidden_line(&self, ui: &mut Ui) {
-        if self.hidden > 0 {
-            ui.label(t!("facts.hidden", count = self.hidden))
-                .on_hover_text(t!("facts.hidden_tip"));
-        }
     }
 }
 

@@ -6,7 +6,7 @@ use rust_i18n::t;
 
 use crate::{app::GuiApp, setting_labels, style};
 
-use super::widgets::{selectable_label, selectable_value};
+use super::widgets::selectable_label;
 
 /// The width of the side list. The window is this much wider than the five tabs were, so that
 /// the cards keep their room.
@@ -76,11 +76,15 @@ impl GuiApp {
                         .desired_width(f32::INFINITY),
                 );
                 ui.add_space(4.0);
+                // While the results of Find show, no page is selected.
+                let finding = !self.ui.find.trim().is_empty();
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                     ui.spacing_mut().interact_size.y = ENTRY_H;
                     ui.spacing_mut().button_padding.x = 10.0;
                     for pane in Pane::ALL {
-                        if selectable_value(ui, &mut self.ui.selected_pane, pane, t!(pane.translation_key())).clicked() {
+                        let selected = !finding && self.ui.selected_pane == pane;
+                        if selectable_label(ui, selected, t!(pane.translation_key())).clicked() {
+                            self.ui.selected_pane = pane;
                             self.ui.find.clear();
                         }
                     }

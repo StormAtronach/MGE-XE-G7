@@ -764,6 +764,7 @@ display = "2 Display"
 distant_land = "3 Distant land"
 mods = "4 Mods"
 done = "Set-up complete. Start the game the usual way."
+generate = "Run the distant land generator (step 3) before the first start."
 
 [shader_mods.post]
 title = "Post shaders"
@@ -813,10 +814,10 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"
-graphics = "1. Choose display and image-quality options on the Display page."
-generate = "2. Generate distant land from the Home page or the Distant land page and wait for it to finish."
-adjust = "3. Adjust distant rendering, fog, water, and lighting to taste."
-save = "4. Save settings, launch Morrowind, and tune using MGE XE live reload."
+graphics = "1. Choose the display and image-quality options on the Display page."
+generate = "2. Generate distant land from the Home page or the Distant land page, and wait until it finishes."
+adjust = "3. Set the distances, the water, the light and the fog on their pages."
+save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
 title = "Shaders"
@@ -875,8 +876,6 @@ weather_applied = "Weather settings applied."
 lighting_applied = "Lighting settings applied."
 
 [facts]
-hidden = "Hidden options of the Direct3D 9 renderer: %{count}"
-hidden_tip = "These options have no effect with the wgpu renderer. Their values stay in the file as they are."
 next_start = "Changes act at the next start of the game."
 
 [tests]
