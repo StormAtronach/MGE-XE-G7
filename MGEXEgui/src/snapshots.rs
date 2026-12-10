@@ -23,14 +23,14 @@ use crate::{
     last_start::LastStart,
     platform::{DisplayMode, Monitor, RegistrySettings},
     precheck,
-    ui::{GenTab, GeneratorState, Pane, Phase, render_for_snapshot},
+    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, render_for_snapshot},
 };
 
-/// The start size of the main window (main.rs).
-const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0, 524.0);
+/// The start size of the main window (main.rs), with the save bar.
+const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0, 524.0 + SAVE_BAR_HEIGHT);
 
-/// A window height that holds the whole Distant Land page without a scroll bar.
-const DISTANT_LAND_PAGE_HEIGHT: f32 = 800.0;
+/// A window height that holds the whole Distant Land page and the save bar without a scroll bar.
+const DISTANT_LAND_PAGE_HEIGHT: f32 = 800.0 + SAVE_BAR_HEIGHT;
 
 /// The start size of the generator window (`GuiApp::show_generator`).
 const GENERATOR_WINDOW_SIZE: egui::Vec2 = egui::vec2(580.0, 500.0);
@@ -72,6 +72,14 @@ impl Machine for FixedMachine {
     fn last_start(&self) -> Option<LastStart> {
         None
     }
+
+    fn game_running(&self) -> bool {
+        false
+    }
+
+    fn save_pixel_shader(&self, _disable_mge: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// A Morrowind folder in temp: the default mgeXE.toml with the English locale, an empty
@@ -104,7 +112,7 @@ impl Fixture {
     /// change of tab does; the release build that players get has no such marks, so they are
     /// off here. The marks of an id used twice in one frame stay on.
     pub(crate) fn app(&self, egui_ctx: &egui::Context) -> GuiApp {
-        let mut app = GuiApp::with_machine(egui_ctx, self.root.clone(), &FixedMachine).unwrap();
+        let mut app = GuiApp::with_machine(egui_ctx, self.root.clone(), Box::new(FixedMachine)).unwrap();
         app.ui.feedback.text.clear();
         egui_ctx.all_styles_mut(|style| style.debug.warn_if_rect_changes_id = false);
         app
@@ -163,6 +171,8 @@ fn the_panes_of_the_main_window() {
         harness.state_mut().ui.selected_pane = pane;
         harness.run();
         snapshot(&mut harness, &mut results, name);
+        // A pane that only shows the settings makes no change: the save bar stays empty.
+        assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
 
     // The Distant Land page scrolls in the window: a tall window shows all of it.
@@ -170,6 +180,14 @@ fn the_panes_of_the_main_window() {
     harness.set_size(egui::vec2(MAIN_WINDOW_SIZE.x, DISTANT_LAND_PAGE_HEIGHT));
     harness.run();
     snapshot(&mut harness, &mut results, "main_distant_land_whole");
+
+    // The close question (D1189) with "Always save on exit" (D1209), over one change.
+    harness.set_size(MAIN_WINDOW_SIZE);
+    harness.state_mut().ui.selected_pane = Pane::Config;
+    harness.state_mut().settings.mge.render.fov += 5.0;
+    harness.state_mut().ui.save_bar.close_question = true;
+    harness.run();
+    snapshot(&mut harness, &mut results, "main_close_question");
 
     results.unwrap();
 }

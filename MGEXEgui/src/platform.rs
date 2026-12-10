@@ -437,15 +437,25 @@ impl RegistrySettings {
         }
     }
 
-    /// Writes the display mode to the profile and `Pixelshader` to the
-    /// registry. The five display values in the registry stay as they are.
-    pub fn save(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
-        self.save_to_profile(profile, disable_mge)
-            .context("write the display settings to Morrowind.ini")?;
-        save_pixel_shader(disable_mge)
+    /// The `Morrowind.ini` keys of the display mode whose values differ from `saved`, named as
+    /// the file names them.
+    pub fn changed_keys(&self, saved: &Self) -> Vec<&'static str> {
+        [
+            ("Morrowind.ini [Application] Screen Width", self.width != saved.width),
+            ("Morrowind.ini [Application] Screen Height", self.height != saved.height),
+            ("Morrowind.ini [Application] Refresh Rate", self.refresh != saved.refresh),
+            ("Morrowind.ini [Application] Fullscreen", self.windowed != saved.windowed),
+            ("Morrowind.ini [Application] Adapter", self.adapter != saved.adapter),
+        ]
+        .into_iter()
+        .filter_map(|(key, changed)| changed.then_some(key))
+        .collect()
     }
 
-    fn save_to_profile(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
+    /// Writes the display settings to Morrowind.ini. The five display values in the registry
+    /// stay as they are. The registry's `Pixelshader` flag is the
+    /// other part of the save: `save_pixel_shader`, through the GUI's `Machine`.
+    pub fn save_to_profile(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {
         profile.set_u32(APPLICATION_SECTION, "Screen Width", self.width)?;
         profile.set_u32(APPLICATION_SECTION, "Screen Height", self.height)?;
         profile.set_u32(APPLICATION_SECTION, "Refresh Rate", self.refresh)?;
@@ -461,7 +471,7 @@ impl RegistrySettings {
 }
 
 /// Writes the registry's `Pixelshader` flag where the game reads it.
-fn save_pixel_shader(disable_mge: bool) -> Result<()> {
+pub fn save_pixel_shader(disable_mge: bool) -> Result<()> {
     let machine = open_machine_key(KEY_READ | KEY_WRITE);
     let virtual_store = match machine {
         // The machine key is writable, so only keep an existing virtualized

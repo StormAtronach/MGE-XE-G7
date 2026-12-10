@@ -31,6 +31,7 @@ remove = "Retirer"
 reset = "Réinitialiser"
 save = "Enregistrer"
 select_all = "Tout sélectionner"
+done = "Terminé"
 
 [common.choices]
 off = "Désactivé"
@@ -146,7 +147,7 @@ tone_curve_none = "Aucune"
 settings_tip = "Modifie les multiplicateurs de luminosité du soleil et de l'ambiance par météo utilisés par l'éclairage par pixel."
 sun_multiplier_tip = "Multiplie la luminosité du soleil pour chaque météo lorsque l'éclairage par pixel est actif."
 ambient_multiplier_tip = "Multiplie la luminosité ambiante pour chaque météo lorsque l'éclairage par pixel est actif."
-save_tip = "Applique tous les paramètres d'éclairage et ferme la fenêtre."
+save_tip = "Garde les réglages de lumière et ferme la fenêtre. Enregistrer les écrit dans mgeXE.toml."
 cancel_tip = "Ferme la fenêtre sans appliquer les modifications d'éclairage."
 
 [distant.automatic]
@@ -203,7 +204,7 @@ fog_range_factor_tip = "Multiplie la distance de base du brouillard hors de l'ea
 fog_offset = "Décalage brouill."
 fog_offset_tip = "Déplace un pourcentage de la profondeur du brouillard derrière le joueur pour chaque météo. Une valeur plus élevée rapproche le brouillard pour accentuer la brume. Plage autorisée de 0 % à 200 %."
 reset_tip = "Réinitialise tous les paramètres météo à leurs valeurs par défaut."
-save_tip = "Enregistre tous les paramètres météorologiques et ferme la fenêtre."
+save_tip = "Garde les réglages météo et ferme la fenêtre. Enregistrer les écrit dans mgeXE.toml."
 cancel_tip = "Ferme la fenêtre sans enregistrer les paramètres modifiés."
 
 [input.mge]
@@ -465,6 +466,8 @@ double_click_hint = "Double-cliquez pour ajouter ou retirer un shader de la list
 
 quality_preset_tip = "Remplace la chaîne active par le préréglage choisi. Les modifications manuelles apparaissent comme Personnalisé."
 exposure_time_tip = "Définit combien de secondes le HDR met à ajuster l'exposition après un changement de luminosité."
+preset_question_title = "Remplacer la chaîne de shaders ?"
+preset_question = "Le préréglage remplace votre propre chaîne de shaders. Annuler la conserve."
 
 [shaders.effects]
 hdr = "HDR"
@@ -571,6 +574,7 @@ job_save_blocked_invalid = "Corrigez le TOML invalide dans mgeXE.toml avant d’
 legacy_job_notice = "Un ancien fichier distantland-job.json a été trouvé. Resélectionnez et enregistrez les paramètres de génération pour les déplacer dans mgeXE.toml."
 legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l’ancien fichier de tâche n’a pas pu être supprimé : %{error}"
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
+result_save_failed = "Le paysage lointain a été généré, mais ses réglages n'ont pas pu être enregistrés : %{error}"
 cancelled = "Cancelled. The distant land did not change."
 
 [generator.stages]
@@ -750,7 +754,6 @@ empty = "Ce fichier journal est vide."
 
 [config.import_export]
 title = "Importation et exportation"
-save = "Enregistrer les paramètres"
 reload = "Recharger depuis le disque"
 import = "Importer mgeXE.toml…"
 export = "Exporter mgeXE.toml…"
@@ -802,7 +805,7 @@ warning = "Avertissement"
 error = "Erreur"
 
 [messages]
-settings_loaded = "Paramètres chargés. Les modifications sont enregistrées à la sortie."
+settings_loaded = "Réglages chargés. Enregistrer écrit vos modifications."
 settings_saved = "Paramètres enregistrés."
 morrowind_running = "Morrowind est en cours d'exécution. Fermez le jeu avant de modifier les paramètres de MGE XE."
 config_save_failed = "Impossible d'enregistrer la configuration : %{error}"
@@ -833,3 +836,23 @@ next_start = "Les modifications prennent effet au prochain démarrage du jeu."
 
 [tests]
 named_interpolation = "Valeur %{value}"
+
+[save_bar]
+not_saved = "Non enregistré (%{count}) : %{names}"
+more = "%{names} et %{count} de plus"
+all_saved = "Toutes les modifications sont enregistrées."
+undo = "Défaire"
+undo_tip = "Rétablit les réglages du dernier enregistrement."
+save_tip = "Écrit les modifications dans mgeXE.toml, Morrowind.ini et les réglages d'affichage du jeu."
+game_running = "Morrowind est en cours d'exécution. Fermez le jeu pour enregistrer les modifications."
+close_title = "Enregistrer les modifications avant de fermer ?"
+dont_save = "Ne pas enregistrer"
+save_on_exit = "Toujours enregistrer en quittant"
+save_on_exit_tip = "Quand cette option est active, fermer la fenêtre enregistre les modifications sans rien demander."
+
+[config.question]
+title = "Remplacer les réglages ?"
+reset = "Restaurer les valeurs par défaut écrit les réglages par défaut dans mgeXE.toml."
+import = "Importer écrit les réglages du fichier choisi dans mgeXE.toml."
+reload = "Recharger relit mgeXE.toml et Morrowind.ini."
+lost = "Les modifications non enregistrées seront perdues. %{changes}"

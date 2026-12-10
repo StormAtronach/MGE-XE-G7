@@ -8,7 +8,7 @@ mod validation;
 
 #[cfg(feature = "contract-test")]
 pub use bindings::RuntimeNumberRepr;
-pub use document::{ConfigDocument, ConfigError, DEFAULT_DOCUMENT, FILE_NAME, OpenState};
+pub use document::{ConfigDocument, ConfigError, DEFAULT_DOCUMENT, FILE_NAME, OpenState, changed_paths};
 pub use schema::*;
 pub use validation::{Warning, normalize_distant_land};
 
@@ -125,217 +125,234 @@ mod tests {
         assert_eq!(document.settings().gui.language, "auto");
     }
 
+    /// The lines of `written` after `source`, which it must start with.
+    fn added_after<'a>(written: &'a str, source: &str) -> &'a str {
+        assert!(
+            written.starts_with(source),
+            "the save changed the file's own text:\n{written}"
+        );
+        &written[source.len()..]
+    }
+
+    /// The lines that set a value, without the comments and the table headers.
+    fn value_lines(text: &str) -> Vec<&str> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('['))
+            .collect()
+    }
+
     #[test]
-    fn save_completes_missing_entries_with_template_comments() {
-        let root = test_root("completion-sparse");
+    fn save_of_no_change_adds_no_missing_entry() {
+        let root = test_root("sparse-no-change");
         let path = root.join(FILE_NAME);
         fs::create_dir_all(&root).unwrap();
-        let source = "# user header\nschema_version = 1\n\n# keep gui comment\n[gui]\nlanguage = \"fr\"\n\n# keep generator comment\n[generation]\nversion = 3\nplugins = [\"Morrowind.esm\"]\n";
-        fs::write(&path, source).unwrap();
+        let source = format!(
+            "# user header\nschema_version = {SCHEMA_VERSION}\n\n# keep gui comment\n[gui]\nlanguage = \"fr\"\n\n# keep generator comment\n[generation]\nversion = 3\nplugins = [\"Morrowind.esm\"]\n"
+        );
+        fs::write(&path, &source).unwrap();
 
         // Opening alone never writes.
         let mut document = ConfigDocument::open(&path);
         assert_eq!(fs::read(&path).unwrap(), source.as_bytes());
 
+        // A save with no change writes the file as it is: no entry of the template comes in
+        // (D284).
         document.save().unwrap();
-        let written = fs::read_to_string(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
 
-        // Existing content keeps its comments, values, and tables.
-        assert!(written.contains("# user header"));
-        assert!(written.contains("# keep gui comment"));
-        assert!(written.contains("language = \"fr\""));
-        assert!(written.contains("# keep generator comment"));
-        assert!(written.contains("[generation]"));
-        assert!(written.contains("plugins = [\"Morrowind.esm\"]"));
-        // Missing owned settings arrive with their template comments and defaults.
-        assert!(written.contains("# Multisample antialiasing level. Accepts none, x2, x4, or x8."));
-        assert!(written.contains("anti_aliasing = \"none\""));
-        assert!(written.contains("# Renderer, HUD, screenshot, and window settings."));
-        assert!(written.contains("# Water reflections, ripples, and underwater effects."));
-        assert!(written.contains("[distant_land.water]"));
-        assert!(written.contains("[lighting.weather.blizzard]"));
-        assert!(written.contains("chain = [\"SSAO S_A\", \"Sunshafts\", \"Bloom S_A\"]"));
-        assert!(written.contains("remap = {}"));
-        assert!(written.contains(&format!("schema_version = {SCHEMA_VERSION}")));
-
+        // The entries that the file leaves out still load as their defaults.
         let reopened = ConfigDocument::open(&path);
         assert_eq!(reopened.settings().gui.language, "fr");
         assert_eq!(reopened.settings().render.fov, Settings::default().render.fov);
         assert_eq!(reopened.settings().distant_land.water, Settings::default().distant_land.water);
         assert!(reopened.warnings().is_empty());
 
-        // A second save/reopen/save cycle changes nothing.
-        let once = fs::read_to_string(&path).unwrap();
-        let mut again = ConfigDocument::open(&path);
-        again.save().unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), once);
-
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn save_restores_a_missing_nested_table_with_comments() {
-        let root = test_root("completion-nested");
+    fn save_adds_a_changed_key_of_a_missing_table_alone_with_its_comment() {
+        let root = test_root("sparse-changed-key");
         let path = root.join(FILE_NAME);
         fs::create_dir_all(&root).unwrap();
-        let start = DEFAULT_DOCUMENT.find("# Water reflections").unwrap();
-        let end = DEFAULT_DOCUMENT.find("# Fog modes").unwrap();
-        let source = format!(
-            "{}{}\n\n# user extension, not owned by the schema\n[user_extension]\nvalue = \"keep\"\n",
-            &DEFAULT_DOCUMENT[..start],
-            &DEFAULT_DOCUMENT[end..]
-        )
-        .replace("chain = [\"SSAO S_A\", \"Sunshafts\", \"Bloom S_A\"]", "chain = [\"Bloom\"]");
+        let source = format!("schema_version = {SCHEMA_VERSION}\n\n[gui]\nlanguage = \"auto\"\n");
         fs::write(&path, &source).unwrap();
-
-        let mut document = ConfigDocument::open(&path);
-        // Typed defaults already cover the gap; the file just lacks the entries.
-        assert_eq!(document.settings().distant_land.water, Settings::default().distant_land.water);
-        document.save().unwrap();
-
-        let written = fs::read_to_string(&path).unwrap();
-        assert!(written.contains("# Water reflections, ripples, and underwater effects."));
-        assert!(written.contains("[distant_land.water]"));
-        assert!(written.contains("caustics_intensity = 50"));
-        // Surrounding content, including fog's group comment, is untouched.
-        assert!(written.contains("per_pixel_mode = \"always\""));
-        assert!(written.contains("# Fog modes and start and end distances, in cells."));
-        assert!(written.contains("[distant_land.fog]"));
-        // A whole untouched section survives byte-for-byte, comments included. The writer
-        // normalizes line endings, so compare independently of how the working tree checked
-        // the template out.
-        let grass_start = source.find("[distant_land.grass]").unwrap();
-        let grass_end = source.find("# Dynamic sun shadows.").unwrap();
-        assert!(
-            written.contains(&source[grass_start..grass_end].replace("\r\n", "\n")),
-            "{written}"
-        );
-        // Populated collections and unknown root tables are preserved.
-        assert!(written.contains("chain = [\"Bloom\"]"));
-        assert!(written.contains("# user extension, not owned by the schema"));
-        assert!(written.contains("value = \"keep\""));
-        // Existing headers keep their relative order, and the restored section is appended
-        // after every table that was already present.
-        let mut previous = 0;
-        for header in [
-            "[graphics]",
-            "[render]",
-            "[runtime]",
-            "[distant_land.fog]",
-            "[distant_land.grass]",
-            "[distant_land.horizon]",
-            "[distant_land.weather.blizzard]",
-            "[lighting.weather.clear]",
-            "[lighting.weather.blizzard]",
-            "[shaders]",
-            "[input]",
-            "[gui]",
-            "[user_extension]",
-        ] {
-            let at = written
-                .find(header)
-                .unwrap_or_else(|| panic!("{header} missing from {written}"));
-            assert!(at > previous, "{header} is out of order in {written}");
-            previous = at;
-        }
-        assert!(
-            written.rfind("[distant_land.water]").unwrap() > written.find("[user_extension]").unwrap(),
-            "{written}"
-        );
-
-        let once = fs::read_to_string(&path).unwrap();
-        let mut again = ConfigDocument::open(&path);
-        again.save().unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), once);
-
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn save_gives_a_changed_missing_key_its_template_comment() {
-        let root = test_root("completion-changed-missing");
-        let path = root.join(FILE_NAME);
-        fs::create_dir_all(&root).unwrap();
-        fs::write(&path, "schema_version = 1\n\n[gui]\nlanguage = \"auto\"\n").unwrap();
 
         let mut document = ConfigDocument::open(&path);
         document.set_number("render.fov", 90.0).unwrap();
         document.save().unwrap();
 
         let written = fs::read_to_string(&path).unwrap();
+        let added = added_after(&written, &source);
+        assert!(added.contains("\n[render]\n"), "{written}");
         assert!(
-            written.contains("# Horizontal field of view in degrees, from 5 to 150.\nfov = 90.0"),
+            added.contains("# Horizontal field of view in degrees, from 5 to 150.\nfov = 90.0"),
             "{written}"
         );
+        assert_eq!(value_lines(added), ["fov = 90.0"], "{written}");
         assert_eq!(ConfigDocument::open(&path).get_number("render.fov"), Some(90.0));
+
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn save_expands_partial_inline_tables_and_keeps_dotted_keys() {
-        let root = test_root("completion-inline-dotted");
+    fn save_adds_only_the_path_of_a_changed_nested_key() {
+        let root = test_root("sparse-nested-key");
         let path = root.join(FILE_NAME);
         fs::create_dir_all(&root).unwrap();
-        fs::write(
-            &path,
-            "schema_version = 1\n\nrender = { fov = 80.0 } # keep my rendering note\n\n# keep aa\nruntime.skip_intro = true\n\ngraphics = { \"anti_aliasing\" = \"x4\" }\n\nlighting = { weather = { clear = { sun = 1.0 } } } # keep my lighting note\n\n[distant_land.fog]\nabove_water_start = 3.0\n",
-        )
-        .unwrap();
+        let source = format!("schema_version = {SCHEMA_VERSION}\n");
+        fs::write(&path, &source).unwrap();
 
         let mut document = ConfigDocument::open(&path);
+        document.set_number("distant_land.water.caustics_intensity", 75.0).unwrap();
+        document.save().unwrap();
+
+        let written = fs::read_to_string(&path).unwrap();
+        let added = added_after(&written, &source);
+        // The parent table has no entry of its own, so it gets no header.
+        assert!(!added.contains("[distant_land]"), "{written}");
+        assert!(added.contains("[distant_land.water]"), "{written}");
+        assert_eq!(value_lines(added), ["caustics_intensity = 75"], "{written}");
+        assert_eq!(
+            ConfigDocument::open(&path).settings().distant_land.water.caustics_intensity,
+            75
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_appends_a_missing_table_after_the_present_ones_and_keeps_the_rest() {
+        let root = test_root("sparse-missing-table");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        let start = DEFAULT_DOCUMENT.find("# Water reflections").unwrap();
+        let end = DEFAULT_DOCUMENT.find("# Fog modes").unwrap();
+        // The writer gives LF line endings, whatever the working tree checked out.
+        let source = format!(
+            "{}{}\n\n# user extension, not owned by the schema\n[user_extension]\nvalue = \"keep\"\n",
+            &DEFAULT_DOCUMENT[..start],
+            &DEFAULT_DOCUMENT[end..]
+        )
+        .replace("\r\n", "\n");
+        fs::write(&path, &source).unwrap();
+
+        // With no change, the file keeps its gap.
+        let mut document = ConfigDocument::open(&path);
+        document.save().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+        // A change of one key of the missing table adds that key only, after every table.
+        let mut document = ConfigDocument::open(&path);
+        document.set_number("distant_land.water.caustics_intensity", 75.0).unwrap();
         document.save().unwrap();
         let written = fs::read_to_string(&path).unwrap();
+        let added = added_after(&written, &source);
+        assert!(
+            added.contains("# Water reflections, ripples, and underwater effects."),
+            "{written}"
+        );
+        assert!(added.contains("[distant_land.water]"), "{written}");
+        assert_eq!(value_lines(added), ["caustics_intensity = 75"], "{written}");
 
-        // The partial inline table was expanded into a regular table, keeping the existing
-        // value, the trailing comment on the new header, and the template comments on the
-        // inserted keys.
-        assert!(written.contains("[render]"), "{written}");
-        assert!(written.contains("[render] # keep my rendering note"), "{written}");
-        assert!(written.contains("fov = 80.0"));
-        assert!(written.contains("# Vertical sync interval. Accepts immediate, one, two, three, or four."));
-        // The quoted member key keeps its original spelling after expansion.
-        assert!(written.contains("\"anti_aliasing\" = \"x4\""), "{written}");
-        assert!(written.contains("# Depth and stencil buffer format requested from Direct3D."));
-        // The dotted representation survives, and inserted keys render as dotted lines too.
-        assert!(written.contains("# keep aa"));
-        assert!(written.contains("runtime.skip_intro = true"));
-        assert!(written.contains("runtime.menu_caching = false"));
-        // A nested partial inline expands along the whole chain, keeping the existing value
-        // and the outer trailing comment.
-        assert!(written.contains("[lighting] # keep my lighting note"), "{written}");
-        assert!(written.contains("[lighting.weather.clear]"), "{written}");
-        assert!(written.contains("sun = 1.0"));
-        assert!(written.contains("ambient = 1.0"));
-        assert!(written.contains("[lighting.weather.blizzard]"));
-        // The existing fog value keeps its table; missing fog keys and distant-land
-        // siblings are restored around it.
-        assert!(written.contains("above_water_start = 3.0"));
-        assert!(written.contains("[distant_land.water]"));
-        assert!(written.contains("exponential = true"));
-        assert!(!written.contains("\n\n\n"), "{written}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_keeps_inline_tables_and_dotted_keys() {
+        let root = test_root("sparse-inline-dotted");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        let source = format!(
+            "schema_version = {SCHEMA_VERSION}\n\nrender = {{ fov = 80.0 }} # keep my rendering note\n\n# keep aa\nruntime.skip_intro = true\n\n[distant_land.fog]\nabove_water_start = 3.0\n"
+        );
+        fs::write(&path, &source).unwrap();
+
+        // With no change, nothing moves and nothing comes in.
+        let mut document = ConfigDocument::open(&path);
+        document.save().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+        // A changed key goes into the inline table and into the dotted keys, where they are.
+        let mut document = ConfigDocument::open(&path);
+        document.set_number("render.camera_relative", 0.0).unwrap();
+        document.set_number("runtime.menu_caching", 1.0).unwrap();
+        document.save().unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("[render]"), "{written}");
+        assert!(
+            written.contains("render = { fov = 80.0, camera_relative = false }"),
+            "{written}"
+        );
+        assert!(written.contains("# keep my rendering note"), "{written}");
+        assert!(written.contains("runtime.skip_intro = true"), "{written}");
+        assert!(written.contains("runtime.menu_caching = true"), "{written}");
+        assert!(!written.contains("vsync"), "{written}");
+        assert!(!written.contains("[distant_land.water]"), "{written}");
 
         let reopened = ConfigDocument::open(&path);
         assert_eq!(reopened.settings().render.fov, 80.0);
-        assert_eq!(reopened.settings().graphics.anti_aliasing, AntiAliasing::X4);
+        assert!(!reopened.settings().render.camera_relative);
         assert!(reopened.settings().runtime.skip_intro);
+        assert!(reopened.settings().runtime.menu_caching);
         assert_eq!(reopened.settings().distant_land.fog.above_water_start, 3.0);
-        assert_eq!(reopened.settings().lighting.weather.clear.sun, 1.0);
-        assert_eq!(
-            reopened.settings().lighting.weather.clear.ambient,
-            Settings::default().lighting.weather.clear.ambient
-        );
-        assert_eq!(
-            reopened.settings().graphics.borderless,
-            Settings::default().graphics.borderless
-        );
         assert!(reopened.warnings().is_empty());
 
-        let once = fs::read_to_string(&path).unwrap();
-        let mut again = ConfigDocument::open(&path);
-        again.save().unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), once);
-
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn changed_paths_names_each_changed_setting_by_its_path() {
+        let defaults = Settings::default();
+        assert_eq!(changed_paths(&defaults, &defaults).unwrap(), Vec::<String>::new());
+
+        let mut changed = defaults.clone();
+        changed.render.fov = 90.0;
+        changed.distant_land.water.wave_height = 10;
+        changed.shaders.chain.push("Bloom".to_owned());
+        assert_eq!(
+            changed_paths(&defaults, &changed).unwrap(),
+            ["render.fov", "distant_land.water.wave_height", "shaders.chain"]
+        );
+
+        // A map entry counts when either side has it alone.
+        let mut remapped = defaults.clone();
+        remapped.input.remap.insert(30, 31);
+        assert_eq!(changed_paths(&defaults, &remapped).unwrap(), ["input.remap.30"]);
+        assert_eq!(changed_paths(&remapped, &defaults).unwrap(), ["input.remap.30"]);
+    }
+
+    /// W336, verdict 1073 C1: a key remap that the player clears leaves the file, in the inline
+    /// form and in the table form. Otherwise the bar says all is saved, and the remap comes back
+    /// at the next start. Entries outside the schema stay.
+    #[test]
+    fn save_removes_a_cleared_key_remap() {
+        for (form, remap) in [
+            ("inline", "[input]\nremap = { 30 = 31 }\n"),
+            ("table", "[input.remap]\n30 = 31\n"),
+        ] {
+            let root = test_root(&format!("cleared-remap-{form}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            let source = format!("schema_version = {SCHEMA_VERSION}\n\n{remap}\n[generation]\nversion = 3\n");
+            fs::write(&path, &source).unwrap();
+
+            let mut document = ConfigDocument::open(&path);
+            assert_eq!(document.settings().input.remap.len(), 1, "{form}");
+            let mut settings = document.settings().clone();
+            settings.input.remap.remove(&30);
+            document.replace_settings(settings).unwrap();
+            document.save().unwrap();
+
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(
+                ConfigDocument::open(&path).settings().input.remap.is_empty(),
+                "{form}:\n{written}"
+            );
+            assert!(written.contains("[generation]\nversion = 3"), "{form}:\n{written}");
+            fs::remove_dir_all(&root).unwrap();
+        }
     }
 
     #[test]
@@ -559,7 +576,8 @@ mod tests {
     }
 
     /// W299: the two values of `distant_land.water.reflection_resolution` read as they are and
-    /// a save keeps them. A file without the key reads "full", and a save adds it. A value that is
+    /// a save keeps them. A file without the key reads "full", and a save leaves it out (D284). A
+    /// value that is
     /// not known reads as "full" with a warning of its path, and a save writes "full".
     #[test]
     fn reflection_resolution_reads_and_saves_its_values_and_defaults_the_rest() {
@@ -600,8 +618,12 @@ mod tests {
 
             document.save().unwrap();
             let text = fs::read_to_string(&path).unwrap();
-            assert_eq!(text.matches("reflection_resolution = ").count(), 1, "{name}");
-            assert!(text.contains(&format!("reflection_resolution = \"{saved}\"")), "{name}");
+            if line.is_empty() {
+                assert_eq!(text.matches("reflection_resolution = ").count(), 0, "{name}");
+            } else {
+                assert_eq!(text.matches("reflection_resolution = ").count(), 1, "{name}");
+                assert!(text.contains(&format!("reflection_resolution = \"{saved}\"")), "{name}");
+            }
             let reopened = ConfigDocument::open(&path);
             assert_eq!(reopened.settings().distant_land.water.reflection_resolution, read, "{name}");
             fs::remove_dir_all(root).unwrap();

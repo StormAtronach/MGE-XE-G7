@@ -29,8 +29,6 @@ use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
-    config,
-    distant::DistantLandStatus,
     generate::{self, Message, Outcome},
     job,
     plugins::{PluginUniverse, SortMode},
@@ -354,7 +352,7 @@ impl GuiApp {
             // Still running: keep the loop alive so progress advances without input.
             None => ctx.request_repaint_after(Duration::from_millis(100)),
             Some(Outcome::Success { warnings, gpu_memory }) => {
-                self.reconcile_after_generation();
+                let result_saved = self.save_generation_result();
                 if let Some(generator) = self.ui.distant.generator.as_mut() {
                     generator.error.clear();
                     generator.phase = Phase::Finished {
@@ -363,7 +361,10 @@ impl GuiApp {
                         vram_bytes: crate::platform::gpu_dedicated_video_memory_bytes(),
                     };
                 }
-                self.set_success(t!("generator.messages.generated").into_owned());
+                match result_saved {
+                    Ok(()) => self.set_success(t!("generator.messages.generated").into_owned()),
+                    Err(error) => self.set_error(t!("generator.messages.result_save_failed", error = format!("{error:#}"))),
+                }
             }
             // The run wrote nothing: back to the settings, and nothing to reconcile.
             Some(Outcome::Cancelled) => {
@@ -388,22 +389,6 @@ impl GuiApp {
                 }
             }
         }
-    }
-
-    /// Re-read the generated set and reconcile the Distant Land tab: a run that
-    /// reports success but leaves the set incomplete must not leave the tick
-    /// behind, and a successful run activates distant statics.
-    ///
-    /// The tree's baked-in minimum static size only *bounds* the tier minimums
-    /// from below via `normalize_distances`; it must not be adopted as the Far
-    /// minimum outright, or it stomps any higher user setting.
-    fn reconcile_after_generation(&mut self) {
-        self.ui.distant.status = DistantLandStatus::inspect(self.store.root());
-        self.settings.mge.distant_land.enabled = self.ui.distant.status.complete;
-        if self.ui.distant.status.min_static_size.is_some() {
-            self.settings.mge.distant_land.statics = true;
-        }
-        config::normalize_distances(&mut self.settings.mge, self.ui.distant.status.min_static_size);
     }
 
     fn generator_body(&mut self, ui: &mut Ui) {
@@ -436,7 +421,7 @@ impl GuiApp {
             }
             Some(Act::Close) => {} // dropped: the window closes next frame
             Some(Act::Generate) => {
-                if !generator.refuse_while_game_runs(crate::platform::morrowind_is_running()) {
+                if !generator.refuse_while_game_runs(self.machine.game_running()) {
                     let root = self.store.root().to_owned();
                     if let Err(error) = generator.commit_plugins(&root) {
                         generator.error = plugin_sync_error(&error);

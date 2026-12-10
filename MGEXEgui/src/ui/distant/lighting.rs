@@ -177,7 +177,7 @@ impl GuiApp {
             if tooltip(
                 ui.put(
                     at(LIGHT_BTN_X[1], BTN_Y, BTN_W, BTN_H),
-                    Button::new(t!("common.actions.save")),
+                    Button::new(t!("common.actions.done")),
                 ),
                 t!("distant.lighting.save_tip"),
             )

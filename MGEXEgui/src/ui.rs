@@ -3,6 +3,7 @@ mod distant;
 mod generate;
 mod graphics;
 mod input;
+mod save_bar;
 mod shaders;
 mod tabs;
 mod widgets;
@@ -27,6 +28,8 @@ use distant::DistantUiState;
 pub(crate) use generate::{GenTab, GeneratorState, Phase, render_for_snapshot};
 use graphics::GraphicsUiState;
 use input::InputDialogs;
+pub(crate) use save_bar::SAVE_BAR_HEIGHT;
+use save_bar::SaveBarState;
 use shaders::ShaderDialogs;
 pub(crate) use tabs::Pane;
 use widgets::*;
@@ -52,6 +55,7 @@ pub(crate) struct UiState {
     pub(crate) input: InputDialogs,
     pub(crate) shaders: ShaderDialogs,
     pub(crate) config: ConfigUiState,
+    pub(crate) save_bar: SaveBarState,
 }
 
 impl UiState {
@@ -88,7 +92,9 @@ impl UiState {
                 clear_settings_on_reset: false,
                 log_viewer: None,
                 about_open: false,
+                question: None,
             },
+            save_bar: SaveBarState::default(),
         }
     }
 }
@@ -104,6 +110,8 @@ impl GuiApp {
         self.show_shader_setup_dialog(ctx);
         self.show_log_viewer(ctx);
         self.show_about_dialog(ctx);
+        self.show_config_question(ctx);
+        self.show_close_question(ctx);
     }
 
     fn show_about_dialog(&mut self, ctx: &Context) {

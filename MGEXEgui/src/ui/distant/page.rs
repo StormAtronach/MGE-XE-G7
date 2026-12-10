@@ -628,6 +628,13 @@ impl GuiApp {
             self.open_weather_settings();
         }
 
+        self.derive_distant_settings();
+    }
+
+    /// Sets the distant-land values that follow from other settings: the automatic distances
+    /// and fog, and the scattering tick. The page calls it after each edit; each load calls it
+    /// too (`sync_derived_settings`), so that these values are no unsaved change of the player.
+    pub(crate) fn derive_distant_settings(&mut self) {
         if !self.settings.mge.distant_land.fog.exponential {
             // Clear scattering along with the fog mode rather than leaving a
             // disabled tick behind.

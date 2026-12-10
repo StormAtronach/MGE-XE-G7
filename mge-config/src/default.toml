@@ -358,3 +358,5 @@ auto_distances = true
 auto_distance_mode = 0
 # Exponential fog distance multiplier, from 2.5 to 5.
 exponential_distance_multiplier = 4.0
+# The setup program saves the changes when its window closes and asks nothing.
+save_on_exit = false

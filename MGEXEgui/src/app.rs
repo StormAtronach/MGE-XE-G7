@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::Result;
+use anyhow::{Context as _, Result, bail};
 use eframe::egui::{self, Color32, Stroke};
 use rust_i18n::t;
 
@@ -24,6 +24,41 @@ use crate::{
 /// How long a non-error status message stays on screen.
 const STATUS_LIFETIME: Duration = Duration::from_secs(5);
 
+/// The settings as the files have them after the last load or save. The save bar compares the
+/// live settings with them, and Undo puts them back.
+#[derive(Clone)]
+pub(crate) struct SavedSettings {
+    pub(crate) settings: AppSettings,
+    pub(crate) registry: RegistrySettings,
+}
+
+/// What a request to close the window does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseAction {
+    Close,
+    /// Save the changes, then close; a failed save keeps the window open.
+    SaveAndClose,
+    /// Ask Save, Don't save or Cancel. While the game runs, Save is off.
+    Ask {
+        save_allowed: bool,
+    },
+}
+
+/// The owner's close rules (W336): a close with changes asks Save, Don't save or Cancel
+/// (D1189). With "Always save on exit" (D1209), it saves and asks nothing. While the game runs,
+/// nothing can be saved, so the close asks.
+pub(crate) fn close_action(has_changes: bool, game_running: bool, save_on_exit: bool) -> CloseAction {
+    if !has_changes {
+        CloseAction::Close
+    } else if save_on_exit && !game_running {
+        CloseAction::SaveAndClose
+    } else {
+        CloseAction::Ask {
+            save_allowed: !game_running,
+        }
+    }
+}
+
 /// The facts of the machine that the window reads at its start. The GUI reads them from
 /// Windows ([`WindowsMachine`]); the snapshot tests give fixed values, so that a picture does
 /// not depend on the machine that runs the test.
@@ -36,6 +71,10 @@ pub(crate) trait Machine {
     fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode>;
     /// The renderer of the game's last start.
     fn last_start(&self) -> Option<LastStart>;
+    /// Whether Morrowind runs. The GUI writes no file while it runs.
+    fn game_running(&self) -> bool;
+    /// Writes the registry's `Pixelshader` flag, the part of a save outside the files.
+    fn save_pixel_shader(&self, disable_mge: bool) -> Result<()>;
 }
 
 /// The machine that the GUI runs on.
@@ -57,12 +96,21 @@ impl Machine for WindowsMachine {
     fn last_start(&self) -> Option<LastStart> {
         LastStart::load()
     }
+
+    fn game_running(&self) -> bool {
+        platform::morrowind_is_running()
+    }
+
+    fn save_pixel_shader(&self, disable_mge: bool) -> Result<()> {
+        platform::save_pixel_shader(disable_mge)
+    }
 }
 
 pub struct GuiApp {
     pub store: SettingsStore,
     pub settings: AppSettings,
     pub registry: RegistrySettings,
+    pub(crate) saved: SavedSettings,
     /// The renderer of the game's last start, read at the start and at a reload.
     pub last_start: Option<LastStart>,
     /// Distant-land generation settings, in the form they are persisted in:
@@ -74,15 +122,17 @@ pub struct GuiApp {
     /// Malformed TOML must not be overwritten by an implicit default job.
     pub(crate) job_writes_disabled: bool,
     pub(crate) ui: UiState,
+    /// The machine's facts. The window asks it again whether the game runs.
+    pub(crate) machine: Box<dyn Machine>,
 }
 
 impl GuiApp {
     pub fn new(creation: &eframe::CreationContext<'_>, root: PathBuf) -> Result<Self> {
-        Self::with_machine(&creation.egui_ctx, root, &WindowsMachine)
+        Self::with_machine(&creation.egui_ctx, root, Box::new(WindowsMachine))
     }
 
     /// [`Self::new`] with the machine's facts from `machine`.
-    pub(crate) fn with_machine(egui_ctx: &egui::Context, root: PathBuf, machine: &dyn Machine) -> Result<Self> {
+    pub(crate) fn with_machine(egui_ctx: &egui::Context, root: PathBuf, machine: Box<dyn Machine>) -> Result<Self> {
         style::install(egui_ctx);
         let (store, mut settings, shader_catalog) = load_settings(&root)?;
         let config_diagnostic = store.diagnostic().map(str::to_owned);
@@ -95,10 +145,10 @@ impl GuiApp {
 
         // The stored tick is only meaningful when the generated set is usable:
         // without this the tab opens fully enabled over data the runtime will
-        // refuse, and the first click on the checkbox bounces back. Reconciling
-        // here costs the setting on exit-save, which is honest: with no usable
-        // data distant land is off in game whatever the configuration says, and
-        // a successful generation run turns it straight back on below.
+        // refuse, and the first click on the checkbox bounces back. The file keeps
+        // its value until the player saves: with no usable data distant land is
+        // off in game whatever the configuration says, and a successful
+        // generation run turns it straight back on.
         let distant_status = DistantLandStatus::inspect(&root);
         settings.mge.distant_land.enabled &= distant_status.complete;
 
@@ -114,6 +164,10 @@ impl GuiApp {
 
         let mut app = Self {
             store,
+            saved: SavedSettings {
+                settings: settings.clone(),
+                registry,
+            },
             settings,
             registry,
             last_start: machine.last_start(),
@@ -126,8 +180,12 @@ impl GuiApp {
                 distant_status,
                 Instant::now() + STATUS_LIFETIME,
             ),
+            machine,
         };
         app.sync_derived_settings();
+        // The values that the load derives are no change of the player: the save bar does not
+        // count them. A save writes them with the player's changes.
+        app.mark_saved();
         if let Some(error) = config_diagnostic {
             app.set_error(error);
         } else if let Some(error) = job_error {
@@ -154,22 +212,70 @@ impl GuiApp {
     pub fn sync_derived_settings(&mut self) {
         localization::apply_saved_locale(&mut self.settings.mge.gui.language);
         config::refresh_auto_fov(&mut self.settings.mge, self.registry.width, self.registry.height);
+        self.derive_distant_settings();
     }
 
-    fn allow_persistence(&mut self) -> bool {
-        if platform::morrowind_is_running() {
+    /// Takes the live settings as the saved ones.
+    fn mark_saved(&mut self) {
+        self.saved = SavedSettings {
+            settings: self.settings.clone(),
+            registry: self.registry,
+        };
+    }
+
+    /// Takes the live settings as the saved ones after a load of the files. The registry
+    /// settings stay: the load does not read them again.
+    pub(crate) fn mark_settings_loaded(&mut self) {
+        self.saved.settings = self.settings.clone();
+    }
+
+    /// The changes that are not saved, by the names that the save bar shows.
+    pub(crate) fn unsaved_changes(&self) -> Vec<String> {
+        let mut changes = self.settings.changed_paths(&self.saved.settings);
+        changes.extend(
+            self.registry
+                .changed_keys(&self.saved.registry)
+                .into_iter()
+                .map(str::to_owned),
+        );
+        changes
+    }
+
+    /// The guard of each write. While the game runs, the GUI writes nothing: the game's own
+    /// save refuses an mgeXE.toml that changed after the game read it.
+    pub(crate) fn allow_persistence(&mut self) -> bool {
+        if self.machine.game_running() {
             self.set_error(t!("messages.morrowind_running"));
             return false;
         }
         true
     }
 
-    pub(crate) fn save_now(&mut self) {
+    /// Saves all changes. Returns true when all files and the registry took them.
+    pub(crate) fn save_now(&mut self) -> bool {
         if !self.allow_persistence() {
-            return;
+            return false;
         }
         let file_results = self.store.save(&self.settings);
-        let registry_result = self.registry.save(self.store.morrowind(), self.settings.mge.runtime.disabled);
+        let disable_mge = self.settings.mge.runtime.disabled;
+        let registry_result = self
+            .registry
+            .save_to_profile(self.store.morrowind(), disable_mge)
+            .context("write the display settings to Morrowind.ini")
+            .and_then(|()| self.machine.save_pixel_shader(disable_mge));
+
+        // Each part that a file took is saved, also when another part failed.
+        if file_results.toml.is_ok() {
+            self.saved.settings.mge = self.settings.mge.clone();
+            self.saved.settings.input = self.settings.input.clone();
+        }
+        if file_results.morrowind_ini.is_ok() {
+            self.saved.settings.ini = self.settings.ini.clone();
+        }
+        if registry_result.is_ok() {
+            self.saved.registry = self.registry;
+        }
+
         let mut errors = Vec::new();
         if let Err(error) = file_results.toml {
             errors.push(format!("mgeXE.toml: {error:#}"));
@@ -178,17 +284,58 @@ impl GuiApp {
             errors.push(format!("Morrowind.ini: {error:#}"));
         }
         match (errors.is_empty(), registry_result) {
-            (true, Ok(())) => self.set_success(t!("messages.settings_saved")),
+            (true, Ok(())) => {
+                self.set_success(t!("messages.settings_saved"));
+                true
+            }
             // Every MGE setting made it to disk; name the display mode and
             // the registry's Pixelshader flag, which did not.
-            (true, Err(error)) => self.set_error(t!("messages.registry_save_failed", error = format!("{error:#}"))),
+            (true, Err(error)) => {
+                self.set_error(t!("messages.registry_save_failed", error = format!("{error:#}")));
+                false
+            }
             (false, registry_result) => {
                 if let Err(error) = registry_result {
                     errors.push(format!("Morrowind display settings: {error:#}"));
                 }
                 self.set_error(t!("messages.config_save_failed", error = errors.join("\n")));
+                false
             }
         }
+    }
+
+    /// Puts back the settings of the last load or save.
+    pub(crate) fn undo_changes(&mut self) {
+        let adapter_changed = self.registry.adapter != self.saved.registry.adapter;
+        self.settings = self.saved.settings.clone();
+        self.registry = self.saved.registry;
+        if adapter_changed {
+            let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);
+            self.ui.graphics.display_modes = platform::display_modes(monitor.map(|monitor| monitor.device.as_str()));
+        }
+        // The language of the window follows the setting.
+        localization::apply_saved_locale(&mut self.settings.mge.gui.language);
+    }
+
+    /// Reads the generated distant-land set again and saves the changes of the generation at
+    /// once, with no question (the owner's rule for W336). Only these changes go to
+    /// mgeXE.toml: the player's other changes stay unsaved. Call it after a successful run
+    /// only.
+    ///
+    /// While the game runs, the changes stay in the live settings, and the save bar shows them.
+    pub(crate) fn save_generation_result(&mut self) -> Result<()> {
+        self.ui.distant.status = DistantLandStatus::inspect(self.store.root());
+        let status = &self.ui.distant.status;
+        config::apply_generation_result(&mut self.settings.mge, status);
+        if self.machine.game_running() {
+            bail!("{}", t!("messages.morrowind_running"));
+        }
+
+        self.store
+            .save_mge_change(|file| config::apply_generation_result(file, status))
+            .context("save the distant-land settings of the generation")?;
+        config::apply_generation_result(&mut self.saved.settings.mge, status);
+        Ok(())
     }
 
     pub(crate) fn reset_now(&mut self, clear: bool) {
@@ -199,6 +346,7 @@ impl GuiApp {
             Ok(settings) => {
                 self.settings = settings;
                 self.sync_derived_settings();
+                self.mark_settings_loaded();
                 self.set_success(t!("messages.defaults_restored"));
             }
             Err(error) => self.set_error(t!("messages.reset_failed", error = format!("{error:#}"))),
@@ -219,6 +367,7 @@ impl GuiApp {
             Ok(settings) => {
                 self.settings = settings;
                 self.sync_derived_settings();
+                self.mark_settings_loaded();
                 self.set_success(t!("messages.config_imported", path = path.display()));
             }
             Err(error) => self.set_error(t!("messages.import_failed", error = format!("{error:#}"))),
@@ -283,7 +432,11 @@ impl GuiApp {
         let max_height = viewport.height() * 0.35;
         let mut dismiss_clicked = false;
         let toast = egui::Area::new(egui::Id::new("mge_status_toast"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -8.0))
+            // Above the save bar, so that it does not cover Save.
+            .anchor(
+                egui::Align2::RIGHT_BOTTOM,
+                egui::vec2(-8.0, -8.0 - crate::ui::SAVE_BAR_HEIGHT),
+            )
             .movable(false)
             .sense(egui::Sense::click())
             .show(ctx, |ui| {
@@ -360,18 +513,14 @@ impl eframe::App for GuiApp {
     // `show_remap_dialog`. Nothing is left to pump centrally.
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.handle_close_request(ui.ctx());
+        self.show_save_bar(ui);
         self.show_main_ui(ui, frame);
         self.show_dialogs(ui.ctx(), frame);
         self.show_status_toast(ui.ctx());
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if platform::morrowind_is_running() {
-            return;
-        }
-        let _ = self.store.save(&self.settings);
-        let _ = self.registry.save(self.store.morrowind(), self.settings.mge.runtime.disabled);
-    }
+    // No `on_exit` save: a close with changes asks first (`handle_close_request`).
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         style::APP_BG.to_normalized_gamma_f32()
@@ -458,5 +607,19 @@ mod tests {
 
         shader_catalog.insert_sorted(chain, "Depth of Field");
         store.save(&settings).toml.unwrap();
+    }
+
+    #[test]
+    fn a_close_asks_only_when_there_are_changes() {
+        for save_on_exit in [false, true] {
+            assert_eq!(close_action(false, false, save_on_exit), CloseAction::Close);
+            assert_eq!(close_action(false, true, save_on_exit), CloseAction::Close);
+            assert_eq!(
+                close_action(true, true, save_on_exit),
+                CloseAction::Ask { save_allowed: false }
+            );
+        }
+        assert_eq!(close_action(true, false, false), CloseAction::Ask { save_allowed: true });
+        assert_eq!(close_action(true, false, true), CloseAction::SaveAndClose);
     }
 }
