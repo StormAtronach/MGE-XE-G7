@@ -763,13 +763,11 @@ title = "Mods"
 
 [home.first_time]
 title = "First time"
-renderer = "1 Renderer"
-renderer_tip = "MGE XE draws with wgpu. The Renderer line above shows how the last start went."
-display = "2 Display"
-distant_land = "3 Distant land"
-mods = "4 Mods"
-done = "Set-up complete. Start the game the usual way."
-generate = "Run the distant land generator (step 3) before the first start."
+display = "1 Display"
+distant_land = "2 Distant land"
+shader_mods = "3 Shader mods"
+start = "Then start the game the usual way."
+generate = "Run the distant land generator (step 2) first: see Distant land above."
 
 [shader_mods.post]
 title = "Post shaders"
