@@ -19,10 +19,15 @@
 //! [`crate::plugins::PluginUniverse::write_into`] emits
 //! it by load-order key so a grass master precedes its dependents.
 
-use eframe::egui::{Align, Button, Frame, Layout, RichText, ScrollArea, Ui, Vec2, vec2};
+use distantland::GenerationSettings;
+use eframe::egui::{Align, Button, DragValue, Frame, Layout, RichText, ScrollArea, Ui, Vec2, vec2};
 use rust_i18n::t;
 
-use crate::{plugins::SortMode, style, ui::tooltip};
+use crate::{
+    plugins::SortMode,
+    style,
+    ui::{SPIN_W, spinner_width, tooltip},
+};
 
 use super::GeneratorState;
 use super::dirs::PluginDirsEditor;
@@ -34,6 +39,8 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
     let visible = visible_rows(generator);
 
     ui.add_space(2.0);
+    density_row(ui, &mut generator.job.settings);
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(t!("generator.grass.select"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -67,6 +74,25 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
     style::hint(ui, t!("generator.grass.standard_usage"));
 
     super::dirs::dialog(ui, generator);
+}
+
+/// "% grass density", over the list of the grass plugins whose grass it thins (W336 piece 6;
+/// it was on the Statics tab). The setting is a `0.0..=1.0` fraction, edited as the percentage
+/// its label promises. Its texts keep their keys under `generator.statics`, so that the other
+/// languages keep their translations.
+fn density_row(ui: &mut Ui, settings: &mut GenerationSettings) {
+    ui.horizontal(|ui| {
+        ui.label(t!("generator.statics.grass_density"));
+        spinner_width(ui, SPIN_W);
+        let mut percent = (settings.grass_density * 100.0).round();
+        if ui
+            .add(DragValue::new(&mut percent).range(0.0..=100.0).speed(1.0).fixed_decimals(0))
+            .changed()
+        {
+            settings.grass_density = percent / 100.0;
+        }
+        ui.label(RichText::new(t!("generator.statics.grass_density_hint")).color(style::MUTED));
+    });
 }
 
 /// Indices into `universe.entries` for the rows this page offers, in view order.
