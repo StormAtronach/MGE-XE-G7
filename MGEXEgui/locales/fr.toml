@@ -524,6 +524,8 @@ advanced = "Avancé"
 
 [generator.actions]
 save_generate = "Enregistrer et générer…"
+cancel_run = "Cancel"
+game_closed = "Morrowind must be closed while the generator runs."
 force_rebuild = "Forcer la reconstruction"
 back_to_settings = "Retour aux paramètres"
 
@@ -539,6 +541,8 @@ newer_format = "Les paysages distants existants utilisent un format plus récent
 [generator.generating]
 title = "Génération des paysages distants"
 hint = "Cette opération peut prendre plusieurs minutes. La fenêtre ne peut pas être fermée avant la fin."
+cancelling = "Cancelling after this stage…"
+writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
 
 [generator.finished]
 title = "Paysages distants générés"
@@ -571,6 +575,7 @@ legacy_job_notice = "Un ancien fichier distantland-job.json a été trouvé. Res
 legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l’ancien fichier de tâche n’a pas pu être supprimé : %{error}"
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
 result_save_failed = "Le paysage lointain a été généré, mais ses réglages n'ont pas pu être enregistrés : %{error}"
+cancelled = "Cancelled. The distant land did not change."
 
 [generator.stages]
 starting = "Démarrage…"

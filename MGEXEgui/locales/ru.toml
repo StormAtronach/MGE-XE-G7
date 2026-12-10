@@ -524,6 +524,8 @@ advanced = "Дополнительно"
 
 [generator.actions]
 save_generate = "Сохранить и сгенерировать…"
+cancel_run = "Cancel"
+game_closed = "Morrowind must be closed while the generator runs."
 force_rebuild = "Принудительно перестроить"
 back_to_settings = "Вернуться к настройкам"
 
@@ -539,6 +541,8 @@ newer_format = "Существующий удалённый ландшафт и�
 [generator.generating]
 title = "Генерация удалённого ландшафта"
 hint = "Это может занять несколько минут. Окно нельзя закрыть до завершения."
+cancelling = "Cancelling after this stage…"
+writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
 
 [generator.finished]
 title = "Удалённый ландшафт сгенерирован"
@@ -571,6 +575,7 @@ legacy_job_notice = "Найден старый файл distantland-job.json. П
 legacy_cleanup_failed = "Новые настройки сохранены, но старый файл задания удалить не удалось: %{error}"
 plugin_sync_failed = "Не удалось прочитать список плагинов из Morrowind.ini, поэтому ничего не сохранено: %{error}"
 result_save_failed = "Дальний ландшафт создан, но его настройки не удалось сохранить: %{error}"
+cancelled = "Cancelled. The distant land did not change."
 
 [generator.stages]
 starting = "Запуск…"
