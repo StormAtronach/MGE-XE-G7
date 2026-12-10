@@ -67,10 +67,9 @@ pub const SHADOW_FAR_LEVEL: &str = "shadow.far_level";
 /// ([`Tunables::start_at`]).
 pub const PARTICLES: &str = "lights.particles";
 
-#[derive(Default)]
+/// A parameter. Its label is for the sliders of the options mod: this program does not read it.
 struct Tunable {
     name: String,
-    label: String,
     value: f32,
     start: f32,
     least: f32,
@@ -123,7 +122,6 @@ impl Tunable {
         let start = float("start");
         Tunable {
             name: text("name"),
-            label: text("label"),
             value: start,
             start,
             least: float("least"),
@@ -242,7 +240,6 @@ mod tests {
                 .iter()
                 .find(|tunable| tunable.name == name)
                 .unwrap_or_else(|| panic!("no parameter {name} in the file"));
-            assert!(!tunable.label.is_empty(), "{name} has no label");
             assert!(tunable.step > 0.0 && tunable.least < tunable.most, "{name} has no range");
             assert!(
                 (tunable.least..=tunable.most).contains(&tunable.start),
@@ -358,14 +355,13 @@ mod tests {
         assert_eq!(
             (
                 list[0].name.as_str(),
-                list[0].label.as_str(),
                 list[0].start,
                 list[0].value,
                 list[0].least,
                 list[0].most,
                 list[0].step
             ),
-            ("a.b", "A label: with = signs", 1.5, 1.5, 0.0, 3.0, 0.5)
+            ("a.b", 1.5, 1.5, 0.0, 3.0, 0.5)
         );
         assert_eq!(list[1].name, "c");
     }
@@ -382,7 +378,7 @@ mod tests {
 
     /// The MGE XE options mod reads the file as one TOML document, and keeps an entry with a
     /// name, the four numbers, a step over 0 and a range. Each entry of the file is such an
-    /// entry, and this program reads each one too.
+    /// entry, with a label for its slider, and this program reads each one too.
     #[test]
     fn the_options_mod_and_this_program_read_each_entry() {
         let document: toml::Table = FILE.parse().expect("the file is one TOML document");
@@ -396,6 +392,8 @@ mod tests {
                 panic!("an entry is not complete: {entry:?}");
             };
             assert!(step > 0.0 && most > least, "the options mod leaves out {name}");
+            let label = entry.get("label").and_then(toml::Value::as_str);
+            assert!(label.is_some_and(|label| !label.is_empty()), "{name} has no label");
         }
     }
 }
