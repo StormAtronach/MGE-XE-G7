@@ -66,7 +66,8 @@ This section gives the checks behind them.
   nothing, and `mge.getVersion()` gives the version of the installed MGE XE, so a mod that needs
   MGE XE still loads (the MWSE.dll of this build; see
   [docs/architecture/mwse-api.md](docs/architecture/mwse-api.md)).
-- `disabled = true` under `[runtime]` gives the same game without MGE XE, with no box.
+- The MGEXEgui checkbox "Disable MGE in-game" (the key `disabled` under `[runtime]`) gives the same game without
+  MGE XE, with no box. Change the key only with the checkbox, while the game is closed.
 
 ## What you get
 
