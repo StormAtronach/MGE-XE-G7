@@ -27,6 +27,9 @@ atoi = "3.1"
 blake3 = { version = "1.8", features = ["rayon", "mmap"] }
 bstr = "1.12"
 bytemuck = { version = "1.24", features = ["derive", "extern_crate_alloc", "min_const_generics", "must_cast"] }
+# The DDS header of mgeHost64. image_dds 0.7 takes 0.5 for distantland: two versions in the
+# build until image_dds moves to 0.6.
+ddsfile = "0.6"
 fast_image_resize = "6.0"
 glam = { version = "0.30", features = ["bytemuck", "approx"] }
 half = { version = "2.7", features = ["bytemuck", "nightly"] }

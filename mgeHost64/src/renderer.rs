@@ -2655,10 +2655,6 @@ fn version_byte_problem(bytes: Option<&[u8]>) -> Option<String> {
     }
 }
 
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
 /// The part of a DDS file that a texture is made from ([`dds_layout`]).
 #[derive(Debug, PartialEq)]
 struct DdsLayout {
@@ -2674,36 +2670,38 @@ struct DdsLayout {
     offset: usize,
 }
 
-/// Reads the head of a DDS file. The files of the terrain have DXT1 pixels, or 4 bytes for
-/// each pixel with red first.
-///
-/// A DDS file: `DDS `, a header of 124 bytes with the height at 12, the width at 16 and the
-/// number of levels at 28; the four letters of a block format at 84, or the bits of a pixel
-/// at 88 and the mask of red at 92. The levels follow the header, the largest first.
+/// The header of a DDS file: `DDS ` and 124 bytes, read by ddsfile. The pixels follow it.
+/// A file with the DX10 header is refused later, by its format.
+fn dds_header(name: &str, dds: &[u8]) -> Result<ddsfile::Header, String> {
+    if dds.len() < 128 || &dds[0..4] != b"DDS " {
+        return Err(format!("{name} is not a DDS file"));
+    }
+    ddsfile::Header::read(&dds[4..128])
+        .map_err(|problem| format!("{name} has a DDS header that this program does not read: {problem}"))
+}
+
+/// Reads the head of a DDS file ([`dds_header`]). The texture formats: DXT1, DXT3 and DXT5,
+/// and 4 bytes for each pixel, red first or blue first. The levels follow the header, the
+/// largest first.
 ///
 /// A file larger than the GPU's `limit` with mip levels starts at its first level that fits:
 /// the top levels are left out (the atlas of the distant statics is 16384 wide, and a GPU can
 /// take less). A file without such a level is refused.
 fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
-    if dds.len() < 128 || &dds[0..4] != b"DDS " {
-        return Err(format!("{name} is not a DDS file"));
-    }
-    let (height, width, levels) = (word(dds, 12), word(dds, 16), word(dds, 28).max(1));
-    let block = match &dds[84..88] {
-        b"DXT1" => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
-        b"DXT3" => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
-        b"DXT5" => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
-        _ => None,
+    use ddsfile::D3DFormat;
+    let header = dds_header(name, dds)?;
+    let (height, width) = (header.height, header.width);
+    let levels = header.mip_map_count.unwrap_or(1).max(1);
+    let format = match D3DFormat::try_from_pixel_format(&header.spf) {
+        Some(D3DFormat::DXT1) => wgpu::TextureFormat::Bc1RgbaUnorm,
+        Some(D3DFormat::DXT3) => wgpu::TextureFormat::Bc2RgbaUnorm,
+        Some(D3DFormat::DXT5) => wgpu::TextureFormat::Bc3RgbaUnorm,
+        // The 4th byte goes to the GPU as alpha also when the file says that it has none.
+        Some(D3DFormat::A8B8G8R8 | D3DFormat::X8B8G8R8) => wgpu::TextureFormat::Rgba8Unorm,
+        Some(D3DFormat::A8R8G8B8 | D3DFormat::X8R8G8B8) => wgpu::TextureFormat::Bgra8Unorm,
+        _ => return Err(format!("{name} has a pixel format that this program does not read")),
     };
-    let format = if let Some(format) = block {
-        format
-    } else if word(dds, 88) == 32 && word(dds, 92) == 0xFF {
-        wgpu::TextureFormat::Rgba8Unorm
-    } else if word(dds, 88) == 32 && word(dds, 92) == 0x00FF_0000 {
-        wgpu::TextureFormat::Bgra8Unorm
-    } else {
-        return Err(format!("{name} has a pixel format that this program does not read"));
-    };
+    let block = format.is_compressed();
     let size_of = |level: u32| ((width >> level).max(1), (height >> level).max(1));
     let Some(skipped) = (0..levels).find(|&level| {
         let (w, h) = size_of(level);
@@ -2720,7 +2718,7 @@ fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
         w.div_ceil(block_width) as usize * h.div_ceil(block_height) as usize * block_bytes
     };
     let (taken_width, taken_height) = size_of(skipped);
-    if block.is_some() && (taken_width % 4 != 0 || taken_height % 4 != 0) {
+    if block && (taken_width % 4 != 0 || taken_height % 4 != 0) {
         return Err(format!(
             "{name} has the size {taken_width} x {taken_height}, not a multiple of 4"
         ));
@@ -8307,15 +8305,44 @@ mod version_tests {
 mod dds_tests {
     use super::*;
 
+    fn put(head: &mut [u8], at: usize, value: u32) {
+        head[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// The first 128 bytes of a DDS file as the writers of DDS files make them: the sizes of
+    /// the header (124) and of its pixel format (32), the flags of the fields that are set,
+    /// and the pixel format: a block format by its four letters, else 32 bits, red first.
+    pub(super) fn dds_head(width: u32, height: u32, levels: u32, block: Option<&[u8; 4]>) -> Vec<u8> {
+        let mut head = vec![0u8; 128];
+        head[0..4].copy_from_slice(b"DDS ");
+        // The flags CAPS, HEIGHT, WIDTH, PIXELFORMAT and MIPMAPCOUNT.
+        for (at, value) in [(4, 124), (8, 0x2_1007), (12, height), (16, width), (28, levels), (76, 32)] {
+            put(&mut head, at, value);
+        }
+        if let Some(letters) = block {
+            // The flag FOURCC.
+            put(&mut head, 80, 0x4);
+            head[84..88].copy_from_slice(letters);
+        } else {
+            // The flags RGB and ALPHAPIXELS, the bits of a pixel and the masks of R, G, B, A.
+            for (at, value) in [
+                (80, 0x41),
+                (88, 32),
+                (92, 0xFF),
+                (96, 0xFF00),
+                (100, 0xFF_0000),
+                (104, 0xFF00_0000),
+            ] {
+                put(&mut head, at, value);
+            }
+        }
+        head
+    }
+
     /// A DXT1 file of 16 x 8 pixels with 3 levels (64, 16 and 8 bytes), each level's bytes
     /// the number of the level plus 1.
     fn dds() -> Vec<u8> {
-        let mut bytes = vec![0u8; 128];
-        bytes[0..4].copy_from_slice(b"DDS ");
-        bytes[12..16].copy_from_slice(&8u32.to_le_bytes());
-        bytes[16..20].copy_from_slice(&16u32.to_le_bytes());
-        bytes[28..32].copy_from_slice(&3u32.to_le_bytes());
-        bytes[84..88].copy_from_slice(b"DXT1");
+        let mut bytes = dds_head(16, 8, 3, Some(b"DXT1"));
         for (level, size) in [64usize, 16, 8].into_iter().enumerate() {
             bytes.extend(std::iter::repeat_n(level as u8 + 1, size));
         }
@@ -8349,6 +8376,28 @@ mod dds_tests {
         // The bytes from the offset are level 1, then level 2.
         assert!(file[layout.offset..layout.offset + 16].iter().all(|&byte| byte == 2));
         assert!(file[layout.offset + 16..].iter().all(|&byte| byte == 3));
+    }
+
+    #[test]
+    fn the_wave_texture_is_a_volume_of_bgra_pixels() {
+        use super::water::wave_size;
+        // A volume of 2 x 2 x 3 pixels: the flag DEPTH, the depth at 24, blue first.
+        let mut file = dds_head(2, 2, 1, None);
+        put(&mut file, 8, 0x2_1007 | 0x80_0000);
+        put(&mut file, 24, 3);
+        put(&mut file, 92, 0xFF_0000);
+        put(&mut file, 100, 0xFF);
+        file.extend([0u8; 2 * 2 * 3 * 4]);
+        assert_eq!(wave_size(&file), Ok((2, 2, 3)));
+        assert!(wave_size(&file[..file.len() - 1]).unwrap_err().contains("too short"));
+        // Red first, or no flag DEPTH: refused.
+        let mut red_first = file.clone();
+        put(&mut red_first, 92, 0xFF);
+        put(&mut red_first, 100, 0xFF_0000);
+        assert!(wave_size(&red_first).is_err());
+        let mut flat = file.clone();
+        put(&mut flat, 8, 0x2_1007);
+        assert!(wave_size(&flat).is_err());
     }
 
     #[test]
@@ -9683,12 +9732,8 @@ mod frame_value_tests {
 
     /// A DDS file of one RGBA pixel, as `dds_layout` reads it.
     fn one_pixel_dds() -> Vec<u8> {
-        let mut dds = vec![0u8; 132];
-        dds[0..4].copy_from_slice(b"DDS ");
-        // The height, the width, the levels, the bits of a pixel and the mask of red.
-        for (at, value) in [(12, 1u32), (16, 1), (28, 1), (88, 32), (92, 0xFF)] {
-            dds[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        }
+        let mut dds = super::dds_tests::dds_head(1, 1, 1, None);
+        dds.extend([0u8; 4]);
         dds
     }
 
