@@ -521,6 +521,8 @@ advanced = "Zaawansowane"
 
 [generator.actions]
 save_generate = "Zapisz i wygeneruj…"
+cancel_run = "Cancel"
+game_closed = "Morrowind must be closed while the generator runs."
 force_rebuild = "Wymuś przebudowę"
 back_to_settings = "Powrót do ustawień"
 
@@ -536,6 +538,8 @@ newer_format = "Istniejący odległy teren używa nowszego formatu. Zaktualizuj 
 [generator.generating]
 title = "Generowanie odległego terenu"
 hint = "Może to potrwać kilka minut. Okna nie można zamknąć przed zakończeniem."
+cancelling = "Cancelling after this stage…"
+writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
 
 [generator.finished]
 title = "Wygenerowano odległy teren"
@@ -567,6 +571,7 @@ job_save_blocked_invalid = "Przed zapisaniem tabeli [generation] popraw nieprawi
 legacy_job_notice = "Znaleziono stary plik distantland-job.json. Wybierz ponownie i zapisz ustawienia generowania, aby przenieść je do mgeXE.toml."
 legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć starego pliku zadania: %{error}"
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
+cancelled = "Cancelled. The distant land did not change."
 
 [generator.stages]
 starting = "Uruchamianie…"

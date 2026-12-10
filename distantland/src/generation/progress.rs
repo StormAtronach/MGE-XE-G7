@@ -42,6 +42,16 @@ pub enum GenerationStage {
 pub trait ProgressReporter {
     fn begin_stage(&mut self, _stage: GenerationStage) {}
     fn finish_stage(&mut self, _stage: GenerationStage, _elapsed_ms: f64) {}
+
+    /// Asked at the start of each stage until the run first writes to the output tree. A `true`
+    /// stops the run with [`GenerationCancelled`] and leaves the tree as it was.
+    fn cancel_requested(&mut self) -> bool {
+        false
+    }
+
+    /// Called once, just before the run's first write to the output tree. From here on the run
+    /// does not ask [`Self::cancel_requested`]: a stop would leave the tree without valid state.
+    fn writes_begin(&mut self) {}
 }
 
 /// Progress reporter that discards all events.
@@ -49,3 +59,39 @@ pub trait ProgressReporter {
 pub struct NullProgressReporter;
 
 impl ProgressReporter for NullProgressReporter {}
+
+/// The error of a run that a [`ProgressReporter`] cancelled. The run wrote nothing, and the
+/// output tree is as it was before the run.
+#[derive(Debug)]
+pub struct GenerationCancelled;
+
+impl std::fmt::Display for GenerationCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("generation cancelled before it wrote to the output")
+    }
+}
+
+impl std::error::Error for GenerationCancelled {}
+
+/// Forwards the stage events of a run that has begun to write, and never cancels.
+pub(crate) struct WritingReporter<'r> {
+    reporter: &'r mut dyn ProgressReporter,
+}
+
+impl<'r> WritingReporter<'r> {
+    /// Tells `reporter` that the writes begin and wraps it for the rest of the run.
+    pub(crate) fn begin(reporter: &'r mut dyn ProgressReporter) -> Self {
+        reporter.writes_begin();
+        Self { reporter }
+    }
+}
+
+impl ProgressReporter for WritingReporter<'_> {
+    fn begin_stage(&mut self, stage: GenerationStage) {
+        self.reporter.begin_stage(stage);
+    }
+
+    fn finish_stage(&mut self, stage: GenerationStage, elapsed_ms: f64) {
+        self.reporter.finish_stage(stage, elapsed_ms);
+    }
+}

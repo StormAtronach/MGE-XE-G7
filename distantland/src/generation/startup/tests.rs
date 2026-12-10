@@ -2,7 +2,7 @@
 
 use super::status::check_output_paths_status;
 use super::*;
-use crate::generation::progress::{GenerationStage, ProgressReporter};
+use crate::generation::progress::{GenerationCancelled, GenerationStage, ProgressReporter};
 use crate::generation::storage::lock::LockFile;
 use crate::generation::{GenerationRunResult, ensure_with_output_root, take_front_half_invocations};
 use crate::{NullProgressReporter, generate};
@@ -425,6 +425,103 @@ fn damaged_required_artifact_makes_status_invalid() {
     let status = check_output_status(&job).unwrap();
     assert_eq!(status.kind(), OutputStatusKind::Invalid);
     assert!(status.details().issues.iter().any(|issue| issue.code == "missing_artifact"));
+}
+
+#[test]
+fn a_cancel_before_the_first_write_leaves_the_tree_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture =
+        crate::test_support::build_hermetic_fixture(crate::test_support::BASELINE_WORLD_V1, &dir.path().join("inputs"))
+            .unwrap();
+    let mut job = crate::test_support::hermetic_generation_job(&fixture, &dir.path().join("output"));
+    generate(&job, &mut NullProgressReporter).unwrap();
+    // A forced rebuild of an unchanged tree goes on to write, so each cancel point is reached.
+    job.settings.force_rebuild = true;
+
+    let mut recording = CancelProbe::default();
+    ensure_generated(&job, &mut recording).unwrap();
+    let stages_before_writes = recording
+        .stages_before_writes
+        .expect("a forced rebuild must begin its writes");
+    assert!(stages_before_writes > 0);
+
+    let paths = OutputPaths::new(job.output_root.clone().unwrap());
+    let before_state = fs::read(&paths.generation_state_path).unwrap();
+    // The last value cancels at the check just before the first write, after all stages that
+    // write nothing.
+    for cancel_after in 0..=stages_before_writes {
+        let mut reporter = CancelProbe {
+            cancel_after: Some(cancel_after),
+            ..CancelProbe::default()
+        };
+        let error = ensure_generated(&job, &mut reporter).unwrap_err();
+
+        assert!(
+            error.downcast_ref::<GenerationCancelled>().is_some(),
+            "cancel after {cancel_after} stages: {error:#}"
+        );
+        assert_eq!(reporter.stages_begun, cancel_after);
+        assert_eq!(reporter.stages_before_writes, None);
+        assert_eq!(fs::read(&paths.generation_state_path).unwrap(), before_state);
+        assert!(
+            LockFile::new(&paths.writer_lock_path)
+                .exclusive_for(std::time::Duration::ZERO)
+                .unwrap()
+                .is_some(),
+            "a cancelled run must release the writer lock"
+        );
+        // The status check ignores force_rebuild.
+        assert_eq!(check_output_status(&job).unwrap().kind(), OutputStatusKind::Valid);
+    }
+}
+
+#[test]
+fn a_cancel_request_after_the_first_write_does_not_stop_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture =
+        crate::test_support::build_hermetic_fixture(crate::test_support::BASELINE_WORLD_V1, &dir.path().join("inputs"))
+            .unwrap();
+    let job = crate::test_support::hermetic_generation_job(&fixture, &dir.path().join("output"));
+
+    let mut reporter = CancelProbe {
+        cancel_once_writing: true,
+        ..CancelProbe::default()
+    };
+    let outcome = ensure_generated(&job, &mut reporter).unwrap();
+
+    assert!(matches!(outcome, GenerationOutcome::Generated { .. }));
+    assert_eq!(reporter.asked_while_writing, 0);
+    assert_eq!(check_output_status(&job).unwrap().kind(), OutputStatusKind::Valid);
+}
+
+/// Counts the stages, notes where the writes begin, and cancels on request.
+#[derive(Default)]
+struct CancelProbe {
+    /// Cancel once this many stages have begun.
+    cancel_after: Option<usize>,
+    /// Ask for a cancel at every check once the writes have begun.
+    cancel_once_writing: bool,
+    stages_begun: usize,
+    stages_before_writes: Option<usize>,
+    asked_while_writing: usize,
+}
+
+impl ProgressReporter for CancelProbe {
+    fn begin_stage(&mut self, _stage: GenerationStage) {
+        self.stages_begun += 1;
+    }
+
+    fn cancel_requested(&mut self) -> bool {
+        if self.stages_before_writes.is_some() {
+            self.asked_while_writing += 1;
+            return self.cancel_once_writing;
+        }
+        self.cancel_after.is_some_and(|after| self.stages_begun >= after)
+    }
+
+    fn writes_begin(&mut self) {
+        self.stages_before_writes = Some(self.stages_begun);
+    }
 }
 
 #[derive(Default)]
