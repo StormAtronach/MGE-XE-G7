@@ -511,76 +511,17 @@ fn values_of(variables: &[VariableDef], set: &[(String, u8, Vec<f32>)]) -> Vec<f
     values
 }
 
+/// The names of the common part of a post shader (`u`, `vs`, `modv`, `rcpres`, `mview`,
+/// `mproj`), and `sample` and `texture`, which the first list of these names held (2026-10-13).
+/// WGSL neither reserves nor predeclares the last two.
+const OWN_NAMES: &[&str] = &["u", "vs", "modv", "rcpres", "mview", "mproj", "sample", "texture"];
+
 /// The name of the WGSL function that reads a variable: the name of the variable, with `_`
-/// after it when WGSL has a function or a word with that name (`distance` is `distance_()`).
+/// after it when WGSL reserves or predeclares that name (naga's lists), or when it is one of
+/// [`OWN_NAMES`] (`distance` is `distance_()`).
 fn function_name(variable: &str) -> String {
-    const TAKEN: &[&str] = &[
-        "abs",
-        "acos",
-        "all",
-        "any",
-        "asin",
-        "atan",
-        "ceil",
-        "clamp",
-        "cos",
-        "cross",
-        "degrees",
-        "distance",
-        "dot",
-        "exp",
-        "floor",
-        "fract",
-        "length",
-        "log",
-        "max",
-        "min",
-        "mix",
-        "modf",
-        "normalize",
-        "pow",
-        "radians",
-        "reflect",
-        "round",
-        "saturate",
-        "sign",
-        "sin",
-        "smoothstep",
-        "sqrt",
-        "step",
-        "tan",
-        "trunc",
-        "select",
-        "sample",
-        "filter",
-        "target",
-        "texture",
-        "loop",
-        "switch",
-        "default",
-        "const",
-        "var",
-        "let",
-        "fn",
-        "struct",
-        "return",
-        "if",
-        "else",
-        "for",
-        "while",
-        "break",
-        "continue",
-        "discard",
-        "true",
-        "false",
-        "u",
-        "vs",
-        "modv",
-        "rcpres",
-        "mview",
-        "mproj",
-    ];
-    if TAKEN.contains(&variable) {
+    use wgpu::naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
+    if RESERVED_SET.contains(variable) || BUILTIN_IDENTIFIER_SET.contains(variable) || OWN_NAMES.contains(&variable) {
         format!("{variable}_")
     } else {
         variable.to_string()
@@ -2916,6 +2857,110 @@ mod tests {
         }
         let problems = file_problems(&files);
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// The hand-written list of the names that got `_`, before naga's lists replaced it (W771).
+    const OLD_TAKEN: &[&str] = &[
+        "abs",
+        "acos",
+        "all",
+        "any",
+        "asin",
+        "atan",
+        "ceil",
+        "clamp",
+        "cos",
+        "cross",
+        "degrees",
+        "distance",
+        "dot",
+        "exp",
+        "floor",
+        "fract",
+        "length",
+        "log",
+        "max",
+        "min",
+        "mix",
+        "modf",
+        "normalize",
+        "pow",
+        "radians",
+        "reflect",
+        "round",
+        "saturate",
+        "sign",
+        "sin",
+        "smoothstep",
+        "sqrt",
+        "step",
+        "tan",
+        "trunc",
+        "select",
+        "sample",
+        "filter",
+        "target",
+        "texture",
+        "loop",
+        "switch",
+        "default",
+        "const",
+        "var",
+        "let",
+        "fn",
+        "struct",
+        "return",
+        "if",
+        "else",
+        "for",
+        "while",
+        "break",
+        "continue",
+        "discard",
+        "true",
+        "false",
+        "u",
+        "vs",
+        "modv",
+        "rcpres",
+        "mview",
+        "mproj",
+    ];
+
+    /// naga's lists change the function name of no variable of a shipped post shader file (the
+    /// packs of `ports/` and our package), and each name of the old list still gets `_` (W771,
+    /// verdict 1002). A changed name breaks each file that calls the function by its old name.
+    #[test]
+    fn naga_s_lists_change_no_function_name_of_a_shipped_file() {
+        for name in OLD_TAKEN {
+            assert_eq!(function_name(name), format!("{name}_"));
+        }
+        let ports = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ports");
+        let mut files: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&ports)
+            .expect("the folder ports")
+            .flat_map(|pack| post_files(&pack.expect("a pack").path()))
+            .collect();
+        files.extend(post_files(&package_folder()));
+        assert!(files.len() >= PACK_FILES_AT_LEAST + STOCK_FILES_AT_LEAST);
+        let mut variables = 0;
+        let mut changed = Vec::new();
+        for (name, path) in &files {
+            let text = std::fs::read_to_string(path).unwrap();
+            let definition = Definition::of_file(name, &text).expect("the header");
+            for variable in &definition.variables {
+                variables += 1;
+                let old = if OLD_TAKEN.contains(&variable.name.as_str()) {
+                    format!("{}_", variable.name)
+                } else {
+                    variable.name.clone()
+                };
+                if function_name(&variable.name) != old {
+                    changed.push(format!("{name}: {}", variable.name));
+                }
+            }
+        }
+        assert!(variables > 0, "the files have no variables");
+        assert!(changed.is_empty(), "{}", changed.join("\n"));
     }
 
     /// The null of the two tests above: a file with a pass that is not a function of it, and a
