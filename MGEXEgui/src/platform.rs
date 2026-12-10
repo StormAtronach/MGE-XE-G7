@@ -440,6 +440,21 @@ impl RegistrySettings {
         }
     }
 
+    /// The `Morrowind.ini` keys of the display mode whose values differ from `saved`, named as
+    /// the file names them.
+    pub fn changed_keys(&self, saved: &Self) -> Vec<&'static str> {
+        [
+            ("Morrowind.ini [Application] Screen Width", self.width != saved.width),
+            ("Morrowind.ini [Application] Screen Height", self.height != saved.height),
+            ("Morrowind.ini [Application] Refresh Rate", self.refresh != saved.refresh),
+            ("Morrowind.ini [Application] Fullscreen", self.windowed != saved.windowed),
+            ("Morrowind.ini [Application] Adapter", self.adapter != saved.adapter),
+        ]
+        .into_iter()
+        .filter_map(|(key, changed)| changed.then_some(key))
+        .collect()
+    }
+
     /// Writes the display mode to the profile and `Pixelshader` to the
     /// registry. The five display values in the registry stay as they are.
     pub fn save(&self, profile: &MorrowindProfile, disable_mge: bool) -> Result<()> {

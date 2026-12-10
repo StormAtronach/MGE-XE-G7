@@ -21,7 +21,7 @@ pub const NO_FPS_LIMIT: u32 = 0;
 /// The Morrowind.ini preferences the GUI edits. These are the game's own
 /// settings, not MGE's: nothing here appears in `mgeXE.toml`, and the two files
 /// are saved independently so a broken one cannot block the other.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IniSettings {
     pub fps_limit: u32,
     pub screenshots: bool,
@@ -53,6 +53,50 @@ impl Default for IniSettings {
             light_linear: 3.0,
             light_quadratic: 0.0,
         }
+    }
+}
+
+impl IniSettings {
+    /// The `Morrowind.ini` keys whose values differ from `saved`, named as the file names them.
+    pub fn changed_keys(&self, saved: &Self) -> Vec<&'static str> {
+        [
+            ("Morrowind.ini [General] Max FPS", self.fps_limit != saved.fps_limit),
+            (
+                "Morrowind.ini [General] Screen Shot Enable",
+                self.screenshots != saved.screenshots,
+            ),
+            (
+                "Morrowind.ini [General] DontThreadLoad",
+                self.thread_loading != saved.thread_loading,
+            ),
+            ("Morrowind.ini [General] AllowYesToAll", self.yes_to_all != saved.yes_to_all),
+            (
+                "Morrowind.ini [General] High Detail Shadows",
+                self.high_detail_shadows != saved.high_detail_shadows,
+            ),
+            ("Morrowind.ini [General] Show FPS", self.show_fps != saved.show_fps),
+            (
+                "Morrowind.ini [General] Disable Audio",
+                self.disable_audio != saved.disable_audio,
+            ),
+            ("Morrowind.ini [General] Subtitles", self.subtitles != saved.subtitles),
+            ("Morrowind.ini [General] ShowHitFader", self.hit_fader != saved.hit_fader),
+            (
+                "Morrowind.ini [LightAttenuation] ConstantValue",
+                self.light_constant != saved.light_constant,
+            ),
+            (
+                "Morrowind.ini [LightAttenuation] LinearValue",
+                self.light_linear != saved.light_linear,
+            ),
+            (
+                "Morrowind.ini [LightAttenuation] QuadraticValue",
+                self.light_quadratic != saved.light_quadratic,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, changed)| changed.then_some(key))
+        .collect()
     }
 }
 

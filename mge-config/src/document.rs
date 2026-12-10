@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 use toml_edit::visit_mut::VisitMut;
-use toml_edit::{DocumentMut, Formatted, Item, RawString, Table, value};
+use toml_edit::{DocumentMut, Formatted, Item, RawString, Table, TableLike, value};
 
 use crate::schema::{SCHEMA_VERSION, Settings};
 use crate::validation::{Warning, validate, validate_bounds};
-use merge::{complete_missing_entries, current_value_at_path, force_value_into_table, merge_changed_tables};
+use merge::{current_value_at_path, force_value_into_table, merge_changed_tables};
 use tolerant::{PathSegment, display_path, dotted_segments, error_segments, remove_bad_value, remove_path};
 
 pub const FILE_NAME: &str = "mgeXE.toml";
@@ -109,6 +109,48 @@ fn settings_document(settings: &Settings) -> Result<DocumentMut, toml_edit::ser:
     Ok(document)
 }
 
+/// The settings whose values differ, by their paths in mgeXE.toml (`render.fov`,
+/// `distant_land.water.wave_height`), in the order of the schema.
+///
+/// A table is compared entry by entry. Any other value, a list among them, is one entry. An entry
+/// of a map that only one side has is a change too.
+pub fn changed_paths(baseline: &Settings, current: &Settings) -> Result<Vec<String>, ConfigError> {
+    let schema_error = |error: toml_edit::ser::Error| ConfigError::Schema(error.to_string());
+    let baseline = settings_document(baseline).map_err(schema_error)?;
+    let current = settings_document(current).map_err(schema_error)?;
+    let mut paths = Vec::new();
+    collect_changed_paths(baseline.as_table(), current.as_table(), "", &mut paths);
+    Ok(paths)
+}
+
+fn collect_changed_paths(baseline: &dyn TableLike, current: &dyn TableLike, prefix: &str, paths: &mut Vec<String>) {
+    let path_of = |key: &str| {
+        if prefix.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{prefix}.{key}")
+        }
+    };
+    for (key, current_item) in current.iter() {
+        let baseline_item = baseline.get(key);
+        match (baseline_item.and_then(Item::as_table_like), current_item.as_table_like()) {
+            (Some(baseline_table), Some(current_table)) => {
+                collect_changed_paths(baseline_table, current_table, &path_of(key), paths);
+            }
+            _ => {
+                if baseline_item.is_none_or(|baseline_item| baseline_item.to_string() != current_item.to_string()) {
+                    paths.push(path_of(key));
+                }
+            }
+        }
+    }
+    for (key, _) in baseline.iter() {
+        if current.get(key).is_none() {
+            paths.push(path_of(key));
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OpenState {
     Valid,
@@ -134,6 +176,9 @@ pub struct ConfigDocument {
     warnings: Vec<Warning>,
     diagnostic: Option<String>,
     forced_paths: Vec<String>,
+    /// The entries that the load removed because their value was bad. The file has them, so
+    /// a save writes the value that they load as in their place.
+    repaired_paths: Vec<String>,
 }
 
 #[derive(Debug, Error)]
@@ -167,6 +212,7 @@ impl ConfigDocument {
             Ok(bytes) => match parse_bytes(&path, &bytes) {
                 Ok((document, settings, warnings)) => Self {
                     path,
+                    repaired_paths: removed_paths(&document, &warnings),
                     document,
                     baseline: settings.clone(),
                     settings,
@@ -193,6 +239,7 @@ impl ConfigDocument {
                     warnings,
                     diagnostic: None,
                     forced_paths: Vec::new(),
+                    repaired_paths: Vec::new(),
                 }
             }
             Err(error) => Self::invalid_fallback(path.clone(), format!("read {}: {error}", path.display())),
@@ -214,6 +261,7 @@ impl ConfigDocument {
             warnings,
             diagnostic: Some(diagnostic),
             forced_paths: Vec::new(),
+            repaired_paths: Vec::new(),
         }
     }
 
@@ -287,6 +335,7 @@ impl ConfigDocument {
             }
         };
         let (document, settings, warnings) = parse_bytes(&self.path, &bytes)?;
+        self.repaired_paths = removed_paths(&document, &warnings);
         self.document = document;
         self.baseline = settings.clone();
         self.settings = settings;
@@ -318,19 +367,33 @@ impl ConfigDocument {
 
         let baseline = settings_document(&self.baseline).map_err(|error| ConfigError::Schema(error.to_string()))?;
         let current = settings_document(&self.settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
-        // Entries the file omitted are restored from the embedded template before the merge,
-        // so they gain their template comments and the merge then applies this save's edits
-        // on top. Entries already present are untouched by this pass. The template's line
-        // endings are normalized first so inserted decoration is separated consistently
-        // regardless of how the working tree checked the template out.
+        // Only the changed entries are written; an entry that the file leaves out stays out
+        // (D284). A changed entry that the file lacks takes its comment from the embedded
+        // template. The template's line endings are normalized first so inserted decoration is
+        // separated consistently regardless of how the working tree checked the template out.
         let template: DocumentMut = DEFAULT_DOCUMENT
             .replace("\r\n", "\n")
             .parse()
             .expect("embedded defaults are valid TOML");
-        complete_missing_entries(self.document.as_table_mut(), template.as_table(), baseline.as_table());
-        merge_changed_tables(self.document.as_table_mut(), baseline.as_table(), current.as_table());
+        let mut next_position = max_table_position(self.document.as_table()) + 1;
+        merge_changed_tables(
+            self.document.as_table_mut(),
+            baseline.as_table(),
+            current.as_table(),
+            Some(template.as_table()),
+            &mut next_position,
+        );
         for path in &self.forced_paths {
             let segments = path.split('.').collect::<Vec<_>>();
+            if let Some(value) = current_value_at_path(current.as_table(), &segments) {
+                force_value_into_table(self.document.as_table_mut(), &segments, value);
+            }
+        }
+        for path in &self.repaired_paths {
+            let segments = path.split('.').collect::<Vec<_>>();
+            if current_value_at_path(self.document.as_table(), &segments).is_some() {
+                continue;
+            }
             if let Some(value) = current_value_at_path(current.as_table(), &segments) {
                 force_value_into_table(self.document.as_table_mut(), &segments, value);
             }
@@ -350,6 +413,7 @@ impl ConfigDocument {
         self.baseline = self.settings.clone();
         self.warnings.clear();
         self.forced_paths.clear();
+        self.repaired_paths.clear();
         Ok(())
     }
 
@@ -443,6 +507,18 @@ impl ConfigDocument {
             _ => None,
         }
     }
+}
+
+/// The paths of the warnings whose entry the load removed from `document`.
+fn removed_paths(document: &DocumentMut, warnings: &[Warning]) -> Vec<String> {
+    warnings
+        .iter()
+        .filter(|warning| {
+            let segments = warning.path.split('.').collect::<Vec<_>>();
+            current_value_at_path(document.as_table(), &segments).is_none()
+        })
+        .map(|warning| warning.path.clone())
+        .collect()
 }
 
 fn parse_bytes(path: &Path, bytes: &[u8]) -> Result<(DocumentMut, Settings, Vec<Warning>), ConfigError> {

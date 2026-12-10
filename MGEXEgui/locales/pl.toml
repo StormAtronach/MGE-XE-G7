@@ -31,6 +31,7 @@ remove = "Usunąć"
 reset = "Resetuj"
 save = "Zapisz"
 select_all = "Zaznacz wszystko"
+done = "Gotowe"
 
 [common.choices]
 off = "Wyłączony"
@@ -146,7 +147,7 @@ tone_curve_none = "Brak"
 settings_tip = "Edytuje zależne od pogody mnożniki jasności słońca i otoczenia używane przez oświetlenie per-piksel."
 sun_multiplier_tip = "Mnoży jasność światła słonecznego dla każdej pogody przy aktywnym oświetleniu per-piksel."
 ambient_multiplier_tip = "Mnoży jasność światła otoczenia dla każdej pogody przy aktywnym oświetleniu per-piksel."
-save_tip = "Stosuje wszystkie ustawienia oświetlenia i zamyka okno."
+save_tip = "Zachowuje ustawienia światła i zamyka okno. Przycisk Zapisz zapisuje je w mgeXE.toml."
 cancel_tip = "Zamyka okno bez zastosowania zmian oświetlenia."
 
 [distant.automatic]
@@ -203,7 +204,7 @@ fog_range_factor_tip = "Mnoży podstawowy zasięg mgły nad wodą dla każdej po
 fog_offset = "Przes. mgły"
 fog_offset_tip = "Przesuwa procent głębokości mgły za gracza dla każdej pogody. Wyższe wartości przybliżają mgłę, tworząc dodatkową mgiełkę. Dozwolony zakres to 0% do 200%."
 reset_tip = "Resetuje wszystkie ustawienia pogody do wartości domyślnych."
-save_tip = "Zapisuje wszystkie ustawienia pogodowe i zamyka okno."
+save_tip = "Zachowuje ustawienia pogody i zamyka okno. Przycisk Zapisz zapisuje je w mgeXE.toml."
 cancel_tip = "Zamyka okno bez zapisywania zmienionych ustawień."
 
 [input.mge]
@@ -465,6 +466,8 @@ double_click_hint = "Kliknij podwójnie aby dodać lub usunąć shader z aktywne
 
 quality_preset_tip = "Zastępuje aktywny łańcuch wybranym ustawieniem. Ręczne zmiany są pokazywane jako Własne."
 exposure_time_tip = "Ustawia, ile sekund HDR dostosowuje ekspozycję kamery po zmianie jasności sceny."
+preset_question_title = "Zastąpić łańcuch shaderów?"
+preset_question = "Ustawienie wstępne zastępuje Twój własny łańcuch shaderów. Anuluj go zachowuje."
 
 [shaders.effects]
 hdr = "HDR"
@@ -567,6 +570,7 @@ job_save_blocked_invalid = "Przed zapisaniem tabeli [generation] popraw nieprawi
 legacy_job_notice = "Znaleziono stary plik distantland-job.json. Wybierz ponownie i zapisz ustawienia generowania, aby przenieść je do mgeXE.toml."
 legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć starego pliku zadania: %{error}"
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
+result_save_failed = "Odległy teren został wygenerowany, ale nie udało się zapisać jego ustawień: %{error}"
 
 [generator.stages]
 starting = "Uruchamianie…"
@@ -745,7 +749,6 @@ empty = "Ten plik dziennika jest pusty."
 
 [config.import_export]
 title = "Import i eksport"
-save = "Zapisz ustawienia"
 reload = "Załaduj ponownie z dysku"
 import = "Importuj mgeXE.toml…"
 export = "Eksportuj mgeXE.toml…"
@@ -797,7 +800,7 @@ warning = "Ostrzeżenie"
 error = "Błąd"
 
 [messages]
-settings_loaded = "Ustawienia załadowane. Zmiany są zapisywane przy wyjściu."
+settings_loaded = "Ustawienia wczytane. Przycisk Zapisz zapisuje zmiany."
 settings_saved = "Ustawienia zostały zapisane."
 morrowind_running = "Morrowind jest uruchomiony. Zamknij grę przed zmianą ustawień MGE XE."
 config_save_failed = "Nie można zapisać konfiguracji: %{error}"
@@ -828,3 +831,21 @@ next_start = "Zmiany działają przy następnym uruchomieniu gry."
 
 [tests]
 named_interpolation = "Wartość %{value}"
+
+[save_bar]
+not_saved = "Niezapisane (%{count}): %{names}"
+more = "%{names} i %{count} więcej"
+all_saved = "Wszystkie zmiany są zapisane."
+undo = "Cofnij"
+undo_tip = "Przywraca ustawienia z ostatniego zapisu."
+save_tip = "Zapisuje zmiany w mgeXE.toml, Morrowind.ini i ustawieniach ekranu gry."
+game_running = "Morrowind jest uruchomiony. Zamknij grę, aby zapisać zmiany."
+close_title = "Zapisać zmiany przed zamknięciem okna?"
+dont_save = "Nie zapisuj"
+
+[config.question]
+title = "Zastąpić ustawienia?"
+reset = "Przywrócenie domyślnych zapisuje domyślne ustawienia w mgeXE.toml."
+import = "Import zapisuje ustawienia z wybranego pliku w mgeXE.toml."
+reload = "Ponowne wczytanie odczytuje mgeXE.toml i Morrowind.ini od nowa."
+lost = "Niezapisane zmiany zostaną utracone. %{changes}"

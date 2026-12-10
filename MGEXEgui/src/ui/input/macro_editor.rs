@@ -479,7 +479,7 @@ impl GuiApp {
                     .clicked();
                 save = ui
                     .scope_builder(UiBuilder::new().max_rect(at(614.0, 311.0, 60.0, 25.0)), |ui| {
-                        ui.add_enabled(editing, Button::new(t!("common.actions.save")).min_size(vec2(60.0, 25.0)))
+                        ui.add_enabled(editing, Button::new(t!("common.actions.done")).min_size(vec2(60.0, 25.0)))
                     })
                     .inner
                     .clicked();

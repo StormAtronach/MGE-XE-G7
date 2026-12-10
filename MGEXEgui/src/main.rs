@@ -61,8 +61,10 @@ fn run() -> Result<(), String> {
     };
 
     let mut viewport = ViewportBuilder::default()
-        .with_inner_size([724.0, 524.0])
-        .with_min_inner_size([700.0, 480.0])
+        // The save bar is below the tabs: the window is that much taller, so that the tabs
+        // keep their room.
+        .with_inner_size([724.0, 524.0 + ui::SAVE_BAR_HEIGHT])
+        .with_min_inner_size([700.0, 480.0 + ui::SAVE_BAR_HEIGHT])
         .with_resizable(true);
 
     if let Some(icon) = load_icon() {

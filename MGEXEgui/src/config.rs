@@ -8,6 +8,7 @@ use mge_config::{
 use rust_i18n::t;
 
 use crate::{
+    distant::DistantLandStatus,
     input::InputSettings,
     morrowind_profile::{IniSettings, MorrowindProfile},
 };
@@ -59,6 +60,39 @@ impl AppSettings {
         let mut mge = self.mge.clone();
         mge.input = self.input.to_config();
         mge
+    }
+
+    /// The settings that are not the same as in `saved`: the mgeXE.toml paths, then the
+    /// Morrowind.ini keys. The save bar shows them.
+    pub fn changed_paths(&self, saved: &Self) -> Vec<String> {
+        let current = self.persistable();
+        let baseline = saved.persistable();
+        let mut paths = if current == baseline {
+            Vec::new()
+        } else {
+            // A setting that has a difference but no path still makes a change: the file name
+            // stands for it, so that the bar does not show "all saved".
+            match mge_config::changed_paths(&baseline, &current) {
+                Ok(paths) if !paths.is_empty() => paths,
+                _ => vec![mge_config::FILE_NAME.to_owned()],
+            }
+        };
+        paths.extend(self.ini.changed_keys(&saved.ini).into_iter().map(str::to_owned));
+        paths
+    }
+
+    /// Makes the changes of a successful distant-land generation. The tick follows the
+    /// generated set, and a set with statics turns the statics on.
+    ///
+    /// The tree's minimum static size only bounds the tier minimums from below, through
+    /// `normalize_distances`. It does not become the Far minimum, because that would replace a
+    /// higher value of the player.
+    pub fn apply_generation_result(&mut self, status: &DistantLandStatus) {
+        self.mge.distant_land.enabled = status.complete;
+        if status.min_static_size.is_some() {
+            self.mge.distant_land.statics = true;
+        }
+        normalize_distances(&mut self.mge, status.min_static_size);
     }
 }
 
@@ -192,13 +226,17 @@ impl SettingsStore {
     }
 
     pub fn save(&mut self, settings: &AppSettings) -> SaveResults {
-        let toml = self
-            .mge
-            .replace_settings(settings.persistable())
-            .and_then(|()| self.mge.save())
-            .context("save mgeXE.toml");
+        let toml = self.save_mge(settings);
         let morrowind_ini = self.morrowind.save(&settings.ini);
         SaveResults { toml, morrowind_ini }
+    }
+
+    /// Saves the mgeXE.toml settings only. Morrowind.ini and the registry stay as they are.
+    pub fn save_mge(&mut self, settings: &AppSettings) -> Result<()> {
+        self.mge
+            .replace_settings(settings.persistable())
+            .and_then(|()| self.mge.save())
+            .context("save mgeXE.toml")
     }
 
     /// Atomically replaces and saves the generator-owned root table.
@@ -326,6 +364,54 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("Morrowind.ini"), "[General]\n").unwrap();
         root
+    }
+
+    fn store_with_toml(name: &str, toml: &str) -> PathBuf {
+        let root = store_root(name);
+        let source = format!("schema_version = {}\n{toml}", mge_config::SCHEMA_VERSION);
+        fs::write(root.join(mge_config::FILE_NAME), source).unwrap();
+        root
+    }
+
+    #[test]
+    fn changed_paths_names_the_toml_paths_and_the_ini_keys() {
+        let saved = AppSettings::default();
+        let mut current = saved.clone();
+        assert!(current.changed_paths(&saved).is_empty());
+
+        current.mge.render.fov += 5.0;
+        current.ini.show_fps = !saved.ini.show_fps;
+        assert_eq!(
+            current.changed_paths(&saved),
+            ["render.fov", "Morrowind.ini [General] Show FPS"]
+        );
+    }
+
+    /// The owner's rule for W336: the changes of a generation save with it, with no question.
+    /// The player's other changes stay unsaved until the player saves them.
+    #[test]
+    fn a_generation_result_saves_alone_and_leaves_the_players_changes_unsaved() {
+        let root = store_with_toml("generation-result", "[distant_land]\nenabled = false\n");
+        let (mut store, loaded) = SettingsStore::load(&root).unwrap();
+        assert!(!loaded.mge.distant_land.enabled);
+        let mut saved = loaded.clone();
+        let mut settings = loaded;
+        settings.mge.render.fov = 100.0;
+
+        let status = DistantLandStatus {
+            complete: true,
+            ..DistantLandStatus::default()
+        };
+        settings.apply_generation_result(&status);
+        saved.apply_generation_result(&status);
+        store.save_mge(&saved).unwrap();
+
+        // The player closes with "Don't save": nothing more is written.
+        let written = ConfigDocument::open(root.join(mge_config::FILE_NAME));
+        assert!(written.settings().distant_land.enabled);
+        assert_ne!(written.settings().render.fov, 100.0);
+        assert_eq!(settings.changed_paths(&saved), ["render.fov"]);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -31,6 +31,7 @@ remove = "Remove"
 reset = "Reset"
 save = "Save"
 select_all = "Select all"
+done = "Done"
 
 [common.choices]
 off = "Off"
@@ -142,7 +143,7 @@ sun_multiplier_tip = "Multiplies sunlight brightness for each weather when per-p
 ambient_multiplier = "Ambient brightness multiplier"
 ambient_multiplier_tip = "Multiplies ambient light brightness for each weather when per-pixel lighting is active."
 reset_tip = "Resets all light settings to their default values."
-save_tip = "Applies all light settings and closes the window."
+save_tip = "Keeps the light settings and closes the window. Save writes them to mgeXE.toml."
 cancel_tip = "Closes the window without applying changed light settings."
 
 [distant.automatic]
@@ -196,7 +197,7 @@ fog_range_factor_tip = "Multiplies the base above-water fog distance for each we
 fog_offset = "Fog offset"
 fog_offset_tip = "Moves a percentage of the fog depth behind the player for each weather. Higher values pull fog closer to create extra mist or haze. Allowed range is 0% to 200%."
 reset_tip = "Resets all weather settings to their default values."
-save_tip = "Saves all weather settings and closes the window."
+save_tip = "Keeps the weather settings and closes the window. Save writes them to mgeXE.toml."
 cancel_tip = "Closes the window without saving changed settings."
 
 [input.mge]
@@ -449,6 +450,8 @@ modding_expand = "Modding >>>"
 available = "Available shaders"
 active = "Active shaders"
 double_click_hint = "Double-click to add or remove shaders from the active list."
+preset_question_title = "Replace the shader chain?"
+preset_question = "The preset replaces your own shader chain. Cancel keeps it."
 
 [shaders.effects]
 hdr = "HDR"
@@ -549,6 +552,7 @@ job_save_blocked_invalid = "Fix the invalid TOML in mgeXE.toml before saving [ge
 legacy_job_notice = "A legacy distantland-job.json was found. Reselect and save the generation settings to move them into mgeXE.toml."
 legacy_cleanup_failed = "The new settings were saved, but the legacy job file could not be removed: %{error}"
 plugin_sync_failed = "The plugin list could not be read from Morrowind.ini, so nothing was saved: %{error}"
+result_save_failed = "Distant land was generated, but its settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Starting…"
@@ -724,7 +728,6 @@ empty = "This log file is empty."
 
 [config.import_export]
 title = "Import and export"
-save = "Save settings"
 reload = "Reload from disk"
 import = "Import mgeXE.toml…"
 export = "Export mgeXE.toml…"
@@ -775,7 +778,7 @@ warning = "Warning"
 error = "Error"
 
 [messages]
-settings_loaded = "Settings loaded. Changes are saved on exit."
+settings_loaded = "Settings loaded. Save writes your changes."
 settings_saved = "Settings saved."
 morrowind_running = "Morrowind is running. Close the game before changing MGE XE settings."
 config_save_failed = "Could not save configuration: %{error}"
@@ -807,3 +810,21 @@ next_start = "Changes act at the next start of the game."
 [tests]
 english_fallback = "English fallback"
 named_interpolation = "Value %{value}"
+
+[save_bar]
+not_saved = "Not saved (%{count}): %{names}"
+more = "%{names} and %{count} more"
+all_saved = "All changes are saved."
+undo = "Undo"
+undo_tip = "Puts back the settings of the last save."
+save_tip = "Writes the changes to mgeXE.toml, Morrowind.ini and the game's display settings."
+game_running = "Morrowind is running. Close the game to save the changes."
+close_title = "Save the changes before the window closes?"
+dont_save = "Don't save"
+
+[config.question]
+title = "Replace the settings?"
+reset = "Restore defaults writes the default settings to mgeXE.toml."
+import = "Import writes the settings of the chosen file to mgeXE.toml."
+reload = "Reload reads mgeXE.toml and Morrowind.ini again."
+lost = "The changes that are not saved are lost. %{changes}"

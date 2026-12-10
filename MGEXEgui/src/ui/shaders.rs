@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, Response, RichText, ScrollArea,
-    Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    Align, Button, CentralPanel, Context, DragValue, Frame, Id, Label, Layout, Margin, Modal, Panel, Response, RichText,
+    ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
 };
 use rust_i18n::t;
 
@@ -94,11 +94,27 @@ pub struct ShaderSetupState {
     /// The first native viewport frame is rendered while hidden on Windows, then
     /// the next frame reveals it to avoid the non-root viewport white flash.
     pub viewport_ready: bool,
+    /// The preset that waits for the player's answer: it replaces a chain of the player's own.
+    pub pending_preset: Option<usize>,
+}
+
+/// The width of the preset question, the width of the About modal.
+const QUESTION_W: f32 = 370.0;
+
+/// A preset replaces the whole chain. A chain that no preset makes is the player's own work,
+/// so a preset over it asks first.
+fn preset_needs_question(shown_preset: usize, active: &[String]) -> bool {
+    shown_preset == CUSTOM_PRESET && !active.is_empty()
+}
+
+fn apply_preset(catalog: &ShaderCatalog, state: &mut ShaderSetupState, preset: usize) {
+    state.active = catalog.preset_chain(preset);
+    state.selected_active = None;
 }
 
 /// What the window body decided this frame.
 enum Act {
-    Save,
+    Done,
     Close,
 }
 
@@ -117,6 +133,7 @@ impl GuiApp {
             selected_active: None,
             expanded: false,
             viewport_ready: false,
+            pending_preset: None,
         });
     }
 
@@ -177,8 +194,8 @@ impl GuiApp {
                     {
                         act = Some(Act::Close);
                     }
-                    if ui.add_sized([BTN_W, row_h], Button::new(t!("common.actions.save"))).clicked() {
-                        act = Some(Act::Save);
+                    if ui.add_sized([BTN_W, row_h], Button::new(t!("common.actions.done"))).clicked() {
+                        act = Some(Act::Done);
                     }
                 });
             });
@@ -205,6 +222,15 @@ impl GuiApp {
             });
         });
 
+        if let Some(preset) = state.pending_preset
+            && let Some(replace) = preset_question(ui.ctx())
+        {
+            state.pending_preset = None;
+            if replace {
+                apply_preset(&self.ui.shaders.catalog, &mut state, preset);
+            }
+        }
+
         if toggled {
             state.expanded = !state.expanded;
             // An immediate viewport's builder is replaced wholesale each frame
@@ -215,7 +241,7 @@ impl GuiApp {
         }
 
         match act {
-            Some(Act::Save) => {
+            Some(Act::Done) => {
                 self.settings.mge.render.hdr_reaction_time = state.hdr_time;
                 self.settings.mge.shaders.chain = state.active;
                 self.settings.mge.render.enable_shaders = !self.settings.mge.shaders.chain.is_empty();
@@ -246,8 +272,11 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             t!("shaders.setup.quality_preset_tip"),
         );
         if preset != shown_preset && preset != CUSTOM_PRESET {
-            state.active = catalog.preset_chain(preset);
-            state.selected_active = None;
+            if preset_needs_question(shown_preset, &state.active) {
+                state.pending_preset = Some(preset);
+            } else {
+                apply_preset(catalog, state, preset);
+            }
         }
 
         ui.add_space(8.0);
@@ -464,4 +493,50 @@ fn list_box(ui: &mut Ui, id: &'static str, width: f32, height: f32, contents: im
                 });
             });
     });
+}
+
+/// Asks whether a preset may replace the chain. Returns the answer once the player gives one.
+fn preset_question(ctx: &Context) -> Option<bool> {
+    let mut answer = None;
+    let response = Modal::new(Id::new("shader_preset_question")).show(ctx, |ui| {
+        ui.set_width(QUESTION_W);
+        ui.label(RichText::new(t!("shaders.setup.preset_question_title")).strong());
+        ui.add_space(6.0);
+        ui.add(Label::new(t!("shaders.setup.preset_question")).wrap());
+        ui.add_space(10.0);
+        let height = ui.spacing().interact_size.y;
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_sized([BTN_W, height], Button::new(t!("common.actions.cancel")))
+                    .clicked()
+                {
+                    answer = Some(false);
+                }
+                if ui
+                    .add_sized([BTN_W, height], Button::new(t!("common.actions.continue")))
+                    .clicked()
+                {
+                    answer = Some(true);
+                }
+            });
+        });
+    });
+    if response.should_close() && answer.is_none() {
+        answer = Some(false);
+    }
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preset_asks_only_over_a_chain_of_the_players_own() {
+        let chain = vec!["Bloom Fine".to_owned()];
+        assert!(preset_needs_question(CUSTOM_PRESET, &chain));
+        assert!(!preset_needs_question(CUSTOM_PRESET, &[]));
+        assert!(!preset_needs_question(0, &chain));
+    }
 }

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    Align, CentralPanel, ComboBox, Context, Label, Layout, Panel, RichText, ScrollArea, TextEdit, TextStyle, Ui,
-    ViewportBuilder, ViewportCommand, ViewportId,
+    Align, Button, CentralPanel, ComboBox, Context, Id, Label, Layout, Modal, Panel, RichText, ScrollArea, TextEdit,
+    TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId,
 };
 use rust_i18n::t;
 
@@ -28,7 +28,13 @@ pub(crate) struct ConfigUiState {
     pub(crate) clear_settings_on_reset: bool,
     pub(crate) log_viewer: Option<LogViewerState>,
     pub(crate) about_open: bool,
+    /// The file action that waits for the player's answer.
+    pub(crate) question: Option<ConfigRequest>,
 }
+
+/// The width of the question before a file action, the width of the About modal.
+const QUESTION_W: f32 = 370.0;
+const QUESTION_BTN_W: f32 = 85.0;
 
 /// The open log file. Like the generator and the shader windows this is a real
 /// second OS window rather than a floating `egui::Window`, so its state lives
@@ -50,9 +56,8 @@ pub(crate) struct LogViewerState {
     title_synced: bool,
 }
 
-#[derive(Clone, Copy)]
-enum ConfigRequest {
-    Save,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigRequest {
     Reload,
     Import,
     Export,
@@ -160,9 +165,6 @@ fn log_pane(ui: &mut Ui, contents: &str, longest_line: usize) {
 fn import_export_card(ui: &mut Ui) -> Option<ConfigRequest> {
     let mut request = None;
     style::card(ui, t!("config.import_export.title"), |ui| {
-        if ui.button(t!("config.import_export.save")).clicked() {
-            request = Some(ConfigRequest::Save);
-        }
         if ui.button(t!("config.import_export.reload")).clicked() {
             request = Some(ConfigRequest::Reload);
         }
@@ -205,13 +207,82 @@ impl GuiApp {
             }
 
             if let Some(request) = import_export_card(&mut columns[1]) {
-                self.handle_config_request(request);
+                self.request_config_action(request);
             }
             columns[1].add_space(3.0);
             if reset_card(&mut columns[1], &mut self.ui.config.clear_settings_on_reset) {
-                self.handle_config_request(ConfigRequest::Reset(self.ui.config.clear_settings_on_reset));
+                self.request_config_action(ConfigRequest::Reset(self.ui.config.clear_settings_on_reset));
             }
         });
+    }
+
+    /// Restore defaults and Import write mgeXE.toml, and a reload drops the changes that are
+    /// not saved: each asks first. An export changes nothing here.
+    fn request_config_action(&mut self, request: ConfigRequest) {
+        let asks = match request {
+            ConfigRequest::Reset(_) | ConfigRequest::Import => true,
+            ConfigRequest::Reload => !self.unsaved_changes().is_empty(),
+            ConfigRequest::Export => false,
+        };
+        if asks {
+            self.ui.config.question = Some(request);
+        } else {
+            self.handle_config_request(request);
+        }
+    }
+
+    pub(crate) fn show_config_question(&mut self, ctx: &Context) {
+        let Some(request) = self.ui.config.question else {
+            return;
+        };
+        let changes = self.unsaved_changes();
+        let action = match request {
+            ConfigRequest::Reset(_) => t!("config.question.reset"),
+            ConfigRequest::Import => t!("config.question.import"),
+            ConfigRequest::Reload | ConfigRequest::Export => t!("config.question.reload"),
+        };
+        let mut answer = None;
+
+        let response = Modal::new(Id::new("config_question")).show(ctx, |ui| {
+            ui.set_width(QUESTION_W);
+            ui.label(RichText::new(t!("config.question.title")).strong());
+            ui.add_space(6.0);
+            ui.add(Label::new(action).wrap());
+            if !changes.is_empty() {
+                ui.add_space(4.0);
+                let lost = t!("config.question.lost", changes = super::save_bar::change_summary(&changes));
+                ui.add(Label::new(RichText::new(lost).color(style::WARN)).wrap());
+            }
+            ui.add_space(10.0);
+            let height = ui.spacing().interact_size.y;
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add_sized([QUESTION_BTN_W, height], Button::new(t!("common.actions.cancel")))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                    if ui
+                        .add_sized([QUESTION_BTN_W, height], Button::new(t!("common.actions.continue")))
+                        .clicked()
+                    {
+                        answer = Some(true);
+                    }
+                });
+            });
+        });
+        if response.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+
+        let Some(proceed) = answer else {
+            return;
+        };
+        self.ui.config.question = None;
+        if proceed {
+            self.handle_config_request(request);
+        }
     }
 
     /// Opens `name` from the game root in the log window, replacing whatever it
@@ -319,11 +390,11 @@ impl GuiApp {
 
     fn handle_config_request(&mut self, request: ConfigRequest) {
         match request {
-            ConfigRequest::Save => self.save_now(),
             ConfigRequest::Reload => match self.store.reload() {
                 Ok(settings) => {
                     self.settings = settings;
                     self.sync_derived_settings();
+                    self.mark_settings_loaded();
                     self.last_start = crate::last_start::LastStart::load();
                     let job_load = crate::job::load(self.store.root());
                     self.job = job_load.job;
