@@ -68,6 +68,7 @@ wgpu renderer needs it, because it draws the picture.
 | `render.screenshot_suffix` | `timestamp`, `ordinal`, `character_ordinal`, `character_game_time_ordinal` |
 | `render.window_align_x`, `render.window_align_y` | `left`, `center`, `right` |
 | `render.table_order` | `grouped`, `engine` |
+| `render.tone_curve` | `mge`, `khronos_pbr_neutral`, `none` |
 | `distant_land.per_pixel_mode` | `always`, `interiors_only` |
 | `input.macros[].type` | `unused`, `console1`, `console2`, `hammer1`, `hammer2`, `unhammer`, `alternate_hammer1`, `alternate_hammer2`, `alternate_unhammer`, `press1`, `press2`, `unpress`, `begin_timer`, `end_timer`, `graphics` |
 
@@ -118,6 +119,7 @@ the same mapping ten times.
 | `[Render State] Window Align Y` | `render.window_align_y` |
 | (new, no INI key) | `render.camera_relative` |
 | (new, no INI key) | `render.table_order` |
+| (new, no INI key) | `render.tone_curve` |
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws
@@ -126,6 +128,20 @@ no group. A value that is not known reads as `grouped`, with a warning. Read by 
 when it starts; a replay reads the `mgeXE.toml` beside numidium.exe, as for the samples and
 the anisotropy. For a test, `MGE_XE_TABLE_ORDER` overrides it. The helper's log names the
 order in use (`table order:`) and its source (`table order from:`).
+
+`render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer. It acts on the
+draws that the light for each pixel shades: statics, actors, the first person view and the near
+terrain. It does not act on the distant land, the sky, the particles with the engine's light,
+the water's own colour or the interface, which have no curve. The curve comes before the frame
+cuts each colour at 1.
+- `mge`: the curve of MGE XE. 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
+- `khronos_pbr_neutral`: Khronos PBR Neutral (the Khronos Group's ToneMapping repository,
+  Apache-2.0). It works on linear values: the colour goes to the power 2.2, through the curve,
+  and back to the power 1 / 2.2. A colour whose largest linear value is below 0.8 only loses
+  at most 0.04 (linear) from each value; a brighter colour is compressed toward 1.
+- `none`: no curve. The colour is cut at 0 and 1.
+
+A value that is not known reads as `mge`, with a warning. Read by numidium.exe when it starts.
 
 `render.indexed_skinning` has no obsolete INI predecessor. It enables the
 indexed bone-palette skinning path: MGE XE rebuilds Morrowind's skin partitions

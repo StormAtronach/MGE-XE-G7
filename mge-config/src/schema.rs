@@ -487,6 +487,24 @@ pub struct RenderSettings {
     /// The order of the wgpu renderer's draws that the engine does not sort. Read by
     /// numidium.exe when it starts.
     pub table_order: TableOrder,
+    /// The tone curve of the wgpu renderer's draws lit for each pixel. Read by numidium.exe
+    /// when it starts.
+    pub tone_curve: ToneCurve,
+}
+
+/// The tone curve of the wgpu renderer (W765, the owner's D1134): the curve that a colour lit
+/// for each pixel goes through before the frame cuts it at 1. The key names the curve, not
+/// the step that applies it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToneCurve {
+    /// The curve of MGE XE: 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
+    #[default]
+    Mge,
+    /// Khronos PBR Neutral, on the linear values of the colour.
+    KhronosPbrNeutral,
+    /// No curve: the colour cut at 0 and 1.
+    None,
 }
 
 /// The order of the draws of the wgpu renderer that the engine does not sort (W563, the
@@ -522,6 +540,7 @@ impl Default for RenderSettings {
             window_align_x: Alignment::Center,
             window_align_y: Alignment::Center,
             table_order: TableOrder::Grouped,
+            tone_curve: ToneCurve::Mge,
         }
     }
 }

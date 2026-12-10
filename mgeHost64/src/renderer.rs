@@ -1455,6 +1455,9 @@ pub struct DistantLand {
     frame_latency: u32,
     /// The order of the draws that the engine does not sort (`render.table_order`, W563).
     table_order: nirender_wgpu::TableOrder,
+    /// The tone curve of the draws lit for each pixel (`render.tone_curve`, W765), in
+    /// [`TONE_CURVE_SLOT`] of the frame values.
+    tone_curve: mge_config::ToneCurve,
     /// Whether the window waits for the refresh of the screen (`graphics.vsync`, any
     /// interval but `immediate`).
     vsync: bool,
@@ -1763,9 +1766,9 @@ fn core_mod_file(root: &Path, folder: Option<&Path>, relative: &str) -> Option<V
 /// the hook. Without the hook the world shader's plain `extension_particle_color` stays.
 fn draw_shader_text(shadow_hooks: &str, particle_hooks: Option<&str>) -> String {
     match particle_hooks {
-        None => format!("{LIGHT_FUNCTIONS}{DRAW_SHADER}{shadow_hooks}"),
+        None => format!("{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}"),
         Some(hooks) => format!(
-            "{LIGHT_FUNCTIONS}{DRAW_SHADER}{shadow_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
+            "{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
         ),
     }
 }
@@ -1780,6 +1783,67 @@ fn particle_time() -> f32 { return frame.values[12].x; }
 /// The slot of `frame.values` with the time of the simulation of the game in x, for
 /// `particle_time()` of [`PARTICLE_LIBRARY_BODIES`] (a test compares the two).
 const PARTICLE_TIME_SLOT: usize = 12;
+
+/// The slot of `frame.values` with the tone curve in x ([`tone_curve_value`]), for
+/// `extension_finish` of [`DRAW_SHADER`] (a test compares the two).
+const TONE_CURVE_SLOT: usize = 23;
+
+/// The value of `render.tone_curve` in [`TONE_CURVE_SLOT`]: the `choice` of `tone_curve` in
+/// [`TONE_CURVES`].
+fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
+    match curve {
+        mge_config::ToneCurve::Mge => 0.0,
+        mge_config::ToneCurve::KhronosPbrNeutral => 1.0,
+        mge_config::ToneCurve::None => 2.0,
+    }
+}
+
+/// The tone curves of `render.tone_curve` (W765) for the draws lit for each pixel, which
+/// `extension_finish` of [`DRAW_SHADER`] applies. They take and give the game's colour values
+/// (gamma values, not linear).
+const TONE_CURVES: &str = "
+// The tone curve `choice` of the colour `c`: 0 the curve of MGE XE, 1 Khronos PBR Neutral, and
+// 2 no curve (the slot TONE_CURVE_SLOT of the frame values).
+fn tone_curve(choice: f32, c: vec3f) -> vec3f {
+    if choice < 0.5 {
+        // 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
+        let x = clamp(c, vec3f(0.0), vec3f(2.2));
+        return (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x;
+    }
+    if choice < 1.5 {
+        // The curve works on linear values.
+        let linear = pow(max(c, vec3f(0.0)), vec3f(2.2));
+        return pow(tone_pbr_neutral(linear), vec3f(1.0 / 2.2));
+    }
+    return clamp(c, vec3f(0.0), vec3f(1.0));
+}
+
+// Khronos PBR Neutral: a WGSL port of PBRNeutralToneMapping in PBR_Neutral/pbrNeutral.glsl of
+// https://github.com/KhronosGroup/ToneMapping (commit 180b1a7b), Copyright 2024 The Khronos
+// Group, Inc., Apache-2.0 (third_party/khronos_pbr_neutral). Linear Rec. 709 values that are not
+// negative in; linear values from 0 to 1 out.
+fn tone_pbr_neutral(color_in: vec3f) -> vec3f {
+    let start_compression = 0.8 - 0.04;
+    let desaturation = 0.15;
+
+    var color = color_in;
+    let x = min(color.r, min(color.g, color.b));
+    let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
+    color -= vec3f(offset);
+
+    let peak = max(color.r, max(color.g, color.b));
+    if peak < start_compression {
+        return color;
+    }
+
+    let d = 1.0 - start_compression;
+    let new_peak = 1.0 - d * d / (peak + d - start_compression);
+    color *= new_peak / peak;
+
+    let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+    return mix(color, vec3f(new_peak), g);
+}
+";
 
 /// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others.
 fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str) -> ShaderText {
@@ -2158,6 +2222,7 @@ impl DistantLand {
                 mge_config::TableOrder::Grouped => nirender_wgpu::TableOrder::Grouped,
                 mge_config::TableOrder::Engine => nirender_wgpu::TableOrder::Engine,
             },
+            tone_curve: document.settings().render.tone_curve,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
             menu_keep: None,
@@ -3828,10 +3893,11 @@ fn water_transmission(clear: f32) -> vec3f {
     return pow(vec3f(left), min(rate, vec3f(16.0)));
 }
 
-// The curve of MGE XE for a colour with light for each pixel: 0 stays 0, 1 becomes 0.84,
-// and 2.2 becomes 1. Then the shadow, as the overlay of the Direct3D 9 path: the colour
-// times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that blends; not
-// on a pixel with the PBR light, whose shadow takes the sun's light in `extension_shade`.
+// The tone curve of `render.tone_curve` for a colour with light for each pixel (`tone_curve`;
+// the curve of MGE XE by default). Then the shadow, as the overlay of the Direct3D 9 path:
+// the colour times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that
+// blends; not on a pixel with the PBR light, whose shadow takes the sun's light in
+// `extension_shade`.
 fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
     let under_water = (draw.counts.w & 258u) == 258u;
@@ -3846,8 +3912,7 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
             let sun_specular = pbr_sun_specular * (1.0 - shadow_map_v * shadow_fade);
             shaded = pbr_gamma(pbr_linear(color) + pbr_specular + sun_specular);
         }
-        let c = clamp(shaded, vec3f(0.0), vec3f(2.2));
-        let lit = (((0.0548303 * c - 0.189786) * c - 0.154732) * c + 1.12969) * c;
+        let lit = tone_curve(frame.values[23].x, shaded);
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
         } else {
@@ -4265,6 +4330,7 @@ impl Extension for DistantLand {
         self.choose_light();
         values[11][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[PARTICLE_TIME_SLOT][0] = game_time(self.environment, self.started);
+        values[TONE_CURVE_SLOT][0] = tone_curve_value(self.tone_curve);
         // The answers of the frame, after its objects are made; the parameters are made from them.
         self.answers = FrameAnswers::World(WorldAnswers {
             chain,
@@ -11087,6 +11153,32 @@ mod frame_value_tests {
         }
     }
 
+    /// `render.tone_curve` reaches the row [`TONE_CURVE_SLOT`] of the frame values: 1 for
+    /// "khronos_pbr_neutral" and 2 for "none"; 0 for "mge" and for a file without the key.
+    /// `cargo test -p mgeHost64 -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_tone_curve_of_the_settings_is_in_its_row_of_the_frame_values() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = gpu.scene();
+        let files = [
+            ("", 0.0),
+            ("[render]\ntone_curve = \"mge\"", 0.0),
+            ("[render]\ntone_curve = \"khronos_pbr_neutral\"", 1.0),
+            ("[render]\ntone_curve = \"none\"", 2.0),
+        ];
+        for (text, value) in files {
+            let (mut land, root) = land_with_settings("tone-curve", text);
+            // A frame before the start check's hello stops the helper.
+            land.hello = Some("test".to_string());
+            let parameters = land.frame(&scene);
+            assert_eq!(parameters.values[TONE_CURVE_SLOT][0], value, "{text:?}");
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
+    }
+
     /// Without the light for each pixel, the tune changes nothing: the record and the lights of a
     /// particle stay as they are.
     #[test]
@@ -11232,6 +11324,198 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
         assert!(failures.is_empty(), "wrong light:\n{}", failures.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod tone_curve_tests {
+    use super::*;
+    use mge_config::ToneCurve;
+
+    /// The CPU's copy of `tone_curve` of [`TONE_CURVES`], in f64.
+    fn tone_curve(choice: f32, c: [f64; 3]) -> [f64; 3] {
+        if choice < 0.5 {
+            return c.map(|v| {
+                let x = v.clamp(0.0, 2.2);
+                (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x
+            });
+        }
+        if choice < 1.5 {
+            let linear = c.map(|v| v.max(0.0).powf(2.2));
+            return pbr_neutral(linear).map(|v| v.powf(1.0 / 2.2));
+        }
+        c.map(|v| v.clamp(0.0, 1.0))
+    }
+
+    /// The CPU's copy of `tone_pbr_neutral`: PBRNeutralToneMapping of the Khronos reference.
+    fn pbr_neutral(color: [f64; 3]) -> [f64; 3] {
+        let start_compression = 0.8 - 0.04;
+        let desaturation = 0.15;
+
+        let x = color[0].min(color[1]).min(color[2]);
+        let offset = if x < 0.08 { x - 6.25 * x * x } else { 0.04 };
+        let color = color.map(|v| v - offset);
+
+        let peak = color[0].max(color[1]).max(color[2]);
+        if peak < start_compression {
+            return color;
+        }
+
+        let d = 1.0 - start_compression;
+        let new_peak = 1.0 - d * d / (peak + d - start_compression);
+        let color = color.map(|v| v * new_peak / peak);
+
+        let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+        color.map(|v| v + (new_peak - v) * g)
+    }
+
+    fn near(out: [f64; 3], expected: [f64; 3]) -> bool {
+        out.iter().zip(expected).all(|(v, e)| (v - e).abs() < 1e-6)
+    }
+
+    /// The three curves at the greys 0, 0.5, 1, 2.2 and 3 and at one colour, against numbers
+    /// that a separate Python script worked out from the cubic of MGE XE and from
+    /// pbrNeutral.glsl of the Khronos reference. The null: "mge" and "khronos_pbr_neutral"
+    /// differ at 0.5, 1 and 2.2.
+    #[test]
+    fn each_tone_curve_gives_its_numbers() {
+        let greys = [0.0, 0.5, 1.0, 2.2, 3.0];
+        let numbers = [
+            (ToneCurve::Mge, [0.0, 0.505866, 0.840002, 1.000006, 1.000006]),
+            (ToneCurve::KhronosPbrNeutral, [0.0, 0.455910, 0.938215, 0.994857, 0.997538]),
+            (ToneCurve::None, [0.0, 0.5, 1.0, 1.0, 1.0]),
+        ];
+        for (curve, expected) in numbers {
+            for (grey, number) in greys.into_iter().zip(expected) {
+                let out = tone_curve(tone_curve_value(curve), [grey; 3]);
+                assert!(near(out, [number; 3]), "{curve:?} at {grey}: {out:?}, not {number}");
+            }
+        }
+
+        // A colour above 1 in one channel: the neutral curve moves the three channels toward one
+        // another; the curve of MGE XE takes each channel alone.
+        let colour = [2.0, 1.0, 0.3];
+        let neutral = tone_curve(tone_curve_value(ToneCurve::KhronosPbrNeutral), colour);
+        assert!(near(neutral, [0.993486, 0.715721, 0.619031]), "{neutral:?}");
+        let mge = tone_curve(tone_curve_value(ToneCurve::Mge), colour);
+        assert!(near(mge, [0.999449, 0.840002, 0.320301]), "{mge:?}");
+
+        for grey in [0.5, 1.0, 2.2] {
+            let mge = tone_curve(tone_curve_value(ToneCurve::Mge), [grey; 3])[0];
+            let neutral = tone_curve(tone_curve_value(ToneCurve::KhronosPbrNeutral), [grey; 3])[0];
+            assert!((mge - neutral).abs() > 0.005, "at {grey}: {mge} and {neutral}");
+        }
+    }
+
+    /// The draws read the curve from the row that the frame writes, and the world shader holds
+    /// the curves.
+    #[test]
+    fn the_draws_read_the_tone_curve_from_its_row() {
+        let call = format!("tone_curve(frame.values[{TONE_CURVE_SLOT}].x, shaded)");
+        assert_eq!(DRAW_SHADER.matches(call.as_str()).count(), 1);
+        assert!(draw_shader_text("", None).contains(TONE_CURVES));
+    }
+
+    /// The GPU's `tone_curve` ([`TONE_CURVES`]) gives the CPU's copy for the three curves, at the
+    /// greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a twentieth of a level
+    /// of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_gpu_and_the_cpu_give_one_tone_curve() {
+        let mut cases: Vec<[f32; 4]> = Vec::new();
+        for curve in [ToneCurve::Mge, ToneCurve::KhronosPbrNeutral, ToneCurve::None] {
+            let choice = tone_curve_value(curve);
+            for step in 0..=60 {
+                let grey = step as f32 * 0.05;
+                cases.push([grey, grey, grey, choice]);
+            }
+            for [r, g, b] in [[2.0, 1.0, 0.3], [0.05, 0.6, 1.4], [0.9, 0.85, 0.07]] {
+                cases.push([r, g, b, choice]);
+            }
+        }
+        let code = format!(
+            "{TONE_CURVES}
+@group(0) @binding(0) var<storage, read> cases: array<vec4f>;
+@group(0) @binding(1) var<storage, read_write> curves: array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
+    if id.x >= arrayLength(&cases) {{ return; }}
+    let c = cases[id.x];
+    curves[id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+}}"
+        );
+
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("tone curve test"),
+            source: wgpu::ShaderSource::Wgsl(code.into()),
+        });
+        let pipeline = device.counted_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("tone curve test"),
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let bytes = (cases.len() * size_of::<[f32; 4]>()) as u64;
+        let buffer = |label: &str, usage: wgpu::BufferUsages| {
+            device.counted_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: bytes,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let input = buffer("cases", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let output = buffer("curves", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let readback = buffer("readback", wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        queue.write_buffer(&input, 0, bytemuck::cast_slice(&cases));
+        let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tone curve test"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: input.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: output.as_entire_binding(),
+                },
+            ],
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups((cases.len() as u32).div_ceil(64), 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, bytes);
+        queue.submit([encoder.finish()]);
+        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("the readback");
+        let mapped = readback.slice(..).get_mapped_range().expect("the curves mapped");
+        let gpu: Vec<[f32; 4]> = bytemuck::cast_slice(&mapped[..]).to_vec();
+
+        let mut largest = 0.0f64;
+        for (case, gpu) in cases.iter().zip(&gpu) {
+            let cpu = tone_curve(case[3], [case[0], case[1], case[2]].map(f64::from));
+            for (gpu, cpu) in gpu.iter().zip(cpu) {
+                let difference = (f64::from(*gpu) - cpu).abs();
+                largest = largest.max(difference);
+                assert!(difference <= 1e-4, "case {case:?}: GPU {gpu}, CPU {cpu}");
+            }
+        }
+        println!(
+            "the GPU and the CPU agree on {} cases; the largest difference {largest}",
+            cases.len()
+        );
     }
 }
 

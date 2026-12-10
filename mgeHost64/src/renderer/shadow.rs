@@ -802,8 +802,8 @@ impl Shadow {
     /// Direct3D), the values of the shadow (`shadow_values`, the built-in ones or those of a
     /// core mod; row 8 and 9), the visibility of the sun and 1 when the camera is above the sea
     /// (row 10), the matrices of cascades 2 and 3 (rows 13 to 20), the far ends of the slices
-    /// (row 21) and the depth ranges / [`DEPTH_UNIT`] (row 22). Rows 11 and 12 are the
-    /// renderer's.
+    /// (row 21) and the depth ranges / [`DEPTH_UNIT`] (row 22). Rows 11, 12 and 23 (the tone
+    /// curve) are the renderer's.
     pub fn frame_values(
         &self,
         sun_vis: f32,
