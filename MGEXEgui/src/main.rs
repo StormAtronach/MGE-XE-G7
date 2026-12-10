@@ -19,6 +19,8 @@ mod plugins;
 mod precheck;
 mod setting_facts;
 mod shaders;
+#[cfg(test)]
+mod snapshots;
 mod style;
 mod ui;
 

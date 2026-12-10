@@ -20,6 +20,9 @@ winreg = "0.56.0"
 
 [dev-dependencies]
 distantland_test_support = { path = "../distantland/crates/test-support" }
+# Off-screen snapshot tests (D1204). The version matches eframe's egui 0.35; its wgpu 29 is in the
+# test build only, not in the GUI binary.
+egui_kittest = { version = "0.35.0", features = ["eframe", "snapshot", "wgpu"] }
 regex = "1.12"
 toml = "0.9"
 

@@ -1,0 +1,5 @@
+# egui_kittest writes these beside a reference whose test failed: the new picture and the
+# difference. Only the references are committed.
+*.new.png
+*.diff.png
+*.old.png
