@@ -3009,6 +3009,7 @@ dependencies = [
 name = "nirender-host"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "bevy_mikktspace",
  "bytemuck",
  "egui 0.38.0",
