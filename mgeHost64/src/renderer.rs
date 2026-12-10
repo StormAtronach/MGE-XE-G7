@@ -2771,63 +2771,26 @@ fn dds_texture(scene: &SceneView, name: &str, dds: &[u8]) -> Result<wgpu::Textur
     Ok(texture.counted_view(&Default::default()))
 }
 
-/// The pixels of a TGA file as red, green, blue, alpha, the top row first: a true-colour
-/// file of 24 or 32 bits, with or without run lengths. A mod can name such a file as the
-/// texture of its post shader.
+/// The pixels of a TGA file as red, green, blue, alpha, the top row first, decoded by the
+/// image crate: a true-colour file of 24 or 32 bits, with or without run lengths. A mod can
+/// name such a file as the texture of its post shader. Other kinds of TGA file (colour map,
+/// grey, 16 bits) are refused before the decoder, as before it: to read them would change
+/// what a post shader shows.
 fn tga_pixels(name: &str, tga: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if tga.len() < 18 {
         return Err(format!("{name} is not a TGA file"));
     }
-    let (kind, depth, top_first) = (tga[2], tga[16] as usize / 8, tga[17] & 0x20 != 0);
-    let (width, height) = (
-        u16::from_le_bytes([tga[12], tga[13]]) as usize,
-        u16::from_le_bytes([tga[14], tga[15]]) as usize,
-    );
-    if !matches!(kind, 2 | 10) || !matches!(depth, 3 | 4) || width == 0 || height == 0 {
+    let (kind, bits) = (tga[2], tga[16]);
+    let (width, height) = (u16::from_le_bytes([tga[12], tga[13]]), u16::from_le_bytes([tga[14], tga[15]]));
+    if !matches!(kind, 2 | 10) || !matches!(bits / 8, 3 | 4) || width == 0 || height == 0 {
         return Err(format!(
-            "{name} is a TGA file of a kind that this program does not read (type {kind}, {} bits)",
-            tga[16]
+            "{name} is a TGA file of a kind that this program does not read (type {kind}, {bits} bits)"
         ));
     }
-    // The pixels start after the head, the identification and the colour map.
-    let map = if tga[1] != 0 {
-        u16::from_le_bytes([tga[5], tga[6]]) as usize * (tga[7] as usize).div_ceil(8)
-    } else {
-        0
-    };
-    let mut at = 18 + tga[0] as usize + map;
-    let short = || format!("{name} ends before its pixels");
-    let mut pixels: Vec<u8> = Vec::with_capacity(width * height * 4);
-    let pixel = |bytes: &[u8]| [bytes[2], bytes[1], bytes[0], if depth == 4 { bytes[3] } else { 255 }];
-    while pixels.len() < width * height * 4 {
-        if kind == 2 {
-            pixels.extend(pixel(tga.get(at..at + depth).ok_or_else(short)?));
-            at += depth;
-        } else {
-            // A packet: one pixel that repeats, or a count of plain pixels.
-            let head = *tga.get(at).ok_or_else(short)?;
-            let count = (head & 0x7F) as usize + 1;
-            at += 1;
-            if head & 0x80 != 0 {
-                let one = pixel(tga.get(at..at + depth).ok_or_else(short)?);
-                at += depth;
-                for _ in 0..count {
-                    pixels.extend(one);
-                }
-            } else {
-                for _ in 0..count {
-                    pixels.extend(pixel(tga.get(at..at + depth).ok_or_else(short)?));
-                    at += depth;
-                }
-            }
-        }
-    }
-    pixels.truncate(width * height * 4);
-    if !top_first {
-        let rows: Vec<&[u8]> = pixels.chunks_exact(width * 4).rev().collect();
-        pixels = rows.concat();
-    }
-    Ok((width as u32, height as u32, pixels))
+    let image = image::load_from_memory_with_format(tga, image::ImageFormat::Tga)
+        .map_err(|problem| format!("{name} is not read: {problem}"))?;
+    let pixels = image.into_rgba8();
+    Ok((pixels.width(), pixels.height(), pixels.into_raw()))
 }
 
 /// The texture of a post shader: a DDS file, or a TGA file by its name.
@@ -8411,6 +8374,54 @@ mod dds_tests {
         let mut short = dds();
         short.truncate(128 + 70);
         assert!(dds_layout("test.dds", &short, 16).unwrap_err().contains("ends before"));
+    }
+}
+
+#[cfg(test)]
+mod tga_tests {
+    use super::*;
+
+    /// The 18 bytes of a TGA head: the type, the size, the bits of a pixel and the byte of
+    /// the image description (the alpha bits, and 0x20 for the top row first).
+    fn head(kind: u8, width: u16, height: u16, bits: u8, description: u8) -> Vec<u8> {
+        let mut head = vec![0u8; 18];
+        head[2] = kind;
+        head[12..14].copy_from_slice(&width.to_le_bytes());
+        head[14..16].copy_from_slice(&height.to_le_bytes());
+        head[16] = bits;
+        head[17] = description;
+        head
+    }
+
+    #[test]
+    fn a_file_of_24_bits_with_the_bottom_row_first_is_read_top_row_first() {
+        let mut file = head(2, 2, 2, 24, 0);
+        // Blue, green, red: the bottom row (1, 2), then the top row (3, 4).
+        for value in [1u8, 2, 3, 4] {
+            file.extend([0, 0, value]);
+        }
+        let (width, height, pixels) = tga_pixels("test.tga", &file).unwrap();
+        assert_eq!((width, height), (2, 2));
+        assert_eq!(pixels, [3, 0, 0, 255, 4, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_file_of_32_bits_with_run_lengths_is_read() {
+        // The top row first, 8 bits of alpha; one packet of 3 pixels that repeat, one plain.
+        let mut file = head(10, 2, 2, 32, 0x28);
+        file.extend([0x82, 10, 20, 30, 40, 0x00, 50, 60, 70, 80]);
+        let (_, _, pixels) = tga_pixels("test.tga", &file).unwrap();
+        assert_eq!(pixels, [30, 20, 10, 40, 30, 20, 10, 40, 30, 20, 10, 40, 70, 60, 50, 80]);
+    }
+
+    #[test]
+    fn other_kinds_of_tga_file_are_refused() {
+        // A colour map, and 16 bits.
+        for file in [head(1, 1, 1, 8, 0), head(2, 1, 1, 16, 0)] {
+            let problem = tga_pixels("test.tga", &file).unwrap_err();
+            assert!(problem.contains("does not read"), "{problem}");
+        }
+        assert!(tga_pixels("test.tga", &head(2, 1, 1, 24, 0)).is_err());
     }
 }
 

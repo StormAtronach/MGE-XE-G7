@@ -2856,6 +2856,7 @@ dependencies = [
  "distantland_test_support",
  "glam",
  "hashbrown 0.16.1",
+ "image",
  "la-arena",
  "mge-config",
  "mimalloc",
