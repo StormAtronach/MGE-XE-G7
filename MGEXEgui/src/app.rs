@@ -36,20 +36,26 @@ pub(crate) struct SavedSettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CloseAction {
     Close,
+    /// Save the changes, then close; a failed save keeps the window open.
+    SaveAndClose,
     /// Ask Save, Don't save or Cancel. While the game runs, Save is off.
     Ask {
         save_allowed: bool,
     },
 }
 
-/// The owner's close rule (W336): a close with changes asks Save, Don't save or Cancel.
-pub(crate) fn close_action(has_changes: bool, game_running: bool) -> CloseAction {
-    if has_changes {
+/// The owner's close rules (W336): a close with changes asks Save, Don't save or Cancel
+/// (D1189). With "Always save on exit" (D1209), it saves and asks nothing. While the game runs,
+/// nothing can be saved, so the close asks.
+pub(crate) fn close_action(has_changes: bool, game_running: bool, save_on_exit: bool) -> CloseAction {
+    if !has_changes {
+        CloseAction::Close
+    } else if save_on_exit && !game_running {
+        CloseAction::SaveAndClose
+    } else {
         CloseAction::Ask {
             save_allowed: !game_running,
         }
-    } else {
-        CloseAction::Close
     }
 }
 
@@ -67,6 +73,8 @@ pub(crate) trait Machine {
     fn last_start(&self) -> Option<LastStart>;
     /// Whether Morrowind runs. The GUI writes no file while it runs.
     fn game_running(&self) -> bool;
+    /// Writes the registry's `Pixelshader` flag, the part of a save outside the files.
+    fn save_pixel_shader(&self, disable_mge: bool) -> Result<()>;
 }
 
 /// The machine that the GUI runs on.
@@ -91,6 +99,10 @@ impl Machine for WindowsMachine {
 
     fn game_running(&self) -> bool {
         platform::morrowind_is_running()
+    }
+
+    fn save_pixel_shader(&self, disable_mge: bool) -> Result<()> {
+        platform::save_pixel_shader(disable_mge)
     }
 }
 
@@ -245,7 +257,12 @@ impl GuiApp {
             return false;
         }
         let file_results = self.store.save(&self.settings);
-        let registry_result = self.registry.save(self.store.morrowind(), self.settings.mge.runtime.disabled);
+        let disable_mge = self.settings.mge.runtime.disabled;
+        let registry_result = self
+            .registry
+            .save_to_profile(self.store.morrowind(), disable_mge)
+            .context("write the display settings to Morrowind.ini")
+            .and_then(|()| self.machine.save_pixel_shader(disable_mge));
 
         // Each part that a file took is saved, also when another part failed.
         if file_results.toml.is_ok() {
@@ -309,17 +326,15 @@ impl GuiApp {
     pub(crate) fn save_generation_result(&mut self) -> Result<()> {
         self.ui.distant.status = DistantLandStatus::inspect(self.store.root());
         let status = &self.ui.distant.status;
-        self.settings.apply_generation_result(status);
+        config::apply_generation_result(&mut self.settings.mge, status);
         if self.machine.game_running() {
             bail!("{}", t!("messages.morrowind_running"));
         }
 
-        let mut saved = self.saved.settings.clone();
-        saved.apply_generation_result(status);
         self.store
-            .save_mge(&saved)
+            .save_mge_change(|file| config::apply_generation_result(file, status))
             .context("save the distant-land settings of the generation")?;
-        self.saved.settings = saved;
+        config::apply_generation_result(&mut self.saved.settings.mge, status);
         Ok(())
     }
 
@@ -596,9 +611,15 @@ mod tests {
 
     #[test]
     fn a_close_asks_only_when_there_are_changes() {
-        assert_eq!(close_action(false, false), CloseAction::Close);
-        assert_eq!(close_action(false, true), CloseAction::Close);
-        assert_eq!(close_action(true, false), CloseAction::Ask { save_allowed: true });
-        assert_eq!(close_action(true, true), CloseAction::Ask { save_allowed: false });
+        for save_on_exit in [false, true] {
+            assert_eq!(close_action(false, false, save_on_exit), CloseAction::Close);
+            assert_eq!(close_action(false, true, save_on_exit), CloseAction::Close);
+            assert_eq!(
+                close_action(true, true, save_on_exit),
+                CloseAction::Ask { save_allowed: false }
+            );
+        }
+        assert_eq!(close_action(true, false, false), CloseAction::Ask { save_allowed: true });
+        assert_eq!(close_action(true, false, true), CloseAction::SaveAndClose);
     }
 }

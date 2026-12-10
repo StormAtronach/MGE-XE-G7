@@ -64,7 +64,8 @@ pub(crate) enum ConfigRequest {
     Reset(bool),
 }
 
-fn help_card(ui: &mut Ui, language: &mut String, about_open: &mut bool) -> Option<String> {
+/// The card has the preferences of this program: the language and "Always save on exit".
+fn help_card(ui: &mut Ui, language: &mut String, save_on_exit: &mut bool, about_open: &mut bool) -> Option<String> {
     let mut error = None;
     style::card(ui, t!("config.help.title"), |ui| {
         labeled_row(ui, t!("config.language").as_ref(), |ui| {
@@ -88,6 +89,10 @@ fn help_card(ui: &mut Ui, language: &mut String, about_open: &mut bool) -> Optio
                 localization::apply_saved_locale(language);
             }
         });
+        tooltip(
+            ui.checkbox(save_on_exit, t!("save_bar.save_on_exit").as_ref()),
+            t!("save_bar.save_on_exit_tip"),
+        );
         ui.horizontal(|ui| {
             if ui.button(t!("config.help.documentation")).clicked()
                 && let Err(open_error) = platform::open_url("https://github.com/Hrnchamd/MGE-XE/wiki")
@@ -194,12 +199,17 @@ fn reset_card(ui: &mut Ui, clear_settings: &mut bool) -> bool {
 impl GuiApp {
     pub(crate) fn show_config(&mut self, ui: &mut Ui) {
         ui.columns(2, |columns| {
+            let mut save_on_exit = self.settings.mge.gui.save_on_exit;
             if let Some(error) = help_card(
                 &mut columns[0],
                 &mut self.settings.mge.gui.language,
+                &mut save_on_exit,
                 &mut self.ui.config.about_open,
             ) {
                 self.set_error(error);
+            }
+            if save_on_exit != self.settings.mge.gui.save_on_exit {
+                self.set_save_on_exit(save_on_exit);
             }
             columns[0].add_space(3.0);
             if let Some(log_name) = logs_card(&mut columns[0]) {

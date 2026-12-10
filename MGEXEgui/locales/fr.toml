@@ -847,6 +847,8 @@ save_tip = "Écrit les modifications dans mgeXE.toml, Morrowind.ini et les régl
 game_running = "Morrowind est en cours d'exécution. Fermez le jeu pour enregistrer les modifications."
 close_title = "Enregistrer les modifications avant de fermer ?"
 dont_save = "Ne pas enregistrer"
+save_on_exit = "Toujours enregistrer en quittant"
+save_on_exit_tip = "Quand cette option est active, fermer la fenêtre enregistre les modifications sans rien demander."
 
 [config.question]
 title = "Remplacer les réglages ?"

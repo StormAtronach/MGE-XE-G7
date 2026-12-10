@@ -118,20 +118,44 @@ impl GuiApp {
         }
     }
 
-    /// The owner's close rule: a close with changes asks Save, Don't save or Cancel.
     pub(crate) fn handle_close_request(&mut self, ctx: &Context) {
         if self.ui.save_bar.close_confirmed || !ctx.input(|input| input.viewport().close_requested()) {
             return;
         }
-        let has_changes = !self.unsaved_changes().is_empty();
-        if has_changes {
-            // A fresh check: the answer decides whether Save is on.
-            self.ui.save_bar.game_check = None;
-        }
-        let game_running = has_changes && self.game_running();
-        if let CloseAction::Ask { .. } = close_action(has_changes, game_running) {
+        if !self.close_request() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.ui.save_bar.close_question = true;
+        }
+    }
+
+    /// Answers a request to close the main window, by the owner's close rules
+    /// (`close_action`). Returns true when the window may close now.
+    pub(crate) fn close_request(&mut self) -> bool {
+        let has_changes = !self.unsaved_changes().is_empty();
+        // A fresh check, not the bar's cached one: it decides whether a save may run.
+        let game_running = has_changes && self.machine.game_running();
+        match close_action(has_changes, game_running, self.settings.mge.gui.save_on_exit) {
+            CloseAction::Close => true,
+            // A failed save shows its error, and the window stays open.
+            CloseAction::SaveAndClose => self.save_now(),
+            CloseAction::Ask { .. } => {
+                self.ui.save_bar.close_question = true;
+                false
+            }
+        }
+    }
+
+    /// Sets "Always save on exit" (D1209). It is a preference of this program, not a change of
+    /// the game's settings: it goes to mgeXE.toml at once and alone, so that "Don't save" in the
+    /// close question does not lose it. While the game runs, it stays in the save bar until a
+    /// save.
+    pub(crate) fn set_save_on_exit(&mut self, on: bool) {
+        self.settings.mge.gui.save_on_exit = on;
+        if self.machine.game_running() {
+            return;
+        }
+        match self.store.save_mge_change(|file| file.gui.save_on_exit = on) {
+            Ok(()) => self.saved.settings.mge.gui.save_on_exit = on,
+            Err(error) => self.set_error(t!("messages.config_save_failed", error = format!("{error:#}"))),
         }
     }
 
@@ -140,10 +164,8 @@ impl GuiApp {
             return;
         }
         let changes = self.unsaved_changes();
-        let save_allowed = match close_action(!changes.is_empty(), self.game_running()) {
-            CloseAction::Close => true,
-            CloseAction::Ask { save_allowed } => save_allowed,
-        };
+        let save_allowed = !self.game_running();
+        let mut save_on_exit = self.settings.mge.gui.save_on_exit;
         let mut answer = None;
 
         let response = Modal::new(Id::new("close_question")).show(ctx, |ui| {
@@ -155,6 +177,9 @@ impl GuiApp {
                 ui.add_space(4.0);
                 ui.label(RichText::new(t!("save_bar.game_running")).color(style::WARN));
             }
+            ui.add_space(8.0);
+            ui.checkbox(&mut save_on_exit, t!("save_bar.save_on_exit"))
+                .on_hover_text(t!("save_bar.save_on_exit_tip"));
             ui.add_space(10.0);
             let height = ui.spacing().interact_size.y;
             ui.horizontal(|ui| {
@@ -183,6 +208,9 @@ impl GuiApp {
         if response.should_close() && answer.is_none() {
             answer = Some(CloseAnswer::Cancel);
         }
+        if save_on_exit != self.settings.mge.gui.save_on_exit {
+            self.set_save_on_exit(save_on_exit);
+        }
 
         let close = match answer {
             None => return,
@@ -201,7 +229,122 @@ impl GuiApp {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+
+    use eframe::egui;
+    use mge_config::{ConfigDocument, FILE_NAME};
+
     use super::*;
+    use crate::snapshots::{FixedMachine, Fixture};
+
+    const CLOSE_ROOT_VARIABLE: &str = "MGE_XE_TEST_SAVE_ON_EXIT_ROOT";
+
+    fn files(root: &Path) -> (Vec<u8>, Vec<u8>) {
+        (
+            fs::read(root.join(FILE_NAME)).unwrap(),
+            fs::read(root.join("Morrowind.ini")).unwrap(),
+        )
+    }
+
+    /// The null of D1209: with no change, a close closes, asks nothing and writes nothing, with
+    /// "Always save on exit" on and off.
+    #[test]
+    fn a_close_with_no_changes_writes_nothing_in_both_states() {
+        for save_on_exit in [false, true] {
+            let fixture = Fixture::new("close-null");
+            let ctx = egui::Context::default();
+            let mut app = fixture.app(&ctx);
+            app.settings.mge.gui.save_on_exit = save_on_exit;
+            app.saved.settings.mge.gui.save_on_exit = save_on_exit;
+            let before = files(&fixture.root);
+
+            assert!(app.close_request());
+            assert!(!app.ui.save_bar.close_question);
+            assert_eq!(files(&fixture.root), before);
+        }
+    }
+
+    /// D1209 off (the default): a close with changes asks, and writes nothing.
+    #[test]
+    fn a_close_with_changes_asks_when_save_on_exit_is_off() {
+        let fixture = Fixture::new("close-off");
+        let ctx = egui::Context::default();
+        let mut app = fixture.app(&ctx);
+        assert!(!app.settings.mge.gui.save_on_exit);
+        app.settings.mge.render.fov += 5.0;
+        let before = files(&fixture.root);
+
+        assert!(!app.close_request());
+        assert!(app.ui.save_bar.close_question);
+        assert_eq!(files(&fixture.root), before);
+    }
+
+    /// D1209 on: a close with changes saves them and asks nothing. The save writes
+    /// `.\Morrowind.ini`, so it runs in a process of its own in the fixture's folder.
+    #[test]
+    fn a_close_with_changes_saves_when_save_on_exit_is_on() {
+        let fixture = Fixture::new("close-on");
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ui::save_bar::tests::a_close_with_changes_saves_when_save_on_exit_is_on_child",
+            ])
+            .arg("--nocapture")
+            .env(CLOSE_ROOT_VARIABLE, &fixture.root)
+            .current_dir(&fixture.root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // The child sets the FOV to 100, so this also shows that the child ran.
+        let written = ConfigDocument::open(fixture.root.join(FILE_NAME));
+        assert_eq!(written.settings().render.fov, 100.0);
+        assert!(written.settings().gui.save_on_exit);
+    }
+
+    #[test]
+    fn a_close_with_changes_saves_when_save_on_exit_is_on_child() {
+        let Some(root) = env::var_os(CLOSE_ROOT_VARIABLE).map(PathBuf::from) else {
+            return;
+        };
+        // Not a Fixture: its drop would remove the parent's folder.
+        let ctx = egui::Context::default();
+        let mut app = GuiApp::with_machine(&ctx, root, Box::new(FixedMachine)).unwrap();
+        app.set_save_on_exit(true);
+        app.settings.mge.render.fov = 100.0;
+
+        assert!(app.close_request());
+        assert!(!app.ui.save_bar.close_question);
+        assert!(app.unsaved_changes().is_empty());
+    }
+
+    /// The tick writes its own key at once and nothing else (D284): the player's other changes
+    /// stay unsaved.
+    #[test]
+    fn the_save_on_exit_tick_writes_only_its_own_key() {
+        let fixture = Fixture::new("save-on-exit-tick");
+        let ctx = egui::Context::default();
+        let mut app = fixture.app(&ctx);
+        app.settings.mge.render.fov += 5.0;
+        let path = fixture.root.join(FILE_NAME);
+        let before = fs::read_to_string(&path).unwrap();
+
+        app.set_save_on_exit(true);
+
+        let after = fs::read_to_string(&path).unwrap();
+        let changed: Vec<(&str, &str)> = before.lines().zip(after.lines()).filter(|(old, new)| old != new).collect();
+        assert_eq!(changed, [("save_on_exit = false", "save_on_exit = true")]);
+        assert_eq!(before.lines().count(), after.lines().count());
+        assert_eq!(app.unsaved_changes(), ["render.fov"]);
+    }
 
     fn names(count: usize) -> Vec<String> {
         (1..=count).map(|index| format!("key{index}")).collect()

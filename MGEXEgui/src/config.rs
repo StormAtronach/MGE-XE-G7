@@ -80,20 +80,20 @@ impl AppSettings {
         paths.extend(self.ini.changed_keys(&saved.ini).into_iter().map(str::to_owned));
         paths
     }
+}
 
-    /// Makes the changes of a successful distant-land generation. The tick follows the
-    /// generated set, and a set with statics turns the statics on.
-    ///
-    /// The tree's minimum static size only bounds the tier minimums from below, through
-    /// `normalize_distances`. It does not become the Far minimum, because that would replace a
-    /// higher value of the player.
-    pub fn apply_generation_result(&mut self, status: &DistantLandStatus) {
-        self.mge.distant_land.enabled = status.complete;
-        if status.min_static_size.is_some() {
-            self.mge.distant_land.statics = true;
-        }
-        normalize_distances(&mut self.mge, status.min_static_size);
+/// Makes the changes of a successful distant-land generation. The tick follows the generated
+/// set, and a set with statics turns the statics on.
+///
+/// The tree's minimum static size only bounds the tier minimums from below, through
+/// `normalize_distances`. It does not become the Far minimum, because that would replace a
+/// higher value of the player.
+pub fn apply_generation_result(settings: &mut Settings, status: &DistantLandStatus) {
+    settings.distant_land.enabled = status.complete;
+    if status.min_static_size.is_some() {
+        settings.distant_land.statics = true;
     }
+    normalize_distances(settings, status.min_static_size);
 }
 
 /// Horizontal FOV that preserves Morrowind's vertical view at a given screen
@@ -229,6 +229,18 @@ impl SettingsStore {
         let toml = self.save_mge(settings);
         let morrowind_ini = self.morrowind.save(&settings.ini);
         SaveResults { toml, morrowind_ini }
+    }
+
+    /// Saves one change to mgeXE.toml and nothing else: `change` edits the settings as the file
+    /// has them. The live settings can hold other changes and values that the load derived;
+    /// none of them is written.
+    pub fn save_mge_change(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
+        let mut file_settings = self.mge.settings().clone();
+        change(&mut file_settings);
+        self.mge
+            .replace_settings(file_settings)
+            .and_then(|()| self.mge.save())
+            .context("save mgeXE.toml")
     }
 
     /// Saves the mgeXE.toml settings only. Morrowind.ini and the registry stay as they are.
@@ -402,9 +414,9 @@ mod tests {
             complete: true,
             ..DistantLandStatus::default()
         };
-        settings.apply_generation_result(&status);
-        saved.apply_generation_result(&status);
-        store.save_mge(&saved).unwrap();
+        apply_generation_result(&mut settings.mge, &status);
+        apply_generation_result(&mut saved.mge, &status);
+        store.save_mge_change(|file| apply_generation_result(file, &status)).unwrap();
 
         // The player closes with "Don't save": nothing more is written.
         let written = ConfigDocument::open(root.join(mge_config::FILE_NAME));

@@ -76,6 +76,10 @@ impl Machine for FixedMachine {
     fn game_running(&self) -> bool {
         false
     }
+
+    fn save_pixel_shader(&self, _disable_mge: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// A Morrowind folder in temp: the default mgeXE.toml with the English locale, an empty
@@ -176,6 +180,14 @@ fn the_panes_of_the_main_window() {
     harness.set_size(egui::vec2(MAIN_WINDOW_SIZE.x, DISTANT_LAND_PAGE_HEIGHT));
     harness.run();
     snapshot(&mut harness, &mut results, "main_distant_land_whole");
+
+    // The close question (D1189) with "Always save on exit" (D1209), over one change.
+    harness.set_size(MAIN_WINDOW_SIZE);
+    harness.state_mut().ui.selected_pane = Pane::Config;
+    harness.state_mut().settings.mge.render.fov += 5.0;
+    harness.state_mut().ui.save_bar.close_question = true;
+    harness.run();
+    snapshot(&mut harness, &mut results, "main_close_question");
 
     results.unwrap();
 }

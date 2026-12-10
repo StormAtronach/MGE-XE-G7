@@ -826,6 +826,8 @@ save_tip = "Writes the changes to mgeXE.toml, Morrowind.ini and the game's displ
 game_running = "Morrowind is running. Close the game to save the changes."
 close_title = "Save the changes before the window closes?"
 dont_save = "Don't save"
+save_on_exit = "Always save on exit"
+save_on_exit_tip = "When this is on, closing the window saves the changes and asks nothing."
 
 [config.question]
 title = "Replace the settings?"

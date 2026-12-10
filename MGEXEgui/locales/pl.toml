@@ -847,6 +847,8 @@ save_tip = "Zapisuje zmiany w mgeXE.toml, Morrowind.ini i ustawieniach ekranu gr
 game_running = "Morrowind jest uruchomiony. Zamknij grę, aby zapisać zmiany."
 close_title = "Zapisać zmiany przed zamknięciem okna?"
 dont_save = "Nie zapisuj"
+save_on_exit = "Zawsze zapisuj przy zamykaniu"
+save_on_exit_tip = "Gdy ta opcja jest włączona, zamknięcie okna zapisuje zmiany bez pytania."
 
 [config.question]
 title = "Zastąpić ustawienia?"

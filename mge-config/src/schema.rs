@@ -1281,6 +1281,8 @@ pub struct GuiSettings {
     pub auto_distances: bool,
     pub auto_distance_mode: u8,
     pub exponential_distance_multiplier: f32,
+    /// MGEXEgui saves the changes when its window closes and asks nothing (D1209).
+    pub save_on_exit: bool,
 }
 
 impl Default for GuiSettings {
@@ -1291,6 +1293,7 @@ impl Default for GuiSettings {
             auto_distances: true,
             auto_distance_mode: 0,
             exponential_distance_multiplier: 4.0,
+            save_on_exit: false,
         }
     }
 }
