@@ -677,7 +677,12 @@ fn render_generating(ui: &mut Ui, index: u32, label: &str, cancel_requested: boo
         // "stage N started" reads as that fraction complete; the bar reaches full
         // on the last stage and is pinned there on success.
         let fraction = (index as f32 + 1.0) / generate::NUM_STAGES as f32;
-        ui.add(ProgressBar::new(fraction.min(1.0)).text(label));
+        ui.scope(|ui| {
+            // egui draws the bar's empty part in `extreme_bg_color`, which is the
+            // panel's own colour in this style: the track would not show.
+            ui.visuals_mut().extreme_bg_color = style::CARD;
+            ui.add(ProgressBar::new(fraction.min(1.0)).text(label));
+        });
         ui.add_space(8.0);
         ui.label(t!("generator.generating.hint"));
     });
