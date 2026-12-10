@@ -12,22 +12,66 @@ use crate::{
 
 use super::{MacroEditorState, RemapEditorState};
 
-pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings) {
-    style::card(ui, "mgeXE.toml", |ui| {
+/// The switches that turn MGE XE or MWSE off, each with one plain line of what it does.
+pub(in crate::ui) fn turn_off_card(ui: &mut Ui, settings: &mut RuntimeSettings) {
+    style::card(ui, t!("input.turn_off.title"), |ui| {
+        tooltip(
+            ui.checkbox(&mut settings.disabled, t!("input.mge.disable_mge")),
+            t!("input.mge.disable_mge_tip"),
+        );
+        style::hint(ui, t!("input.turn_off.disable_mge_line").as_ref());
+        tooltip(
+            ui.checkbox(&mut settings.mwse_disabled, t!("input.mge.disable_mwse")),
+            t!("input.mge.disable_mwse_tip"),
+        );
+        style::hint(ui, t!("input.turn_off.disable_mwse_line").as_ref());
+    });
+}
+
+/// Morrowind.ini switches for a fault of one machine.
+pub(in crate::ui) fn support_card(ui: &mut Ui, settings: &mut IniSettings) {
+    style::card(ui, "Morrowind.ini", |ui| {
+        tooltip(
+            ui.checkbox(&mut settings.thread_loading, t!("input.morrowind.thread_loading")),
+            t!("input.morrowind.thread_loading_tip"),
+        );
+        tooltip(
+            ui.checkbox(&mut settings.disable_audio, t!("input.morrowind.disable_audio")),
+            t!("input.morrowind.disable_audio_tip"),
+        );
+    });
+}
+
+/// The game's own screenshot switch, for the Screenshots card of the Display page.
+pub(in crate::ui) fn screenshot_switch(ui: &mut Ui, settings: &mut IniSettings) {
+    tooltip(
+        ui.checkbox(&mut settings.screenshots, t!("input.morrowind.screenshots")),
+        t!("input.morrowind.screenshots_tip"),
+    );
+}
+
+/// What the game does around the player: the intro, the menus, the crosshair, the messages and
+/// three switches of Morrowind.ini.
+pub(super) fn game_card(ui: &mut Ui, settings: &mut Settings, ini: &mut IniSettings) {
+    style::card(ui, t!("input.game.title"), |ui| {
         split(
             ui,
             |ui| {
                 tooltip(
-                    ui.checkbox(&mut settings.runtime.disabled, t!("input.mge.disable_mge")),
-                    t!("input.mge.disable_mge_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.runtime.mwse_disabled, t!("input.mge.disable_mwse")),
-                    t!("input.mge.disable_mwse_tip"),
-                );
-                tooltip(
                     ui.checkbox(&mut settings.runtime.skip_intro, t!("input.mge.skip_intro")),
                     t!("input.mge.skip_intro_tip"),
+                );
+                tooltip(
+                    ui.checkbox(&mut ini.yes_to_all, t!("input.morrowind.yes_to_all")),
+                    t!("input.morrowind.yes_to_all_tip"),
+                );
+                tooltip(
+                    ui.checkbox(&mut ini.subtitles, t!("input.morrowind.subtitles")),
+                    t!("input.morrowind.subtitles_tip"),
+                );
+                tooltip(
+                    ui.checkbox(&mut ini.hit_fader, t!("input.morrowind.hit_fader")),
+                    t!("input.morrowind.hit_fader_tip"),
                 );
             },
             |ui| {
@@ -56,46 +100,6 @@ pub(super) fn mge_ini_card(ui: &mut Ui, settings: &mut Settings) {
                     .suffix(" ms"),
             ),
             t!("input.mge.message_duration_tip"),
-        );
-    });
-}
-
-pub(super) fn morrowind_ini_card(ui: &mut Ui, settings: &mut IniSettings) {
-    style::card(ui, "Morrowind.ini", |ui| {
-        split(
-            ui,
-            |ui| {
-                tooltip(
-                    ui.checkbox(&mut settings.yes_to_all, t!("input.morrowind.yes_to_all")),
-                    t!("input.morrowind.yes_to_all_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.thread_loading, t!("input.morrowind.thread_loading")),
-                    t!("input.morrowind.thread_loading_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.subtitles, t!("input.morrowind.subtitles")),
-                    t!("input.morrowind.subtitles_tip"),
-                );
-            },
-            |ui| {
-                tooltip(
-                    ui.checkbox(&mut settings.screenshots, t!("input.morrowind.screenshots")),
-                    t!("input.morrowind.screenshots_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.high_detail_shadows, t!("input.morrowind.actor_shadows")),
-                    t!("input.morrowind.actor_shadows_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.disable_audio, t!("input.morrowind.disable_audio")),
-                    t!("input.morrowind.disable_audio_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.hit_fader, t!("input.morrowind.hit_fader")),
-                    t!("input.morrowind.hit_fader_tip"),
-                );
-            },
         );
     });
 }
@@ -146,7 +150,7 @@ pub(super) fn camera_card(ui: &mut Ui, settings: &mut RuntimeSettings) {
     });
 }
 
-pub(super) fn light_attenuation_card(ui: &mut Ui, settings: &mut IniSettings) {
+pub(in crate::ui) fn light_attenuation_card(ui: &mut Ui, settings: &mut IniSettings) {
     style::card(ui, t!("input.lighting.title"), |ui| {
         tooltip(
             spin_row(
@@ -183,6 +187,10 @@ pub(super) fn light_attenuation_card(ui: &mut Ui, settings: &mut IniSettings) {
                     .fixed_decimals(3),
             ),
             t!("input.lighting.quadratic_tip"),
+        );
+        tooltip(
+            ui.checkbox(&mut settings.high_detail_shadows, t!("input.morrowind.actor_shadows")),
+            t!("input.morrowind.actor_shadows_tip"),
         );
         style::hint(ui, t!("input.lighting.hint").as_ref());
     });

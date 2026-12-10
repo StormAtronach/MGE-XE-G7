@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
+use mge_config::AutoDistances;
 use mge_config::ffi::FfiDocument;
 use mge_config::post_header::{self, Header};
 use mge_config::post_values::{self, Saver};
@@ -99,6 +100,26 @@ pub unsafe extern "C" fn mge_config_set_num(document: *mut FfiDocument, path: *c
     unsafe { mge_config::ffi::set_number(document, path, value) as u32 }
 }
 
+/// Writes the automatic distances of `mode` (the value of `gui.auto_distance_mode`) to
+/// `out_values` and sets nothing else. The game menu calls it as `MGE_AutoDistances`
+/// (exports.def).
+///
+/// # Safety
+/// - `out_values` must be null or a valid, writable pointer for one [`AutoDistances`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_auto_distances(
+    mode: u32,
+    draw_distance: f32,
+    above_water_fog_start: f32,
+    above_water_fog_end: f32,
+    out_values: *mut AutoDistances,
+) -> u32 {
+    install_panic_hook();
+    unsafe {
+        mge_config::ffi::auto_distances(mode, draw_distance, above_water_fog_start, above_water_fog_end, out_values) as u32
+    }
+}
+
 /// Retrieves a string value at key `path`.
 ///
 /// # Safety
@@ -139,6 +160,40 @@ pub unsafe extern "C" fn mge_config_get_lines(
     capacity: usize,
 ) -> u32 {
     unsafe { mge_config::ffi::get_lines(document, path, output, capacity) as u32 }
+}
+
+/// Writes the setup program's switch of the automatic distances (1 for on) and its mode (at
+/// most 2). The game menu reads them through `MGE_AutoDistanceState` (apiffi.cpp).
+///
+/// # Safety
+/// - `document` must be null or a valid pointer to an open [`FfiDocument`].
+/// - `out_enabled` and `out_mode` must be null or valid, writable pointers for a `u32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_auto_distance_state(
+    document: *const FfiDocument,
+    out_enabled: *mut u32,
+    out_mode: *mut u32,
+) -> u32 {
+    unsafe { mge_config::ffi::auto_distance_state(document, out_enabled, out_mode) as u32 }
+}
+
+/// Writes to `out_value` the value that the game menu may set for the setting `id` of
+/// `MGE_MenuSettingSet` (apiffi.cpp), from the value it asks for. Returns 0, or 3 (an
+/// invalid argument) with nothing written for an unknown id, a value that is not a number or
+/// a null `out_value`.
+///
+/// # Safety
+/// - `out_value` must be null or a valid, writable pointer for an `f32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_menu_setting_value(id: u32, value: f32, out_value: *mut f32) -> u32 {
+    match mge_config::ffi::menu_setting_value(id, value) {
+        Some(allowed) if !out_value.is_null() => {
+            // SAFETY: out_value was checked above and the caller keeps it writable.
+            unsafe { *out_value = allowed };
+            mge_config::ffi::FfiStatus::Ok as u32
+        }
+        _ => mge_config::ffi::FfiStatus::InvalidArgument as u32,
+    }
 }
 
 /// Reloads the configuration document from disk.

@@ -1,16 +1,32 @@
+--[[
+	The game menu of MGE XE: the entry "MGE XE" of the Mod Config menu.
+
+	Its pages are made of mwse.mcm parts, one control for each row of bindings.lua. A change
+	acts at once. The line at the top of each page counts the changes that are not kept yet,
+	with Keep (writes mgeXE.toml) and Undo (changes.lua). A close of the Mod Config menu with
+	changes asks Keep or Undo after the close: mwse.mcm cannot stop a close.
+
+	The automatic distances follow the setup program's switch and mode (autodistances.lua).
+	While the switch is on, the distances that the rule sets are shown and cannot be changed.
+]]--
+
 local this = {}
-local autoSetDistances = true
+
+local bindings = require("MGE XE Options.bindings")
+local changes = require("MGE XE Options.changes")
+local autodistances = require("MGE XE Options.autodistances")
 local shaderparams = require("MGE XE Options.shaderparams")
 local hotreload = require("MGE XE Options.hotreload")
 local debugviews = require("MGE XE Options.debugviews")
 
--- Terrain horizon-culling tuning is exposed directly by d3d8.dll as plain C exports, because
--- MWSE's `mge` bindings live in a separate repository and cannot surface new tunables without a
--- new MWSE release. Bind them through LuaJIT's FFI. If an older d3d8.dll without the exports is
--- loaded, leave horizonFfi nil and the horizon controls are hidden (graceful degradation).
+local i18n = mwse.loadTranslations("MGE XE Options")
+
+-- Terrain horizon culling of the Direct3D 9 renderer. d3d8.dll gives its values through
+-- LuaJIT's FFI, because MWSE's mge API does not have them. An older d3d8.dll without the
+-- exports gives no horizon rows. The wgpu renderer does not read them: there they are hidden.
 local ffi = require("ffi")
 
--- cdef is global to the LuaJIT state; tolerate a redefine on module reload.
+-- cdef is global to the LuaJIT state; a second definition after a reload is ignored.
 pcall(ffi.cdef, [[
 	float MGE_HorizonGetParam(int id);
 	void MGE_HorizonSetParam(int id, float value);
@@ -19,13 +35,13 @@ pcall(ffi.cdef, [[
 local horizonFfi = nil
 do
 	local ok, lib = pcall(ffi.load, "d3d8")
-	-- Probe one export so a partial/old DLL fails here rather than mid-menu.
 	if ok and pcall(function() lib.MGE_HorizonGetParam(0) end) then
 		horizonFfi = lib
 	end
 end
 
--- Canonical horizon parameter ids, shared with apiffi.cpp and mgeHost64. See docs/architecture/horizon-culling.md §10.2.
+-- The horizon parameter ids, shared with apiffi.cpp and mgeHost64. See
+-- docs/architecture/horizon-culling.md section 10.2.
 local horizonId = {
 	culling = 0,
 	heightBias = 1,
@@ -36,956 +52,595 @@ local horizonId = {
 	bins = 6,
 	sampleSpacing = 7,
 	adaptiveGate = 8,
+	hierarchicalMarch = 9,
 }
 
--- Custom components
+-- The pages, in their order. A page with `wgpu` shows only on the wgpu renderer.
+local pages = {
+	{ id = "common", label = "PageCommon", help = "PageCommonHelp" },
+	{ id = "display", label = "PageDisplay", help = "PageDisplayHelp" },
+	{ id = "distantLand", label = "PageDistantLand", help = "PageDistantLandHelp" },
+	{ id = "sky", label = "PageSky", help = "PageSkyHelp" },
+	{ id = "water", label = "PageWater", help = "PageWaterHelp" },
+	{ id = "light", label = "PageLight", help = "PageLightHelp" },
+	{ id = "effects", label = "PageEffects", help = "PageEffectsHelp" },
+	{ id = "developer", label = "PageDeveloper", help = "DebugNotSaved", wgpu = true },
+}
 
--- A page of the menu. It fills the height between the tabs and the bottom bar, so that a
--- scroll pane in it can take the height that is free (the shader list of the page Rendering).
-local function createPane(menu, id)
-	local p = menu:createBlock{id = id}
-	p.widthProportional = 1.0
-	p.heightProportional = 1.0
-	p.flowDirection = tes3.flowDirection.topToBottom
-	p.visible = false
+-- The state of the automatic distances, read again when a page is made.
+local autoState = { on = false, mode = 0 }
 
-	-- Propagate update event to children
-	p:registerBefore("update", function(e)
-		for i, child in ipairs(e.source.children) do
-			child:triggerEvent(e)
-		end
-	end)
-	return p
+-- The template of the menu, for a new make of its page after an Undo.
+local template = nil
+
+-- Each control of a setting, by the setting's name: its getter, its setter, and the components
+-- that show it (a setting of the page Common has two).
+local settings = {}
+
+-- The rows of the distances, by their field of mge.distantLandRenderConfig.
+local distanceRows = {}
+
+-- The name of a setting: its key, with the weather's number in place of `*`.
+local function settingName(row, weather)
+	if weather == nil then
+		return row.key
+	end
+	return (row.key:gsub("%*", tostring(weather)))
 end
 
--- A page whose rows scroll when they are taller than the menu: a scroll pane that fills the
--- page. Returns the page and the element that takes the rows. The bar of the scroll pane shows
--- only while the rows overflow (fitScrollingPages).
-local function createScrollingPane(menu, id)
-	-- The scroll pane is made while its page is visible: one made in a hidden page drew its rows
-	-- over the page that was shown (seen live, W663).
-	local p = createPane(menu, id)
-	p.visible = true
-	local scroll = p:createVerticalScrollPane{id = id .. ":Scroll"}
-	p.visible = false
-	scroll.widthProportional = 1.0
-	scroll.heightProportional = 1.0
-	-- No frame and no padding: the rows stand where they stood before the scroll pane. The frame
-	-- is taken away before the rows are made: a change of it later left the old rows drawn.
-	scroll.contentPath = nil
-	scroll.paddingAllSides = 0
-	scroll.widget.scrollbarVisible = false
-	local rows = scroll:getContentElement()
-
-	-- Propagate update event to the rows
-	scroll:registerBefore("update", function(e)
-		for i, child in ipairs(rows.children) do
-			child:triggerEvent(e)
-		end
-	end)
-	return p, rows
+-- Two values are the same when they are equal, or two numbers within 0.0001.
+local function same(a, b)
+	if type(a) == "number" and type(b) == "number" then
+		return math.abs(a - b) <= 0.0001
+	end
+	return a == b
 end
 
--- Shows the bar of the scroll pane of each visible page while its rows are taller than the
--- space; true when one changed.
-local function fitScrollingPages(menu)
-	local changed = false
-	local e = menu:getContentElement()
-	for i = 2, #e.children - 1 do
-		local page = e.children[i]
-		local scroll = page.visible and page:findChild(page.name .. ":Scroll")
-		if scroll then
-			local frame = scroll:findChild("PartScrollPane_outer_frame")
-			local overflow = scroll:getContentElement().height > frame.height
-			if scroll.widget.scrollbarVisible ~= overflow then
-				scroll.widget.scrollbarVisible = overflow
-				scroll.widget:contentsChanged()
-				changed = true
+local function currentValue(name)
+	return settings[name].get()
+end
+
+-- Shows the value of each visible control of a setting again (a slider that the rule set).
+local function showValue(name)
+	for _, component in ipairs(settings[name].components) do
+		if component.shown and component.elements.slider then
+			component:updateWidgetValue()
+			component:updateValueLabel()
+		elseif component.shown and component.elements.button then
+			component:setText(component:getText())
+		end
+	end
+end
+
+-- Sets a value through the setter of its setting, and notes the value from before for Undo.
+local function setValue(name, value)
+	local setting = settings[name]
+	local old = setting.get()
+	if same(old, value) then
+		return false
+	end
+	changes.record(name, old, setting.set)
+	setting.set(value)
+	return true
+end
+
+-- Updates the horizon of the Direct3D 9 renderer for a new draw distance (the values that the
+-- old menu set with its own automatic distances).
+local function updateHorizon(drawDistance)
+	if not horizonFfi or debugviews.available() then
+		return
+	end
+	local maxRange = math.min(drawDistance * 0.75, 30.0) * 8192.0
+	local ringStep = maxRange > 12.0 * 8192.0 and 8192.0 or 4096.0
+	local bins = 512.0
+	local queryBudget = 48000.0
+	local sampleSpacing = (maxRange * bins) / queryBudget
+	if horizonFfi.MGE_HorizonGetParam(horizonId.hierarchicalMarch) ~= 0 then
+		sampleSpacing = math.min(1024.0, sampleSpacing)
+	end
+	horizonFfi.MGE_HorizonSetParam(horizonId.maxRange, maxRange)
+	horizonFfi.MGE_HorizonSetParam(horizonId.ringStep, ringStep)
+	horizonFfi.MGE_HorizonSetParam(horizonId.bins, bins)
+	horizonFfi.MGE_HorizonSetParam(horizonId.sampleSpacing, sampleSpacing)
+end
+
+-- Sets the distances that the rule derives from the player's inputs.
+local function applyAutoDistances()
+	local values = autodistances.derive(autoState)
+	if not values then
+		return
+	end
+	for _, field in ipairs(autodistances.fields) do
+		local row = distanceRows[field]
+		if row and autodistances.derives(autoState, field) and setValue(row.key, values[field]) then
+			showValue(row.key)
+		end
+	end
+	updateHorizon(mge.distantLandRenderConfig.drawDistance)
+end
+
+-- Applies a value that a control gave: the setter, then the rule when the value is one of its
+-- inputs. Undo does not come here, so it never runs the rule.
+local function apply(name, row, value)
+	if value == nil or not setValue(name, value) then
+		return
+	end
+	if row.field and autodistances.isInput(autoState, row.field) then
+		applyAutoDistances()
+	end
+	changes.changed()
+end
+
+-- Notes that a component is on the screen, until its page goes.
+local function markShown(component)
+	component.shown = true
+	component.elements.outerContainer:registerAfter(tes3.uiEvent.destroy, function()
+		component.shown = false
+	end)
+end
+
+local function weatherLabel(weather)
+	return i18n(string.format("Weather%d", weather))
+end
+
+-- The text of a derived row, at the end of its description.
+local function derivedText()
+	return i18n(autoState.mode == 0 and "DerivedFromDrawDistance" or "DerivedFromFogEnd")
+end
+
+-- Adds the control of a setting to `parent` (a page or a category).
+local function addControl(parent, row, weather, label)
+	local name = settingName(row, weather)
+	local setting = settings[name]
+	if not setting then
+		setting = {
+			get = function() return row.get(weather) end,
+			set = function(value) row.set(value, weather) end,
+			components = {},
+		}
+		settings[name] = setting
+	end
+
+	-- A slider gives its value while it is dragged; the value acts when the slider is let go.
+	local pending = nil
+	local derived = row.field ~= nil and function() return autodistances.derives(autoState, row.field) end
+	local data = {
+		label = label,
+		description = row.help and i18n(row.help) or nil,
+		variable = mwse.mcm.createCustom{
+			getter = function()
+				if pending ~= nil then
+					return pending
+				end
+				return setting.get()
+			end,
+			setter = function(_, value)
+				pending = value
+			end,
+		},
+		callback = function()
+			local value = pending
+			pending = nil
+			apply(name, row, value)
+		end,
+		postCreate = markShown,
+	}
+	if derived then
+		data.checkDisabled = derived
+		data.getMouseOverText = function(self)
+			if derived() then
+				return string.format("%s\n\n%s", self.description or "", derivedText())
 			end
+			return self.description
 		end
 	end
-	return changed
-end
 
-local function showPane(menu, n)
-	local e = menu:getContentElement()
-	for i=2, #e.children-1 do
-		e.children[i].visible = false
-	end
-
-	local pane = e.children[n+1]
-	pane:triggerEvent("update")
-	pane.visible = true
-	menu:updateLayout()
-end
-
-local function updatePanes(menu)
-	local e = menu:getContentElement()
-	for i=2, #e.children-1 do
-		e.children[i]:triggerEvent("update")
-	end
-	menu:updateLayout()
-end
-
-local function createGroup(parent, id)
-	local group = parent:createThinBorder{id = id}
-	group.borderAllSides = 8
-	group.paddingAllSides = 6
-	group.widthProportional = 1.0
-	group.autoHeight = true
-	group.flowDirection = tes3.flowDirection.topToBottom
-
-	-- Propagate update event to children
-	group:registerBefore("update", function(e)
-		for i, child in ipairs(e.source.children) do
-			child:triggerEvent(e)
+	local component
+	if row.control == "onoff" then
+		component = parent:createOnOffButton(data)
+	elseif row.control == "slider" then
+		data.min = row.min
+		data.max = row.max
+		data.step = row.step
+		data.jump = row.step * 10
+		data.decimalPlaces = row.decimals
+		-- mwse.mcm prints the raw value when decimalPlaces is 0; a value that is not on a step
+		-- (the field of view that the aspect ratio gives) then shows all its digits.
+		local labelFormat = string.format("%%.%df", row.decimals)
+		data.convertToLabelValue = function(_, value)
+			return string.format(labelFormat, value)
 		end
-	end)
-	return group
+		component = parent:createSlider(data)
+	elseif row.control == "dropdown" then
+		data.options = {}
+		for _, option in ipairs(row.options) do
+			table.insert(data.options, { label = i18n(option.label), value = option.value })
+		end
+		-- The dropdown keeps the option of its first make; the value can have changed since then
+		-- (an Undo, another mod).
+		data.postCreate = function(self)
+			markShown(self)
+			self.selectedOption = self:getOption()
+			self.elements.textBox.text = self.selectedOption and self.selectedOption.label or ""
+		end
+		component = parent:createDropdown(data)
+	end
+	table.insert(setting.components, component)
 end
 
-local function createSpacer(parent)
-	local element = parent:createBlock()
-	element.height = 12
-	return element
+-- The line of the changes that are not kept, with Keep and Undo. It also reads the state of
+-- the automatic distances again, before the rows of its page are made.
+local function addChangeLine(page)
+	page:createCategory{
+		postCreate = function(self)
+			autoState = autodistances.state()
+			local block = self.elements.subcomponentsContainer:createBlock{}
+			block.widthProportional = 1.0
+			block.autoHeight = true
+			block.childAlignY = 0.5
+			block.borderBottom = 6
+			local label = block:createLabel{}
+			label.widthProportional = 1.0
+			local keep = block:createButton{ text = i18n("Keep") }
+			local undo = block:createButton{ text = i18n("Undo") }
+
+			local function show()
+				local count = changes.count(currentValue)
+				if count == 0 then
+					label.text = i18n("NoChanges")
+				else
+					label.text = i18n("ChangesNotKept", { count = count })
+				end
+				keep.visible = count > 0
+				undo.visible = count > 0
+				block:getTopLevelMenu():updateLayout()
+			end
+			keep:register(tes3.uiEvent.mouseClick, function()
+				changes.keep()
+				tes3.messageBox{ message = i18n("MsgSaved") }
+			end)
+			undo:register(tes3.uiEvent.mouseClick, function()
+				this.undo()
+			end)
+			changes.listen(block, show)
+			show()
+		end,
+	}
 end
 
-local function createRightAlignedLabel(parent, text, minWidth)
-	local element = parent:createBlock()
-	element.autoWidth = true
-	element.autoHeight = true
-	element.minWidth = minWidth
-
-	local label = element:createLabel{text = text}
-	label.justifyText = tes3.justifyText.right
-	label.wrapText = true
-	return label
+-- One line on the state of the automatic distances: the setup program owns it.
+local function addAutoDistanceLine(page)
+	page:createCategory{
+		postCreate = function(self)
+			local text
+			if not autoState.on then
+				text = i18n("AutoDistancesOff")
+			else
+				text = i18n("AutoDistancesOn" .. autoState.mode)
+			end
+			local label = self.elements.subcomponentsContainer:createLabel{ text = text }
+			label.wrapText = true
+			label.borderBottom = 6
+		end,
+	}
 end
 
+-- A small button in a block of controls made by hand.
 local function createThinButton(parent, text)
-	local b = parent:createButton{text = text}
+	local b = parent:createButton{ text = text }
 	b.contentPath = "menu_thin_border.nif"
 	b.borderAllSides = 0
 	b.paddingAllSides = 1
 	b.autoWidth = true
 	b.autoHeight = true
-	b.widthProportional = 1.0
 	return b
 end
 
-local function createNumberEdit(parent, id, text, getter, setter, delta)
-	local block = parent:createBlock{id = id}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = text}
-	local valueLabel = createRightAlignedLabel(block, getter(), 60)
-	label.minWidth = 250
-	valueLabel.borderRight = 10
-
-	local function modify(delta)
-		setter(delta)
-		valueLabel.text = getter()
-		block:getTopLevelMenu():updateLayout()
-	end
-
-	local decr = createThinButton(block, '-')
-	local incr = createThinButton(block, '+')
-	decr.maxWidth = 25
-	incr.maxWidth = 25
-	decr:register("mouseClick", function(e) modify(-delta) end)
-	incr:register("mouseClick", function(e) modify(delta) end)
-
-	block:registerBefore("update", function(e) valueLabel.text = getter() end)
-	return block
+local function createRow(parent)
+	local row = parent:createBlock{}
+	row.widthProportional = 1.0
+	row.autoHeight = true
+	row.childAlignY = 0.5
+	return row
 end
 
-local function createNumberEditx2(parent, id, text, getter1, setter1, delta1, getter2, setter2, delta2)
-	local block = createNumberEdit(parent, id, text, getter1, setter1, delta1)
-	block.children[1].minWidth = 160
+-- The shader list: a click on a name turns the shader on or off; Parameters opens its values.
+-- mwse.mcm has no list with a button for each row, so the list is made by hand.
+local function addShaderList(page)
+	page:createCategory{
+		label = i18n("ShaderList"),
+		postCreate = function(self)
+			local parent = self.elements.subcomponentsContainer
+			local function addShaderRow()
+				local row = createRow(parent)
+				local nameBlock = row:createBlock{}
+				nameBlock.widthProportional = 1.0
+				nameBlock.autoHeight = true
+				local params = createThinButton(row, i18n("Parameters"))
+				params.minWidth = 90
+				params.borderRight = 10
+				return nameBlock, params
+			end
+			for _, shader in pairs(mge.shaders.list) do
+				local nameBlock, params = addShaderRow()
+				local text = nameBlock:createTextSelect{ text = shader.name }
+				local function showState()
+					text.widget.state = shader.enabled and tes3.uiState.normal or tes3.uiState.disabled
+				end
+				showState()
+				local name = "shaders.chain:" .. shader.name
+				text:register(tes3.uiEvent.mouseClick, function()
+					local old = shader.enabled
+					changes.record(name, old, function(value) shader.enabled = value end)
+					shader.enabled = not old
+					showState()
+					changes.changed()
+				end)
+				settings[name] = settings[name] or { get = function() return shader.enabled end, components = {} }
+				params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
+			end
+			-- The parts of the wgpu renderer itself that have parameters (its water).
+			for _, group in ipairs(shaderparams.builtinGroups()) do
+				local nameBlock, params = addShaderRow()
+				nameBlock:createLabel{ text = group .. " " .. i18n("BuiltinSuffix") }
+				params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ group = group } end)
+			end
 
-	local valueLabel = createRightAlignedLabel(block, getter2(), 60)
-	valueLabel.borderLeft = 20
-	valueLabel.borderRight = 10
-
-	local function modify2(delta)
-		setter2(delta)
-		valueLabel.text = getter2()
-		block:getTopLevelMenu():updateLayout()
-	end
-
-	local decr = createThinButton(block, '-')
-	local incr = createThinButton(block, '+')
-	decr.maxWidth = 25
-	incr.maxWidth = 25
-	decr:register("mouseClick", function(e) modify2(-delta2) end)
-	incr:register("mouseClick", function(e) modify2(delta2) end)
-
-	block:registerBefore("update", function(e) valueLabel.text = getter2() end)
-	return block
+			-- A shader is loaded again when its file changes: for the author of a shader. The
+			-- switch is this mod's own setting, not a setting of mgeXE.toml.
+			local row = createRow(parent)
+			row.borderTop = 12
+			local label = row:createLabel{ text = i18n("HotReload") }
+			label.widthProportional = 1.0
+			local toggle = createThinButton(row, "")
+			local function showToggle()
+				toggle.text = hotreload.config.hotReload and i18n("On") or i18n("Off")
+			end
+			showToggle()
+			toggle:register(tes3.uiEvent.mouseClick, function()
+				hotreload.setEnabled(not hotreload.config.hotReload)
+				showToggle()
+				row:getTopLevelMenu():updateLayout()
+			end)
+		end,
+	}
 end
 
-local function createCellDistanceEdit(parent, varname, setter, allowNegative)
-	local block = parent:createBlock{id = varname}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
+-- The horizon culling of the Direct3D 9 renderer, as the old menu had it. Its values are not
+-- counted by Keep and Undo; Keep writes them with the rest.
+local function addHorizon(page)
+	page:createCategory{
+		label = i18n("horizonCulling"),
+		postCreate = function(self)
+			local parent = self.elements.subcomponentsContainer
+			local function addToggle(id, labelKey)
+				local row = createRow(parent)
+				row:createLabel{ text = i18n(labelKey) }.widthProportional = 1.0
+				local b = createThinButton(row, "")
+				local function show()
+					b.text = horizonFfi.MGE_HorizonGetParam(id) ~= 0 and i18n("On") or i18n("Off")
+				end
+				show()
+				b:register(tes3.uiEvent.mouseClick, function()
+					local on = horizonFfi.MGE_HorizonGetParam(id) ~= 0
+					horizonFfi.MGE_HorizonSetParam(id, on and 0 or 1)
+					show()
+				end)
+			end
+			local function addEdit(id, labelKey, smallDelta, largeDelta)
+				local row = createRow(parent)
+				row:createLabel{ text = i18n(labelKey) }.widthProportional = 1.0
+				local value = row:createLabel{}
+				value.minWidth = 60
+				value.borderRight = 10
+				local function show()
+					value.text = string.format("%.0f", horizonFfi.MGE_HorizonGetParam(id))
+				end
+				show()
+				for _, delta in ipairs({ -largeDelta, -smallDelta, smallDelta, largeDelta }) do
+					local text = delta > 0 and "+" or "-"
+					if math.abs(delta) == largeDelta then
+						text = text .. "1"
+					end
+					local b = createThinButton(row, text)
+					b:register(tes3.uiEvent.mouseClick, function()
+						horizonFfi.MGE_HorizonSetParam(id, horizonFfi.MGE_HorizonGetParam(id) + delta)
+						show()
+						row:getTopLevelMenu():updateLayout()
+					end)
+				end
+			end
+			addToggle(horizonId.culling, "horizonCulling")
+			addToggle(horizonId.adaptiveGate, "horizonAdaptiveGate")
+			addEdit(horizonId.heightBias, "horizonHeightBias", 64, 256)
+			addEdit(horizonId.objectBias, "horizonObjectBias", 32, 128)
+			addEdit(horizonId.nearExclude, "horizonNearExclude", 128, 8192)
+			addEdit(horizonId.ringStep, "horizonRingStep", 128, 8192)
+			addEdit(horizonId.maxRange, "horizonMaxRange", 128, 8192)
+			addEdit(horizonId.bins, "horizonBins", 64, 256)
+			addEdit(horizonId.sampleSpacing, "horizonSampleSpacing", 64, 256)
+		end,
+	}
+end
 
-	local function getter()
-		return string.format("%.1f", mge.distantLandRenderConfig[varname])
+-- The renderer's debug views and lines (debugviews.lua). Nothing on this page is saved.
+local function addDebugViews(page)
+	page:createCategory{
+		label = i18n("DebugViewTitle"),
+		postCreate = function(self)
+			local parent = self.elements.subcomponentsContainer
+			local row = createRow(parent)
+			row:createLabel{ text = i18n("DebugView") }.widthProportional = 1.0
+			local viewButton = createThinButton(row, "")
+			local help = parent:createLabel{}
+			help.wrapText = true
+			help.borderTop = 4
+			local function showView()
+				viewButton.text = i18n("DebugView_" .. debugviews.view())
+				help.text = i18n("DebugViewHelp_" .. debugviews.view())
+			end
+			showView()
+			viewButton:register(tes3.uiEvent.mouseClick, function()
+				debugviews.nextView()
+				showView()
+				parent:getTopLevelMenu():updateLayout()
+			end)
+
+			-- The terms of the views of the water and of the post chain.
+			for _, name in ipairs({ "water", "post" }) do
+				local key = name == "water" and "DebugWaterTerm" or "DebugPostTerm"
+				local termRow = createRow(parent)
+				termRow.borderTop = 8
+				termRow:createLabel{ text = i18n(key) }.widthProportional = 1.0
+				local value = termRow:createLabel{}
+				value.borderRight = 10
+				local function showTerm()
+					local term = debugviews.term(name)
+					value.text = string.format("%d: %s", term, i18n(key .. term))
+				end
+				showTerm()
+				for _, delta in ipairs({ -1, 1 }) do
+					local b = createThinButton(termRow, delta < 0 and "-" or "+")
+					b:register(tes3.uiEvent.mouseClick, function()
+						debugviews.changeTerm(name, delta)
+						showTerm()
+						parent:getTopLevelMenu():updateLayout()
+					end)
+				end
+			end
+		end,
+	}
+	page:createCategory{
+		label = i18n("DebugLinesTitle"),
+		postCreate = function(self)
+			local parent = self.elements.subcomponentsContainer
+			for _, source in ipairs(debugviews.lineSources) do
+				local row = createRow(parent)
+				row:createLabel{ text = i18n("DebugLines_" .. source) }.widthProportional = 1.0
+				local button = createThinButton(row, "")
+				local function show()
+					button.text = debugviews.lineOn(source) and i18n("On") or i18n("Off")
+				end
+				show()
+				button:register(tes3.uiEvent.mouseClick, function()
+					debugviews.switchLine(source)
+					show()
+				end)
+			end
+		end,
+	}
+end
+
+-- Adds the controls of a row to a page.
+local function addRow(page, row)
+	if not row.available() then
+		return
 	end
-
-	local label = block:createLabel{text = this.i18n(varname)}
-	label.minWidth = 240
-	local valueLabel = createRightAlignedLabel(block, getter(), 40)
-	valueLabel.borderRight = 10
-
-	local function modify(varname, delta)
-		local value = mge.distantLandRenderConfig[varname] + delta
-		if not allowNegative then
-			value = math.max(0, value)
+	if row.control == "shaders" then
+		addShaderList(page)
+	elseif row.weathers then
+		local category = page:createCategory{ label = i18n(row.label), description = i18n(row.help) }
+		for weather = 0, 9 do
+			addControl(category, row, weather, weatherLabel(weather))
 		end
-		mge.distantLandRenderConfig[varname] = value
-		valueLabel.text = getter()
-		block:getTopLevelMenu():updateLayout()
+	else
+		addControl(page, row, nil, i18n(row.label))
+	end
+end
 
-		if setter then
-			setter(value)
+-- Puts back the old value of each change, then makes the page again with the old values.
+function this.undo()
+	changes.undo()
+	if template and template.currentPage and template.elements and template.elements.pageBlock then
+		template:clickTab(template.currentPage)
+	end
+end
+
+-- Shows the options menu again after the close question.
+local function showOptionsMenu()
+	local options = tes3ui.findMenu("MenuOptions")
+	if options then
+		options.visible = true
+	end
+end
+
+-- After a close with changes: Keep or Undo. The Mod Config menu shows the options menu again
+-- after this callback, and the question box lets the menus behind it show through. So the
+-- question waits one frame and hides the options menu until it has an answer.
+local function askAfterClose()
+	local count = changes.count(currentValue)
+	if count == 0 then
+		return
+	end
+	timer.delayOneFrame(function()
+		local options = tes3ui.findMenu("MenuOptions")
+		if options then
+			options.visible = false
 		end
-	end
-
-	local decrOne = createThinButton(block, '-1')
-	local decrTenth = createThinButton(block, '-')
-	local incrTenth = createThinButton(block, '+')
-	local incrOne = createThinButton(block, '+1')
-	decrOne:register("mouseClick", function(e) modify(varname, -1.0) end)
-	decrTenth:register("mouseClick", function(e) modify(varname, -0.1) end)
-	incrTenth:register("mouseClick", function(e) modify(varname, 0.1) end)
-	incrOne:register("mouseClick", function(e) modify(varname, 1.0) end)
-
-	block:registerBefore("update", function(e) valueLabel.text = getter() end)
-	return block
+		tes3ui.showMessageMenu{
+			message = i18n("CloseQuestion", { count = count }),
+			buttons = {
+				{ text = i18n("Keep"), callback = function()
+					showOptionsMenu()
+					changes.keep()
+					tes3.messageBox{ message = i18n("MsgSaved") }
+				end },
+				{ text = i18n("Undo"), callback = function()
+					showOptionsMenu()
+					changes.undo()
+				end },
+			},
+		}
+	end, timer.real)
 end
 
-local function createFeatureToggle(parent, varname, onChange)
-	local block = parent:createBlock{id = varname}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = this.i18n(varname)}
-	label.minWidth = 240
-	label.borderRight = 10
-
-	local function getter()
-		return mge.render[varname] and this.i18n("On") or this.i18n("Off")
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		local newValue = not mge.render[varname]
-		mge.render[varname] = newValue
-		b.text = getter()
-		if onChange then
-			-- The state that the setter took, which onChange reads as its argument.
-			onChange(mge.render[varname])
-		end
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return b
-end
-
-local function createAutoSetToggle(parent, text, onChange)
-	local block = parent:createBlock{}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = text}
-	label.minWidth = 270
-	label.borderRight = 10
-
-	local function getter()
-		return autoSetDistances and this.i18n("On") or this.i18n("Off")
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		autoSetDistances = not autoSetDistances
-		b.text = getter()
-
-		if onChange then
-			onChange()
-		end
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return b
-end
-
--- On/Off toggle backed by an FFI horizon parameter (the C++ setter clamps; we re-read to display).
-local function createFfiToggle(parent, id, labelKey, onChange)
-	local block = parent:createBlock{}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = this.i18n(labelKey)}
-	label.minWidth = 240
-	label.borderRight = 10
-
-	local function getter()
-		return (horizonFfi.MGE_HorizonGetParam(id) ~= 0) and this.i18n("On") or this.i18n("Off")
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		local on = horizonFfi.MGE_HorizonGetParam(id) ~= 0
-		horizonFfi.MGE_HorizonSetParam(id, on and 0 or 1)
-		b.text = getter()
-		if onChange then onChange() end
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return block
-end
-
--- Four-button world-unit editor backed by an FFI horizon parameter. Clamping happens in the C++
--- setter, so the displayed value is whatever the setter accepted (re-read after each change).
-local function createFfiWorldEdit(parent, id, labelKey, smallDelta, largeDelta)
-	local block = parent:createBlock{}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local function getter()
-		return string.format("%.0f", horizonFfi.MGE_HorizonGetParam(id))
-	end
-
-	local label = block:createLabel{text = this.i18n(labelKey)}
-	label.minWidth = 240
-
-	local valueLabel = createRightAlignedLabel(block, getter(), 40)
-	valueLabel.borderRight = 10
-
-	local function modify(d)
-		horizonFfi.MGE_HorizonSetParam(id, horizonFfi.MGE_HorizonGetParam(id) + d)
-		valueLabel.text = getter()
-		block:getTopLevelMenu():updateLayout()
-	end
-
-	local decrLarge = createThinButton(block, '-1')
-	local decrSmall = createThinButton(block, '-')
-	local incrSmall = createThinButton(block, '+')
-	local incrLarge = createThinButton(block, '+1')
-	decrLarge:register("mouseClick", function(e) modify(-largeDelta) end)
-	decrSmall:register("mouseClick", function(e) modify(-smallDelta) end)
-	incrSmall:register("mouseClick", function(e) modify(smallDelta) end)
-	incrLarge:register("mouseClick", function(e) modify(largeDelta) end)
-
-	block:registerBefore("update", function(e) valueLabel.text = getter() end)
-	return block
-end
-
-local function fixWorldRenderUpdate()
-	-- Some updates don't appear until the next frame due to logic ordering.
-	-- Temporarily turn off paused world rendering until next frame.
-	if mge.render.pauseRenderingInMenus then
-		mge.render.pauseRenderingInMenus = false
-		timer.delayOneFrame(function() mge.render.pauseRenderingInMenus = true end, timer.real)
-	end
-end
-
-local function createPPLCycler(parent, text)
-	local block = parent:createBlock()
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = text}
-	label.minWidth = 250
-
-	local function getter()
-		local mode = mge.getLightingMode()
-		return this.i18n("ppl_" .. mode)
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		local ppl = mge.getLightingMode()
-		if ppl == mge.lightingMode.vertex then
-			ppl = mge.lightingMode.perPixel
-		elseif ppl == mge.lightingMode.perPixel then
-			ppl = mge.lightingMode.perPixelInteriorOnly
-		else
-			ppl = mge.lightingMode.vertex
-		end
-		mge.setLightingMode(ppl)
-		b.text = getter()
-
-		-- Lighting mode update has one frame latency.
-		fixWorldRenderUpdate()
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return b
-end
-
-local function weatherLabel(weatherID)
-	return this.i18n(string.format("Weather%d", weatherID))
-end
-
--- The page of the renderer's debug views (W642; the state and the calls are in debugviews.lua).
--- It is made on the wgpu renderer only.
-local function createDebugPane(menu)
-	local i18n = this.i18n
-	local _, pane = createScrollingPane(menu, "PaneDebug")
-
-	-- The view: each click sets the next one; the text under it says what the view shows.
-	local section = createGroup(pane)
-	section:createLabel{text = i18n("DebugViewTitle")}
-	createSpacer(section)
-	local block = section:createBlock{}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-	block:createLabel{text = i18n("DebugView")}.minWidth = 250
-	local function viewText()
-		return i18n("DebugView_" .. debugviews.view())
-	end
-	local function helpText()
-		return i18n("DebugViewHelp_" .. debugviews.view())
-	end
-	local viewButton = createThinButton(block, viewText())
-	local help = section:createLabel{text = helpText()}
-	help.wrapText = true
-	help.borderTop = 4
-	viewButton:register("mouseClick", function(e)
-		debugviews.nextView()
-		viewButton.text = viewText()
-		help.text = helpText()
-		menu:updateLayout()
-	end)
-	block:registerBefore("update", function(e)
-		viewButton.text = viewText()
-		help.text = helpText()
-	end)
-
-	-- The terms of the views of the water and of the post chain.
-	createSpacer(section)
-	for _, name in ipairs({ "water", "post" }) do
-		local key = name == "water" and "DebugWaterTerm" or "DebugPostTerm"
-		createNumberEdit(section, nil, i18n(key),
-			function()
-				local term = debugviews.term(name)
-				return string.format("%d: %s", term, i18n(key .. term))
-			end,
-			function(delta) debugviews.changeTerm(name, delta) end,
-			1)
-	end
-
-	-- The line sources: each one on or off.
-	section = createGroup(pane)
-	section:createLabel{text = i18n("DebugLinesTitle")}
-	createSpacer(section)
-	for _, source in ipairs(debugviews.lineSources) do
-		local row = section:createBlock{}
-		row.widthProportional = 1.0
-		row.autoHeight = true
-		row.childAlignY = 0.5
-		row:createLabel{text = i18n("DebugLines_" .. source)}.minWidth = 250
-		local function stateText()
-			return debugviews.lineOn(source) and i18n("On") or i18n("Off")
-		end
-		local button = createThinButton(row, stateText())
-		button:register("mouseClick", function(e)
-			debugviews.switchLine(source)
-			button.text = stateText()
-			menu:updateLayout()
-		end)
-		row:registerBefore("update", function(e) button.text = stateText() end)
-	end
-
-	local note = pane:createLabel{text = i18n("DebugNotSaved")}
-	note.wrapText = true
-	note.borderLeft = 10
-	note.borderRight = 10
-end
-
-
-function this.run()
-	local i18n = this.i18n
-
-	-- Close menu if triggered second time
-	local menu = tes3ui.findMenu("MenuMGE-XE")
-	if menu then
-		menu:destroy()
+-- Registers the entry "MGE XE" of the Mod Config menu.
+function this.register()
+	if not mge.render then
+		-- An MGE XE older than these options.
+		local old = mwse.mcm.createTemplate{ name = "MGE XE" }
+		old:createPage{}:createInfo{ text = i18n("PleaseUpgrade") }
+		old:register()
 		return
 	end
 
-	-- The renderer's debug views: on the wgpu renderer only.
-	local debugPage = debugviews.available()
+	template = mwse.mcm.createTemplate{ name = "MGE XE" }
+	template.onClose = askAfterClose
+	local wgpu = debugviews.available()
 
-	-- Create menu
-	menu = tes3ui.createMenu{id = "MenuMGE-XE", dragFrame = true, loadable = true}
-	menu.text = "MGE XE"
-	-- The tab "Debug" needs 524 px for the six tabs (484 px of tabs, 40 px of borders and frame).
-	menu.width = debugPage and 524 or 520
-	-- The menu is at most as tall as the screen (in the units of the UI scale), so that the
-	-- bottom bar stays in view in a small window; the pages scroll in the rest (W663).
-	local _, viewportHeight = tes3ui.getViewportSize()
-	local fullHeight = math.min(720, viewportHeight - 40)
-	menu.height = fullHeight
-	menu.minWidth = debugPage and 524 or 480
-	menu.minHeight = fullHeight
-
-	-- Right-align menu default position
-	menu.positionX = 0.5 * menu.maxWidth - menu.width
-	menu.positionY = 0.5 * menu.height + 20
-	-- Restore menu position
-	menu:loadMenuPosition()
-	-- A size or a place kept from a larger screen: the top and the bottom bar stay in view.
-	menu.height = math.min(menu.height, viewportHeight - 40)
-	menu.positionY = math.min(menu.positionY, 0.5 * viewportHeight)
-	menu.positionY = math.max(menu.positionY, menu.height - 0.5 * viewportHeight)
-
-	-- UI creation
-	local element
-	local pane
-	local section
-
-	-- Tab selector
-	section = menu:createBlock()
-	section.borderAllSides = 8
-	section.widthProportional = 1.0
-	section.autoHeight = true
-
-	element = createThinButton(section, i18n("TabRendering"))
-	element:register("mouseClick", function(e) showPane(menu, 1) end)
-	element = createThinButton(section, i18n("TabDistantLand"))
-	element:register("mouseClick", function(e) showPane(menu, 2) end)
-	element = createThinButton(section, i18n("TabWater"))
-	element:register("mouseClick", function(e) showPane(menu, 3) end)
-	element = createThinButton(section, i18n("TabWeather"))
-	element:register("mouseClick", function(e) showPane(menu, 4) end)
-	element = createThinButton(section, i18n("TabLighting"))
-	element:register("mouseClick", function(e) showPane(menu, 5) end)
-	if debugPage then
-		element = createThinButton(section, i18n("TabDebug"))
-		element:register("mouseClick", function(e) showPane(menu, 6) end)
-	end
-
-	-- Turn off widthProportional, because the layout does not stabilize when using it
-	for i, child in ipairs(section.children) do
-		child.widthProportional = nil
-	end
-
-	-- Rendering pane
-	pane = createPane(menu, "PaneRendering")
-	section = createGroup(pane)
-	createFeatureToggle(section, "fpsCounter")
-	createFeatureToggle(section, "crosshairAutoHide",
-		function(newValue)
-			-- Make sure crosshair is visible when switching off auto-hide.
-			if not newValue then
-				tes3.worldController.cursorOff = false
-			end
-		end)
-	createFeatureToggle(section, "pauseRenderingInMenus")
-
-	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("UIScale"),
-		function() return string.format("%0.2f", mge.getUIScale()) end,
-		function(s)
-			s = mge.getUIScale() + s
-			s = math.max(0.5, math.min(4.0, s))
-
-			-- On scale change, the menu system partially resets. The menu has to be moved back to where it was after scaling.
-			local x, y = menu.positionX, menu.positionY
-			mge.setUIScale(s)
-			menu.positionX, menu.positionY = x, y
-			menu:updateLayout()
-		end,
-		0.05)
-
-	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("FOV"),
-		function() return string.format("%0.1f", mge.camera.fov) end,
-		function(x)
-			mge.camera.fov = math.max(45.0, mge.camera.fov + x)
-			-- FOV updates have one frame latency.
-			fixWorldRenderUpdate()
-		end,
-		1.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraX"),
-		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.x) end,
-		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(x, 0, 0) end,
-		5.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraY"),
-		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.y) end,
-		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(0, x, 0) end,
-		5.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraZ"),
-		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.z) end,
-		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(0, 0, x) end,
-		5.0)
-
-	-- The group of the shaders takes the rest of the page; its list scrolls (W663).
-	section = createGroup(pane)
-	section.autoHeight = false
-	section.heightProportional = 1.0
-	createFeatureToggle(section, "shaders")
-	createNumberEdit(section, nil, i18n("HDRReactionSpeed"),
-		function() return string.format("%0.2f sec", mge.shaders.hdrReactionSpeed) end,
-		function(x) mge.shaders.hdrReactionSpeed = mge.shaders.hdrReactionSpeed + x end,
-		0.1)
-	createSpacer(section)
-	section:createLabel{text = i18n("ShaderList")}
-	local shaderList = section:createVerticalScrollPane{id = "MGE-XE:ShaderList"}
-	shaderList.widthProportional = 1.0
-	shaderList.heightProportional = 1.0
-	shaderList.borderLeft = 30
-	shaderList.borderTop = 4
-	element = shaderList:getContentElement()
-	-- A row of the list: the name, and a button that opens the parameters.
-	local function createShaderRow(name)
-		local row = element:createBlock{}
-		row.widthProportional = 1.0
-		row.autoHeight = true
-		row.childAlignY = 0.5
-		local nameBlock = row:createBlock{}
-		nameBlock.widthProportional = 1.0
-		nameBlock.autoHeight = true
-		local params = createThinButton(row, i18n("Parameters"))
-		params.widthProportional = nil
-		params.minWidth = 90
-		params.borderRight = 10
-		return nameBlock, params
-	end
-	for i, shader in pairs(mge.shaders.list) do
-		local nameBlock, params = createShaderRow(shader.name)
-		local shaderText = nameBlock:createTextSelect{text = shader.name}
-		if not shader.enabled then
-			shaderText.widget.state = tes3.uiState.disabled
-		end
-
-		shaderText:register("mouseClick", function(e)
-			if e.source.widget.state == tes3.uiState.normal then
-				e.source.widget.state = tes3.uiState.disabled
-				shader.enabled = false
-			else
-				e.source.widget.state = tes3.uiState.normal
-				shader.enabled = true
-			end
-		end)
-		params:register("mouseClick", function(e) shaderparams.open{shader = shader} end)
-	end
-	-- The parts of the wgpu renderer itself that have parameters (its water).
-	for _, group in ipairs(shaderparams.builtinGroups()) do
-		local nameBlock, params = createShaderRow(group)
-		nameBlock:createLabel{text = group .. " " .. i18n("BuiltinSuffix")}
-		params:register("mouseClick", function(e) shaderparams.open{group = group} end)
-	end
-	shaderList.widget:contentsChanged()
-
-	-- A shader is loaded again when its file changes: for the author of a shader.
-	createSpacer(section)
-	do
-		local block = section:createBlock{}
-		block.widthProportional = 1.0
-		block.autoHeight = true
-		block.childAlignY = 0.5
-		local label = block:createLabel{text = i18n("HotReload")}
-		label.minWidth = 250
-		local function state()
-			return hotreload.config.hotReload and i18n("On") or i18n("Off")
-		end
-		local valueLabel = createRightAlignedLabel(block, state(), 60)
-		valueLabel.borderRight = 10
-		local toggle = createThinButton(block, i18n("Switch"))
-		toggle:register("mouseClick", function(e)
-			hotreload.setEnabled(not hotreload.config.hotReload)
-			valueLabel.text = state()
-			block:getTopLevelMenu():updateLayout()
-		end)
-	end
-
-	-- Distant land pane
-	_, pane = createScrollingPane(menu, "PaneDistantLand")
-	section = createGroup(pane)
-	createFeatureToggle(section, "distantLand")
-	createFeatureToggle(section, "distantStatics")
-	createFeatureToggle(section, "grass")
-	createFeatureToggle(section, "shadows")
-
-	local function updateAutoDistances()
-		if not autoSetDistances then return end
-
-		local section = menu:findChild("RenderDistances")
-		local drawDist = mge.distantLandRenderConfig.drawDistance
-		local minStaticDist = math.min(drawDist, 4.0)
-
-		mge.distantLandRenderConfig.aboveWaterFogStart = drawDist * 0.24 + 0.4
-		mge.distantLandRenderConfig.aboveWaterFogEnd = drawDist
-
-		mge.distantLandRenderConfig.interiorFogStart = 0
-		mge.distantLandRenderConfig.interiorFogEnd = drawDist * 0.5 + 0.5
-
-		mge.distantLandRenderConfig.nearStaticEnd = math.max(drawDist * 0.3, minStaticDist)
-		mge.distantLandRenderConfig.farStaticEnd = math.max(drawDist * 0.67, minStaticDist)
-		mge.distantLandRenderConfig.veryFarStaticEnd = math.max(drawDist * 0.98, minStaticDist)
-
-		-- Update render distance labels.
-		section:triggerEvent("update")
-
-		-- Dynamic Horizon Culling Defaults
-		if horizonFfi then
-			local maxRangeCells = math.min(drawDist * 0.75, 30.0)
-			local maxRange = maxRangeCells * 8192.0
-			local ringStep = 4096.0
-			if maxRange > (12.0 * 8192.0) then
-				ringStep = 8192.0
-			end
-			local bins = 512.0
-			local queryBudget = 48000.0
-			local sampleSpacing = (maxRange * bins) / queryBudget
-
-			local hierarchicalOn = horizonFfi.MGE_HorizonGetParam(9) ~= 0
-			if hierarchicalOn then
-				sampleSpacing = math.min(1024.0, sampleSpacing)
-			end
-
-			horizonFfi.MGE_HorizonSetParam(horizonId.maxRange, maxRange)
-			horizonFfi.MGE_HorizonSetParam(horizonId.ringStep, ringStep)
-			horizonFfi.MGE_HorizonSetParam(horizonId.bins, bins)
-			horizonFfi.MGE_HorizonSetParam(horizonId.sampleSpacing, sampleSpacing)
-
-			local horizonSection = menu:findChild("HorizonSettings")
-			if horizonSection then
-				horizonSection:triggerEvent("update")
+	for _, field in ipairs(autodistances.fields) do
+		for _, row in ipairs(bindings) do
+			if row.field == field then
+				distanceRows[field] = row
 			end
 		end
 	end
 
-	section = createGroup(pane, "RenderDistances")
-	createCellDistanceEdit(section, "drawDistance", updateAutoDistances)
-	createAutoSetToggle(section, i18n("autoSetDist"), updateAutoDistances)
-	createSpacer(section)
-	createCellDistanceEdit(section, "nearStaticEnd")
-	createCellDistanceEdit(section, "farStaticEnd")
-	createCellDistanceEdit(section, "veryFarStaticEnd")
-	createSpacer(section)
-	createCellDistanceEdit(section, "aboveWaterFogStart", nil, true)
-	createCellDistanceEdit(section, "aboveWaterFogEnd")
-	createSpacer(section)
-	createCellDistanceEdit(section, "belowWaterFogStart", nil, true)
-	createCellDistanceEdit(section, "belowWaterFogEnd")
-	createSpacer(section)
-	createCellDistanceEdit(section, "interiorFogStart", nil, true)
-	createCellDistanceEdit(section, "interiorFogEnd")
-
-	section = createGroup(pane)
-	createFeatureToggle(section, "exponentialFog",
-		function(newValue)
-			mge.reloadDistantLand()
-		end)
-	createFeatureToggle(section, "atmosphericScattering",
-		function(newValue)
-			mge.reloadDistantLand()
-		end)
-
-	-- Terrain horizon culling (only shown when the loaded d3d8.dll exports the FFI tuning hooks).
-	if horizonFfi then
-		section = createGroup(pane, "HorizonSettings")
-		createFfiToggle(section, horizonId.culling, "horizonCulling")
-		createFfiToggle(section, horizonId.adaptiveGate, "horizonAdaptiveGate")
-		createSpacer(section)
-		createFfiWorldEdit(section, horizonId.heightBias, "horizonHeightBias", 64, 256)
-		createFfiWorldEdit(section, horizonId.objectBias, "horizonObjectBias", 32, 128)
-		createSpacer(section)
-		createFfiWorldEdit(section, horizonId.nearExclude, "horizonNearExclude", 128, 8192)
-		createFfiWorldEdit(section, horizonId.ringStep, "horizonRingStep", 128, 8192)
-		createFfiWorldEdit(section, horizonId.maxRange, "horizonMaxRange", 128, 8192)
-		createSpacer(section)
-		createFfiWorldEdit(section, horizonId.bins, "horizonBins", 64, 256)
-		createFfiWorldEdit(section, horizonId.sampleSpacing, "horizonSampleSpacing", 64, 256)
-	end
-
-	-- Water pane
-	_, pane = createScrollingPane(menu, "PaneWater")
-	section = createGroup(pane)
-	createFeatureToggle(section, "reflectiveWater")
-	createFeatureToggle(section, "reflectNearStatics")
-	createFeatureToggle(section, "reflectInterior")
-	createFeatureToggle(section, "reflectSky")
-	createFeatureToggle(section, "blurReflections",
-		function(newValue)
-			mge.reloadDistantLand()
-		end)
-
-	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("WaveHeight"),
-		function() return string.format("%0.0f", mge.distantLandRenderConfig.waterWaveHeight) end,
-		function(x)
-			x = mge.distantLandRenderConfig.waterWaveHeight + x
-			x = math.max(0, math.min(250, x))
-			mge.distantLandRenderConfig.waterWaveHeight = x
-		end,
-		1.0)
-	createNumberEdit(section, nil, i18n("CausticsStrength"),
-		function() return string.format("%0.0f%%", mge.distantLandRenderConfig.waterCaustics) end,
-		function(x)
-			x = mge.distantLandRenderConfig.waterCaustics + x
-			x = math.max(0, math.min(100, x))
-			mge.distantLandRenderConfig.waterCaustics = x
-		end,
-		1.0)
-
-	-- Weather pane
-	_, pane = createScrollingPane(menu, "PaneWeather")
-
-	section = createGroup(pane)
-	section:createLabel{text = i18n("WeatherSectionTitle")}
-	createSpacer(section)
-	element = section:createBlock()
-	element.autoWidth = true
-	element.autoHeight = true
-	element.borderLeft = 160
-	element:createLabel{text = i18n("WeatherDistanceMult")}.minWidth = 135
-	element:createLabel{text = i18n("WeatherOffset")}.borderLeft = 10
-	for weatherID = 0, 9 do
-		createNumberEditx2(section, nil, weatherLabel(weatherID),
-			function() return string.format("%0.2f", mge.weather.getDistantFog(weatherID).distance) end,
-			function(delta)
-				local dlfog = mge.weather.getDistantFog(weatherID)
-				dlfog.weather = weatherID
-				dlfog.distance = math.max(0, dlfog.distance + delta)
-				mge.weather.setDistantFog(dlfog)
-			end,
-			0.05,
-			function() return string.format("%0.0f", mge.weather.getDistantFog(weatherID).offset) end,
-			function(delta)
-				local dlfog = mge.weather.getDistantFog(weatherID)
-				dlfog.weather = weatherID
-				dlfog.offset = math.max(0, dlfog.offset + delta)
-				mge.weather.setDistantFog(dlfog)
-			end,
-			5.0)
-	end
-
-	section = createGroup(pane)
-	section:createLabel{text = i18n("WindSectionTitle")}
-	createSpacer(section)
-	for weatherID = 0, 9 do
-		element = createNumberEdit(section, nil, weatherLabel(weatherID),
-			function() return string.format("%0.2f", mge.weather.getWind(weatherID).speed) end,
-			function(x)
-				local wind = mge.weather.getWind(weatherID)
-				wind.speed = math.max(0, wind.speed + x)
-				mge.weather.setWind(wind)
-			end,
-			0.05)
-		element.children[1].minWidth = 160
-	end
-
-
-	-- Lighting pane
-	_, pane = createScrollingPane(menu, "PaneLighting")
-	section = createGroup(pane)
-	createPPLCycler(section, i18n("LightingPerPixelMode"))
-	element = pane:createLabel{text = i18n("LightingCaveat")}
-	element.wrapText = true
-	element.borderLeft = 10
-	element.borderRight = 10
-	element.minHeight = 45
-
-	section = createGroup(pane)
-	section:createLabel{text = i18n("LightingSectionTitle")}
-	createSpacer(section)
-
-	element = section:createBlock()
-	element.autoWidth = true
-	element.autoHeight = true
-	element.borderLeft = 190
-	element:createLabel{text = i18n("LightingSun")}.minWidth = 90
-	element:createLabel{text = i18n("LightingAmbient")}
-	for weatherID = 0, 9 do
-		createNumberEditx2(section, nil, weatherLabel(weatherID),
-			function() return string.format("%0.2f", mge.weather.getPerPixelLighting(weatherID).sun) end,
-			function(delta)
-				local ppl = mge.weather.getPerPixelLighting(weatherID)
-				ppl.weather = weatherID
-				ppl.sun = math.max(0, ppl.sun + delta)
-				mge.weather.setPerPixelLighting(ppl)
-			end,
-			0.05,
-			function() return string.format("%0.2f", mge.weather.getPerPixelLighting(weatherID).ambient) end,
-			function(delta)
-				local ppl = mge.weather.getPerPixelLighting(weatherID)
-				ppl.weather = weatherID
-				ppl.ambient = math.max(0, ppl.ambient + delta)
-				mge.weather.setPerPixelLighting(ppl)
-			end,
-			0.05)
-	end
-
-	-- Debug pane
-	if debugPage then
-		createDebugPane(menu)
-	end
-
-	-- Bottom bar. Save, load, close. The page above it fills the height, so it stays at the bottom.
-	section = menu:createBlock()
-	section.widthProportional = 1.0
-	section.autoHeight = true
-
-	element = section:createButton{text = i18n("Save")}
-	element:register("mouseClick", function(e)
-		local success = pcall(mge.saveConfig)
-		tes3.messageBox{message = i18n(success and "MsgSaved" or "MsgSaveFailed")}
-	end)
-	element = section:createButton{text = i18n("Load")}
-	element:register("mouseClick", function(e)
-		local x, y = menu.positionX, menu.positionY
-
-		mge.loadConfig()
-		tes3.messageBox{message = i18n("MsgLoaded")}
-		updatePanes(menu)
-
-		-- On scale change, the menu system partially resets. The menu has to be moved back to where it was after scaling.
-		menu.positionX, menu.positionY = x, y
-		menu:updateLayout()
-	end)
-	element = section:createBlock()
-	element.widthProportional = 1.0
-	element.autoHeight = true
-	element.childAlignX = 1.0
-	element:createButton{text = i18n("Close")}
-	element:register("mouseClick", function(e) menu:destroy() end)
-
-	-- After each layout (a page shown, the menu resized), the scroll bar of a page shows only
-	-- while its rows overflow; a change needs one more layout. A change of the UI scale can
-	-- lay out the menu after its destroy: then nothing is done.
-	local fitting = false
-	local destroyed = false
-	menu:registerAfter("destroy", function(e) destroyed = true end)
-	menu:registerAfter("update", function(e)
-		if fitting or destroyed then return end
-		fitting = true
-		if fitScrollingPages(menu) then
-			menu:updateLayout()
+	for _, pageInfo in ipairs(pages) do
+		if not pageInfo.wgpu or wgpu then
+			local page = template:createSideBarPage{
+				label = i18n(pageInfo.label),
+				description = i18n(pageInfo.help),
+			}
+			addChangeLine(page)
+			if pageInfo.id == "distantLand" or pageInfo.id == "sky" then
+				addAutoDistanceLine(page)
+			end
+			for _, row in ipairs(bindings) do
+				if row.page == pageInfo.id or (pageInfo.id == "common" and row.common) then
+					addRow(page, row)
+				end
+			end
+			if pageInfo.id == "distantLand" and horizonFfi and not wgpu then
+				addHorizon(page)
+			end
+			if pageInfo.id == "developer" then
+				addDebugViews(page)
+			end
 		end
-		fitting = false
-	end)
+	end
 
-	-- Run layout twice to iron out use of proportional sizing on multiple branches.
-	showPane(menu, 1)
-	menu:updateLayout()
-	menu:updateLayout()
-
-	return menu
+	template:register()
 end
 
 return this

@@ -1,6 +1,5 @@
 return {
     ["PleaseUpgrade"] = "Zaktualizuj MGE XE do wersji 0.14+.",
-	["OpenSettings"] = "Otwórz okno ustawień",
 	["Parameters"] = "Parametry",
 	["ParamsNote"] = "Do oceny na oko. Wartości nie są zapisywane.",
 	["ResetAll"] = "Resetuj wszystko",
@@ -16,21 +15,12 @@ return {
 	["ShaderSeeLog"] = "Shader nie został przeładowany. Zobacz mgeXE.log.",
 	["ShaderNoAnswer"] = "brak odpowiedzi renderera, wynik nie jest znany. numidium.exe starszy niż te opcje nie odpowiada.",
 
-    ["MsgLoaded"] = "Konfiguracja załadowana.",
     ["MsgSaved"] = "Zapisano konfigurację.",
-    ["MsgSaveFailed"] = "Nie można zapisać. Jeśli plik mgeXE.toml został zmieniony poza grą, kliknij Załaduj, a następnie ponownie Zapisz.",
-    ["Load"] = "Załaduj",
-    ["Save"] = "Zapisz",
     ["Close"] = "Zamknij",
 	["On"] = "Wł",
 	["Off"] = "Wył",
 	["Reset"] = "Domyślne",
 
-    ["TabRendering"] = "Grafika",
-    ["TabDistantLand"] = "Odległy teren",
-    ["TabWater"] = "Woda",
-    ["TabWeather"] = "Pogoda",
-    ["TabLighting"] = "Oświetlenie",
 
 	["fpsCounter"] = "Włącz licznik klatek",
 	["crosshairAutoHide"] = "Autom. ukrywanie celownika",
@@ -57,7 +47,6 @@ return {
 	["ShaderList"] = "Lista Shaderów:",
 
 	["drawDistance"] = "Zasięg rysowania",
-	["autoSetDist"] = "Autom. ustaw inne odległości",
 	["nearStaticEnd"] = "Bliskie obiekty",
 	["farStaticEnd"] = "Odległe obiekty",
 	["veryFarStaticEnd"] = "Bardzo odległe obiekty",

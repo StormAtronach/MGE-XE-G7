@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Align, Button, ComboBox, Context, Id, Key, Layout, Modal, RichText, Ui};
-use mge_config::{Alignment, RenderSettings, Settings};
+use mge_config::{Alignment, AntiAliasing, FRAME_LATENCY_RANGE, RenderSettings, Settings};
 use rust_i18n::t;
 
 use crate::{
@@ -10,7 +10,6 @@ use crate::{
         self, AA_VALUES, ANISO_VALUES, FOG_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
         VSYNC_VALUES,
     },
-    last_start::LastStart,
     morrowind_profile::{FPS_LIMIT_RANGE, NO_FPS_LIMIT},
     platform::{self, DisplayMode, Monitor, RegistrySettings},
     setting_facts::{self, Shown},
@@ -19,7 +18,7 @@ use crate::{
 
 use super::{
     aspect_ratio, combo_value_localized_sized, combo_value_preview_localized, combo_value_sized, control_cell,
-    selectable_label, selectable_value, spinner_width, tooltip, value_field, vertical_rule,
+    input::screenshot_switch, selectable_label, selectable_value, spinner_width, tooltip, value_field, vertical_rule,
 };
 
 pub(crate) struct GraphicsUiState {
@@ -175,17 +174,30 @@ fn display_card(
                 // second group in the same column, one combo per row.
                 ui.add(egui::Separator::default().spacing(SEP_H));
 
-                let row = ui.horizontal(|ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "anti_alias",
-                        &mut settings.graphics.anti_aliasing,
-                        &AA_VALUES,
-                        Some(PIPE_COMBO_W),
+                ui.horizontal(|ui| {
+                    let row = ui.horizontal(|ui| {
+                        combo_value_localized_sized(
+                            ui,
+                            "anti_alias",
+                            &mut settings.graphics.anti_aliasing,
+                            &AA_VALUES,
+                            Some(PIPE_COMBO_W),
+                        );
+                        ui.label(t!("graphics.display.antialiasing"));
+                    });
+                    tooltip(row.response, t!("graphics.display.antialiasing_tip"));
+                    // Alpha to coverage needs the samples of the anti-aliasing.
+                    tooltip(
+                        ui.add_enabled(
+                            settings.graphics.anti_aliasing != AntiAliasing::None,
+                            egui::Checkbox::new(
+                                &mut settings.graphics.transparency_antialiasing,
+                                t!("graphics.display.transparency_antialiasing"),
+                            ),
+                        ),
+                        t!("graphics.display.transparency_antialiasing_tip"),
                     );
-                    ui.label(t!("graphics.display.antialiasing"));
                 });
-                tooltip(row.response, t!("graphics.display.antialiasing_tip"));
                 let row = ui.horizontal(|ui| {
                     combo_value_localized_sized(
                         ui,
@@ -288,25 +300,14 @@ fn fps_limit_text(value: f64, decimals: std::ops::RangeInclusive<usize>) -> Stri
     }
 }
 
-fn renderer_card(
-    ui: &mut Ui,
-    settings: &mut Settings,
-    fps_limit: &mut u32,
-    screen: (u32, u32),
-    last_start: Option<&LastStart>,
-) -> bool {
-    let mut open_shader_setup = false;
+/// The view of the game: the FOV, the frame limit, the menu scale and the FPS counter.
+fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) {
     let mut shown = Shown::new();
-    style::card(ui, t!("graphics.renderer.title"), |ui| {
-        tooltip(
-            ui.label(LastStart::summary(last_start)),
-            t!("graphics.renderer.last_start_tip"),
-        );
+    style::card(ui, t!("graphics.view.title"), |ui| {
         // Every control in the right-hand band shares one right alignment edge:
         // the narrow spinners sit flush against it and the wider Fog mode combo
         // grows leftward into otherwise unused space. The band itself is anchored
-        // to the card's right edge, with a rule delimiting it from the shader
-        // controls, so the slack between the two groups is deliberate.
+        // to the card's right edge, so the slack between the two groups is deliberate.
         const BAND_W: f32 = 158.0;
         const LEFT_W: f32 = 366.0;
         const BLOCK_H: f32 = 92.0;
@@ -334,24 +335,20 @@ fn renderer_card(
 
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(LEFT_W, BLOCK_H), Layout::top_down(Align::Min), |ui| {
-                ui.horizontal(|ui| {
-                    tooltip(
-                        ui.checkbox(&mut settings.render.enable_shaders, t!("graphics.renderer.enable_shaders")),
-                        t!("graphics.renderer.enable_shaders_tip"),
-                    );
-                    if tooltip(
-                        ui.button(t!("graphics.renderer.shader_setup")),
-                        t!("graphics.renderer.shader_setup_tip"),
-                    )
-                    .clicked()
-                    {
-                        open_shader_setup = true;
-                    }
-                });
                 tooltip(
                     ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
                     t!("graphics.renderer.display_fps_tip"),
                 );
+                let row = ui.horizontal(|ui| {
+                    spinner_width(ui, FOV_SPIN_W);
+                    ui.add(
+                        egui::DragValue::new(&mut settings.runtime.renderer_frame_latency)
+                            .range(FRAME_LATENCY_RANGE.0..=FRAME_LATENCY_RANGE.1)
+                            .speed(0.05),
+                    );
+                    ui.label(t!("graphics.view.frame_latency"));
+                });
+                tooltip(row.response, t!("graphics.view.frame_latency_tip"));
                 ui.add_space(2.0);
             });
 
@@ -436,14 +433,35 @@ fn renderer_card(
                 });
             });
         });
-        shown.hidden_line(ui);
     });
+}
 
+/// The post shaders: the switch and the shader setup. Returns true when the setup must open.
+fn post_shaders_card(ui: &mut Ui, settings: &mut Settings) -> bool {
+    let mut open_shader_setup = false;
+    style::card(ui, t!("graphics.post_shaders.title"), |ui| {
+        ui.horizontal(|ui| {
+            tooltip(
+                ui.checkbox(&mut settings.render.enable_shaders, t!("graphics.renderer.enable_shaders")),
+                t!("graphics.renderer.enable_shaders_tip"),
+            );
+            if tooltip(
+                ui.button(t!("graphics.renderer.shader_setup")),
+                t!("graphics.renderer.shader_setup_tip"),
+            )
+            .clicked()
+            {
+                open_shader_setup = true;
+            }
+        });
+    });
     open_shader_setup
 }
 
-fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path) {
+/// The screenshots of MGE XE. `game_switch` draws the game's own switch at the top.
+fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, game_switch: impl FnOnce(&mut Ui)) {
     style::card(ui, t!("graphics.screenshots.title"), |ui| {
+        game_switch(ui);
         // All three rows share one label column, one field width, and one
         // trailing cell, so their left and right edges line up exactly.
         const SS_TRAIL_W: f32 = 130.0;
@@ -550,7 +568,8 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path) {
 }
 
 impl GuiApp {
-    pub(crate) fn show_graphics(&mut self, ui: &mut Ui) {
+    /// The Display page: the window, the view and the screenshots.
+    pub(crate) fn show_display(&mut self, ui: &mut Ui) {
         let adapter = self.registry.adapter;
         display_card(
             ui,
@@ -567,18 +586,26 @@ impl GuiApp {
         }
 
         ui.add_space(3.0);
-        if renderer_card(
+        view_card(
             ui,
             &mut self.settings.mge,
             &mut self.settings.ini.fps_limit,
             (self.registry.width, self.registry.height),
-            self.last_start.as_ref(),
-        ) {
-            self.open_shader_setup();
-        }
+        );
 
         ui.add_space(3.0);
-        screenshots_card(ui, &mut self.settings.mge.render, self.store.root());
+        let ini = &mut self.settings.ini;
+        screenshots_card(ui, &mut self.settings.mge.render, self.store.root(), |ui| {
+            screenshot_switch(ui, ini);
+        });
+        setting_facts::next_start_line(ui);
+    }
+
+    /// The Effects page: the post shaders.
+    pub(crate) fn show_effects(&mut self, ui: &mut Ui) {
+        if post_shaders_card(ui, &mut self.settings.mge) {
+            self.open_shader_setup();
+        }
         setting_facts::next_start_line(ui);
     }
 
@@ -790,29 +817,29 @@ mod tests {
     use mge_config::Settings;
     use rust_i18n::{available_locales, t};
 
-    use super::{fps_limit_text, renderer_card};
+    use super::{fps_limit_text, view_card};
     use crate::morrowind_profile::{IniSettings, MorrowindProfile, NO_FPS_LIMIT};
 
-    /// Draws the Renderer card for a few frames with no input, as an open
-    /// Graphics page does.
-    fn draw_renderer_card(settings: &mut Settings, fps_limit: &mut u32) {
+    /// Draws the View card for a few frames with no input, as an open
+    /// Display page does.
+    fn draw_view_card(settings: &mut Settings, fps_limit: &mut u32) {
         let ctx = Context::default();
         for _ in 0..3 {
             let _ = ctx.run_ui(RawInput::default(), |ui| {
-                renderer_card(ui, settings, fps_limit, (1920, 1080), None);
+                view_card(ui, settings, fps_limit, (1920, 1080));
             });
         }
     }
 
     #[test]
-    fn drawing_the_renderer_card_changes_no_stored_value() {
+    fn drawing_the_view_card_changes_no_stored_value() {
         // Values inside the range and outside it: a draw with no input must
         // leave each one as it was.
         for stored in [0, 1, 240, 300, 301, 1000, 2000] {
             let mut settings = Settings::default();
             let mut fps_limit = stored;
 
-            draw_renderer_card(&mut settings, &mut fps_limit);
+            draw_view_card(&mut settings, &mut fps_limit);
 
             assert_eq!(fps_limit, stored, "the draw changed Max FPS {stored}");
             assert_eq!(settings, Settings::default(), "the draw changed a setting");
@@ -893,7 +920,7 @@ mod tests {
         assert_eq!(ini.fps_limit, stored, "the load changed the stored value");
 
         let mut settings = Settings::default();
-        draw_renderer_card(&mut settings, &mut ini.fps_limit);
+        draw_view_card(&mut settings, &mut ini.fps_limit);
         assert_eq!(ini.fps_limit, stored, "the draw changed the loaded value");
 
         profile.save(&ini).unwrap();

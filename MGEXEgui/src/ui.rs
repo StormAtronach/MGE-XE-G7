@@ -2,10 +2,11 @@ mod config;
 mod distant;
 mod generate;
 mod graphics;
+mod home;
 mod input;
 mod save_bar;
 mod shaders;
-mod tabs;
+mod side_list;
 mod widgets;
 
 use std::time::Instant;
@@ -31,7 +32,7 @@ use input::InputDialogs;
 pub(crate) use save_bar::SAVE_BAR_HEIGHT;
 use save_bar::SaveBarState;
 use shaders::ShaderDialogs;
-pub(crate) use tabs::Pane;
+pub(crate) use side_list::{Pane, SIDE_LIST_W};
 use widgets::*;
 
 /// Width of the About modal, matching the resolution dialog's client area.
@@ -56,6 +57,9 @@ pub(crate) struct UiState {
     pub(crate) shaders: ShaderDialogs,
     pub(crate) config: ConfigUiState,
     pub(crate) save_bar: SaveBarState,
+    /// The text of "Find a setting". While it has text, the page area lists the settings that
+    /// match it.
+    pub(crate) find: String,
 }
 
 impl UiState {
@@ -67,7 +71,7 @@ impl UiState {
         status_expiry: Instant,
     ) -> Self {
         Self {
-            selected_pane: Pane::Graphics,
+            selected_pane: Pane::Home,
             feedback: FeedbackState {
                 title: t!("feedback.information").into_owned(),
                 text: t!("messages.settings_loaded").into_owned(),
@@ -95,6 +99,7 @@ impl UiState {
                 question: None,
             },
             save_bar: SaveBarState::default(),
+            find: String::new(),
         }
     }
 }

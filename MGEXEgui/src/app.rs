@@ -515,7 +515,7 @@ impl eframe::App for GuiApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.handle_close_request(ui.ctx());
         self.show_save_bar(ui);
-        self.show_main_ui(ui, frame);
+        self.show_main_ui(ui);
         self.show_dialogs(ui.ctx(), frame);
         self.show_status_toast(ui.ctx());
     }

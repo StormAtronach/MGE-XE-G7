@@ -16,9 +16,11 @@
 #include "distantlandready.h"
 #include "mwbridge.h"
 #include "waterlook.h"
+#include "../mge_config_ffi.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace {
     // Clamp an incoming value to the valid range for its parameter id. Mirrors the bounds in
@@ -113,6 +115,39 @@ extern "C" {
     // of MGE XE calls it in each frame and triggers the event for each reason.
     int MGE_DistantLandReadyNext() {
         return DistantLandReady::next();
+    }
+
+    // The setup program's switch of the automatic distances (1 for on) and its mode (0 by the
+    // draw distance, 1 and 2 by the fog end), from the loaded mgeXE.toml. The game menu shows
+    // them and does not change them. Returns 0, or an MgeConfigStatus with nothing written.
+    unsigned int MGE_AutoDistanceState(unsigned int* enabled, unsigned int* mode) {
+        return Configuration.ReadAutoDistanceState(enabled, mode);
+    }
+
+    // Two settings of the game menu that MWSE's mge API does not have. The ids are mge-config's
+    // MENU_SETTING_* (ffi.rs): 0 runtime.custom_camera (0 or 1), 1
+    // distant_land.grass.interior_wind. Unknown ids: the get gives 0.
+    float MGE_MenuSettingGet(int id) {
+        switch (id) {
+        case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
+        case 1: return Configuration.Grass.InteriorWind;
+        default: return 0.0f;
+        }
+    }
+
+    // Sets one of these settings. The value is first made valid by mge-config's rule (the
+    // schema's range); an unknown id or a value that is not a number changes nothing.
+    void MGE_MenuSettingSet(int id, float value) {
+        float allowed = 0.0f;
+        if (id < 0 ||
+            mge_config_menu_setting_value(static_cast<std::uint32_t>(id), value, &allowed) != MgeConfigStatus::Ok) {
+            return;
+        }
+        switch (id) {
+        case 0: Configuration.Force3rdPerson = allowed != 0.0f; break;
+        case 1: Configuration.Grass.InteriorWind = allowed; break;
+        default: return;
+        }
     }
 
 }

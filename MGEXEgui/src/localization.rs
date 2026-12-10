@@ -4,7 +4,7 @@ use rust_i18n::{available_locales, set_locale, t};
 
 pub const AUTO_LOCALE: &str = "auto";
 pub const FALLBACK_LOCALE: &str = "en";
-const LOCALE_OVERRIDE: &str = "MGEGUI_LOCALE";
+pub(crate) const LOCALE_OVERRIDE: &str = "MGEGUI_LOCALE";
 
 pub fn initialize() {
     let locale = override_locale()

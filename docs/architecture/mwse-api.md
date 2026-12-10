@@ -219,6 +219,15 @@ the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the di
 These FFI exports are outside the vtable: `MGE_HorizonGet/SetParam`, `MGE_WaterVolumesSet`,
 `MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet` and `MGE_DistantLandReadyNext`
 (`mge/apiffi.cpp` and `exports.def`). The water ones reach the helper as records 6 and 7.
+`MGE_AutoDistances` (`d3d8/src/lib.rs`, the Rust name `mge_config_auto_distances`) returns the
+automatic distances of mge-config's rule (`mge-config/src/auto_distances.rs`) and sets nothing;
+MGEXEgui applies the same rule. `MGE_AutoDistanceState` (`mge/apiffi.cpp`) gives the setup
+program's switch and mode of that rule (`gui.auto_distances`, `gui.auto_distance_mode`) from the
+loaded mgeXE.toml; the game menu shows them and does not change them. `MGE_MenuSettingGet/Set`
+read and set the two settings of the game menu that the `mge` API does not have:
+`runtime.custom_camera` (id 0) and `distant_land.grass.interior_wind` (id 1, clamped to its schema
+range by mge-config's `ffi::menu_setting_value`). The game menu's `autodistances.lua` and
+`bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use
 

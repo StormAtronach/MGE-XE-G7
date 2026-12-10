@@ -79,28 +79,45 @@ pub fn chain_problems(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderP
 #[derive(Clone, Debug, Default)]
 pub struct ShaderCatalog {
     pub shaders: Vec<ShaderInfo>,
+    /// The `.fx` files of the folder with no `.wgsl` of the same name: shaders of Direct3D 9,
+    /// which do nothing on wgpu.
+    pub fx_only: Vec<String>,
 }
 
 impl ShaderCatalog {
-    /// Lists the `.wgsl` files that are directly in the shader folder.
+    /// Lists the `.wgsl` files that are directly in the shader folder, and the `.fx` files there
+    /// that have no `.wgsl`.
     pub fn scan(root: &Path) -> Self {
         let mut shaders = Vec::new();
+        let mut fx_files = Vec::new();
         if let Ok(entries) = fs::read_dir(root.join(SHADER_FOLDER)) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                let is_wgsl = path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"));
-                if !is_wgsl || !path.is_file() {
+                if !path.is_file() {
                     continue;
                 }
-                if let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) {
+                let has_extension = |wanted: &str| {
+                    path.extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
+                };
+                let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                    continue;
+                };
+                if has_extension("wgsl") {
                     shaders.push(ShaderInfo::new(name.to_owned(), read_header(root, name)));
+                } else if has_extension("fx") {
+                    fx_files.push(name.to_owned());
                 }
             }
         }
         shaders.sort_by(|left, right| left.name.cmp(&right.name));
-        Self { shaders }
+        // Windows compares file names without case, so `Tone.fx` has its `TONE.wgsl`.
+        let mut fx_only: Vec<String> = fx_files
+            .into_iter()
+            .filter(|fx| !shaders.iter().any(|shader| shader.name.eq_ignore_ascii_case(fx)))
+            .collect();
+        fx_only.sort();
+        Self { shaders, fx_only }
     }
 
     /// The shader `name`, if it has no problem.
@@ -464,6 +481,9 @@ mod tests {
         let mut active = vec!["Tone".to_owned()];
         catalog.insert_sorted(&mut active, "Wrong");
         assert_eq!(active, ["Tone"]);
+
+        // W336 piece 6: the Shader mods page names the `.fx` files that have no `.wgsl`.
+        assert_eq!(catalog.fx_only, ["Only Fx"]);
     }
 
     /// W700: the warnings of the chain. A shader with a good file has none, also when its name
@@ -562,6 +582,7 @@ mod tests {
                 shader("Plain", ""),
                 shader("Tone", "//! category: tone\n"),
             ],
+            fx_only: Vec::new(),
         };
         let mut active = Vec::new();
         for name in ["Final", "Plain", "None", "Adjusted", "Tone"] {
