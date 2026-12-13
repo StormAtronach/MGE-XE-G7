@@ -11,12 +11,17 @@
 //! of the shader (`2 * colour * target`). The colour of an 8-bit target is at most 1, so one
 //! draw multiplies by at most 2: a larger factor takes more draws (`draws`), each with the
 //! part of the factor between 2^n and 2^(n+1).
+//!
+//! The hooks of `XE Mod Caustics.wgsl` (`core_mods`, [`CAUSTICS_INTERFACE`]) give the factor of
+//! each channel and how far above the level the pass covers. The built-ins give the caustics
+//! above. The draws stay those of the strength: a factor of a hook is at most 2^draws.
 
 use nirender_wgpu::gpu::KeptGroup;
 use nirender_wgpu::objects::Create;
 use nirender_wgpu::{SceneView, wgpu};
 
 use super::core_files::CAUSTICS;
+use super::core_mods::{CAUSTICS_INTERFACE, fragment_entry};
 
 /// The draws of the chain for a strength: the factor of a pixel is at most 1 + `strength`
 /// (`water::caustics`), and each draw multiplies by at most 2.
@@ -24,9 +29,10 @@ fn draws(strength: f32) -> u32 {
     (1.0 + strength.max(0.0)).log2().ceil().max(1.0) as u32
 }
 
-pub(super) fn shader() -> String {
+/// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::caustics_hooks`).
+pub(super) fn shader(hooks: &str) -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{CAUSTICS_INTERFACE}{}{}{}{hooks}",
         super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
         CAUSTICS.part("caustics"),
@@ -63,8 +69,14 @@ pub struct Caustics {
 impl Caustics {
     /// `cut` is the stencil test of a pixel outside the dry spaces (`water::Water::dry_cut`).
     /// `view_layout` is that of the view group (`view.rs`), group 0 of the pipeline: the
-    /// caller binds the group of the game view.
-    pub fn new(scene: &SceneView, intensity: f32, cut: wgpu::StencilState, view_layout: &wgpu::BindGroupLayout) -> Self {
+    /// caller binds the group of the game view. `hooks` are the caustics hooks.
+    pub fn new(
+        scene: &SceneView,
+        intensity: f32,
+        cut: wgpu::StencilState,
+        view_layout: &wgpu::BindGroupLayout,
+        hooks: &str,
+    ) -> Self {
         let device = scene.device;
         let texture = |binding, sample_type, dimension| wgpu::BindGroupLayoutEntry {
             binding,
@@ -103,9 +115,10 @@ impl Caustics {
                 },
             ],
         });
+        let source = shader(hooks);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("caustics"),
-            source: wgpu::ShaderSource::Wgsl(shader().into()),
+            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
         });
         let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("caustics"),
@@ -147,7 +160,7 @@ impl Caustics {
                 multisample: scene.multisample(false),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs"),
+                    entry_point: Some(fragment_entry(&source, "fs")),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,
@@ -210,7 +223,7 @@ impl Caustics {
             0.0,
         ]);
         values[24..28].copy_from_slice(&[frame.water_level, frame.time, 0.0, 0.0]);
-        values[28..32].copy_from_slice(&[strength, frame.near_view_range, 0.0, 0.0]);
+        values[28..32].copy_from_slice(&[strength, frame.near_view_range, frame.sun_vis, 0.0]);
         scene.queue.write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&values));
         let group = self.group.get(
             scene.device,
@@ -246,10 +259,35 @@ impl Caustics {
 
 #[cfg(test)]
 mod tests {
+    use crate::renderer::core_mods;
+
     /// The shader compiles: the WGSL is read and checked as the device does it.
     #[test]
     fn the_shader_is_valid() {
-        crate::renderer::shader_check::check("caustics", &super::shader()).unwrap();
+        let hooks = core_mods::CoreMods::built_in();
+        crate::renderer::shader_check::check("caustics", &super::shader(hooks.caustics_hooks())).unwrap();
+    }
+
+    /// The library of the caustics hooks in the pass has the signatures of the stub that checks a
+    /// file alone, and `CausticsPixel` is the crate's (the shader takes it from there).
+    #[test]
+    fn the_caustics_interface_is_the_pass_s() {
+        let source = super::shader(core_mods::CoreMods::built_in().caustics_hooks());
+        for interface in [core_mods::CAUSTICS_LIBRARY, core_mods::CAUSTICS_INTERFACE] {
+            assert_eq!(core_mods::library_differences(interface, &source), Vec::<String>::new());
+        }
+        assert_eq!(source.matches("struct CausticsPixel").count(), 1);
+    }
+
+    /// The built-in hooks give the caustics as before the hooks: the factor is the same in each
+    /// channel, `1 + caustics`, and the pass covers what is under the level only.
+    #[test]
+    fn the_built_in_hooks_are_the_caustics() {
+        let source = super::shader(core_mods::CoreMods::built_in().caustics_hooks());
+        assert!(source.contains("return vec3f(1.0 + p.caustics);"));
+        assert!(source.contains("fn caustics_reach() -> f32 {\n    return 0.0;\n}"));
+        assert_eq!(source.matches("fn caustics_factor(").count(), 1);
+        assert_eq!(source.matches("fn caustics_reach(").count(), 1);
     }
 
     /// The chain has a draw for each doubling of the most factor, 1 + the strength: one to a
