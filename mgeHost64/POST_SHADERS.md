@@ -38,8 +38,8 @@ Outlander Configuration (Special Process, Lens Effects, Cinematic Bokeh DoF), Ma
 Lockpicking, Ashfall (ashfall), Joy of Painting (the 23 shaders `jop_*`), Ultra Bloom (Ultra
 Bloom and XERO-lut; XERO-lut reads the colour table `Textures/XERO-lut.tga` of the mod), CRT
 Shader (CRT, CRT Zoomed Out), Darker Nights, Watch the Skies (the current and the older
-version), Krokantor's Enhanced Water Shader, Eternal Shine, and vtastek's Underwater Dust
-(underwaterdust). `ports/README.md` lists them
+version), Krokantor's Enhanced Water Shader, Eternal Shine, vtastek's Underwater Dust
+(underwaterdust), and zesterer's shader ports (Point Glow). `ports/README.md` lists them
 with their mods. On wgpu, Ultra Bloom takes its exposure from the night and the cell: 1 in the
 day, 2 at night, 1.5 in an interior. The mod's menu values Exposure, Interior exposure bonus and
 Night exposure bonus do not act on wgpu; its other values do.
@@ -51,6 +51,14 @@ wgpu; the values are the settings of the file (see "Settings"), with the Lua's d
 for example `mge.shaders.find({ name = "Eternal Shine" }).radmult = 0.4`. A light gives a glow
 only when a draw that it lights is in view, and a light within `near_eye` units of the eye gives
 none (the torch of the player in first person).
+
+Point Glow, in the pack zesterer's shader ports, is our own shader: it gives a soft halo in the
+air around each light of the frame, also against the sky, and lights no surface. It runs when a
+chain names it. Its settings are in the header of `Point Glow.wgsl`: the strength, the shape of
+the halo, its reach, a fade for a light near the eye, a cut at the light's radius, spot lights
+(off) and a wider halo in misty weather (off). The pass has no occlusion: a light just behind a
+thin wall puts a halo on the wall. With Eternal Shine in the same chain, two glows add on one
+light: use one of the two.
 
 The log lines start with `post:`. A shader without a category stays where the chain has it, as
 on Direct3D 9: it takes the place of the shader with a category before it.
