@@ -32,8 +32,8 @@
 //                each weather is our own table in halo_mist
 //
 // Notes:
-// - The lights are those of the lit draws of the world in the frame: a light with no lit draw in
-//   view gives no halo.
+// - The lights are those of the frame: the lights that are on in the active cells whose sphere
+//   meets the view, the nearest 64 (POST_SHADERS.md, "What a shader has").
 // - The pass has no occlusion: a light just behind a thin wall, inside its radius, puts a halo on
 //   the wall.
 // - With Eternal Shine in the same chain, two glows add on one light. Use one of the two.

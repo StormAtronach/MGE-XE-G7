@@ -48,8 +48,8 @@ Eternal Shine runs on wgpu only with its pack: its `Eternal Shine.wgsl` gives a 
 each light from the lights of the frame, without the mod's Lua. The mod's menu does not act on
 wgpu; the values are the settings of the file (see "Settings"), with the Lua's defaults:
 `radmult` 0.3, `int` 0.25, `ext` 0.4, `rain` 0.5, and `near_eye` 100. A line of Lua sets one,
-for example `mge.shaders.find({ name = "Eternal Shine" }).radmult = 0.4`. A light gives a glow
-only when a draw that it lights is in view, and a light within `near_eye` units of the eye gives
+for example `mge.shaders.find({ name = "Eternal Shine" }).radmult = 0.4`. The lights are those
+of the frame (see "What a shader has"), and a light within `near_eye` units of the eye gives
 none (the torch of the player in first person).
 
 Point Glow, in the pack zesterer's shader ports, is our own shader: it gives a soft halo in the
@@ -165,6 +165,22 @@ The renderer puts a common part before the file. A shader does not declare these
 
   The indices are the game's: 0 Clear, 1 Cloudy, 2 Foggy, 3 Overcast, 4 Rain, 5 Thunder,
   6 Ash, 7 Blight, 8 Snow, 9 Blizzard.
+- The lights of the frame, for a shader that names `frame_lights`: `frame_lights[i]` for `i`
+  less than `frame_light_info.count`. `position.w` is the type (1 point, 2 spot,
+  3 directional), `cone.z` the radius of the game's light, and `position.xyz +
+  frame_light_info.offset.xyz` the place of the light relative to the eye. The list holds
+  (W788):
+  - the point and spot lights that are on in the active cells (the interior, or the exterior
+    cells) whose sphere (the place and the reach of the light) meets the view, the nearest to
+    the eye first, at most 64. Only the near plane and the side planes of the view count, not
+    the far plane: the chain draws over the distant land, past the far plane of the game's
+    camera. A lamp that lights no surface in view is in the list too, and so is a lamp behind
+    a wall;
+  - the directional lights of the draws (the sun or the moon);
+  - without MWSE's light events (an older MWSE), the lights of the lit draws in view only.
+
+  The helper's report has the line "point lights of the world for the extension" with the
+  numbers kept, outside the view and past the cap.
 
 Each pass draws the whole of its target. A pass that uses `discard` keeps what the texture
 held at that pixel. The output of the last pass is what the next shader gets, whatever its

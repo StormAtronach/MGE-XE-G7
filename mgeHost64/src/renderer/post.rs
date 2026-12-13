@@ -126,7 +126,8 @@ struct Variables {
 @group(0) @binding(7) var point_wrap: sampler;
 @group(0) @binding(8) var point_mirror: sampler;
 // The lights of the frame (the crate's `LightData`), for a shader that names `frame_lights`:
-// the lights of the lit draws of the world in this frame. `position.w` is the type (1 point,
+// the point and spot lights that are on in the active cells whose sphere meets the view, the
+// nearest 64, and the directional lights of the draws (W788). `position.w` is the type (1 point,
 // 2 spot, 3 directional); `cone.z` is the radius of the game's light. A position plus
 // `frame_light_info.offset.xyz` is the place of the light relative to the eye.
 struct FrameLight {
