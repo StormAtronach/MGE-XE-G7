@@ -183,13 +183,6 @@ typedef struct MwseNativeFrameStartedV1 {
 // of `claim` gives the engine function, to call or not.
 //
 
-// 0x4D2F40 `game_dynamicLightTest`: the test whether a point light reaches a node, at its six
-// callers. The engine writes the radius into the three parts of the light's specular colour.
-// Main thread. Latest claim: none. `isLand` and `highPriority` are a byte in a stack slot of
-// 4 bytes: a module may take them as uint32_t and pass them on.
-#define MWSE_NATIVE_OVERRIDE_DYNAMIC_LIGHT_TEST 1u
-typedef void (__cdecl* MwseNativeDynamicLightTest)(void* light, void* node, int32_t radius, int32_t flags, uint8_t isLand, uint8_t highPriority);
-
 // The engine's thiscall functions below are declared as __fastcall with an unused second
 // parameter: the same calling convention in C. A module may give a thiscall function.
 
@@ -298,14 +291,6 @@ typedef struct MwseNativeIntroMoviesRequestV1 {
 	// 1: the engine plays them (its own behaviour). 0: they are skipped.
 	uint32_t play;
 } MwseNativeIntroMoviesRequestV1;
-
-// A fix of the engine: `sg_stopParticlesAndSetEmissiveMaterialToBlack` (0x4D2789) jumps over the
-// code that changes the emissive colour of the material of a light's particles. Latest request:
-// none.
-#define MWSE_NATIVE_REQUEST_LIGHT_PARTICLES_FIX 5u
-typedef struct MwseNativeLightParticlesFixRequestV1 {
-	uint32_t structSize;
-} MwseNativeLightParticlesFixRequestV1;
 
 // The engine's sun glare (`WeatherController::sunGlareTests`, the jz at 0x4404FB): on or off. Off
 // takes the occluded branch each frame, so the glare fades out and stays culled; the occlusion test
