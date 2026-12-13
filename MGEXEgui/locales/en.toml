@@ -571,11 +571,16 @@ memory_unavailable = "Memory estimate unavailable. Force a rebuild to create a c
 [generator.failed]
 title = "Generation failed"
 
+[generator.close_question]
+title = "Save the generator settings before the window closes?"
+line = "The settings of this window have changes that are not saved."
+
 [generator.messages]
 worker_stopped = "The generation worker stopped unexpectedly."
 generated = "Distant land generated and activated."
 output_in_use = "Distant-land output is in use. Close Morrowind first, then retry generation."
 settings_save_blocked = "Settings could not be saved, so generation did not start: %{error}"
+settings_save_failed = "The generator settings could not be saved: %{error}"
 invalid_settings = "These settings cannot generate distant land: %{error}"
 job_read_failed = "The [generation] table in mgeXE.toml could not be read. Fix the TOML file before saving: %{error}"
 job_save_blocked_invalid = "Fix the invalid TOML in mgeXE.toml before saving [generation]."
@@ -757,6 +762,17 @@ core_mods_no_start = "Core mods: no start recorded yet"
 title = "Distant land"
 on = "Distant land is on, and its generated files are complete."
 off = "Distant land is off. Its generated files are complete."
+made = "Generated %{date}."
+made_one = "Generated %{date} from 1 plugin."
+made_other = "Generated %{date} from %{count} plugins."
+time_unknown = "at an unknown time"
+unchanged = "No plugin added or removed since then, and the order is the same."
+changed_one = "1 plugin added or removed since then."
+changed_other = "%{count} plugins added or removed since then."
+order_changed = "The order of the plugins changed since then."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
+load_order_unreadable = "The current load order cannot be read: %{error}"
+changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
 
 [home.mods]
 title = "Mods"

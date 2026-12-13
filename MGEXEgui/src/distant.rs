@@ -1,6 +1,7 @@
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path, time::SystemTime};
 
-use distantland::{MGE_DL_VERSION, OutputPaths, mge_xe::usage_data::load_usage_data};
+use distantland::{MGE_DL_VERSION, OutputPaths, load_generation_report_data, mge_xe::usage_data::load_usage_data};
+use time::{OffsetDateTime, UtcOffset};
 
 /// Advisory view of a generated distant-land tree: what the GUI shows in the
 /// Distant Land tab, and the source of the generated values that render
@@ -22,6 +23,48 @@ pub struct DistantLandStatus {
     /// generated data. Named for the generator's `GenerationSettings` field.
     pub min_static_size: Option<f32>,
     pub missing: Vec<String>,
+    /// The run that made the files. `None` when the files are not complete.
+    pub last_run: Option<LastRun>,
+}
+
+/// The last generation run, as the Home page shows it.
+#[derive(Clone, Debug, Default)]
+pub struct LastRun {
+    /// The local time of `generation_state.bin`, as "2026-11-28 18:00". `None` when it cannot
+    /// be read. A run that changed nothing writes neither this file nor the report.
+    pub made: Option<String>,
+    /// The file names of the run's plugins, in load order, from `generation_report.toml`.
+    /// `None` when the report cannot be read, as a report of an older generator.
+    pub plugins: Option<Vec<String>>,
+}
+
+/// The change of the load order since a run, by the file names of the plugins. The case of a
+/// name does not count, as on Windows. A change in the content of a plugin does not show here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PluginChanges {
+    /// The names in only one of the two lists.
+    pub added_or_removed: usize,
+    /// The names in both lists are in another order.
+    pub order_changed: bool,
+}
+
+impl PluginChanges {
+    pub fn between(run: &[String], current: &[String]) -> Self {
+        let run: Vec<String> = run.iter().map(|name| name.to_ascii_lowercase()).collect();
+        let current: Vec<String> = current.iter().map(|name| name.to_ascii_lowercase()).collect();
+        let run_names: HashSet<&String> = run.iter().collect();
+        let current_names: HashSet<&String> = current.iter().collect();
+
+        let kept_in_run_order: Vec<&String> = run.iter().filter(|name| current_names.contains(name)).collect();
+        let kept_in_current_order: Vec<&String> = current.iter().filter(|name| run_names.contains(name)).collect();
+        let removed = run.len() - kept_in_run_order.len();
+        let added = current.len() - kept_in_current_order.len();
+
+        Self {
+            added_or_removed: added + removed,
+            order_changed: kept_in_run_order != kept_in_current_order,
+        }
+    }
 }
 
 impl DistantLandStatus {
@@ -43,14 +86,40 @@ impl DistantLandStatus {
             .ok()
             .map(|usage| usage.min_static_size);
 
+        let last_run = validation.complete.then(|| LastRun {
+            made: fs::metadata(&paths.generation_state_path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(local_time),
+            plugins: load_generation_report_data(&paths.generation_report_path)
+                .ok()
+                .map(|report| report.plugins),
+        });
+
         Self {
             version,
             supported_version: version == Some(MGE_DL_VERSION),
             complete: validation.complete,
             min_static_size,
             missing,
+            last_run,
         }
     }
+}
+
+/// `time` in the local time of that date, as "2026-11-28 18:00": the form of the last-start
+/// line. `None` when the offset of the local time cannot be read.
+fn local_time(time: SystemTime) -> Option<String> {
+    let utc = OffsetDateTime::from(time);
+    let local = utc.to_offset(UtcOffset::local_offset_at(utc).ok()?);
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        local.year(),
+        u8::from(local.month()),
+        local.day(),
+        local.hour(),
+        local.minute()
+    ))
 }
 
 fn read_version(path: &Path) -> Option<u8> {
@@ -70,6 +139,7 @@ mod tests {
     struct GeneratedTree {
         root: PathBuf,
         min_static_size: f32,
+        plugins: Vec<String>,
     }
 
     impl GeneratedTree {
@@ -87,9 +157,16 @@ mod tests {
             let job = distantland_test_support::hermetic_generation_job(&inputs, &output_root);
             distantland::generate(&job, &mut distantland::NullProgressReporter).unwrap();
 
+            let plugins = job
+                .plugins
+                .iter()
+                .flatten()
+                .map(|plugin| plugin.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
             Self {
                 root,
                 min_static_size: job.settings.min_static_size,
+                plugins,
             }
         }
 
@@ -114,6 +191,57 @@ mod tests {
         assert_eq!(status.version, Some(MGE_DL_VERSION));
         assert!(status.supported_version);
         assert_eq!(status.min_static_size, Some(tree.min_static_size));
+
+        let last_run = status.last_run.unwrap();
+        assert!(last_run.made.is_some());
+        assert!(!tree.plugins.is_empty());
+        assert_eq!(last_run.plugins, Some(tree.plugins.clone()));
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_plugin_changes_count_names_and_see_the_order() {
+        let run = names(&["Morrowind.esm", "Tribunal.esm", "A.esp"]);
+        let between = |current: &[&str]| PluginChanges::between(&run, &names(current));
+        let changes = |added_or_removed, order_changed| PluginChanges {
+            added_or_removed,
+            order_changed,
+        };
+
+        assert_eq!(between(&["Morrowind.esm", "Tribunal.esm", "A.esp"]), changes(0, false));
+        // The case of a name does not count.
+        assert_eq!(between(&["morrowind.ESM", "Tribunal.esm", "a.esp"]), changes(0, false));
+        assert_eq!(
+            between(&["Morrowind.esm", "Tribunal.esm", "A.esp", "B.esp"]),
+            changes(1, false)
+        );
+        assert_eq!(between(&["Morrowind.esm", "A.esp"]), changes(1, false));
+        // One removed and one added: a rename counts twice.
+        assert_eq!(between(&["Morrowind.esm", "Tribunal.esm", "B.esp"]), changes(2, false));
+        assert_eq!(between(&["Morrowind.esm", "A.esp", "Tribunal.esm"]), changes(0, true));
+        assert_eq!(between(&["A.esp", "Morrowind.esm", "B.esp"]), changes(2, true));
+    }
+
+    #[test]
+    fn incomplete_files_have_no_last_run() {
+        let tree = GeneratedTree::new();
+        fs::remove_file(tree.distantland().join("statics").join("static_meshes_017")).unwrap();
+
+        assert!(DistantLandStatus::inspect(&tree.root).last_run.is_none());
+    }
+
+    /// A report of an older generator does not decode: the run shows with no plugin list.
+    #[test]
+    fn a_report_that_cannot_be_read_gives_no_plugin_list() {
+        let tree = GeneratedTree::new();
+        fs::write(tree.distantland().join("generation_report.toml"), "report_version = 3\n").unwrap();
+
+        let last_run = DistantLandStatus::inspect(&tree.root).last_run.unwrap();
+        assert!(last_run.made.is_some());
+        assert_eq!(last_run.plugins, None);
     }
 
     #[test]

@@ -19,16 +19,18 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use distantland::{
-    DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, resolve_generation_job_paths, sync_plugins_from_load_order,
+    DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, morrowind_data_dirs,
+    parse_morrowind_game_files_with_data_dirs, resolve_generation_job_paths, sync_plugins_from_load_order,
 };
 use eframe::egui::{
-    Align, Button, CentralPanel, Color32, Context, Layout, Panel, ProgressBar, RichText, ScrollArea, Ui, ViewportBuilder,
-    ViewportCommand, ViewportId,
+    Align, Button, CentralPanel, Color32, Context, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
+    ViewportBuilder, ViewportCommand, ViewportId,
 };
 use rust_i18n::t;
 
 use crate::{
-    app::GuiApp,
+    app::{CloseAction, GuiApp, close_action},
+    distant::PluginChanges,
     generate::{self, Message, Outcome},
     job,
     plugins::{PluginUniverse, SortMode},
@@ -40,7 +42,10 @@ use crate::{
 use dirs::PluginDirsEditor;
 use grass_scan::GrassScan;
 
-use super::widgets::selectable_value;
+use super::{
+    save_bar::{CloseAnswer, QUESTION_W, close_buttons},
+    widgets::selectable_value,
+};
 
 /// The generator's tabs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,6 +130,8 @@ pub(crate) struct GeneratorState {
     pub(crate) error: String,
     /// In-window information line (a save, a cancelled run). Empty means none.
     pub(crate) notice: String,
+    /// The close question is open: the window closed with unsaved settings.
+    pub(crate) close_question: bool,
     /// Largest square texture the default adapter can create, queried once per
     /// window open. `None` when it could not be queried (rare). Caps the
     /// atlas/control-map size pickers on the Landscape, Statics, and Advanced
@@ -179,6 +186,7 @@ impl GeneratorState {
             phase,
             error: String::new(),
             notice: String::new(),
+            close_question: false,
             max_texture_dimension,
         }
     }
@@ -205,12 +213,17 @@ impl GeneratorState {
     /// refusing, and `seed_from_active`'s quiet fallback to an empty set is only
     /// appropriate for the editor's opening state.
     fn commit_plugins(&mut self, root: &Path) -> Result<()> {
-        self.universe.write_into(&mut self.job);
-        if self.job.auto_sync_plugins {
-            let data_dirs = self.job.data_dirs.clone();
-            sync_plugins_from_load_order(&mut self.job, &root.join("Morrowind.ini"), data_dirs.as_deref())?;
-        }
+        self.job = self.committed_job(root)?;
         Ok(())
+    }
+
+    /// The job that a save writes: [`Self::commit_plugins`] on a copy, which leaves the window
+    /// as it is.
+    fn committed_job(&self, root: &Path) -> Result<GenerationJob> {
+        let mut job = self.job.clone();
+        self.universe.write_into(&mut job);
+        sync_plugins(&mut job, root)?;
+        Ok(job)
     }
 
     /// Refuses a write of mgeXE.toml while Morrowind runs, and says why in the
@@ -396,13 +409,22 @@ impl GuiApp {
             return;
         };
 
-        // Close vetoing: refuse `WM_CLOSE` mid-run, and say why instead of
-        // silently ignoring the click. Otherwise let the window close.
+        // Close vetoing: refuse `WM_CLOSE` mid-run, and ask about unsaved settings.
+        // Otherwise let the window close.
         let close_requested = ui.ctx().input(|i| i.viewport().close_requested());
         if close_requested {
-            if matches!(generator.phase, Phase::Generating { .. }) {
+            let running = matches!(generator.phase, Phase::Generating { .. });
+            if running || !self.generator_close_request(&mut generator) {
                 ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
+                return; // dropped: the window closes
+            }
+        }
+        if generator.close_question {
+            let save_allowed = !self.game_running();
+            if let Some(answer) = generator_close_question(ui.ctx(), save_allowed)
+                && self.answer_generator_close(&mut generator, answer)
+            {
                 return; // dropped: the window closes
             }
         }
@@ -421,13 +443,9 @@ impl GuiApp {
             }
             Some(Act::Close) => {} // dropped: the window closes next frame
             Some(Act::Generate) => {
-                if !generator.refuse_while_game_runs(self.machine.game_running()) {
-                    let root = self.store.root().to_owned();
-                    if let Err(error) = generator.commit_plugins(&root) {
-                        generator.error = plugin_sync_error(&error);
-                    } else {
-                        self.begin_generation(&mut generator);
-                    }
+                // D1199: no run without a save, and a failed save stops the run.
+                if self.save_generator_settings(&mut generator, "generator.messages.settings_save_blocked") {
+                    self.begin_generation(&mut generator);
                 }
                 self.ui.distant.generator = Some(generator);
             }
@@ -447,29 +465,88 @@ impl GuiApp {
         let document = job::serialize_for_persist(generation_job)?;
         self.store.save_generation_job(&document)?;
         self.job = generation_job.clone();
+        self.refresh_plugin_changes();
         Ok(job::remove_legacy(self.store.root())
             .err()
             .map(|error| t!("generator.messages.legacy_cleanup_failed", error = format!("{error:#}")).into_owned()))
     }
 
-    /// Save the settings, derive the run job, and spawn the worker. The
+    /// Saves the generator settings to the `[generation]` table of mgeXE.toml. Returns false,
+    /// with the reason in the window, while the game runs, when the load order cannot be read,
+    /// or when the save fails; `failure` is the locale key of the last case.
+    fn save_generator_settings(&mut self, generator: &mut GeneratorState, failure: &str) -> bool {
+        if generator.refuse_while_game_runs(self.machine.game_running()) {
+            return false;
+        }
+        let root = self.store.root().to_owned();
+        if let Err(error) = generator.commit_plugins(&root) {
+            generator.error = plugin_sync_error(&error);
+            return false;
+        }
+
+        generator.error.clear();
+        generator.notice.clear();
+        match self.persist_generator_job(&generator.job) {
+            Ok(warning) => {
+                if let Some(warning) = warning {
+                    self.set_warning(warning);
+                }
+                true
+            }
+            Err(error) => {
+                generator.error = t!(failure, error = format!("{error:#}")).into_owned();
+                false
+            }
+        }
+    }
+
+    /// Whether the generator settings differ from the saved `[generation]` table. It reads the
+    /// load order and the data folders, so it runs at a close of the window only, not in each
+    /// frame (verdict 1069). A load order that cannot be read counts as changed: the save then
+    /// shows its error.
+    fn generator_settings_changed(&self, generator: &GeneratorState) -> bool {
+        let root = self.store.root();
+        let same = generator.committed_job(root).and_then(|current| {
+            let mut saved = self.job.clone();
+            sync_plugins(&mut saved, root)?;
+            job::same_when_saved(&current, &saved)
+        });
+        !same.unwrap_or(false)
+    }
+
+    /// Answers a close of the generator window by piece 3's rules (`close_action`): with no
+    /// change it closes; with changes it saves when "Always save on exit" is on, else it asks.
+    /// Returns true when the window may close now.
+    pub(crate) fn generator_close_request(&mut self, generator: &mut GeneratorState) -> bool {
+        let changed = self.generator_settings_changed(generator);
+        let game_running = changed && self.machine.game_running();
+        match close_action(changed, game_running, self.settings.mge.gui.save_on_exit) {
+            CloseAction::Close => true,
+            // A failed save shows its error, and the window stays open.
+            CloseAction::SaveAndClose => self.save_generator_settings(generator, CLOSE_SAVE_FAILED),
+            CloseAction::Ask { .. } => {
+                generator.close_question = true;
+                false
+            }
+        }
+    }
+
+    /// The answer to the close question. Returns true when the window may close now.
+    pub(crate) fn answer_generator_close(&mut self, generator: &mut GeneratorState, answer: CloseAnswer) -> bool {
+        generator.close_question = false;
+        match answer {
+            CloseAnswer::Cancel => false,
+            CloseAnswer::DontSave => true,
+            CloseAnswer::Save => self.save_generator_settings(generator, CLOSE_SAVE_FAILED),
+        }
+    }
+
+    /// Derives the run job from the saved settings and spawns the worker. The
     /// persisted file keeps relative paths and no `force_rebuild`, while the
     /// in-memory run job gets the absolute output root, the discovered
     /// `Morrowind.ini`, and the footer's `force_rebuild`.
     fn begin_generation(&mut self, generator: &mut GeneratorState) {
-        generator.error.clear();
-        generator.notice.clear();
         let root = self.store.root().to_owned();
-
-        // Persist first; a save failure aborts the run.
-        match self.persist_generator_job(&generator.job) {
-            Ok(Some(warning)) => self.set_warning(warning),
-            Ok(None) => {}
-            Err(error) => {
-                generator.error = t!("generator.messages.settings_save_blocked", error = format!("{error:#}")).into_owned();
-                return;
-            }
-        }
 
         // Pin generation to the install the GUI is editing so the VFS resolves the
         // same load order and data dirs, and generate straight into the live
@@ -500,6 +577,80 @@ impl GuiApp {
             writing: false,
         };
     }
+}
+
+/// The error line of a failed save at a close of the window.
+const CLOSE_SAVE_FAILED: &str = "generator.messages.settings_save_failed";
+
+/// Under `auto_sync_plugins`, takes the job's plugin list from the live `Morrowind.ini`, as
+/// mgeHost64 does (see [`GeneratorState::commit_plugins`]).
+fn sync_plugins(job: &mut GenerationJob, root: &Path) -> Result<()> {
+    if job.auto_sync_plugins {
+        let data_dirs = job.data_dirs.clone();
+        sync_plugins_from_load_order(job, &root.join("Morrowind.ini"), data_dirs.as_deref())?;
+    }
+    Ok(())
+}
+
+/// The file names of the plugins that a run of `job` takes now, in load order: the job's list
+/// after [`sync_plugins`], or with no list the load order of `Morrowind.ini`, as the run's VFS
+/// does.
+fn planned_plugin_names(job: &GenerationJob, root: &Path) -> Result<Vec<String>> {
+    let mut job = job.clone();
+    sync_plugins(&mut job, root)?;
+    let plugins = match job.plugins {
+        Some(plugins) => plugins,
+        None => {
+            let ini = root.join("Morrowind.ini");
+            let data_dirs = match job.data_dirs {
+                Some(data_dirs) => data_dirs,
+                None => morrowind_data_dirs(&ini)?,
+            };
+            parse_morrowind_game_files_with_data_dirs(&ini, &data_dirs)?
+        }
+    };
+    Ok(plugins
+        .iter()
+        .filter_map(|plugin| plugin.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect())
+}
+
+impl GuiApp {
+    /// Compares the plugins of the last run with the plugins that a run takes now, for Home.
+    /// It reads Morrowind.ini, so it runs at the start, at a reload, after a run and after a
+    /// save of the generator settings, not in each frame.
+    pub(crate) fn refresh_plugin_changes(&mut self) {
+        let last_run = self.ui.distant.status.last_run.as_ref();
+        let run_plugins = last_run.and_then(|run| run.plugins.as_deref());
+        self.ui.distant.plugin_changes = run_plugins.map(|run_plugins| {
+            planned_plugin_names(&self.job, self.store.root())
+                .map(|current| PluginChanges::between(run_plugins, &current))
+                .map_err(|error| format!("{error:#}"))
+        });
+    }
+}
+
+/// The question at a close of the generator window with unsaved settings: Save, Don't save or
+/// Cancel, as the main window's close question. Save is off while the game runs.
+pub(crate) fn generator_close_question(ctx: &Context, save_allowed: bool) -> Option<CloseAnswer> {
+    let mut answer = None;
+    let response = Modal::new(Id::new("generator_close_question")).show(ctx, |ui| {
+        ui.set_width(QUESTION_W);
+        ui.label(RichText::new(t!("generator.close_question.title")).strong());
+        ui.add_space(6.0);
+        ui.label(t!("generator.close_question.line"));
+        if !save_allowed {
+            ui.add_space(4.0);
+            ui.label(RichText::new(t!("save_bar.game_running")).color(style::WARN));
+        }
+        ui.add_space(10.0);
+        answer = close_buttons(ui, save_allowed);
+    });
+    if response.should_close() && answer.is_none() {
+        answer = Some(CloseAnswer::Cancel);
+    }
+    answer
 }
 
 /// Draws the window's body for its phase.
@@ -871,7 +1022,127 @@ fn render_failed(ui: &mut Ui, message: &str) -> Option<Act> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use eframe::egui;
+    use mge_config::FILE_NAME;
+
     use super::*;
+    use crate::snapshots::{Fixture, RunningGame};
+
+    fn open(app: &GuiApp, fixture: &Fixture) -> GeneratorState {
+        GeneratorState::new(&fixture.root, &app.job, Phase::Editing, Some(4096))
+    }
+
+    fn file(fixture: &Fixture) -> Vec<u8> {
+        fs::read(fixture.root.join(FILE_NAME)).unwrap()
+    }
+
+    /// Halves the grass density: a change of the generator settings.
+    fn change(generator: &mut GeneratorState) -> f32 {
+        let saved = generator.job.settings.grass_density;
+        assert!(saved > 0.0);
+        generator.job.settings.grass_density = saved / 2.0;
+        saved
+    }
+
+    /// Gives the fixture a load order of one plugin. A save refuses a job with no plugins, and
+    /// the fixture of the pictures has none.
+    fn add_load_order(fixture: &Fixture) {
+        fs::write(fixture.root.join("Data Files").join("Morrowind.esm"), b"").unwrap();
+        fs::write(fixture.root.join("Morrowind.ini"), "[Game Files]\nGameFile0=Morrowind.esm\n").unwrap();
+    }
+
+    /// The null: a close with no change closes, asks nothing and writes nothing. The fixture has
+    /// no plugins, so a save would fail: the compare must not need a job that a save accepts.
+    #[test]
+    fn a_close_of_the_generator_with_no_change_writes_nothing() {
+        let fixture = Fixture::new("generator-close-null");
+        let ctx = egui::Context::default();
+        let mut app = fixture.app(&ctx);
+        let mut generator = open(&app, &fixture);
+        let before = file(&fixture);
+
+        assert!(!app.generator_settings_changed(&generator));
+        assert!(app.generator_close_request(&mut generator));
+        assert!(!generator.close_question);
+        assert_eq!(file(&fixture), before);
+    }
+
+    #[test]
+    fn a_change_of_the_generator_settings_and_its_undo_are_seen() {
+        let fixture = Fixture::new("generator-change");
+        let ctx = egui::Context::default();
+        let app = fixture.app(&ctx);
+        let mut generator = open(&app, &fixture);
+
+        let saved = change(&mut generator);
+        assert!(app.generator_settings_changed(&generator));
+        generator.job.settings.grass_density = saved;
+        assert!(!app.generator_settings_changed(&generator));
+    }
+
+    /// A close with a change asks. Cancel keeps the window, Don't save closes it, and neither
+    /// writes; Save writes the change and closes it.
+    #[test]
+    fn the_answers_to_the_generator_close_question() {
+        let fixture = Fixture::new("generator-close-answers");
+        add_load_order(&fixture);
+        let ctx = egui::Context::default();
+        let mut app = fixture.app(&ctx);
+        let mut generator = open(&app, &fixture);
+        let saved = change(&mut generator);
+        let before = file(&fixture);
+
+        assert!(!app.generator_close_request(&mut generator));
+        assert!(generator.close_question);
+        assert_eq!(file(&fixture), before);
+
+        assert!(!app.answer_generator_close(&mut generator, CloseAnswer::Cancel));
+        assert!(!generator.close_question);
+        assert!(app.answer_generator_close(&mut generator, CloseAnswer::DontSave));
+        assert_eq!(file(&fixture), before);
+
+        assert!(app.answer_generator_close(&mut generator, CloseAnswer::Save));
+        assert_ne!(file(&fixture), before);
+        assert_eq!(job::load(&fixture.root).job.settings.grass_density, saved / 2.0);
+        assert!(!app.generator_settings_changed(&generator));
+    }
+
+    /// "Always save on exit" saves the generator settings at a close too, and asks nothing.
+    #[test]
+    fn a_close_with_save_on_exit_saves_the_generator_settings() {
+        let fixture = Fixture::new("generator-close-save-on-exit");
+        add_load_order(&fixture);
+        let ctx = egui::Context::default();
+        let mut app = fixture.app(&ctx);
+        app.settings.mge.gui.save_on_exit = true;
+        let mut generator = open(&app, &fixture);
+        let saved = change(&mut generator);
+
+        assert!(app.generator_close_request(&mut generator));
+        assert!(!generator.close_question);
+        assert_eq!(job::load(&fixture.root).job.settings.grass_density, saved / 2.0);
+    }
+
+    /// While the game runs, the close question asks, and Save writes nothing and keeps the
+    /// window open with the reason.
+    #[test]
+    fn with_the_game_running_the_generator_close_does_not_save() {
+        let fixture = Fixture::new("generator-close-running");
+        let ctx = egui::Context::default();
+        let mut app = fixture.app_with(&ctx, Box::new(RunningGame));
+        app.settings.mge.gui.save_on_exit = true;
+        let mut generator = open(&app, &fixture);
+        change(&mut generator);
+        let before = file(&fixture);
+
+        assert!(!app.generator_close_request(&mut generator));
+        assert!(generator.close_question);
+        assert!(!app.answer_generator_close(&mut generator, CloseAnswer::Save));
+        assert!(!generator.error.is_empty());
+        assert_eq!(file(&fixture), before);
+    }
 
     #[test]
     fn binary_sizes_switch_units_at_one_gibibyte() {

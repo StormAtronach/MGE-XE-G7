@@ -19,12 +19,13 @@ use rust_i18n::t;
 
 use crate::{
     app::{GuiApp, Machine},
+    distant::{LastRun, PluginChanges},
     generate::{self, Run},
     last_start::LastStart,
     localization::LOCALE_OVERRIDE,
     platform::{DisplayMode, Monitor, RegistrySettings},
     precheck,
-    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W, render_for_snapshot},
+    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W, generator_close_question, render_for_snapshot},
 };
 
 /// The start size of the main window (main.rs), with the side list and the save bar.
@@ -80,6 +81,35 @@ impl Machine for FixedMachine {
     }
 }
 
+/// The fixed machine while Morrowind runs.
+pub(crate) struct RunningGame;
+
+impl Machine for RunningGame {
+    fn registry(&self) -> RegistrySettings {
+        FixedMachine.registry()
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        FixedMachine.monitors()
+    }
+
+    fn display_modes(&self, device: Option<&str>) -> Vec<DisplayMode> {
+        FixedMachine.display_modes(device)
+    }
+
+    fn last_start(&self) -> Option<LastStart> {
+        FixedMachine.last_start()
+    }
+
+    fn game_running(&self) -> bool {
+        true
+    }
+
+    fn save_pixel_shader(&self, disable_mge: bool) -> anyhow::Result<()> {
+        FixedMachine.save_pixel_shader(disable_mge)
+    }
+}
+
 /// A Morrowind folder in temp: the default mgeXE.toml with the English locale, an empty
 /// Morrowind.ini, an empty `Data Files`, and no distant land. Removed at the end of the test.
 pub(crate) struct Fixture {
@@ -115,7 +145,12 @@ impl Fixture {
     /// change of tab does; the release build that players get has no such marks, so they are
     /// off here. The marks of an id used twice in one frame stay on.
     pub(crate) fn app(&self, egui_ctx: &egui::Context) -> GuiApp {
-        let mut app = GuiApp::with_machine(egui_ctx, self.root.clone(), Box::new(FixedMachine)).unwrap();
+        self.app_with(egui_ctx, Box::new(FixedMachine))
+    }
+
+    /// [`Self::app`] with another machine.
+    pub(crate) fn app_with(&self, egui_ctx: &egui::Context, machine: Box<dyn Machine>) -> GuiApp {
+        let mut app = GuiApp::with_machine(egui_ctx, self.root.clone(), machine).unwrap();
         app.ui.feedback.text.clear();
         egui_ctx.all_styles_mut(|style| style.debug.warn_if_rect_changes_id = false);
         app
@@ -181,6 +216,28 @@ fn the_pages_of_the_main_window() {
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
 
+    // Home after a run of the generator: its time, its plugins, and the changes since. The
+    // fixture has no distant land, so the state is set here and put back after the picture.
+    let pane = harness.state().ui.selected_pane;
+    let status = harness.state().ui.distant.status.clone();
+    let distant = &mut harness.state_mut().ui.distant;
+    distant.status.complete = true;
+    distant.status.missing.clear();
+    distant.status.last_run = Some(LastRun {
+        made: Some("2026-12-10 23:40".to_owned()),
+        plugins: Some(["Morrowind.esm", "Tribunal.esm", "Bloodmoon.esm"].map(str::to_owned).to_vec()),
+    });
+    distant.plugin_changes = Some(Ok(PluginChanges {
+        added_or_removed: 1,
+        order_changed: true,
+    }));
+    harness.state_mut().ui.selected_pane = Pane::Home;
+    harness.run();
+    snapshot(&mut harness, &mut results, "main_home_last_run");
+    harness.state_mut().ui.distant.status = status;
+    harness.state_mut().ui.distant.plugin_changes = None;
+    harness.state_mut().ui.selected_pane = pane;
+
     // "Find a setting" lists the settings that match, over the page; a click opens the page of
     // the setting and empties the field.
     harness.state_mut().ui.find = "fog".to_owned();
@@ -211,6 +268,9 @@ struct GeneratorWindow {
 impl eframe::App for GeneratorWindow {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         render_for_snapshot(ui, &mut self.generator);
+        if self.generator.close_question {
+            generator_close_question(ui.ctx(), true);
+        }
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
@@ -255,6 +315,13 @@ fn the_views_of_the_generator_window() {
         harness.run();
         snapshot(&mut harness, &mut results, name);
     }
+
+    // The question at a close with unsaved generator settings.
+    harness.state_mut().generator.tab = GenTab::Plugins;
+    harness.state_mut().generator.close_question = true;
+    harness.run();
+    snapshot(&mut harness, &mut results, "generator_close_question");
+    harness.state_mut().generator.close_question = false;
 
     let estimate = DistantLandGpuMemoryEstimate {
         static_geometry_bytes: 1536 * MIB,

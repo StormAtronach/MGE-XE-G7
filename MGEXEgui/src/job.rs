@@ -101,13 +101,30 @@ pub fn load(root: &Path) -> JobLoad {
 ///
 /// Returns an error when the normalized job is invalid or TOML serialization fails.
 pub fn serialize_for_persist(job: &GenerationJob) -> Result<String> {
-    let mut persisted = job.clone();
-    persisted.output_root = Some(PathBuf::from(RUNTIME_OUTPUT_ROOT));
-    persisted.settings.force_rebuild = false;
+    let persisted = persist_form(job);
     persisted
         .validate_for_generation()
         .context("Distant-land generation settings are not valid, so they were not saved")?;
     serialize_generation_job_document(&persisted).context("serialize distant-land generation settings")
+}
+
+/// Whether `a` and `b` give the same `[generation]` table. It does not validate: a job that a
+/// save refuses, as one with no plugins, still compares.
+///
+/// # Errors
+///
+/// Returns an error when TOML serialization fails.
+pub fn same_when_saved(a: &GenerationJob, b: &GenerationJob) -> Result<bool> {
+    let document = |job| serialize_generation_job_document(&persist_form(job));
+    Ok(document(a)? == document(b)?)
+}
+
+/// `job` as a save writes it: the runtime output root and no `force_rebuild`.
+fn persist_form(job: &GenerationJob) -> GenerationJob {
+    let mut persisted = job.clone();
+    persisted.output_root = Some(PathBuf::from(RUNTIME_OUTPUT_ROOT));
+    persisted.settings.force_rebuild = false;
+    persisted
 }
 
 /// Removes the obsolete standalone JSON job after a successful embedded save.

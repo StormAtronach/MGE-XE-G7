@@ -586,6 +586,7 @@ legacy_cleanup_failed = "Новые настройки сохранены, но 
 plugin_sync_failed = "Не удалось прочитать список плагинов из Morrowind.ini, поэтому ничего не сохранено: %{error}"
 result_save_failed = "Дальний ландшафт создан, но его настройки не удалось сохранить: %{error}"
 cancelled = "Cancelled. The distant land did not change."
+settings_save_failed = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Запуск…"
@@ -896,6 +897,17 @@ core_mods_no_start = "Core mods: no start recorded yet"
 title = "Distant land"
 on = "Distant land is on, and its generated files are complete."
 off = "Distant land is off. Its generated files are complete."
+made = "Generated %{date}."
+made_one = "Generated %{date} from 1 plugin."
+made_other = "Generated %{date} from %{count} plugins."
+time_unknown = "at an unknown time"
+unchanged = "No plugin added or removed since then, and the order is the same."
+changed_one = "1 plugin added or removed since then."
+changed_other = "%{count} plugins added or removed since then."
+order_changed = "The order of the plugins changed since then."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
+load_order_unreadable = "The current load order cannot be read: %{error}"
+changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
 
 [home.mods]
 title = "Mods"
@@ -972,3 +984,7 @@ hint = "Find a setting"
 title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
+
+[generator.close_question]
+title = "Save the generator settings before the window closes?"
+line = "The settings of this window have changes that are not saved."
