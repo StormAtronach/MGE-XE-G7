@@ -20,7 +20,8 @@
 //!   the high mark. A subset of another world space (an interior cell with statics has its
 //!   own coordinates) counts as the farthest (`distance_here`). The merged
 //!   subsets on the GPU stay under a cap, as in the IPC host mode: what the memory budget of
-//!   the GPU (`VK_EXT_memory_budget`) leaves after the memory in use and a margin, lowered
+//!   the GPU (`VK_EXT_memory_budget`, read by `nirender_wgpu::gpu::memory_budget`, which
+//!   `MGE_XE_GPU_BUDGET_MB` replaces for a test) leaves after the memory in use and a margin, lowered
 //!   when other programs take memory; without a budget, `distant_land.statics_fallback_cap_mb`.
 //!   When the cap is full, a merged subset farther from the camera goes for a nearer one.
 //!
@@ -89,7 +90,6 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use distantland::mge_xe::distant_statics::{StaticTables, load_static_tables};
 use distantland::mge_xe::usage_data::load_usage_data;
 use mge_config::{ConfigDocument, StaticsResidency};
@@ -1275,36 +1275,6 @@ fn read_whole(file: &File, buffer: &mut [u8], offset: u64) -> Option<()> {
 /// The distance from the camera to the centre of a place, across the ground.
 fn flat_distance(instance: &Instance, eye: [f32; 3]) -> f32 {
     ((instance.center[0] - eye[0]).powi(2) + (instance.center[1] - eye[1]).powi(2)).sqrt()
-}
-
-/// The budget and the use of this process of the largest memory heap of the GPU, from
-/// `VK_EXT_memory_budget`, which wgpu turns on when the driver has it. [`None`] on another
-/// backend than Vulkan, or without the extension.
-pub(super) fn memory_budget(device: &wgpu::Device) -> Option<(u64, u64)> {
-    // SAFETY: the guard keeps the device alive, and the calls only read the properties of its
-    // physical device.
-    let hal = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }?;
-    if !hal.enabled_device_extensions().contains(&ash::ext::memory_budget::NAME) {
-        return None;
-    }
-    let instance = hal.shared_instance();
-    // `vkGetPhysicalDeviceMemoryProperties2` is core in Vulkan 1.1.
-    if instance.instance_api_version() < vk::API_VERSION_1_1 {
-        return None;
-    }
-    let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
-    let mut properties = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
-    unsafe {
-        instance
-            .raw_instance()
-            .get_physical_device_memory_properties2(hal.raw_physical_device(), &mut properties)
-    };
-    let memory = properties.memory_properties;
-    let heaps = &memory.memory_heaps[..(memory.memory_heap_count as usize).min(vk::MAX_MEMORY_HEAPS)];
-    let largest = (0..heaps.len())
-        .filter(|&heap| heaps[heap].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-        .max_by_key(|&heap| heaps[heap].size)?;
-    (budget.heap_budget[largest] > 0).then_some((budget.heap_budget[largest], budget.heap_usage[largest]))
 }
 
 /// The cap of the merged subsets from a memory budget, as `mergedCapCandidate` of the IPC
@@ -2591,7 +2561,7 @@ impl Statics {
         {
             self.merged_cap = mb << 20;
             println!("distant statics: the cap of the merged subsets is {mb} MB, from MGE_XE_STATICS_CAP_MB");
-        } else if let Some((budget, used)) = memory_budget(device) {
+        } else if let Some((budget, used)) = nirender_wgpu::gpu::memory_budget(device) {
             self.merged_cap = cap_from_budget(budget, used, self.merged_bytes);
             self.next_budget_sample = Some(Instant::now() + BUDGET_SAMPLE);
             println!(
@@ -2646,7 +2616,7 @@ impl Statics {
             return;
         }
         self.next_budget_sample = Some(now + BUDGET_SAMPLE);
-        let Some((budget, used)) = memory_budget(device) else {
+        let Some((budget, used)) = nirender_wgpu::gpu::memory_budget(device) else {
             self.lower_samples = 0;
             self.higher_samples = 0;
             return;

@@ -1599,7 +1599,7 @@ pub struct DistantLand {
     /// The list grows to the last set that made a state.
     post_places: Vec<Option<post::PostView>>,
     /// The last sample of the budget of the memory heap, for the size rule of the views of their
-    /// own: when it was read, and the budget and the use ([`statics::memory_budget`]).
+    /// own: when it was read, and the budget and the use ([`nirender_wgpu::gpu::memory_budget`]).
     views_budget_sample: Option<(Instant, Option<(u64, u64)>)>,
     post_spares_freed: u64,
     /// The lines logged for a new state of a place.
@@ -7094,7 +7094,7 @@ impl DistantLand {
         let heap = match self.views_budget_sample {
             Some((at, heap)) if at.elapsed() < VIEWS_BUDGET_PERIOD => heap,
             _ => {
-                let heap = statics::memory_budget(device);
+                let heap = nirender_wgpu::gpu::memory_budget(device);
                 self.views_budget_sample = Some((Instant::now(), heap));
                 heap
             }
