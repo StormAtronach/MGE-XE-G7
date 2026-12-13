@@ -3262,6 +3262,18 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         check: caustics_home,
     }];
 
+    /// The caustics file of the pack `ports/W788 Water light - wgpu shaders`.
+    fn pack_caustics_file() -> String {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("ports")
+            .join("W788 Water light - wgpu shaders")
+            .join("shaders")
+            .join("core-mods")
+            .join("XE Mod Caustics.wgsl");
+        std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+    }
+
     /// Without a file the pass takes the built-ins and the session has no caustics hook; a copy
     /// of the built-ins as a file is used, with every hook its own.
     #[test]
@@ -3338,6 +3350,21 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         let sample = section[start..][..section[start..].find("```").expect("the end of the sample")].replace("\r\n", "\n");
         let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &sample)], &CAUSTICS_HOMES);
         assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+    }
+
+    #[test]
+    fn the_caustics_file_of_the_pack_is_used() {
+        let text = pack_caustics_file();
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &text)], &CAUSTICS_HOMES);
+        assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+        assert!(
+            mods.report()
+                .iter()
+                .any(|line| line.contains("XE Mod Caustics.wgsl (caustics_factor, caustics_reach)")),
+            "{:?}",
+            mods.report()
+        );
+        assert_eq!(mods.caustics_hooks(), text);
     }
 
     #[test]
