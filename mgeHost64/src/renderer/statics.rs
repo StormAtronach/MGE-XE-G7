@@ -1729,7 +1729,7 @@ struct GrassUniforms {
 /// The grass shader (`XE Mod Grass.fx`) with the shadow hooks and the grass hooks of the
 /// session (`core_mods.rs`).
 pub(super) fn grass_source(shadow_hooks: &str, grass_hooks: &str) -> String {
-    format!("{}{}{shadow_hooks}{grass_hooks}", super::view::wgsl(), GRASS.text())
+    format!("{}{}{shadow_hooks}{grass_hooks}", super::view::wgsl(), GRASS.stored(None))
 }
 
 /// The units of the core mods whose hooks the grass takes, in the order of
@@ -1780,7 +1780,7 @@ pub(super) fn shader_source() -> String {
         super::view::wgsl(),
         super::lamp_grid::light_wgsl(),
         set_wgsl(),
-        STATICS.part("statics"),
+        STATICS.stored(Some("statics")),
         super::scattering_function(),
         super::fog_function()
     )
@@ -5076,7 +5076,7 @@ fn statics_pipeline(
         multisample,
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some("fs"),
+            entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
                 ..Default::default()
@@ -5123,7 +5123,7 @@ impl GrassPipelines {
     ) -> GrassPipelines {
         let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
         let source = grass_source(shadow_hooks, grass_hooks);
-        let fragment_entry = super::core_mods::fragment_entry(&source, "fs");
+        let fragment_entry = super::core_mods::fragment_entry(&source, super::core_files::STORED_FS);
         let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

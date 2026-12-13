@@ -75,7 +75,7 @@ pub(super) fn plane_source(water_hooks: &str) -> String {
         super::scattering_function(),
         shading::common(),
         super::core_mods::WATER_INTERFACE,
-        WATER.part("plane"),
+        WATER.stored(Some("plane")),
         water_hooks
     )
 }
@@ -281,7 +281,7 @@ struct PlanePipelines {
 impl PlanePipelines {
     fn new(scene: &SceneView, layout: &wgpu::PipelineLayout, label: &str, source: &str) -> PlanePipelines {
         let device = scene.device;
-        let fragment_entry = super::core_mods::fragment_entry(source, "fs");
+        let fragment_entry = super::core_mods::fragment_entry(source, super::core_files::STORED_FS);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1775,7 +1775,7 @@ mod tests {
             &plane_source(super::super::core_mods::CoreMods::built_in().water_hooks()),
         )
         .unwrap();
-        for entry in ["vs", "fs"] {
+        for entry in ["vs", super::super::core_files::STORED_FS] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
         check("water reflection level", WATER.part("level")).unwrap();

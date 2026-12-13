@@ -1989,7 +1989,7 @@ fn land_source() -> String {
         "{}{}{}{}{}",
         view::wgsl(),
         lamp_grid::light_wgsl(),
-        core_files::LANDSCAPE.part("landscape"),
+        core_files::LANDSCAPE.stored(Some("landscape")),
         scattering_function(),
         fog_function()
     )
@@ -2996,7 +2996,7 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
                 multisample,
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs"),
+                    entry_point: Some(core_files::STORED_FS),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,

@@ -9,7 +9,8 @@
 //! - no file, no build line, or the build line of another build: the built-in;
 //! - the file of this build with the text of the built-in: the file, which costs no check;
 //! - the file of this build with another text (a user edited it): the parts of its list, each
-//!   once, and then every shader that a core file is part of, checked as the device checks it,
+//!   once, each entry that draws the scene once in a form that the host wraps with the store of
+//!   "mge" ([`STORED_ENTRIES`], W766), and then every shader that a core file is part of, checked as the device checks it,
 //!   with the edited text. A fault gives the built-in, and the log names it.
 //!
 //! One log line names the choice of each file. A build id with `-dirty` is of the build of the
@@ -186,6 +187,250 @@ impl CoreFile {
     }
 }
 
+impl CoreFile {
+    /// The text of `part` (the whole text for [`None`]) with its fragment entry wrapped by the
+    /// store of "mge" ([`stored_entry`], [`STORED_ENTRIES`]). The entry rule of [`choose`] took
+    /// only a text whose entry wraps, and the tests check the built-ins.
+    pub fn stored(&self, part: Option<&str>) -> String {
+        let entry = STORED_ENTRIES
+            .iter()
+            .find(|entry| entry.file == self.name && entry.part == part)
+            .unwrap_or_else(|| panic!("{}: no stored entry of the part {part:?}", self.name));
+        let text = match part {
+            Some(part) => self.part(part),
+            None => self.text(),
+        };
+        stored_entry(text, entry.entry, entry.form).unwrap_or_else(|fault| panic!("{}: {fault}", self.name))
+    }
+}
+
+/// The return of a fragment entry that the host wraps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntryForm {
+    /// `-> @location(0) vec4f`: the colour of the scene.
+    Colour,
+    /// `-> <struct>`: a struct whose member `color` is the colour of the scene (the water plane,
+    /// which also writes its depth).
+    Pixel,
+}
+
+/// A fragment entry of a core file that draws into the scene: the host wraps it with the store
+/// of "mge" (W766), so that an edited file cannot drop the clamp.
+pub(crate) struct StoredEntry {
+    pub file: &'static str,
+    /// The part that has the entry; [`None`] for a file that is one text.
+    pub part: Option<&'static str>,
+    pub entry: &'static str,
+    pub form: EntryForm,
+}
+
+/// The entries of the core files that draw the colour of the scene. The other core files give
+/// hooks that a wrapped entry or the world shader's entry calls (the sky, the clouds, the water
+/// hooks, the standard look of a water volume, the shadow and the common parts), or data (the
+/// shadow map and the dynamic waves), which take no clamp.
+pub(crate) const STORED_ENTRIES: [StoredEntry; 6] = [
+    StoredEntry {
+        file: "XE Mod Grass.wgsl",
+        part: None,
+        entry: "fs",
+        form: EntryForm::Colour,
+    },
+    StoredEntry {
+        file: "XE Mod Water.wgsl",
+        part: Some("plane"),
+        entry: "fs",
+        form: EntryForm::Pixel,
+    },
+    StoredEntry {
+        file: "XE Mod Water Volume.wgsl",
+        part: Some("volume"),
+        entry: "fs",
+        form: EntryForm::Colour,
+    },
+    StoredEntry {
+        file: "XE Mod Caustics.wgsl",
+        part: Some("caustics"),
+        entry: "fs",
+        form: EntryForm::Colour,
+    },
+    StoredEntry {
+        file: "XE Mod Statics.wgsl",
+        part: Some("statics"),
+        entry: "fs",
+        form: EntryForm::Colour,
+    },
+    StoredEntry {
+        file: "XE Mod Landscape.wgsl",
+        part: Some("landscape"),
+        entry: "fs",
+        form: EntryForm::Colour,
+    },
+];
+
+/// The name of the host's entry that wraps the entry `fs` of a core file ([`stored_entry`]).
+pub(crate) const STORED_FS: &str = "mge_xe_stored_fs";
+
+/// `text` with its fragment entry `entry` made a plain function, and a host entry
+/// `mge_xe_stored_<entry>` after the text that returns its colour through `mge_xe_store`
+/// (`nirender_wgpu::store_wgsl`, which follows it). The header `@fragment fn <entry>(...) -> ...
+/// {` may have any white space and line breaks; it must be there once. The plain function keeps
+/// the line count of the text, and its parameters lose their attributes.
+pub(crate) fn stored_entry(text: &str, entry: &str, form: EntryForm) -> Result<String, String> {
+    let starts: Vec<usize> = text
+        .match_indices("@fragment")
+        .map(|(at, _)| at)
+        .filter(|&at| {
+            let after = text[at + "@fragment".len()..].trim_start();
+            after
+                .strip_prefix("fn")
+                .filter(|rest| rest.starts_with(char::is_whitespace))
+                .and_then(|rest| rest.trim_start().strip_prefix(entry))
+                .is_some_and(|rest| rest.trim_start().starts_with('('))
+        })
+        .collect();
+    let [start] = starts[..] else {
+        return Err(format!(
+            "its entry `@fragment fn {entry}(` is there {} times, not once",
+            starts.len()
+        ));
+    };
+    let open = start + text[start..].find('(').expect("the header has its parenthesis");
+    let close = open + closing_parenthesis(&text[open..]).ok_or("the parameters of the entry do not close")?;
+    let brace = close + text[close..].find('{').ok_or("the entry has no body")?;
+    let parameters = &text[open + 1..close];
+    let result = text[close + 1..brace].trim();
+    let result = result.strip_prefix("->").ok_or("the entry returns nothing")?.trim();
+    let plain_result = match form {
+        EntryForm::Colour => {
+            let compact: String = result.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact != "@location(0)vec4f" && compact != "@location(0)vec4<f32>" {
+                return Err(format!("the entry returns `{result}`, not `@location(0) vec4f`"));
+            }
+            "vec4f"
+        }
+        EntryForm::Pixel => {
+            if result.is_empty() || !result.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(format!("the entry returns `{result}`, not a struct"));
+            }
+            result
+        }
+    };
+    let pieces = top_level_pieces(parameters);
+    let names: Vec<&str> = pieces
+        .iter()
+        .map(|piece| parameter_name(piece))
+        .collect::<Option<_>>()
+        .ok_or("a parameter of the entry has no name")?;
+    let plain_parameters: Vec<String> = pieces.iter().map(|piece| without_attributes(piece)).collect();
+    let lines = text[start..brace].matches('\n').count();
+    let header = format!(
+        "fn {entry}({}) -> {plain_result} {{{}",
+        plain_parameters.join(", "),
+        "\n".repeat(lines)
+    );
+    let call = format!("{entry}({})", names.join(", "));
+    let wrapper = match form {
+        EntryForm::Colour => format!(
+            "@fragment fn mge_xe_stored_{entry}({parameters}) -> @location(0) vec4f {{\n    return mge_xe_store({call});\n}}\n"
+        ),
+        EntryForm::Pixel => format!(
+            "@fragment fn mge_xe_stored_{entry}({parameters}) -> {result} {{\n    var pixel = {call};\n    pixel.color = mge_xe_store(pixel.color);\n    return pixel;\n}}\n"
+        ),
+    };
+    Ok(format!(
+        "{}{header}{}\n{wrapper}{}",
+        &text[..start],
+        &text[brace + 1..],
+        nirender_wgpu::store_wgsl()
+    ))
+}
+
+/// The place of the parenthesis that closes the one at the start of `text`.
+fn closing_parenthesis(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The pieces of a list of parameters, split at the commas outside parentheses and angle
+/// brackets, without the empty ones (a comma at the end).
+fn top_level_pieces(list: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut depth, mut from) = (0i32, 0);
+    for (at, c) in list.char_indices() {
+        match c {
+            '(' | '<' => depth += 1,
+            ')' | '>' => depth -= 1,
+            ',' if depth == 0 => {
+                pieces.push(list[from..at].trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    pieces.push(list[from..].trim());
+    pieces.into_iter().filter(|piece| !piece.is_empty()).collect()
+}
+
+/// The name of a parameter `@attr(...) name: type`: the last word before its colon.
+fn parameter_name(piece: &str) -> Option<&str> {
+    let (before, _) = piece.split_once(':')?;
+    before
+        .rsplit(|c: char| c.is_whitespace() || c == ')')
+        .find(|word| !word.is_empty())
+        .filter(|word| !word.starts_with('@'))
+}
+
+/// A parameter without its attributes (`@location(0)`, `@builtin(position)`, `@interpolate(flat)`).
+fn without_attributes(piece: &str) -> String {
+    let mut rest = piece.trim_start();
+    while let Some(attribute) = rest.strip_prefix('@') {
+        let name_end = attribute
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(attribute.len());
+        let mut after = attribute[name_end..].trim_start();
+        if after.starts_with('(') {
+            match closing_parenthesis(after) {
+                Some(close) => after = &after[close + 1..],
+                None => break,
+            }
+        }
+        rest = after.trim_start();
+    }
+    rest.to_string()
+}
+
+/// The entry rule of an edited core file: each entry of [`STORED_ENTRIES`] in the file wraps.
+fn entry_rule(file: &CoreFile, text: &str) -> Result<(), String> {
+    let parts = parts_of(text)?;
+    for entry in STORED_ENTRIES.iter().filter(|entry| entry.file == file.name) {
+        let part_text = match entry.part {
+            Some(name) => parts
+                .iter()
+                .find(|(part, _)| *part == name)
+                .map(|(_, text)| *text)
+                .ok_or_else(|| format!("the part {name} is missing"))?,
+            None => text,
+        };
+        stored_entry(part_text, entry.entry, entry.form).map_err(|fault| match entry.part {
+            Some(name) => format!("the part {name}: {fault}"),
+            None => fault,
+        })?;
+    }
+    Ok(())
+}
+
 /// The file of a core file that a place of `Data Files` has: its place for the log, and its
 /// bytes or why they cannot be read.
 pub(crate) type Found = (String, Result<Vec<u8>, String>);
@@ -254,6 +499,10 @@ pub(crate) fn choose(file: &CoreFile, found: Option<Found>, id: &str, check: Che
         };
     }
     if let Err(fault) = parts_rule(file, rest) {
+        return built_in(format!("({place}) is edited, and {fault}"));
+    }
+    // A file whose entry the host cannot wrap would drop the store of "mge" (W766).
+    if let Err(fault) = entry_rule(file, rest) {
         return built_in(format!("({place}) is edited, and {fault}"));
     }
     // The text must live as long as the session: a candidate that passes becomes its text.
@@ -365,9 +614,11 @@ fn reads_during(run: impl FnOnce()) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILD_LINE, CAUSTICS, COMMON, Choice, CoreFile, FILES, Found, GRASS, LANDSCAPE, SHADOW, SHADOWMAP, SKY, STATICS,
-        WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, choose, lf, parts_of, reads_during, with_candidate,
+        BUILD_LINE, CAUSTICS, COMMON, Choice, CoreFile, EntryForm, FILES, Found, GRASS, LANDSCAPE, SHADOW, SHADOWMAP, SKY,
+        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, choose, entry_rule, lf, parts_of,
+        reads_during, stored_entry, with_candidate,
     };
+    use nirender_wgpu::wgpu::naga;
     use std::cell::Cell;
 
     /// FNV-1a, 64 bits.
@@ -545,6 +796,137 @@ mod tests {
             choice.line
         );
         assert_eq!(count.get(), 1);
+    }
+
+    /// W766: each entry of the core files that draws the scene wraps with the store of "mge":
+    /// the text has the host's entry once, and no `@fragment` of the core file's entry.
+    #[test]
+    fn each_entry_that_draws_the_scene_wraps_with_the_store() {
+        for entry in &STORED_ENTRIES {
+            let file = FILES.iter().find(|file| file.name == entry.file).expect("a core file");
+            let stored = file.stored(entry.part);
+            assert_eq!(stored.matches("@fragment fn mge_xe_stored_fs(").count(), 1, "{}", entry.file);
+            assert_eq!(stored.matches("fn mge_xe_store(").count(), 1, "{}", entry.file);
+            let plain = format!("fn {}(", entry.entry);
+            assert!(stored.contains(&plain), "{}", entry.file);
+            let original = match entry.part {
+                Some(part) => file.part(part),
+                None => file.text(),
+            };
+            // The plain function keeps the lines of the file in front of the host's entry.
+            let before_wrapper = &stored[..stored.find("@fragment fn mge_xe_stored_fs(").unwrap()];
+            assert_eq!(
+                before_wrapper.matches('\n').count(),
+                original.matches('\n').count() + 1,
+                "{}",
+                entry.file
+            );
+        }
+    }
+
+    /// Parses and validates `source` as naga does, and panics with the error.
+    fn assert_valid_wgsl(source: &str) {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+    }
+
+    #[test]
+    fn a_header_with_other_white_space_wraps() {
+        let text = "struct Out { @location(0) c: vec4f }\n@fragment\n  fn   fs ( @builtin(position) p: vec4f,\n in : Out, )\n ->  @location( 0 ) vec4f\n{\n    return in.c;\n}\n";
+        let stored = stored_entry(text, "fs", EntryForm::Colour).unwrap();
+        assert!(stored.contains("fn fs(p: vec4f, in : Out) -> vec4f {\n\n\n"), "{stored}");
+        assert!(
+            stored.contains(
+                "@fragment fn mge_xe_stored_fs( @builtin(position) p: vec4f,\n in : Out, ) -> @location(0) vec4f {\n    return mge_xe_store(fs(p, in));\n}\n"
+            ),
+            "{stored}"
+        );
+        assert_valid_wgsl(&stored);
+        let pixel = "struct Pixel { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }\n@fragment fn fs(@builtin(position) p: vec4f) -> Pixel { return Pixel(vec4f(2.0), 0.5); }\n";
+        let stored = stored_entry(pixel, "fs", EntryForm::Pixel).unwrap();
+        assert!(stored.contains("pixel.color = mge_xe_store(pixel.color);"), "{stored}");
+        assert_valid_wgsl(&stored);
+    }
+
+    #[test]
+    fn an_entry_that_is_missing_twice_or_of_another_form_does_not_wrap() {
+        let colour = "@fragment fn fs(in: Out) -> @location(0) vec4f { return in.c; }\n";
+        for (text, form, fault) in [
+            (
+                "@fragment fn fs_other(in: Out) -> @location(0) vec4f { return in.c; }\n",
+                EntryForm::Colour,
+                "is there 0 times",
+            ),
+            (&*format!("{colour}{colour}"), EntryForm::Colour, "is there 2 times"),
+            (
+                "@fragment fn fs(in: Out) -> @location(1) vec4f { return in.c; }\n",
+                EntryForm::Colour,
+                "not `@location(0) vec4f`",
+            ),
+            (colour, EntryForm::Pixel, "not a struct"),
+        ] {
+            let error = stored_entry(text, "fs", form).unwrap_err();
+            assert!(error.contains(fault), "{error}");
+        }
+    }
+
+    /// C2 of verdict 1093: an edited file whose entry the host cannot wrap gives the built-in,
+    /// before any check, and the log line names the file and the reason.
+    #[test]
+    fn an_edited_file_whose_entry_does_not_wrap_gives_the_built_in() {
+        let count = Cell::new(0);
+        let text = LANDSCAPE.text().replacen("@fragment", "", 1);
+        assert_ne!(text, LANDSCAPE.text());
+        let choice = choose(&LANDSCAPE, package(ID, &text), ID, &checked(&count));
+        assert_eq!(choice.edited, None);
+        assert!(
+            choice.line.starts_with("core file XE Mod Landscape.wgsl (")
+                && choice
+                    .line
+                    .contains("is edited, and the part landscape: its entry `@fragment fn fs(` is there 0 times")
+                && choice.line.ends_with("the built-in is used"),
+            "{}",
+            choice.line
+        );
+        assert_eq!(count.get(), 0);
+    }
+
+    /// The check before W766's merge (brief d9bca9b2, commit 5): the entry rule takes each core
+    /// file of the folder that `MGE_XE_CHECK_CORE_FOLDER` names (a `shaders/core` folder of an
+    /// install, read only). It prints one line for each file; without the variable it does
+    /// nothing.
+    #[test]
+    #[ignore = "reads a folder of an install"]
+    fn the_core_files_of_a_folder_wrap() {
+        let Ok(folder) = std::env::var("MGE_XE_CHECK_CORE_FOLDER") else {
+            return;
+        };
+        let mut faults = Vec::new();
+        for file in FILES
+            .iter()
+            .filter(|file| STORED_ENTRIES.iter().any(|entry| entry.file == file.name))
+        {
+            let path = std::path::Path::new(&folder).join(file.name);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                println!("{}: no file", file.name);
+                continue;
+            };
+            let text = lf(&text);
+            let body = match text.split_once('\n') {
+                Some((first, rest)) if first.starts_with(BUILD_LINE) => rest.to_string(),
+                _ => text.clone(),
+            };
+            match entry_rule(file, &body) {
+                Ok(()) => println!("{}: wraps", file.name),
+                Err(fault) => {
+                    println!("{}: does not wrap: {fault}", file.name);
+                    faults.push(file.name);
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{faults:?}");
     }
 
     /// A part that is missing, given twice or not of the list refuses the whole file, before

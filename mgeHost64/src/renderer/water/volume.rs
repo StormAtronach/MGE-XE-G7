@@ -308,7 +308,7 @@ fn shader_with(water: &str, shadow_hooks: &str) -> String {
         shading::common(),
         shading::water_normal(),
         shading::caustics(),
-        WATER_VOLUME.part("volume"),
+        WATER_VOLUME.stored(Some("volume")),
         nirender_wgpu::spot::WGSL,
         water,
         shadow_hooks
@@ -1046,7 +1046,7 @@ impl Volumes {
                     multisample,
                     fragment: Some(wgpu::FragmentState {
                         module,
-                        entry_point: Some(fragment_entry("fs")),
+                        entry_point: Some(fragment_entry(crate::renderer::core_files::STORED_FS)),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: target_format,
@@ -1170,7 +1170,11 @@ impl Volumes {
                 multisample,
                 fragment: Some(wgpu::FragmentState {
                     module,
-                    entry_point: Some(fragment_entry(if key.depth_only { "fs_depth" } else { "fs" })),
+                    entry_point: Some(fragment_entry(if key.depth_only {
+                        "fs_depth"
+                    } else {
+                        crate::renderer::core_files::STORED_FS
+                    })),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: target_format,
@@ -1611,7 +1615,7 @@ mod tests {
     #[test]
     fn the_shader_is_valid() {
         let module = crate::renderer::shader_check::check("water volume", &shader()).unwrap();
-        for entry in ["vs", "vs_far", "fs", "fs_depth"] {
+        for entry in ["vs", "vs_far", crate::renderer::core_files::STORED_FS, "fs_depth"] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
     }
