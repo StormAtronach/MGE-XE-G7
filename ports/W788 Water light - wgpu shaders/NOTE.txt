@@ -1,0 +1,9 @@
+W788 Water light - wgpu shaders
+
+shaders/core-mods/XE Mod Caustics.wgsl holds two looks of the water for the wgpu renderer of
+MGE XE: the absorption of the light under the sea, and the water line on the shore (the froth
+and the wet band). The renderer's own caustics stay.
+
+The code is our own. It was written from descriptions of the techniques of zesterer's
+openmw-shaders, not from their code (the owner's decision D1226). The wgpu port is by
+StormAtronach.

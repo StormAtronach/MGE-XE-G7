@@ -41,6 +41,7 @@ The shader files of a pack are `.wgsl` files. The wgpu renderer does not read th
 | True Water - Flow Map - wgpu shaders | `tw_flowmap.fx`, md5 5439e388e2823c125485b09eebc912c4, of the True Water showcase `True Water - Flow Map`. Written by hand from the `.fx` |
 | Underwater Dust - wgpu shaders | Underwater dust raymarching by vtastek v0.01a (`underwaterdust.fx`, md5 923d336015e7c56ff71c86df9096a43e). No install has its mod, so the pack has the name of the shader. Written by hand from the `.fx`. MIT licence, with vtastek's agreement (`LICENSE.txt` in the pack) |
 | Remiros Groundcover - wgpu shaders | the looks of the grass shader of Remiros' Groundcover (the soft end, the vertex colour sway, the wrap light), which were options of MGE XE's core grass shader on wgpu from 2026-10-15, with Remiros' approval (`NOTE.txt` in the pack). Written by hand |
+| W788 Water light - wgpu shaders | no mod: two looks of the water from descriptions of the techniques of zesterer's openmw-shaders (the absorption of the light under the sea, the water line on the shore), our own code (D1226, `NOTE.txt` in the pack). Written by hand |
 
 Two packs give `shaders/core-mods/XE Mod Water.wgsl`: Enhanced Water Shader and Pixel Shader
 Style Water. Install one water pack at a time, the one of the water mod that is on. The test
@@ -62,6 +63,10 @@ mods, and post shaders of mods that the renderer had no built-in port of.
   three choices are the constants `mod_soft_end`, `mod_vertex_color_sway` and
   `mod_wrap_lighting`, all on. The test `the_grass_file_of_the_pack_is_used` of
   `core_mods.rs` checks the file.
+- `W788 Water light - wgpu shaders/shaders/core-mods/XE Mod Caustics.wgsl`: the two caustics
+  hooks, from the descriptions of a page of our team, not from code (D1226). The three looks
+  are the constants `mod_absorption`, `mod_water_line` and `mod_wet_band`, all on. The test
+  `the_caustics_file_of_the_pack_is_used` of `core_mods.rs` checks the file.
 - `Watch the Skies - wgpu shaders/shaders/core-mods/XE Mod Sky.wgsl`: the `clouds_color` hook,
   from `CloudsPS` of `XE Mod Sky.fx`, md5 9ec82f14916051527a12be3577689c53, of
   `mods/Watch the Skies` in Outlander and Outlander-test and of

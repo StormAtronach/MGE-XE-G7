@@ -74,6 +74,16 @@
 //!   grass: no sink, the move unchanged, and the light of the side that the camera sees with
 //!   0.3 of it on the back. The looks of Remiros' Groundcover are the pack
 //!   `ports/Remiros Groundcover - wgpu shaders`.
+//! - `XE Mod Caustics`: `fn caustics_factor(p: CausticsPixel) -> vec3f` (the factor for each
+//!   channel that multiplies the picture at a pixel near or under the sea) and `fn
+//!   caustics_reach() -> f32` (how far above the level of the sea the pass covers, in units of
+//!   the world). Their home: the pass of the sea caustics (`caustics.rs`), at the end of the
+//!   world scene and before the surfaces of the water: the plane of the sea then shows the
+//!   changed picture through its refraction. The surfaces of the water volumes keep the built-in
+//!   caustics. The struct is [`CAUSTICS_INTERFACE`], the library [`CAUSTICS_LIBRARY`]. The
+//!   built-ins give the caustics of the renderer: the factor `1 + p.caustics` and a reach of 0.
+//!   With a file, the pass also runs when `distant_land.water.caustics_intensity` is 0. A factor
+//!   is at most `2^n` with `n` the draws of the pass (1 draw, so 2, at an intensity of 1 or less).
 //!
 //! A hook may call the other hooks of its file, also those that the file leaves to the
 //! built-ins. A hook that never ends stops the GPU: the renderer does not limit a hook.
@@ -508,6 +518,80 @@ fn particle_time() -> f32 { return 0.0; }
 /// The names of [`PARTICLE_LIBRARY`] and of [`PARTICLE_INTERFACE`].
 const PARTICLE_LIBRARY_NAMES: [&str; 4] = ["particle_time", "particle_texture", "particle_adds", "ParticlePixel"];
 
+const CAUSTICS_HOOKS: [Hook; 2] = [
+    Hook {
+        name: "caustics_factor",
+        arguments: &["CausticsPixel"],
+        result: "vec3<f32>",
+        built_in: || CAUSTICS_FACTOR,
+    },
+    Hook {
+        name: "caustics_reach",
+        arguments: &[],
+        result: "f32",
+        built_in: || CAUSTICS_REACH,
+    },
+];
+
+/// The built-in `caustics_factor`: the caustics of the renderer, the same in each channel.
+const CAUSTICS_FACTOR: &str = "
+// The factor that multiplies the picture at a pixel near or under the sea.
+fn caustics_factor(p: CausticsPixel) -> vec3f {
+    return vec3f(1.0 + p.caustics);
+}
+";
+
+/// The built-in `caustics_reach`: the pass covers what is under the level of the sea only.
+const CAUSTICS_REACH: &str = "
+// How far above the level of the sea the pass of the caustics covers.
+fn caustics_reach() -> f32 {
+    return 0.0;
+}
+";
+
+/// The struct of the caustics hooks, part of the interface. The pass of the sea caustics defines
+/// it (a test compares them): `under` is the point of the pixel in the world less the level of
+/// the sea, so its z is the height above the sea (at most `caustics_reach()`); `distance` its
+/// depth along the view; `caustics` the term of the built-in caustics, with their fade in it;
+/// `fade` that fade alone, 0 to 1, which ends the caustics with the view range of the game and
+/// over the blend into the distant land.
+pub(crate) const CAUSTICS_INTERFACE: &str = "
+struct CausticsPixel {
+    under: vec3f,
+    distance: f32,
+    caustics: f32,
+    fade: f32,
+}
+";
+
+/// The library of the caustics hooks as declarations, for the check of a file alone. The pass
+/// has the bodies (`caustics.rs`): the time of the waves (`caustics_time`), the direction that
+/// the light of the sun goes in (`caustics_sun_direction`), the visibility of the sun 0 to 1, the
+/// strength of the built-in caustics, the place of the eye, the level of the sea, and a read of
+/// the wave texture of the water at level 0 (`caustics_wave`, with the coordinates of
+/// `wave_at` of the water: x and y repeat, z is the time).
+pub(crate) const CAUSTICS_LIBRARY: &str = "
+fn caustics_time() -> f32 { return 0.0; }
+fn caustics_sun_direction() -> vec3f { return vec3f(0.0); }
+fn caustics_sun_visibility() -> f32 { return 0.0; }
+fn caustics_strength() -> f32 { return 0.0; }
+fn caustics_eye() -> vec3f { return vec3f(0.0); }
+fn caustics_level() -> f32 { return 0.0; }
+fn caustics_wave(coords: vec3f) -> vec4f { return vec4f(0.0); }
+";
+
+/// The names of [`CAUSTICS_LIBRARY`] and of [`CAUSTICS_INTERFACE`].
+const CAUSTICS_LIBRARY_NAMES: [&str; 8] = [
+    "caustics_time",
+    "caustics_sun_direction",
+    "caustics_sun_visibility",
+    "caustics_strength",
+    "caustics_eye",
+    "caustics_level",
+    "caustics_wave",
+    "CausticsPixel",
+];
+
 /// The values of `XE Mod Shadow Data.fx` that a core mod may set: the shade of a shadow and
 /// the two numbers of the exponential shadow map.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -625,6 +709,8 @@ pub(crate) struct CoreMods {
     particle_hooks: Option<String>,
     /// The text of the grass hooks: the hooks of the file, and the built-ins of the others.
     grass_hooks: String,
+    /// The text of the caustics hooks, the same way.
+    caustics_hooks: String,
     /// What the log says about the files, one line each.
     report: Vec<String>,
     /// The problems for the debug overlay: the files that a build marker drops.
@@ -645,6 +731,7 @@ impl CoreMods {
             sky_hooks: None,
             particle_hooks: None,
             grass_hooks: hook_text(&GRASS_HOOKS, &[], ""),
+            caustics_hooks: hook_text(&CAUSTICS_HOOKS, &[], ""),
             report: Vec::new(),
             problems: Vec::new(),
             texts: Texts::default(),
@@ -652,34 +739,17 @@ impl CoreMods {
         }
     }
 
-    /// The files under `Data Files` (`read` gives the bytes of a path there), checked with the
-    /// homes of the shadow hooks, of the water hooks, of the clouds hook, of the particle hook
-    /// and of the grass hooks; nothing with `MGE_XE_CORE_MODS=0`. A file that a build marker of
+    /// The files under `Data Files` (`read` gives the bytes of a path there), each checked with
+    /// its homes in `homes`; nothing with `MGE_XE_CORE_MODS=0`. A file that a build marker of
     /// `markers` names is not used. The report is printed.
-    pub fn load(
-        read: &dyn Fn(&str) -> Option<Vec<u8>>,
-        shadow_homes: &[Home],
-        water_homes: &[Home],
-        sky_homes: &[Home],
-        particle_homes: &[Home],
-        grass_homes: &[Home],
-        markers: &BuildMarkers,
-    ) -> CoreMods {
+    pub fn load(read: &dyn Fn(&str) -> Option<Vec<u8>>, homes: Homes, markers: &BuildMarkers) -> CoreMods {
         let mods = if off() {
             CoreMods {
                 report: vec!["core mods: off (MGE_XE_CORE_MODS=0)".to_string()],
                 ..CoreMods::built_in()
             }
         } else {
-            CoreMods::read(
-                read,
-                shadow_homes,
-                water_homes,
-                sky_homes,
-                particle_homes,
-                grass_homes,
-                markers,
-            )
+            CoreMods::read(read, homes, markers)
         };
         for line in &mods.report {
             println!("{line}");
@@ -688,15 +758,7 @@ impl CoreMods {
     }
 
     /// [`load`](Self::load) without the switch and the print.
-    fn read(
-        read: &dyn Fn(&str) -> Option<Vec<u8>>,
-        shadow_homes: &[Home],
-        water_homes: &[Home],
-        sky_homes: &[Home],
-        particle_homes: &[Home],
-        grass_homes: &[Home],
-        markers: &BuildMarkers,
-    ) -> CoreMods {
+    fn read(read: &dyn Fn(&str) -> Option<Vec<u8>>, homes: Homes, markers: &BuildMarkers) -> CoreMods {
         // A byte order mark, which an editor on Windows can put first, is not part of the text.
         let file = |name: &str, extension: &str| {
             read(&format!("{FOLDER}/XE Mod {name}.{extension}"))
@@ -715,6 +777,7 @@ impl CoreMods {
             sky: file("Sky", "wgsl"),
             particles: file("Particles", "wgsl"),
             grass: file("Grass", "wgsl"),
+            caustics: file("Caustics", "wgsl"),
         };
         let mut problems = Vec::new();
         for (dropped, home) in markers.left(&texts) {
@@ -725,13 +788,6 @@ impl CoreMods {
             ));
         }
         report.extend(problems.iter().cloned());
-        let homes = Homes {
-            shadow: shadow_homes.to_vec(),
-            water: water_homes.to_vec(),
-            sky: sky_homes.to_vec(),
-            particles: particle_homes.to_vec(),
-            grass: grass_homes.to_vec(),
-        };
         let mut mods = CoreMods::of_texts(texts, homes);
         report.append(&mut mods.report);
         mods.report = report;
@@ -742,12 +798,13 @@ impl CoreMods {
     /// The hooks of the files of `texts`, checked with `homes`.
     fn of_texts(texts: Texts, homes: Homes) -> CoreMods {
         let mut mods = CoreMods::built_in();
-        let (shadow_homes, water_homes, sky_homes, particle_homes, grass_homes) = (
+        let (shadow_homes, water_homes, sky_homes, particle_homes, grass_homes, caustics_homes) = (
             &homes.shadow[..],
             &homes.water[..],
             &homes.sky[..],
             &homes.particles[..],
             &homes.grass[..],
+            &homes.caustics[..],
         );
         let mut used = Vec::new();
         let (shadow_file, data_file) = (texts.shadow.clone(), texts.shadow_data.clone());
@@ -875,6 +932,26 @@ impl CoreMods {
                     .push(format!("core mod: XE Mod Grass.wgsl: {problem}; the built-in grass is used")),
             }
         }
+        if let Some(text) = &texts.caustics {
+            match hook_file(
+                text,
+                &CAUSTICS_HOOKS,
+                &format!("{CAUSTICS_INTERFACE}{CAUSTICS_LIBRARY}"),
+                &CAUSTICS_LIBRARY_NAMES,
+                "",
+                caustics_homes,
+            ) {
+                Ok((_, defined)) if defined.is_empty() => used.push("XE Mod Caustics.wgsl (no hook)".to_string()),
+                Ok((hooks, defined)) => {
+                    mods.caustics_hooks = hooks;
+                    used.push(format!("XE Mod Caustics.wgsl ({})", defined.join(", ")));
+                    mods.report.push("core mod: XE Mod Caustics.wgsl: the pass of the sea caustics takes its hooks; the water volumes keep the built-in caustics".to_string());
+                }
+                Err(problem) => mods.report.push(format!(
+                    "core mod: XE Mod Caustics.wgsl: {problem}; the built-in caustics are used"
+                )),
+            }
+        }
         mods.report.push(if used.is_empty() {
             format!("core mods: none used (Data Files/{FOLDER}, interface {INTERFACE})")
         } else {
@@ -900,6 +977,7 @@ impl CoreMods {
             ModFile::Sky => self.sky_hooks.is_some(),
             ModFile::Particles => self.particle_hooks.is_some(),
             ModFile::Grass => self.grass_hooks != hook_text(&GRASS_HOOKS, &[], ""),
+            ModFile::Caustics => self.caustics_hooks != hook_text(&CAUSTICS_HOOKS, &[], ""),
         }
     }
 
@@ -930,7 +1008,7 @@ impl CoreMods {
     }
 
     /// The hook text of `file` for its homes: the shadow hooks, the water hooks of the plane, the
-    /// clouds hook, the particle hook (empty without one) or the grass hooks.
+    /// clouds hook, the particle hook (empty without one), the grass hooks or the caustics hooks.
     fn hooks(&self, file: ModFile) -> String {
         match file {
             ModFile::Shadow => self.shadow_hooks.clone(),
@@ -938,6 +1016,7 @@ impl CoreMods {
             ModFile::Sky => self.sky_hooks.clone().unwrap_or_default(),
             ModFile::Particles => self.particle_hooks.clone().unwrap_or_default(),
             ModFile::Grass => self.grass_hooks.clone(),
+            ModFile::Caustics => self.caustics_hooks.clone(),
         }
     }
 
@@ -955,6 +1034,12 @@ impl CoreMods {
     /// The grass hooks for the grass: the text joins the grass shader after the shadow hooks.
     pub fn grass_hooks(&self) -> &str {
         &self.grass_hooks
+    }
+
+    /// The caustics hooks for the pass of the sea caustics: the text joins the pass's shader
+    /// after [`CAUSTICS_INTERFACE`] and the library.
+    pub fn caustics_hooks(&self) -> &str {
+        &self.caustics_hooks
     }
 
     /// The water hooks of the plane for the debug view `water`: those of
@@ -988,19 +1073,21 @@ impl CoreMods {
     /// The core mods of `files` with only the homes of the grass hooks.
     #[cfg(test)]
     pub fn of_files_with_grass(files: &[(&str, &str)], grass_homes: &[Home]) -> CoreMods {
-        let files: std::collections::HashMap<String, String> = files
-            .iter()
-            .map(|(name, text)| (format!("{FOLDER}/XE Mod {name}"), text.to_string()))
-            .collect();
-        CoreMods::read(
-            &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
-            &[],
-            &[],
-            &[],
-            &[],
-            grass_homes,
-            &BuildMarkers::default(),
-        )
+        let homes = Homes {
+            grass: grass_homes.to_vec(),
+            ..Homes::default()
+        };
+        Self::of_files_with_homes(files, homes)
+    }
+
+    /// The core mods of `files` with only the homes of the caustics hooks.
+    #[cfg(test)]
+    pub fn of_files_with_caustics(files: &[(&str, &str)], caustics_homes: &[Home]) -> CoreMods {
+        let homes = Homes {
+            caustics: caustics_homes.to_vec(),
+            ..Homes::default()
+        };
+        Self::of_files_with_homes(files, homes)
     }
 
     /// [`of_files`](Self::of_files) with the homes of the particle hook.
@@ -1012,17 +1099,26 @@ impl CoreMods {
         sky_homes: &[Home],
         particle_homes: &[Home],
     ) -> CoreMods {
+        let homes = Homes {
+            shadow: shadow_homes.to_vec(),
+            water: water_homes.to_vec(),
+            sky: sky_homes.to_vec(),
+            particles: particle_homes.to_vec(),
+            ..Homes::default()
+        };
+        Self::of_files_with_homes(files, homes)
+    }
+
+    /// The core mods of `files` (names under the folder, and texts) with `homes`.
+    #[cfg(test)]
+    fn of_files_with_homes(files: &[(&str, &str)], homes: Homes) -> CoreMods {
         let files: std::collections::HashMap<String, String> = files
             .iter()
             .map(|(name, text)| (format!("{FOLDER}/XE Mod {name}"), text.to_string()))
             .collect();
         CoreMods::read(
             &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
-            shadow_homes,
-            water_homes,
-            sky_homes,
-            particle_homes,
-            &[],
+            homes,
             &BuildMarkers::default(),
         )
     }
@@ -1035,7 +1131,8 @@ impl CoreMods {
 }
 
 /// A unit of the core mods that a fault on the device drops as one (W317): the shadow
-/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, the particles, or the grass.
+/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, the particles, the grass, or
+/// the caustics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModFile {
     Shadow,
@@ -1043,15 +1140,17 @@ pub(crate) enum ModFile {
     Sky,
     Particles,
     Grass,
+    Caustics,
 }
 
 impl ModFile {
-    const ALL: [ModFile; 5] = [
+    const ALL: [ModFile; 6] = [
         ModFile::Shadow,
         ModFile::Water,
         ModFile::Sky,
         ModFile::Particles,
         ModFile::Grass,
+        ModFile::Caustics,
     ];
 
     /// The name of the unit in a build marker and in `MGE_XE_CORE_MOD_FAULT`.
@@ -1062,6 +1161,7 @@ impl ModFile {
             ModFile::Sky => "Sky",
             ModFile::Particles => "Particles",
             ModFile::Grass => "Grass",
+            ModFile::Caustics => "Caustics",
         }
     }
 
@@ -1079,6 +1179,7 @@ impl ModFile {
             ModFile::Sky => "XE Mod Sky.wgsl",
             ModFile::Particles => "XE Mod Particles.wgsl",
             ModFile::Grass => "XE Mod Grass.wgsl",
+            ModFile::Caustics => "XE Mod Caustics.wgsl",
         }
     }
 
@@ -1092,7 +1193,7 @@ impl ModFile {
 
     /// The world shader takes the hooks of the unit.
     pub fn in_world(self) -> bool {
-        !matches!(self, ModFile::Water | ModFile::Grass)
+        !matches!(self, ModFile::Water | ModFile::Grass | ModFile::Caustics)
     }
 }
 
@@ -1105,6 +1206,7 @@ struct Texts {
     sky: Option<String>,
     particles: Option<String>,
     grass: Option<String>,
+    caustics: Option<String>,
 }
 
 impl Texts {
@@ -1119,6 +1221,7 @@ impl Texts {
             ModFile::Sky => texts.sky = None,
             ModFile::Particles => texts.particles = None,
             ModFile::Grass => texts.grass = None,
+            ModFile::Caustics => texts.caustics = None,
         }
         texts
     }
@@ -1131,18 +1234,20 @@ impl Texts {
             ModFile::Sky => self.sky.as_deref(),
             ModFile::Particles => self.particles.as_deref(),
             ModFile::Grass => self.grass.as_deref(),
+            ModFile::Caustics => self.caustics.as_deref(),
         }
     }
 }
 
-/// The homes of each file.
+/// The homes of each file: the shaders that a file's hooks join, each with its check.
 #[derive(Clone, Default)]
-struct Homes {
-    shadow: Vec<Home>,
-    water: Vec<Home>,
-    sky: Vec<Home>,
-    particles: Vec<Home>,
-    grass: Vec<Home>,
+pub(crate) struct Homes {
+    pub shadow: Vec<Home>,
+    pub water: Vec<Home>,
+    pub sky: Vec<Home>,
+    pub particles: Vec<Home>,
+    pub grass: Vec<Home>,
+    pub caustics: Vec<Home>,
 }
 
 /// The length of a text and its FNV-1a hash: a build marker names a file by them, so that a
@@ -1326,8 +1431,8 @@ enum PlantEnd {
 }
 
 /// The plant of a test of the fallback (W317): `MGE_XE_CORE_MOD_FAULT=<file>[@<home>][:keep|:exit]`,
-/// with `<file>` Shadow, Water, Sky, Particles or Grass and `<home>` a home's name of the log (`world shader`,
-/// `grass`, `water plane`, `water volume`). The homes of the file (or the one home) build its
+/// with `<file>` Shadow, Water, Sky, Particles, Grass or Caustics and `<home>` a home's name of the log
+/// (`world shader`, `grass`, `water plane`, `water volume`, `caustics`). The homes of the file (or the one home) build its
 /// hooks with a fragment entry point that the module lacks: the device refuses the pipeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Plant {
@@ -1501,6 +1606,12 @@ impl Shared {
     /// The session has a particle hook.
     pub fn has_particle_hooks(&self) -> bool {
         self.session().mods.particle_hooks.is_some()
+    }
+
+    /// The session has a caustics hook: the pass of the sea caustics then runs also when the
+    /// built-in caustics are off.
+    pub fn has_caustics_hooks(&self) -> bool {
+        self.session().mods.uses(ModFile::Caustics)
     }
 
     /// The problems for the debug overlay.
@@ -1738,6 +1849,7 @@ pub(crate) const WORLD_HOME: &str = "world shader";
 pub(crate) const GRASS_HOME: &str = "grass";
 pub(crate) const WATER_PLANE_HOME: &str = "water plane";
 pub(crate) const WATER_VOLUME_HOME: &str = "water volume";
+pub(crate) const CAUSTICS_HOME: &str = "caustics";
 
 /// The shadow files that pass.
 struct ShadowMod {
@@ -2146,15 +2258,11 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return p.xyz; }
     }
 
     fn mods_with_markers(files: HashMap<String, String>, homes: &[Home], markers: &BuildMarkers) -> CoreMods {
-        CoreMods::read(
-            &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
-            homes,
-            &[],
-            &[],
-            &[],
-            &[],
-            markers,
-        )
+        let homes = Homes {
+            shadow: homes.to_vec(),
+            ..Homes::default()
+        };
+        CoreMods::read(&|path| files.get(path).map(|text| text.as_bytes().to_vec()), homes, markers)
     }
 
     fn header_line() -> String {
@@ -2946,15 +3054,11 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         let build = |plant: &str| {
             let markers = BuildMarkers::in_folder(&folder);
             // The grass file passes with no home here: the device's build is the test.
-            let mods = CoreMods::read(
-                &|path| files.get(path).map(|text| text.as_bytes().to_vec()),
-                &HOMES,
-                &[],
-                &[],
-                &[],
-                &[],
-                &markers,
-            );
+            let homes = Homes {
+                shadow: HOMES.to_vec(),
+                ..Homes::default()
+            };
+            let mods = CoreMods::read(&|path| files.get(path).map(|text| text.as_bytes().to_vec()), homes, &markers);
             let shared = Shared::new(mods, markers, Plant::parse(plant));
             let mut texts = Vec::new();
             shared.first_build_of(&device, GRASS_HOME, &[ModFile::Shadow, ModFile::Grass], |hooks| {
@@ -3146,6 +3250,121 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
             "{:?}",
             mods.report()
         );
+    }
+
+    /// The pass of the sea caustics, as the home of the caustics hooks.
+    fn caustics_home(hooks: &str) -> Result<(), String> {
+        crate::renderer::shader_check::check(CAUSTICS_HOME, &super::super::caustics::shader(hooks)).map(|_| ())
+    }
+
+    const CAUSTICS_HOMES: [Home; 1] = [Home {
+        name: CAUSTICS_HOME,
+        check: caustics_home,
+    }];
+
+    /// The caustics file of the pack `ports/W788 Water light - wgpu shaders`.
+    fn pack_caustics_file() -> String {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("ports")
+            .join("W788 Water light - wgpu shaders")
+            .join("shaders")
+            .join("core-mods")
+            .join("XE Mod Caustics.wgsl");
+        std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+    }
+
+    /// Without a file the pass takes the built-ins and the session has no caustics hook; a copy
+    /// of the built-ins as a file is used, with every hook its own.
+    #[test]
+    fn a_caustics_file_gives_the_caustics_hooks() {
+        caustics_home(CoreMods::built_in().caustics_hooks()).unwrap();
+        let mods = CoreMods::of_files_with_caustics(&[], &CAUSTICS_HOMES);
+        assert!(!mods.uses(ModFile::Caustics));
+        assert!(!Shared::new(mods, BuildMarkers::default(), None).has_caustics_hooks());
+
+        let copy = format!("{}{CAUSTICS_FACTOR}{CAUSTICS_REACH}", header_line());
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &copy)], &CAUSTICS_HOMES);
+        assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+        assert_eq!(mods.caustics_hooks(), copy);
+        assert!(
+            mods.report()
+                .iter()
+                .any(|line| line.contains("XE Mod Caustics.wgsl (caustics_factor, caustics_reach)")),
+            "{:?}",
+            mods.report()
+        );
+        assert_eq!(mods.used_files(), ["XE Mod Caustics.wgsl"]);
+        assert!(!ModFile::Caustics.in_world());
+        assert!(Shared::new(mods, BuildMarkers::default(), None).has_caustics_hooks());
+    }
+
+    /// A hook can read the wave texture in a branch and call each function of the library; a
+    /// file with a wrong signature is dropped with its reason, and the built-ins stay.
+    #[test]
+    fn a_caustics_hook_has_the_library_and_a_wrong_one_drops() {
+        let file = format!(
+            "{}fn caustics_factor(p: CausticsPixel) -> vec3f {{\n    var light = vec3f(1.0 + p.caustics);\n    if p.under.z > -10.0 {{\n        light += caustics_wave(vec3f(p.under.xy / 1104.0, caustics_time())).rgb * caustics_strength() * caustics_sun_visibility();\n    }}\n    return light + caustics_sun_direction() * 0.0 + caustics_eye() * 0.0 + vec3f(caustics_level() * 0.0 + p.distance * 0.0 + p.fade * 0.0);\n}}\n",
+            header_line()
+        );
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &file)], &CAUSTICS_HOMES);
+        assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+        // The other hook is the built-in.
+        assert!(mods.caustics_hooks().starts_with(CAUSTICS_REACH));
+
+        let broken = format!("{}fn caustics_reach(level: f32) -> f32 {{ return level; }}\n", header_line());
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &broken)], &CAUSTICS_HOMES);
+        assert!(!mods.uses(ModFile::Caustics));
+        assert_eq!(mods.caustics_hooks(), CoreMods::built_in().caustics_hooks());
+        assert!(
+            mods.report().iter().any(|line| line
+                .starts_with("core mod: XE Mod Caustics.wgsl: the hook `caustics_reach` takes")
+                && line.ends_with("; the built-in caustics are used")),
+            "{:?}",
+            mods.report()
+        );
+    }
+
+    /// The plant of a test of the fallback can name the caustics and their home.
+    #[test]
+    fn a_plant_names_the_caustics() {
+        assert_eq!(
+            Plant::parse("Caustics@caustics:keep"),
+            Some(Plant {
+                file: ModFile::Caustics,
+                home: Some(CAUSTICS_HOME.to_string()),
+                end: PlantEnd::Keep,
+            })
+        );
+    }
+
+    /// The sample file of the mod authors' page (docs/core-mods.md, the caustics hooks): the
+    /// `wgsl` block of the section that starts with the header.
+    #[test]
+    fn the_caustics_sample_of_the_page_is_used() {
+        let page = include_str!("../../../docs/core-mods.md");
+        let section = &page[page.find("## The caustics hooks").expect("the section")..];
+        let section = &section[..section[3..].find("\n## ").expect("the next section")];
+        // The page's lines end in CRLF in a checkout with Windows line ends.
+        let start = section.find("//! interface").expect("the sample");
+        let sample = section[start..][..section[start..].find("```").expect("the end of the sample")].replace("\r\n", "\n");
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &sample)], &CAUSTICS_HOMES);
+        assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+    }
+
+    #[test]
+    fn the_caustics_file_of_the_pack_is_used() {
+        let text = pack_caustics_file();
+        let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &text)], &CAUSTICS_HOMES);
+        assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
+        assert!(
+            mods.report()
+                .iter()
+                .any(|line| line.contains("XE Mod Caustics.wgsl (caustics_factor, caustics_reach)")),
+            "{:?}",
+            mods.report()
+        );
+        assert_eq!(mods.caustics_hooks(), text);
     }
 
     #[test]
