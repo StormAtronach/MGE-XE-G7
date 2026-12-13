@@ -71,16 +71,18 @@ fn mod_water_light(p: CausticsPixel) -> vec3f {
     if mod_absorption {
         light *= exp(-mod_absorption_per_metre * mod_absorption_strength * (depth / mod_units_per_metre));
     }
-    if mod_water_line && p.under.z < line {
-        light *= mix(mod_tint, vec3f(1.0), clamp(depth / mod_tint_depth, 0.0, 1.0));
-        let froth = 1.0 - smoothstep(0.0, mod_froth_depth, depth);
+    if mod_water_line {
+        // Each look starts at 0 at the line, so the line has no hard edge.
+        let tint = smoothstep(0.0, mod_froth_depth, depth) * (1.0 - smoothstep(mod_froth_depth, mod_tint_depth, depth));
+        light *= mix(vec3f(1.0), mod_tint, tint);
+        let froth = smoothstep(0.0, 0.5 * mod_froth_depth, depth) * (1.0 - smoothstep(0.5 * mod_froth_depth, 2.0 * mod_froth_depth, depth));
         light *= 1.0 + mod_froth * froth;
     }
-    if mod_wet_band && p.under.z >= line {
+    if mod_wet_band {
+        // Above the line now and under the line of a short time before, with soft edges.
         let before = mod_water_height(p.under.xy, t - mod_wet_delay);
-        if p.under.z < before {
-            light *= mod_wet;
-        }
+        let wet = smoothstep(line, line + 1.0, p.under.z) * (1.0 - smoothstep(before - 1.0, before, p.under.z));
+        light *= mix(1.0, mod_wet, wet);
     }
     return light;
 }
