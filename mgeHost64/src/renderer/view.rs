@@ -271,7 +271,7 @@ pub const FIXED_BUDGET: u64 = 256 << 20;
 
 /// The most bytes that the sets of the views of their own may have, those that exist now
 /// (`live`) included. `heap` is the budget and the use of the largest memory heap of the GPU
-/// when the driver tells them ([`super::statics::memory_budget`]): the views get what the
+/// when the driver tells them ([`nirender_wgpu::gpu::memory_budget`]): the views get what the
 /// budget leaves after the memory in use and the headroom, by the rule of the merged statics
 /// ([`super::statics::cap_from_budget`]; the use counts `live` already). Without it the
 /// budget is [`FIXED_BUDGET`].
