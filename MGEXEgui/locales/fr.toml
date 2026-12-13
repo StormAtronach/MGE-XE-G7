@@ -905,7 +905,7 @@ unchanged = "No plugin added or removed since then, and the order is the same."
 changed_one = "1 plugin added or removed since then."
 changed_other = "%{count} plugins added or removed since then."
 order_changed = "The order of the plugins changed since then."
-no_plugin_list = "The report of this run has no plugin list. Run the generator again to compare the plugins with the load order."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
 load_order_unreadable = "The current load order cannot be read: %{error}"
 changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
 
