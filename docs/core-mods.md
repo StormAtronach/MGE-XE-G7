@@ -575,7 +575,7 @@ fn caustics_factor(p: CausticsPixel) -> vec3f {
 }
 ```
 
-The pack `ports/W788 Water light - wgpu shaders` is a caustics file: the absorption of the light
+The pack `ports/zesterer's shader ports - wgpu shaders` has a caustics file: the absorption of the light
 under the sea, and the water line on the shore (the froth and the wet band). Its constants
 `mod_absorption`, `mod_water_line` and `mod_wet_band` turn each look off.
 

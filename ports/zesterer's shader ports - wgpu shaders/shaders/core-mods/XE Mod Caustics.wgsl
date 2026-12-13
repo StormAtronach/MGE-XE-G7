@@ -1,7 +1,8 @@
 //! interface: mge-xe-core 1
 
 // XE Mod Caustics.wgsl: the light under the sea and the water line on the shore, for the wgpu
-// renderer of MGE XE, as a core mod. Put this file in Data Files/shaders/core-mods.
+// renderer of MGE XE, as a core mod. Put this file in Data Files/shaders/core-mods. It is a file
+// of the pack "zesterer's shader ports".
 //
 // This is our own code. We wrote it from the descriptions of the techniques of zesterer's
 // openmw-shaders on a page of our team (the light absorption under water, and the water line on
