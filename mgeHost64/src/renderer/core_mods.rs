@@ -3262,12 +3262,12 @@ struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @lo
         check: caustics_home,
     }];
 
-    /// The caustics file of the pack `ports/W788 Water light - wgpu shaders`.
+    /// The caustics file of the pack `ports/zesterer's shader ports - wgpu shaders`.
     fn pack_caustics_file() -> String {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("ports")
-            .join("W788 Water light - wgpu shaders")
+            .join("zesterer's shader ports - wgpu shaders")
             .join("shaders")
             .join("core-mods")
             .join("XE Mod Caustics.wgsl");
