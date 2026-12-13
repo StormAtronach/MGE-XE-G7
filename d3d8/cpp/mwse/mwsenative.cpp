@@ -281,6 +281,23 @@ namespace MwseNative {
         return request(MWSE_NATIVE_REQUEST_SUN_GLARE, &packet, "the sun glare");
     }
 
+    bool requestPixelShader(bool enabled) {
+        if (!table) {
+            return false;
+        }
+        MwseNativePixelShaderRequestV1 packet = {};
+        packet.structSize = sizeof(packet);
+        packet.enabled = enabled ? 1 : 0;
+        // Not request(): its refusal line says that a feature is off, and here the game only
+        // keeps its own value.
+        const auto status = table->request(MODULE, MWSE_NATIVE_REQUEST_PIXEL_SHADER, &packet);
+        if (status != MWSE_NATIVE_OK) {
+            LOG::logline("!! MWSE native ABI: the request of the game's Pixelshader setting was refused (status %d, see MWSE.log): the game keeps its registry value", int(status));
+            return false;
+        }
+        return true;
+    }
+
     bool claimLightAttachRadius(int (__cdecl* function)(const void* light, int radius)) {
         return claim(MWSE_NATIVE_OVERRIDE_LIGHT_ATTACH_RADIUS, reinterpret_cast<void*>(function), "the light attach radius");
     }

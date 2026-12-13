@@ -329,6 +329,19 @@ typedef struct MwseNativeMgeApiRequestV1 {
 	uint32_t inUse;
 } MwseNativeMgeApiRequestV1;
 
+// The game's Pixelshader setting (`TES3::Game::pixelShader`, which `NiApplication::ReadSettings`,
+// 0x4F54F0, reads from the registry). MWSE applies it when the game reads its settings, after the
+// Morrowind.ini [Application] overrides, and keeps the registry's own value when the game writes
+// its settings. Later requests replace the value. Latest request: before the game reads its
+// settings (0x428C8B, in the game's start), so in a module's DllMain; later it gives
+// MWSE_NATIVE_TOO_LATE.
+#define MWSE_NATIVE_REQUEST_PIXEL_SHADER 8u
+typedef struct MwseNativePixelShaderRequestV1 {
+	uint32_t structSize;
+	// 1: the game's pixel shader water where the device can do it. 0: no pixel shader water.
+	uint32_t enabled;
+} MwseNativePixelShaderRequestV1;
+
 //
 // Queries.
 //
