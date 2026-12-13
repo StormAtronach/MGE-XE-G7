@@ -55,17 +55,32 @@ void MWInitPatch::patchWgpu() {
     MwseNative::listenUIConfigured(setupBorderlessWindow);
     MwseNative::requestUIScale(Configuration.UIScale);
 
+    requestGamePixelShader();
     patchEarlyEngineChanges();
 }
 
+void MWInitPatch::requestGamePixelShader() {
+    // The game's own Pixelshader setting follows runtime.disabled, as the setup program's save
+    // sets it: 1 in the plain game, 0 with MGE XE. MWSE applies it when the game reads its
+    // settings and keeps the registry's own value, so the registry does not change (W780).
+    const bool enabled = (Configuration.MGEFlags & MGE_DISABLED) != 0;
+    if (MwseNative::requestPixelShader(enabled)) {
+        LOG::logline("-- Pixelshader: %d from runtime.disabled, through MWSE; the registry keeps its own value", enabled ? 1 : 0);
+    }
+}
+
 void MWInitPatch::patchPlainGame(HMODULE mwse) {
-    if (!(Configuration.MGEFlags & SKIP_INTRO) || !mwse) {
+    if (!mwse) {
+        LOG::logline("-- Pixelshader: no MWSE, so the game keeps its registry value");
         return;
     }
     // The plain game holds nothing of the native ABI: toPlainGame gave the table back.
     if (!MwseNative::init(mwse, nullptr)) {
         return;
     }
-    MwseNative::requestIntroMoviesSkipped();
+    requestGamePixelShader();
+    if (Configuration.MGEFlags & SKIP_INTRO) {
+        MwseNative::requestIntroMoviesSkipped();
+    }
     MwseNative::giveBack();
 }
