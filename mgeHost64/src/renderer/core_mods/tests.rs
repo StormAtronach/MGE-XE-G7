@@ -1,5 +1,5 @@
-//! The unit tests of `renderer::core_mods` (W803: moved out of its file without change, but the indent and
-//! the paths of `include_str!`, which are one folder further up).
+//! The unit tests of `renderer::core_mods`, moved out of its file by W803. The move changed only the indent,
+//! the layout (cargo fmt) and the paths of `include_str!`.
 use super::*;
 use nirender_wgpu::objects::Create;
 use std::collections::HashMap;

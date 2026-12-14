@@ -1,5 +1,5 @@
-//! The unit tests of `renderer::lamp_grid` (W803: moved out of its file without change, but the indent and
-//! the paths of `include_str!`, which are one folder further up).
+//! The unit tests of `renderer::lamp_grid`, moved out of its file by W803. The move changed only the indent,
+//! the layout (cargo fmt) and the paths of `include_str!`.
 use super::*;
 
 /// The record's flags that move a lamp's light: flicker, slow flicker, pulse, slow pulse.
