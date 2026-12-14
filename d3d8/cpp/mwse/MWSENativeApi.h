@@ -183,13 +183,6 @@ typedef struct MwseNativeFrameStartedV1 {
 // of `claim` gives the engine function, to call or not.
 //
 
-// 0x4D2F40 `game_dynamicLightTest`: the test whether a point light reaches a node, at its six
-// callers. The engine writes the radius into the three parts of the light's specular colour.
-// Main thread. Latest claim: none. `isLand` and `highPriority` are a byte in a stack slot of
-// 4 bytes: a module may take them as uint32_t and pass them on.
-#define MWSE_NATIVE_OVERRIDE_DYNAMIC_LIGHT_TEST 1u
-typedef void (__cdecl* MwseNativeDynamicLightTest)(void* light, void* node, int32_t radius, int32_t flags, uint8_t isLand, uint8_t highPriority);
-
 // The engine's thiscall functions below are declared as __fastcall with an unused second
 // parameter: the same calling convention in C. A module may give a thiscall function.
 
@@ -299,14 +292,6 @@ typedef struct MwseNativeIntroMoviesRequestV1 {
 	uint32_t play;
 } MwseNativeIntroMoviesRequestV1;
 
-// A fix of the engine: `sg_stopParticlesAndSetEmissiveMaterialToBlack` (0x4D2789) jumps over the
-// code that changes the emissive colour of the material of a light's particles. Latest request:
-// none.
-#define MWSE_NATIVE_REQUEST_LIGHT_PARTICLES_FIX 5u
-typedef struct MwseNativeLightParticlesFixRequestV1 {
-	uint32_t structSize;
-} MwseNativeLightParticlesFixRequestV1;
-
 // The engine's sun glare (`WeatherController::sunGlareTests`, the jz at 0x4404FB): on or off. Off
 // takes the occluded branch each frame, so the glare fades out and stays culled; the occlusion test
 // and its result stay the same. Latest request: none.
@@ -328,6 +313,19 @@ typedef struct MwseNativeMgeApiRequestV1 {
 	// 1: the API stays in use (MWSE's own behaviour). 0: MGE XE withdraws its API.
 	uint32_t inUse;
 } MwseNativeMgeApiRequestV1;
+
+// The game's Pixelshader setting (`TES3::Game::pixelShader`, which `NiApplication::ReadSettings`,
+// 0x4F54F0, reads from the registry). MWSE applies it when the game reads its settings, after the
+// Morrowind.ini [Application] overrides, and keeps the registry's own value when the game writes
+// its settings. Later requests replace the value. Latest request: before the game reads its
+// settings (0x428C8B, in the game's start), so in a module's DllMain; later it gives
+// MWSE_NATIVE_TOO_LATE.
+#define MWSE_NATIVE_REQUEST_PIXEL_SHADER 8u
+typedef struct MwseNativePixelShaderRequestV1 {
+	uint32_t structSize;
+	// 1: the game's pixel shader water where the device can do it. 0: no pixel shader water.
+	uint32_t enabled;
+} MwseNativePixelShaderRequestV1;
 
 //
 // Queries.

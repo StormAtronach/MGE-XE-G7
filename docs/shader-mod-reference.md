@@ -547,6 +547,7 @@ A mod can give these files in `Data Files/shaders/core-mods`. Each starts with t
 | `XE Mod Sky.wgsl` | The hook `clouds_color`. |
 | `XE Mod Particles.wgsl` | The hook `particle_color`. |
 | `XE Mod Grass.wgsl` | The hooks `grass_sink`, `grass_sway` and `grass_light`. |
+| `XE Mod Caustics.wgsl` | The hooks `caustics_factor` and `caustics_reach`. |
 
 - A hook that a file does not define keeps its built-in version.
 - A hook can call the other hooks of its file, and the library of its file. Nothing else of the
@@ -728,6 +729,26 @@ library. The built-in hooks are in `core_mods.rs`.
 | Library | Description |
 | --- | --- |
 | `bnoise(x: f32) -> f32` | A smooth noise of one number, -1 to 1. |
+
+### Caustics
+
+The hooks run only in the pass of the sea caustics, `shaders/core/XE Mod Caustics.wgsl`, which
+also has the library. The built-in hooks and the struct `CausticsPixel` are in `core_mods.rs`.
+
+| Hook | Where it runs | Description |
+| --- | --- | --- |
+| `caustics_factor(p: CausticsPixel) -> vec3f` | pixel | The factor of each channel that multiplies the picture at a pixel near or under the sea. `p.under` is the place of the pixel less the level of the sea, `p.distance` its view depth, `p.caustics` the term of the built-in caustics, and `p.fade` their fade, 0 to 1. The built-in gives `vec3f(1.0 + p.caustics)`. |
+| `caustics_reach() -> f32` | pixel | How far above the level of the sea the pass covers, in world units. The built-in gives 0. |
+
+| Library | Description |
+| --- | --- |
+| `caustics_time() -> f32` | The time of the waves. |
+| `caustics_sun_direction() -> vec3f` | The direction that the sunlight goes in. |
+| `caustics_sun_visibility() -> f32` | The visibility of the sun, 0 to 1. |
+| `caustics_strength() -> f32` | The strength of the built-in caustics in this frame. |
+| `caustics_eye() -> vec3f` | The place of the camera. |
+| `caustics_level() -> f32` | The level of the sea. |
+| `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water, at level 0. It also works in a branch. |
 
 ## Names that are taken
 

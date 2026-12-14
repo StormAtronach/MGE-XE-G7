@@ -9,7 +9,7 @@ passes, the bindings, the entry points and the code around the hooks.
 
 This page describes interface 1 (`mge-xe-core 1`). The source is
 `mgeHost64/src/renderer/core_mods.rs`. Interface 1 has the shadow hooks, the water hooks, the
-clouds hook, the particle hook and the grass hooks.
+clouds hook, the particle hook, the grass hooks and the caustics hooks.
 [shader-mod-reference.md](shader-mod-reference.md) lists the hooks and what they can call in
 short form.
 
@@ -76,6 +76,11 @@ At its start the renderer writes one line for each event:
   `(no hook)` and changes nothing;
 - `core mod: XE Mod Grass.wgsl: <reason>; the built-in grass is used`: the grass file is
   dropped, and why;
+- `core mod: XE Mod Caustics.wgsl: the pass of the sea caustics takes its hooks; the water
+  volumes keep the built-in caustics`: the caustics file is in use;
+- `core mod: XE Mod Caustics.wgsl: <reason>; the built-in caustics are used`: the caustics file
+  is dropped, and why. A caustics file without a hook is listed as `(no hook)` and changes
+  nothing;
 - `core mod: XE Mod <name>.fx is for Direct3D 9; the wgpu renderer reads XE Mod <name>.wgsl,
   and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it;
 - `core mods: off (MGE_XE_CORE_MODS=0)`: the switch is set;
@@ -87,8 +92,8 @@ At its start the renderer writes one line for each event:
   used`: the file passed the check at the start, but a shader of the home failed in the back end
   or the driver. The file is dropped for the rest of the session: the homes built after it take
   the built-in hooks, and the world shader takes a new text at the next frame. `<home>` is the
-  world shader, the grass, the water plane or the water volume. The particle file's home is the
-  world shader, the grass file's the grass. The grass takes the shadow file and the grass
+  world shader, the grass, the water plane, the water volume or the caustics. The particle
+  file's home is the world shader, the grass file's the grass, the caustics file's the caustics. The grass takes the shadow file and the grass
   file: after a fault it builds again without each of the two alone, then without both, and
   only the files of the build that holds are dropped;
 - `core mod: <file>: a start before ended in the build of the <home> with it; it is not used
@@ -145,7 +150,8 @@ this way.
 - An addition to the library, or a new hook, keeps interface 1. A file that does not define
   a new hook keeps its built-in. The additions so far: the hook `water_vertex`, the struct
   `WaterVertex`, and the water library functions `wave_level_at`, `water_level`,
-  `water_near_fog` and `water_dynamic_waves` (W576).
+  `water_near_fog` and `water_dynamic_waves` (W576); the caustics hooks with the struct
+  `CausticsPixel` and their library (W788).
 - A change to a hook's signature, a change to an interface struct, or the removal of a library
   function raises the interface number.
 - A file for interface 1 stops working when the number goes up. Its log line says so, and its
@@ -507,6 +513,71 @@ The library of the grass hooks:
 The looks of the grass shader of Remiros' Groundcover are a grass file: the pack
 `ports/Remiros Groundcover - wgpu shaders`. Its constants `mod_soft_end`,
 `mod_vertex_color_sway` and `mod_wrap_lighting` turn each look off.
+
+## The caustics hooks: `XE Mod Caustics.wgsl`
+
+Direct3D 9 lets a mod replace its caustics core file, `XE Mod Caustics.fx`, whole. On wgpu, a
+caustics file gives the factor that the pass of the sea caustics multiplies the picture with, at
+each pixel near or under the level of the sea. The rest of the pass stays the renderer's: the
+place of the pixel from the depth, the fade at the view range of the game, the cut of the dry
+spaces, and the blend.
+
+| Hook | Signature | What it gives |
+| --- | --- | --- |
+| `caustics_factor` | `fn caustics_factor(p: CausticsPixel) -> vec3f` | The factor of each channel that multiplies the colour of the pixel. 1 changes nothing. |
+| `caustics_reach` | `fn caustics_reach() -> f32` | How far above the level of the sea the pass covers, in world units. A pixel higher than this keeps its colour, and `caustics_factor` is not called there. |
+
+```wgsl
+struct CausticsPixel {
+    under: vec3f,    // the place of the pixel in the world less the level of the sea: z is the height above the sea
+    distance: f32,   // the depth of the pixel along the view
+    caustics: f32,   // the term of the built-in caustics, with their fade in it
+    fade: f32,       // the fade alone, 0 to 1: 0 at the view range of the game and past the blend into the distant land
+}
+```
+
+- **Where they act.** On the picture of the game at the end of its world scene, outside an
+  interior, in a cell with water. The plane of the sea draws over the picture after the pass, so
+  the factor shows through the sea's refraction. The surfaces of the water volumes keep the
+  built-in caustics. The home is the pass of the sea caustics only.
+- **The built-ins** give the renderer's caustics: the factor `vec3f(1.0 + p.caustics)` and a
+  reach of 0.
+- **The pass runs** when `distant_land.water.caustics_intensity` is above 0, or when a caustics
+  file defines a hook (then also at an intensity of 0, where `p.caustics` is 0).
+- **The most factor.** The pass multiplies by at most 2 for each draw. It makes one draw at an
+  intensity of 1 or less, two to 3, three to 7: a factor above `2^draws` is cut there. A factor
+  under 0 is 0.
+- **Read the wave texture with `caustics_wave`.** It reads level 0 of the texture, so a hook can
+  call it inside an `if`.
+
+The library of the caustics hooks:
+
+| Function | What it gives |
+| --- | --- |
+| `caustics_time() -> f32` | The time of the waves, as the water has it. |
+| `caustics_sun_direction() -> vec3f` | The direction that the light of the sun goes in. |
+| `caustics_sun_visibility() -> f32` | The visibility of the sun, 0 to 1. |
+| `caustics_strength() -> f32` | The strength of the built-in caustics for the light of the frame (0 with the intensity 0). |
+| `caustics_eye() -> vec3f` | The place of the eye in the world. |
+| `caustics_level() -> f32` | The level of the sea. |
+| `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water at `coords`: x and y repeat, z is the time (the built-in caustics read `vec3f(xy / 1104.0, 0.4 * caustics_time())`). |
+
+A sample that makes the water under the sea a little bluer with the depth, and keeps the
+built-in caustics:
+
+```wgsl
+//! interface: mge-xe-core 1
+
+fn caustics_factor(p: CausticsPixel) -> vec3f {
+    let depth = max(-p.under.z, 0.0);
+    let blue = exp(-vec3f(0.004, 0.001, 0.0) * depth);
+    return (1.0 + p.caustics) * mix(vec3f(1.0), blue, p.fade);
+}
+```
+
+The pack `ports/zesterer's shader ports - wgpu shaders` has a caustics file: the absorption of the light
+under the sea, and the water line on the shore (the froth and the wet band). Its constants
+`mod_absorption`, `mod_water_line` and `mod_wet_band` turn each look off.
 
 ## The water debug views
 

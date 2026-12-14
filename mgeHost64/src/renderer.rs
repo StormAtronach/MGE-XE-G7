@@ -1599,7 +1599,7 @@ pub struct DistantLand {
     /// The list grows to the last set that made a state.
     post_places: Vec<Option<post::PostView>>,
     /// The last sample of the budget of the memory heap, for the size rule of the views of their
-    /// own: when it was read, and the budget and the use ([`statics::memory_budget`]).
+    /// own: when it was read, and the budget and the use ([`nirender_wgpu::gpu::memory_budget`]).
     views_budget_sample: Option<(Instant, Option<(u64, u64)>)>,
     post_spares_freed: u64,
     /// The lines logged for a new state of a place.
@@ -1720,7 +1720,9 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] 
             checked("water volume", &water::volume_source(built_in().shadow_hooks()))
         }),
         ("dry spaces", || checked("dry spaces", &water::dry_source())),
-        ("caustics", || checked("caustics", &caustics::shader())),
+        ("caustics", || {
+            checked("caustics", &caustics::shader(built_in().caustics_hooks()))
+        }),
         ("ripples", || checked("ripples", core_files::WATER_PASSES.part("ripples"))),
         ("distant lights, glows", || {
             checked("distant lights, glows", &distant_lights::glow_source())
@@ -1740,15 +1742,15 @@ fn check_core_files() -> Result<(), String> {
 /// places of `Data Files` under `root`, checked with the homes of this helper. A file that a
 /// marker of `markers` names is not used.
 fn load_core_mods(root: &Path, folder: Option<&Path>, markers: &core_mods::BuildMarkers) -> core_mods::CoreMods {
-    core_mods::CoreMods::load(
-        &|name| core_mod_file(root, folder, name),
-        &shadow_homes(),
-        &water_homes(),
-        &sky_homes(),
-        &particle_homes(),
-        &grass_homes(),
-        markers,
-    )
+    let homes = core_mods::Homes {
+        shadow: shadow_homes().to_vec(),
+        water: water_homes().to_vec(),
+        sky: sky_homes().to_vec(),
+        particles: particle_homes().to_vec(),
+        grass: grass_homes().to_vec(),
+        caustics: caustics_homes().to_vec(),
+    };
+    core_mods::CoreMods::load(&|name| core_mod_file(root, folder, name), homes, markers)
 }
 
 /// The bytes of a core mod file (`relative` under `Data Files`). With `folder`
@@ -1970,6 +1972,15 @@ fn grass_homes() -> [core_mods::Home; 1] {
             )
             .map(|_| ())
         },
+    }]
+}
+
+/// The shader that calls the caustics hooks: the pass of the sea caustics. The surfaces of the
+/// water volumes keep the built-in caustics.
+fn caustics_homes() -> [core_mods::Home; 1] {
+    [core_mods::Home {
+        name: core_mods::CAUSTICS_HOME,
+        check: |hooks| shader_check::check(core_mods::CAUSTICS_HOME, &caustics::shader(hooks)).map(|_| ()),
     }]
 }
 
@@ -5887,9 +5898,15 @@ impl Extension for DistantLand {
             let views = self.view_binding.as_ref();
             if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
                 let intensity = self.caustics_intensity;
+                let session = &self.core_mods;
                 let caustics = self.caustics.get_or_insert_with(|| {
                     timed("the caustics' pipeline", || {
-                        caustics::Caustics::new(scene, intensity, Water::dry_cut(), &views.layout)
+                        session.first_build(
+                            scene.device,
+                            core_mods::CAUSTICS_HOME,
+                            core_mods::ModFile::Caustics,
+                            |hooks| caustics::Caustics::new(scene, intensity, Water::dry_cut(), &views.layout, hooks),
+                        )
                     })
                 });
                 caustics.intensity = intensity;
@@ -6103,6 +6120,8 @@ impl DistantLand {
         mods.record_last_start(&self.root);
         self.core_mods.reload(mods);
         self.drop_water_for_reload();
+        // The next frame with sea caustics makes their pass with the new hooks.
+        self.caustics = None;
         if let Some(statics) = self.statics.as_mut() {
             statics.reload_grass(scene);
         }
@@ -6587,8 +6606,8 @@ impl DistantLand {
     }
 
     /// Why the frame has no caustics under the sea, or nothing when it has them: an exterior with
-    /// water and the setting above 0. The held stage draws them, where the count of the dry
-    /// spaces is.
+    /// water, and the setting above 0 or a caustics hook of a core mod. The held stage draws
+    /// them, where the count of the dry spaces is.
     fn sea_caustics_skip(&self) -> Option<Skip> {
         if self.debug_view.fog() {
             return Some(debug_view::FOG_VIEW_OUT);
@@ -6597,7 +6616,7 @@ impl DistantLand {
             return Some("an interior");
         }
         let has_intensity = self.caustics_intensity > 0.0;
-        if !has_intensity {
+        if !has_intensity && !self.core_mods.has_caustics_hooks() {
             return Some("the caustics' intensity is 0");
         }
         if !self.environment.is_some_and(|e| e.has_water != 0) {
@@ -7094,7 +7113,7 @@ impl DistantLand {
         let heap = match self.views_budget_sample {
             Some((at, heap)) if at.elapsed() < VIEWS_BUDGET_PERIOD => heap,
             _ => {
-                let heap = statics::memory_budget(device);
+                let heap = nirender_wgpu::gpu::memory_budget(device);
                 self.views_budget_sample = Some((Instant::now(), heap));
                 heap
             }

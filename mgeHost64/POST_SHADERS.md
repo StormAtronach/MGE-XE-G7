@@ -38,8 +38,8 @@ Outlander Configuration (Special Process, Lens Effects, Cinematic Bokeh DoF), Ma
 Lockpicking, Ashfall (ashfall), Joy of Painting (the 23 shaders `jop_*`), Ultra Bloom (Ultra
 Bloom and XERO-lut; XERO-lut reads the colour table `Textures/XERO-lut.tga` of the mod), CRT
 Shader (CRT, CRT Zoomed Out), Darker Nights, Watch the Skies (the current and the older
-version), Krokantor's Enhanced Water Shader, Eternal Shine, and vtastek's Underwater Dust
-(underwaterdust). `ports/README.md` lists them
+version), Krokantor's Enhanced Water Shader, Eternal Shine, vtastek's Underwater Dust
+(underwaterdust), and zesterer's shader ports (Point Glow). `ports/README.md` lists them
 with their mods. On wgpu, Ultra Bloom takes its exposure from the night and the cell: 1 in the
 day, 2 at night, 1.5 in an interior. The mod's menu values Exposure, Interior exposure bonus and
 Night exposure bonus do not act on wgpu; its other values do.
@@ -48,9 +48,17 @@ Eternal Shine runs on wgpu only with its pack: its `Eternal Shine.wgsl` gives a 
 each light from the lights of the frame, without the mod's Lua. The mod's menu does not act on
 wgpu; the values are the settings of the file (see "Settings"), with the Lua's defaults:
 `radmult` 0.3, `int` 0.25, `ext` 0.4, `rain` 0.5, and `near_eye` 100. A line of Lua sets one,
-for example `mge.shaders.find({ name = "Eternal Shine" }).radmult = 0.4`. A light gives a glow
-only when a draw that it lights is in view, and a light within `near_eye` units of the eye gives
+for example `mge.shaders.find({ name = "Eternal Shine" }).radmult = 0.4`. The lights are those
+of the frame (see "What a shader has"), and a light within `near_eye` units of the eye gives
 none (the torch of the player in first person).
+
+Point Glow, in the pack zesterer's shader ports, is our own shader: it gives a soft halo in the
+air around each light of the frame, also against the sky, and lights no surface. It runs when a
+chain names it. Its settings are in the header of `Point Glow.wgsl`: the strength, the shape of
+the halo, its reach, a fade for a light near the eye, a cut at the light's radius, spot lights
+(off) and a wider halo in misty weather (off). The pass has no occlusion: a light just behind a
+thin wall puts a halo on the wall. With Eternal Shine in the same chain, two glows add on one
+light: use one of the two.
 
 The log lines start with `post:`. A shader without a category stays where the chain has it, as
 on Direct3D 9: it takes the place of the shader with a category before it.
@@ -157,6 +165,22 @@ The renderer puts a common part before the file. A shader does not declare these
 
   The indices are the game's: 0 Clear, 1 Cloudy, 2 Foggy, 3 Overcast, 4 Rain, 5 Thunder,
   6 Ash, 7 Blight, 8 Snow, 9 Blizzard.
+- The lights of the frame, for a shader that names `frame_lights`: `frame_lights[i]` for `i`
+  less than `frame_light_info.count`. `position.w` is the type (1 point, 2 spot,
+  3 directional), `cone.z` the radius of the game's light, and `position.xyz +
+  frame_light_info.offset.xyz` the place of the light relative to the eye. The list holds
+  (W788):
+  - the point and spot lights that are on in the active cells (the interior, or the exterior
+    cells) whose sphere (the place and the reach of the light) meets the view, the nearest to
+    the eye first, at most 64. Only the near plane and the side planes of the view count, not
+    the far plane: the chain draws over the distant land, past the far plane of the game's
+    camera. A lamp that lights no surface in view is in the list too, and so is a lamp behind
+    a wall;
+  - the directional lights of the draws (the sun or the moon);
+  - without MWSE's light events (an older MWSE), the lights of the lit draws in view only.
+
+  The helper's report has the line "point lights of the world for the extension" with the
+  numbers kept, outside the view and past the cap.
 
 Each pass draws the whole of its target. A pass that uses `discard` keeps what the texture
 held at that pixel. The output of the last pass is what the next shader gets, whatever its

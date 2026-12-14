@@ -12,13 +12,23 @@ struct Caustics {
     size: vec4f,
     // x: the level of the water; y: the time of the waves.
     water: vec4f,
-    // x: the strength; y: the view range of the game.
+    // x: the strength; y: the view range of the game; z: the visibility of the sun.
     values: vec4f,
 }
 @group(1) @binding(0) var<uniform> c: Caustics;
 @group(1) @binding(1) var depth: texture_depth_2d;
 @group(1) @binding(2) var waves: texture_3d<f32>;
 @group(1) @binding(3) var wave_sampler: sampler;
+
+// The library of the caustics hooks (`core_mods::CAUSTICS_LIBRARY`).
+fn caustics_time() -> f32 { return c.water.y; }
+fn caustics_sun_direction() -> vec3f { return u.sun_direction.xyz; }
+fn caustics_sun_visibility() -> f32 { return c.values.z; }
+fn caustics_strength() -> f32 { return c.values.x; }
+fn caustics_eye() -> vec3f { return u.eye.xyz; }
+fn caustics_level() -> f32 { return c.water.x; }
+// The level 0 of the texture, so that a hook can read it in any branch.
+fn caustics_wave(coords: vec3f) -> vec4f { return textureSampleLevel(waves, wave_sampler, coords, 0.0); }
 
 struct Corner {
     @builtin(position) position: vec4f,
@@ -51,7 +61,8 @@ struct Corner {
         + (ndc.y / c.projection.y) * vec3f(c.view[0].y, c.view[1].y, c.view[2].y);
     var under = u.eye.xyz + ray * z;
     under.z -= c.water.x;
-    if under.z > 0.0 {
+    // The built-in covers what is under the level only; a hook can reach above it.
+    if under.z > caustics_reach() {
         discard;
     }
     let fog = clamp((u.fog.w - z) / (u.fog.w - u.fog.z), 0.0, 1.0);
@@ -59,13 +70,15 @@ struct Corner {
     // before the view range (`blend.rs`, drawn before this pass): the caustics go out with it.
     let bound = c.values.y - c.size.z;
     let kept = 1.0 - clamp((blend_distance(depth, at, c.projection.zw, c.projection.xy, c.size.xy, bound) - bound) / c.size.z, 0.0, 1.0);
-    let factor = 1.0 + caustic_light(under, u.sun_direction.xyz, c.water.y, z, c.values.x) * fog * kept;
-    // The draw `step` multiplies by the part of the factor between 2^step and 2^(step+1); the
-    // first one by all of it to 2, a darker pixel too.
+    let caustics = caustic_light(under, u.sun_direction.xyz, c.water.y, z, c.values.x) * fog * kept;
+    let factor = caustics_factor(CausticsPixel(under, z, caustics, fog * kept));
+    // The draw `step` multiplies by the part of the factor between 2^step and 2^(step+1), in
+    // each channel; the first one by all of it to 2, a darker pixel too. A factor under 0 is 0.
     let low = exp2(f32(in.step));
-    if in.step > 0u && factor <= low {
+    let most = max(factor.x, max(factor.y, factor.z));
+    if in.step > 0u && most <= low {
         discard;
     }
-    let part = select(min(factor, 2.0), clamp(factor / low, 1.0, 2.0), in.step > 0u);
-    return vec4f(vec3f(0.5 * part), 1.0);
+    let part = select(clamp(factor, vec3f(0.0), vec3f(2.0)), clamp(factor / low, vec3f(1.0), vec3f(2.0)), in.step > 0u);
+    return vec4f(0.5 * part, 1.0);
 }

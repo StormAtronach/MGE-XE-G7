@@ -126,7 +126,8 @@ struct Variables {
 @group(0) @binding(7) var point_wrap: sampler;
 @group(0) @binding(8) var point_mirror: sampler;
 // The lights of the frame (the crate's `LightData`), for a shader that names `frame_lights`:
-// the lights of the lit draws of the world in this frame. `position.w` is the type (1 point,
+// the point and spot lights that are on in the active cells whose sphere meets the view, the
+// nearest 64, and the directional lights of the draws (W788). `position.w` is the type (1 point,
 // 2 spot, 3 directional); `cone.z` is the radius of the game's light. A position plus
 // `frame_light_info.offset.xyz` is the place of the light relative to the eye.
 struct FrameLight {
@@ -3116,16 +3117,17 @@ mod tests {
     /// 8 bits (a multiply by 255, `fract`, `floor`, `%`), each read (W660, verdicts 807 4.2 and
     /// 812 4.2): none stores data there. CRT, Disorient and deband_fogaware make noise,
     /// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the two fog
-    /// boxes and Eternal Shine add their own ordered dither, jop_lut and XERO-lut find the slice of
-    /// a colour table, Cinematic Bokeh DoF finds the place of a tap, and underwaterdust repeats space
-    /// into the cells of its dust.
-    const LAST_PASS_FORMS_READ: [&str; 13] = [
+    /// boxes, Eternal Shine and Point Glow add their own ordered dither, jop_lut and XERO-lut find
+    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, and underwaterdust
+    /// repeats space into the cells of its dust.
+    const LAST_PASS_FORMS_READ: [&str; 14] = [
         "CRT",
         "CRT Zoomed Out",
         "Cinematic Bokeh DoF",
         "Disorient",
         "Eternal Shine",
         "Invisibility",
+        "Point Glow",
         "XERO-lut",
         "deband_fogaware",
         "jop_adjuster",
@@ -3375,6 +3377,12 @@ mod pack_tests {
     /// Runs `cases`, WGSL with `fn case_of(i: u32) -> vec4f` after the glow terms, for `count`
     /// cases (at most 16) on the GPU, and gives the results.
     fn glow_cases(cases: &str, count: u32) -> Vec<[f32; 4]> {
+        cases_on_gpu(glow_terms(), cases, count)
+    }
+
+    /// Runs `cases`, WGSL with `fn case_of(i: u32) -> vec4f` after `terms`, for `count` cases
+    /// (at most 16) on the GPU, and gives the results.
+    fn cases_on_gpu(terms: &str, cases: &str, count: u32) -> Vec<[f32; 4]> {
         let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
@@ -3405,7 +3413,7 @@ mod pack_tests {
     return case_of(u32(position.x));
 }}
 ",
-            glow_terms()
+            terms
         );
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("test glow"),
@@ -3611,5 +3619,147 @@ fn case_of(i: u32) -> vec4f {
         for (name, _) in want {
             assert!(ETERNAL_SHINE_FILE.contains(&format!("{name}()")), "the file reads {name}");
         }
+    }
+
+    /// The file "Point Glow" of the pack "zesterer's shader ports" (W788 step 2).
+    const POINT_GLOW_FILE: &str =
+        include_str!("../../../ports/zesterer's shader ports - wgpu shaders/shaders/XEshaders/Point Glow.wgsl");
+
+    /// The settings of the point glow with their defaults, in the order of the header.
+    const POINT_GLOW_SETTINGS: [(&str, f32); 11] = [
+        ("intensity", 0.35),
+        ("falloff", 1.2),
+        ("spread", 0.6),
+        ("core", 40.0),
+        ("reach", 5000.0),
+        ("near_start", 50.0),
+        ("near_full", 100.0),
+        ("near_floor", 0.2),
+        ("radius_cut", 1.0),
+        ("spot_lights", 0.0),
+        ("mist_spread", 0.0),
+    ];
+
+    /// The halo terms of the point glow: from its first function to `halo_mist`. They read
+    /// nothing of the frame, so a test runs them alone.
+    fn halo_terms() -> &'static str {
+        let start = POINT_GLOW_FILE.find("fn halo_takes(").expect("halo_takes in the file");
+        let end = POINT_GLOW_FILE.find("fn halo_mist(").expect("halo_mist in the file");
+        &POINT_GLOW_FILE[start..end]
+    }
+
+    /// The halo of one light by the steps of the plan, with the default settings: the nearest
+    /// point of the ray between the eye and the surface, the window of the radius cut (0 for
+    /// none), the profile, the far fade and the near fade.
+    fn halo_by_steps(centre: [f64; 3], dir: [f64; 3], far: f64, radius: f64) -> f64 {
+        let (core, falloff, spread, reach) = (40.0_f64, 1.2_f64, 0.6_f64, 5000.0_f64);
+        let (near_start, near_full, near_floor) = (50.0_f64, 100.0_f64, 0.2_f64);
+        let along = (centre[0] * dir[0] + centre[1] * dir[1] + centre[2] * dir[2]).clamp(0.0, far);
+        let off: Vec<f64> = (0..3).map(|a| centre[a] - along * dir[a]).collect();
+        let d2 = off.iter().map(|x| x * x).sum::<f64>();
+        let window = if radius > 0.0 {
+            if d2 >= radius * radius {
+                return 0.0;
+            }
+            1.0 - d2 / (radius * radius)
+        } else {
+            1.0
+        };
+        let profile = (1.0 / (core * core + d2.powf(falloff))).powf(spread);
+        let far_fade = (1.0 - along / reach).clamp(0.0, 1.0);
+        let eye = centre.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let near_fade = near_floor + (1.0 - near_floor) * ((eye - near_start) / (near_full - near_start)).clamp(0.0, 1.0);
+        profile * window * far_fade * near_fade
+    }
+
+    /// The halo of the shader is the halo by the steps: at the light, a light behind the eye, a
+    /// light behind the surface, out of and inside the radius cut, a light near the eye, and a
+    /// light beyond the reach.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_halo_is_the_halo_by_the_steps() {
+        let up = [0.0, 1.0, 0.0];
+        let cases: [([f64; 3], f64, f64); 7] = [
+            ([0.0, 1000.0, 0.0], 1.0e7, 0.0),
+            ([0.0, -300.0, 30.0], 1.0e7, 0.0),
+            ([50.0, 2000.0, 0.0], 1500.0, 0.0),
+            ([300.0, 1000.0, 0.0], 1.0e7, 200.0),
+            ([100.0, 1000.0, 0.0], 1.0e7, 200.0),
+            ([0.0, 25.0, 0.0], 1.0e7, 0.0),
+            ([0.0, 6000.0, 0.0], 1.0e7, 0.0),
+        ];
+        let body = cases
+            .iter()
+            .enumerate()
+            .map(|(i, (c, far, radius))| {
+                format!(
+                    "    if i == {i}u {{ return vec4f(halo_strength(vec3f({:?}, {:?}, {:?}), vec3f(0.0, 1.0, 0.0), {far:?}, {radius:?}, shape, near)); }}\n",
+                    c[0], c[1], c[2]
+                )
+            })
+            .collect::<String>();
+        let source = format!(
+            "fn case_of(i: u32) -> vec4f {{\n    let shape = vec4f(40.0, 1.2, 0.6, 5000.0);\n    let near = vec3f(50.0, 100.0, 0.2);\n{body}    return vec4f(0.0);\n}}\n"
+        );
+        let results = cases_on_gpu(halo_terms(), &source, cases.len() as u32);
+        for ((centre, far, radius), result) in cases.iter().zip(&results) {
+            let want = halo_by_steps(*centre, up, *far, *radius);
+            let have = f64::from(result[0]);
+            assert!(
+                (want - have).abs() <= 1e-3 * want.abs() + 1e-9,
+                "the light at {centre:?}, surface {far}, radius {radius}: the shader gave {have}, the steps {want}"
+            );
+        }
+        assert!(
+            results[0][0] > results[2][0] && results[2][0] > 0.0,
+            "a light behind the surface: {results:?}"
+        );
+        assert_eq!(results[3][0], 0.0, "a light out of the radius cut");
+        assert_eq!(results[6][0], 0.0, "a light beyond the reach");
+        // The light 25 units ahead is on the ray: the peak, its far fade, and the near floor 0.2.
+        let peak = (1.0_f64 / 1600.0).powf(0.6) * (1.0 - 25.0 / 5000.0);
+        let floor = f64::from(results[5][0]) / peak;
+        assert!((floor - 0.2).abs() < 1e-3, "the near floor: {floor}");
+    }
+
+    /// Point lights get a halo, spot lights only with `spot_lights`, directional lights never; the
+    /// cut takes the game's radius, else the range, else none.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_halo_takes_its_lights_and_its_radius() {
+        let cases = "
+fn case_of(i: u32) -> vec4f {
+    if i == 0u {
+        return vec4f(f32(halo_takes(1.0, false)), f32(halo_takes(2.0, false)), f32(halo_takes(2.0, true)), f32(halo_takes(3.0, true)));
+    }
+    return vec4f(halo_radius(500.0, 350.0, true), halo_radius(0.0, 350.0, true), halo_radius(500.0, 350.0, false), halo_radius(0.0, 0.0, true));
+}
+";
+        let results = cases_on_gpu(halo_terms(), cases, 2);
+        assert_eq!(
+            results[0],
+            [1.0, 0.0, 1.0, 0.0],
+            "point, spot, spot with spot_lights, directional"
+        );
+        assert_eq!(results[1], [500.0, 350.0, 0.0, 0.0], "the radius, the range, no cut, none");
+    }
+
+    /// The variables of the point glow are its settings with the defaults of the plan, the file
+    /// reads each one, and it reads the lights of the frame.
+    #[test]
+    fn the_point_glow_values_are_the_settings_of_the_file() {
+        let header = mge_config::post_header::parse(POINT_GLOW_FILE).expect("the header");
+        let have: Vec<(&str, f32)> = header
+            .settings
+            .iter()
+            .map(String::as_str)
+            .zip(header.setting_defaults())
+            .collect();
+        assert_eq!(have, POINT_GLOW_SETTINGS);
+        assert_eq!(header.variables.len(), header.settings.len());
+        for (name, _) in POINT_GLOW_SETTINGS {
+            assert!(POINT_GLOW_FILE.contains(&format!("{name}()")), "the file reads {name}");
+        }
+        assert!(POINT_GLOW_FILE.contains("frame_lights"));
     }
 }

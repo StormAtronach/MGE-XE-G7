@@ -72,6 +72,11 @@ namespace MwseNative {
     // The engine's sun glare off.
     bool requestSunGlareOff();
 
+    // The game's Pixelshader setting (1 or 0) in place of its registry value, from the game's
+    // read of its settings on. Before that read: in DllMain. A refusal logs a line, and the
+    // game keeps its registry value.
+    bool requestPixelShader(bool enabled);
+
     // The radius out to which the engine attaches a point light (`function` gets the light and the
     // engine's radius, and returns the radius to use).
     bool claimLightAttachRadius(int (__cdecl* function)(const void* light, int radius));
