@@ -1533,7 +1533,8 @@ mod tests {
     /// W766 commit 6 (the Architect's condition 2): each module whose store keeps its values
     /// above 1 in a global tone mode (the design's 3.2 list and item 6 of the brief: the distant
     /// land, the distant statics, the grass, the water plane, the water volume, and the distant
-    /// lights' glows and smoke) has the keeping store once. With its constant processed for the
+    /// lights' glows and smoke), and the blend, whose output is scene light (the Architect's ruling
+    /// of 2026-12-14), has the keeping store once. With its constant processed for the
     /// entry of its fragment stage, false and true, the branch of the lower bound in
     /// `mge_xe_store` is off and on. nirender's GPU test gives the store's numbers.
     #[test]
@@ -1554,6 +1555,7 @@ mod tests {
             ("water volume", volume::standard_source(built_in.shadow_hooks()), wrapped),
             ("distant glows", super::super::distant_lights::glow_source(), "fs"),
             ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
+            ("blend", super::super::blend::shader(), "fs"),
         ] {
             assert_eq!(source.matches(keeping.as_str()).count(), 1, "{name}: the keeping store once");
             let module = naga::front::wgsl::parse_str(&source)
