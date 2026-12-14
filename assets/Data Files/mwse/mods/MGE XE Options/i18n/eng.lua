@@ -1,7 +1,7 @@
 return {
     ["PleaseUpgrade"] = "Update MGE XE to version 0.14+.",
 	["Parameters"] = "Parameters",
-	["ParamsNote"] = "For a look by eye. The values are not saved.",
+	["ParamsNote"] = "For a look by eye. Some shaders, such as Eternal Shine, keep their settings in the file <shader name>.values.toml beside the shader, and the settings come back at the next start. The other values are not saved.",
 	["ResetAll"] = "Reset all",
 	["Reload"] = "Reload",
 	["Switch"] = "Switch",
