@@ -6,7 +6,9 @@ Later ports go into this pack too.
 shaders/core-mods/XE Mod Caustics.wgsl is a core mod: put it in Data Files/shaders/core-mods.
 It holds two looks of the water, from zesterer's openmw-shaders: the absorption of the light
 under the sea, and the water line on the shore (the froth and the wet band). The renderer's own
-caustics stay.
+caustics stay; under water their bright lines take the sun of the weather, not the game's sun,
+which the game mixes with the colour of the water (Morrowind.ini [Weather] Underwater Color
+Weight). The file needs a renderer that gives caustics_underwater_weight.
 
 shaders/XEshaders/Point Glow.wgsl is a post shader: put it in Data Files/shaders/XEshaders and
 add "Point Glow" to the shader chain. It gives a soft halo in the air around each light, from
