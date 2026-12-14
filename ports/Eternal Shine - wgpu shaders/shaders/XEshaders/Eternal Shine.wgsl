@@ -98,14 +98,6 @@ fn eye_ray(tex: vec2f) -> vec3f {
     return v;
 }
 
-// Half a level of 8 bits, up or down in the order of a 4 x 4 Bayer cell: no bands in the
-// soft edge of a glow.
-fn dither(pixel: vec2f) -> f32 {
-    let order = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    let cell = vec2u(pixel) % 4u;
-    return ((order[cell.y * 4u + cell.x] + 0.5) / 16.0 - 0.5) / 255.0;
-}
-
 const GLOW_SKY: f32 = 1.0e7;
 
 // The glows of all the lights of the frame, added to the picture in linear light. The sum
@@ -116,10 +108,9 @@ const GLOW_SKY: f32 = 1.0e7;
     if count == 0u {
         return picture;
     }
-    let shaken = saturate3(picture.rgb + dither(in.position.xy));
     let air = glow_air();
     if air <= 0.0 {
-        return vec4f(shaken, picture.a);
+        return picture;
     }
     let ray = eye_ray(in.tex);
     let along = length(ray);
@@ -142,5 +133,5 @@ const GLOW_SKY: f32 = 1.0e7;
         glow += glow_light(frame_lights[i].diffuse.rgb, frame_lights[i].cone.z, mult, centre, dir, far, air);
     }
     let lit = pow(pow(picture.rgb, vec3f(2.2)) + min(glow, vec3f(1.0)), vec3f(1.0 / 2.2));
-    return vec4f(saturate3(lit + dither(in.position.xy)), picture.a);
+    return vec4f(saturate3(lit), picture.a);
 }

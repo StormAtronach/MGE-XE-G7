@@ -107,14 +107,6 @@ fn halo_eye_ray(tex: vec2f) -> vec3f {
     return v;
 }
 
-// Half a level of 8 bits, up or down in the order of a 4 x 4 Bayer cell: no bands in the soft
-// edge of a halo.
-fn halo_dither(pixel: vec2f) -> f32 {
-    let order = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    let cell = vec2u(pixel) % 4u;
-    return ((order[cell.y * 4u + cell.x] + 0.5) / 16.0 - 0.5) / 255.0;
-}
-
 // The sky has no surface: its distance stops here.
 const HALO_SKY: f32 = 1.0e7;
 
@@ -151,5 +143,5 @@ const HALO_SKY: f32 = 1.0e7;
     let halo = sum * (intensity() * HALO_BRIGHTNESS);
     let soft = halo / (vec3f(1.0) + halo);
     let lit = pow(pow(picture.rgb, vec3f(2.2)) + soft, vec3f(1.0 / 2.2));
-    return vec4f(saturate3(lit + halo_dither(in.position.xy)), picture.a);
+    return vec4f(saturate3(lit), picture.a);
 }
