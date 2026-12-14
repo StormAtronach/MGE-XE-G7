@@ -6500,8 +6500,8 @@ impl DistantLand {
         self.tone_end(scene, choice).run(scene, encoder, picture, target);
     }
 
-    /// The chain of post shaders into `target`, with the values of the frame. False without
-    /// the chain or the environment.
+    /// The chain of post shaders into `target`, with the values of the frame. False when the
+    /// chain did not run: then it wrote nothing into `target`.
     fn run_post(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> bool {
         let (variables, flags, distant) = match self.post_inputs(scene) {
             Ok(inputs) => inputs,
@@ -6516,8 +6516,10 @@ impl DistantLand {
         };
         let main = self.post_main.get_or_insert_with(|| post::PostView::main(scene.device));
         let ran = post.run(main, scene, encoder, target, &variables, flags, distant, [1.0; 4]);
+        // A chain that gave an error wrote nothing (`Post::run` returns its errors before its first
+        // pass): the callers tone or copy the picture in its place (W766 commit 6).
         if pass_report::note_result(part::POST, ran).is_none() {
-            return true;
+            return false;
         }
         // The adaptation point of the main view, now and then: a picture with the post chain
         // must not move it (the null test of the post of the views of their own).
@@ -10618,6 +10620,44 @@ mod frame_value_tests {
                 }
             }
         }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// `run_post` gives false when the chain gave an error (W766 commit 6, the Reviewer's C3 of
+    /// verdict 1154): the chain wrote nothing, so the callers tone or copy the picture. The frame
+    /// has the inputs of the chain (a record) and a post state, but the chain has no shader and the
+    /// scene no copy of the picture: `Post::run` gives an error before its first pass.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn run_post_gives_false_when_the_chain_gave_an_error() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-run-post");
+        feed(&mut land, &day_record());
+        post_values(&land, &scene);
+        let waves = water::flat_wave_texture(&scene);
+        land.post = Some(Post::new(&scene, &[], waves, &|_| None, 1.0, None));
+        let target = gpu.device.counted_texture(&wgpu::TextureDescriptor {
+            label: Some("run post test"),
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: scene.target_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = target.counted_view(&Default::default());
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        assert!(!land.run_post(&scene, &mut encoder, &view), "a chain that gave an error ran");
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
