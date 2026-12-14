@@ -5418,6 +5418,8 @@ impl Extension for DistantLand {
         if glows {
             match self.lights.as_mut() {
                 Some(lights) => {
+                    // The count of T4 (W766, a test switch of a replay): the glows add, One with One.
+                    replay.t4_count(pass, "distant lights past the game", [1, 2, 2]);
                     pass.push_debug_group("distant lights");
                     let drawn = lights.draw(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
                     pass.pop_debug_group();
@@ -5429,6 +5431,8 @@ impl Extension for DistantLand {
         if smoke {
             match self.lights.as_mut() {
                 Some(lights) => {
+                    // The count of T4: the smoke blends with SrcAlpha and OneMinusSrcAlpha.
+                    replay.t4_count(pass, "distant smoke past the game", [1, 5, 6]);
                     pass.push_debug_group("distant smoke");
                     let drawn = lights.draw_smoke(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
                     pass.pop_debug_group();
@@ -5862,12 +5866,17 @@ impl Extension for DistantLand {
         scene: &SceneView,
         pass: &mut wgpu::RenderPass<'static>,
         held: &[nirender_wgpu::HeldDraw],
-        _replay: &mut dyn Replay,
+        replay: &mut dyn Replay,
     ) {
+        // The count of T4 (W766, a test switch of a replay) before each draw that reads the
+        // destination: the glows add (One with One), the smoke blends with SrcAlpha and
+        // OneMinusSrcAlpha, and the caustics multiply (DestColor with SrcColor).
         if self.blend_glows {
+            replay.t4_count(pass, "distant lights in the blend", [1, 2, 2]);
             self.draw_blend_glows(scene, pass);
         }
         if self.blend_smoke {
+            replay.t4_count(pass, "distant smoke in the blend", [1, 5, 6]);
             self.draw_blend_smoke(scene, pass);
         }
         pass_report::on_request(&[part::VOLUMES, part::SEA_CAUSTICS]);
@@ -5912,6 +5921,7 @@ impl Extension for DistantLand {
                 caustics.intensity = intensity;
                 match views.group(view::GAME) {
                     Some(game_view) => {
+                        replay.t4_count(pass, "sea caustics", [1, 9, 3]);
                         let drawn = water.draw_sea_caustics(
                             scene,
                             pass,
