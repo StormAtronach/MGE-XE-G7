@@ -144,7 +144,8 @@ impl Counts {
 /// return passes in two forms, the two forms of `core_files::stored_entry`:
 /// - the result of a call to `mge_xe_store`;
 /// - a local struct whose member at `@location(0)` the entry set to the result of a call to
-///   `mge_xe_store`.
+///   `mge_xe_store`, in the block of the return, with no later store to that member or to the
+///   whole local before the return.
 #[cfg(test)]
 pub(crate) fn assert_entry_returns_through_the_store(label: &str, source: &str, entry: &str) {
     use naga::{Binding, Block, Expression, Function, Handle, Module, ShaderStage, Statement, TypeInner};
@@ -163,11 +164,14 @@ pub(crate) fn assert_entry_returns_through_the_store(label: &str, source: &str, 
         }
     }
 
-    /// `function` sets the member at `@location(0)` of its local `local` to a stored colour.
+    /// The statements of `block` before the return at `before` set the member at `@location(0)`
+    /// of the local `local` to a stored colour, and no later statement of them stores to that
+    /// member or to the whole local.
     fn stores_the_colour_member(
         module: &Module,
         function: &Function,
         block: &Block,
+        before: usize,
         local: Handle<naga::LocalVariable>,
     ) -> bool {
         let colour_index = match &module.types[function.local_variables[local].ty].inner {
@@ -179,23 +183,28 @@ pub(crate) fn assert_entry_returns_through_the_store(label: &str, source: &str, 
         let Some(colour_index) = colour_index else {
             return false;
         };
-        block.iter().any(|statement| match *statement {
-            Statement::Store { pointer, value } => {
-                let to_colour = match function.expressions[pointer] {
-                    Expression::AccessIndex { base, index } => {
-                        index as usize == colour_index
-                            && matches!(function.expressions[base], Expression::LocalVariable(base) if base == local)
-                    }
-                    _ => false,
-                };
-                to_colour && is_store_call(module, function, value)
+        // The last store to the colour member or to the whole local decides.
+        let mut stored = false;
+        for statement in block.iter().take(before) {
+            let Statement::Store { pointer, value } = *statement else {
+                continue;
+            };
+            match function.expressions[pointer] {
+                Expression::LocalVariable(base) if base == local => stored = false,
+                Expression::AccessIndex { base, index }
+                    if index as usize == colour_index
+                        && matches!(function.expressions[base], Expression::LocalVariable(base) if base == local) =>
+                {
+                    stored = is_store_call(module, function, value);
+                }
+                _ => {}
             }
-            _ => false,
-        })
+        }
+        stored
     }
 
     fn count(module: &Module, function: &Function, block: &Block, returns: &mut Returns) {
-        for statement in block.iter() {
+        for (at, statement) in block.iter().enumerate() {
             match statement {
                 Statement::Return { value } => {
                     returns.all += 1;
@@ -204,7 +213,7 @@ pub(crate) fn assert_entry_returns_through_the_store(label: &str, source: &str, 
                             || match function.expressions[value] {
                                 Expression::Load { pointer } => match function.expressions[pointer] {
                                     Expression::LocalVariable(local) => {
-                                        stores_the_colour_member(module, function, &function.body, local)
+                                        stores_the_colour_member(module, function, block, at, local)
                                     }
                                     _ => false,
                                 },
@@ -296,6 +305,21 @@ mod tests {
             nirender_wgpu::store_wgsl()
         );
         assert_entry_returns_through_the_store("pixel", &pixel, "fs");
+    }
+
+    /// The null tests of a later store (the Reviewer, verdict 1113 N1): a store to the colour, or
+    /// to the whole struct, after the stored colour fails the check.
+    #[test]
+    fn a_later_store_over_the_stored_colour_fails_the_check_of_the_store() {
+        for later in ["pixel.color = vec4f(2.0);", "pixel = Pixel(vec4f(2.0), 0.5);"] {
+            let pixel = format!(
+                "struct Pixel {{ @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }}\n\
+                 @fragment fn fs() -> Pixel {{ var pixel = Pixel(vec4f(2.0), 0.5); pixel.color = mge_xe_store(pixel.color); {later} return pixel; }}\n{}",
+                nirender_wgpu::store_wgsl()
+            );
+            let failed = std::panic::catch_unwind(|| assert_entry_returns_through_the_store("pixel", &pixel, "fs"));
+            assert!(failed.is_err(), "the check passed with `{later}` after the stored colour");
+        }
     }
 
     #[test]
