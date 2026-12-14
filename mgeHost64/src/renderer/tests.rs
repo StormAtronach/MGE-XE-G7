@@ -1705,7 +1705,7 @@ mod extension_record_tests {
                 record
             }
             RELOAD_ID => words(&[1, 3]),
-            WEATHER_ID => weather_tests::record(1, 2, 6, 0.25),
+            WEATHER_ID => super::weather_tests::record(1, 2, 6, 0.25),
             DEBUG_SHAPES_ID => nirender_wgpu::debug_shapes_format::Shape {
                 kind: nirender_wgpu::debug_shapes_format::Kind::Line,
                 on_top: false,
