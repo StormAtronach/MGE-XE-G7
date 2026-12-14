@@ -1468,6 +1468,9 @@ pub struct DistantLand {
     /// frame with the water (it needs the wave texture).
     post: Option<Post>,
     post_enabled: bool,
+    /// The tone step at the end of a global mode (W766 commit 6) for a frame without the chain
+    /// and for the picture that a menu keeps; made at its first frame.
+    tone_end: Option<post::ToneEnd>,
     /// The picture kept under a menu (`runtime.menu_caching`), and its state: a picture is
     /// kept; this frame shows it (no work of distant land); this frame keeps a new one.
     menu_keep: Option<menu_keep::MenuKeep>,
@@ -1823,6 +1826,21 @@ fn tone_curve(choice: f32, c: vec3f) -> vec3f {
     return clamp(c, vec3f(0.0), vec3f(1.0));
 }
 
+// The exposure of the tone step at the end of a global mode: fixed (the owner's Q5, W766).
+const TONE_EXPOSURE: f32 = 1.0;
+
+// The tone step at the end of a global mode (W766 commit 6; `choice` 1 Khronos PBR Neutral, 2 no
+// curve): the gamma value of the scene to linear light, times the exposure, the curve, and back
+// to gamma values from 0 to 1. A value above 1 is light above white; a value below 0 counts as 0.
+fn tone_step(choice: f32, c: vec3f) -> vec3f {
+    let linear = pow(max(c, vec3f(0.0)), vec3f(2.2)) * TONE_EXPOSURE;
+    var toned = linear;
+    if choice < 1.5 {
+        toned = tone_pbr_neutral(linear);
+    }
+    return clamp(pow(max(toned, vec3f(0.0)), vec3f(1.0 / 2.2)), vec3f(0.0), vec3f(1.0));
+}
+
 // Khronos PBR Neutral: a WGSL port of PBRNeutralToneMapping in PBR_Neutral/pbrNeutral.glsl of
 // https://github.com/KhronosGroup/ToneMapping (commit 180b1a7b), Copyright 2024 The Khronos
 // Group, Inc., Apache-2.0 (third_party/khronos_pbr_neutral). Linear Rec. 709 values that are not
@@ -1850,13 +1868,22 @@ fn tone_pbr_neutral(color_in: vec3f) -> vec3f {
 }
 ";
 
-/// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others.
-fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str) -> ShaderText {
+/// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others;
+/// `tone_at_end` is [`Extension::tone_at_end`] of the session.
+fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bool) -> ShaderText {
     ShaderText {
         sky: Some(sky_shader_text(hooks.sky.as_deref())),
         draw: Some(draw_shader_text(&hooks.shadow, hooks.particles.as_deref())),
         label: label.to_string(),
+        tone_at_end,
     }
+}
+
+/// True for a global tone mode of `render.tone_curve` (W766 commit 6): the scene keeps its light
+/// above 1 and the tone step at the end of the frame ([`TONE_CURVES`] `tone_step`) tones it.
+/// False for "mge": each draw lit for each pixel takes its curve.
+fn tones_at_end(curve: mge_config::ToneCurve) -> bool {
+    !matches!(curve, mge_config::ToneCurve::Mge)
 }
 
 /// The light of a point light at a pixel, which the draws of the game ([`DRAW_SHADER`]) and the
@@ -2240,6 +2267,7 @@ impl DistantLand {
             mip_budget_ms: document.settings().render.mip_budget_ms,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
+            tone_end: None,
             menu_keep: None,
             menu_kept: false,
             menu_keeping: false,
@@ -2547,6 +2575,8 @@ impl DistantLand {
             }
         };
         self.loading = None;
+        // The land's store takes the tone mode of the scene; it is the session's (W766 commit 6).
+        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
         let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
         match result.and_then(|loaded| timed("the terrain's GPU objects", || make_gpu(scene, &loaded, &views.layout))) {
             Ok(gpu) => {
@@ -3008,7 +3038,11 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(core_files::STORED_FS),
-                    compilation_options: Default::default(),
+                    // The tone mode of the session for the store (W766 commit 6).
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,
                         blend: None,
@@ -3874,7 +3908,9 @@ fn water_transmission(clear: f32) -> vec3f {
 }
 
 // The tone curve of `render.tone_curve` for a colour with light for each pixel (`tone_curve`;
-// the curve of MGE XE by default). Then the shadow, as the overlay of the Direct3D 9 path:
+// the curve of MGE XE by default), in the mode mge only: in a global mode (`MGE_XE_TONE_AT_END`, W766
+// commit 6) the colour goes on with its light above 1, and the tone step at the end of the frame
+// tones it. Then the shadow, as the overlay of the Direct3D 9 path:
 // the colour times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that
 // blends; not on a pixel with the PBR light, whose shadow takes the sun's light in
 // `extension_shade`.
@@ -3892,7 +3928,10 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
             let sun_specular = pbr_sun_specular * (1.0 - shadow_map_v * shadow_fade);
             shaded = pbr_gamma(pbr_linear(color) + pbr_specular + sun_specular);
         }
-        let lit = tone_curve(frame.values[23].x, shaded);
+        var lit = shaded;
+        if !MGE_XE_TONE_AT_END {
+            lit = tone_curve(frame.values[23].x, shaded);
+        }
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
         } else {
@@ -4063,6 +4102,10 @@ impl Extension for DistantLand {
         self.vsync
     }
 
+    fn tone_at_end(&self) -> bool {
+        tones_at_end(self.tone_curve)
+    }
+
     fn loading(&self) -> bool {
         self.loading.is_some() || self.generation.is_some() || self.statics.as_ref().is_some_and(|statics| statics.loading())
     }
@@ -4078,6 +4121,8 @@ impl Extension for DistantLand {
     /// the frame, the light for each pixel by its settings, the sky with the scattering.
     fn frame(&mut self, scene: &SceneView) -> FrameParameters {
         self.frames_seen += 1;
+        // The pipelines of the listed stores take the tone mode from the scene (W766 commit 6).
+        debug_assert_eq!(scene.tone_at_end, self.tone_at_end(), "one tone mode in a session");
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
@@ -4245,6 +4290,7 @@ impl Extension for DistantLand {
                     waves,
                     &|name| data_file(&root, name),
                     self.hdr_reaction,
+                    self.end_tone(),
                 )
             }));
         }
@@ -4336,7 +4382,8 @@ impl Extension for DistantLand {
             watched: (if water { 1 << 10 } else { 0 }) | (if no_glare { 1 << 8 } else { 0 }),
             values,
             texture,
-            post: post || self.menu_keeping || self.picture_without_ui_wanted(),
+            // A global mode tones the picture at the end of each frame, with the chain or without.
+            post: post || self.menu_keeping || self.picture_without_ui_wanted() || self.end_tone().is_some(),
             // The surface of the water (`Environment::mirror_level`): what blends on its far
             // side goes into the picture before the water, so the water shows it, and what
             // blends on the side of the camera goes over the water.
@@ -4473,6 +4520,7 @@ impl Extension for DistantLand {
         Some(world_shader_text(
             &self.core_mods.world_hooks_without(dropped),
             &format!("without {label}"),
+            self.tone_at_end(),
         ))
     }
 
@@ -4500,7 +4548,11 @@ impl Extension for DistantLand {
         if units.is_empty() {
             return None;
         }
-        Some(world_shader_text(&self.core_mods.world_hooks_without(&units), "built in"))
+        Some(world_shader_text(
+            &self.core_mods.world_hooks_without(&units),
+            "built in",
+            self.tone_at_end(),
+        ))
     }
 
     /// The fault is no core mod's: no unit is dropped, and the marker of the world goes.
@@ -4524,7 +4576,11 @@ impl Extension for DistantLand {
         if !self.core_mods.take_world_changed() {
             return None;
         }
-        Some(world_shader_text(&self.core_mods.world_hooks(), "of the core mods now"))
+        Some(world_shader_text(
+            &self.core_mods.world_hooks(),
+            "of the core mods now",
+            self.tone_at_end(),
+        ))
     }
 
     /// What the host still makes, before `after_frame` and `messages` of the same frame: ARRIVED
@@ -5790,9 +5846,14 @@ impl Extension for DistantLand {
                     false
                 }
             };
-            if !(chain && self.run_post(scene, encoder, &kept)) {
-                if let Some(picture) = scene.picture {
-                    keep.copy(scene, encoder, picture, &kept);
+            // Without the chain, a global mode tones the kept picture once (W766 commit 6); the
+            // frames under the menu show it as it is.
+            if !(chain && self.run_post(scene, encoder, &kept))
+                && let Some(picture) = scene.picture
+            {
+                match self.end_tone() {
+                    Some(choice) => self.tone_end(scene, choice).run(scene, encoder, picture, &kept),
+                    None => keep.copy(scene, encoder, picture, &kept),
                 }
             }
             keep.show(scene, encoder, target);
@@ -5800,10 +5861,12 @@ impl Extension for DistantLand {
             self.menu_kept = true;
             return;
         }
-        // A frame without a chain runs this call only to take a picture before the interface
-        // (`picture_without_ui_wanted`): the picture of the game stays as it is.
+        // A frame without a chain runs this call to take a picture before the interface
+        // (`picture_without_ui_wanted`), and in a global mode for the tone step at the end (W766
+        // commit 6). In "mge" the picture of the game stays as it is.
         if let Some(reason) = self.chain() {
             pass_report::note_skipped(part::POST, reason);
+            self.tone_without_chain(scene, encoder, target);
             return;
         }
         self.run_post(scene, encoder, target);
@@ -6050,8 +6113,13 @@ impl Extension for DistantLand {
     fn reads(&self, call: ReadingCall) -> Reads {
         match call {
             ReadingCall::Blend => Reads::NONE,
+            // A frame without the chain: in a global mode the tone step at the end reads the
+            // picture (W766 commit 6); in "mge" the call reads nothing.
             ReadingCall::Post if self.answers != FrameAnswers::UnderMenu && self.chain().is_some() && !self.menu_keeping => {
-                Reads::NONE
+                Reads {
+                    picture: self.end_tone().is_some(),
+                    depth: false,
+                }
             }
             ReadingCall::Class(class) if class != 10 => Reads::NONE,
             ReadingCall::Held(held) if held.is_empty() && self.far_water.is_empty() => {
@@ -6400,6 +6468,32 @@ impl DistantLand {
     /// (`checkCaptureScreenshot(false)` in `DistantLand::postProcess`).
     fn picture_without_ui_wanted(&self) -> bool {
         self.pictures.iter().any(|request| !request.with_ui)
+    }
+
+    /// The curve of the tone step at the end of the frame (`tone_curve_value`) in a global mode of
+    /// `render.tone_curve` (W766 commit 6); None in "mge".
+    fn end_tone(&self) -> Option<f32> {
+        tones_at_end(self.tone_curve).then(|| tone_curve_value(self.tone_curve))
+    }
+
+    /// The pipeline of the tone step at the end for the curve `choice`, made at its first use.
+    fn tone_end(&mut self, scene: &SceneView, choice: f32) -> &post::ToneEnd {
+        self.tone_end
+            .get_or_insert_with(|| timed("the tone step's pipeline", || post::ToneEnd::new(scene, choice)))
+    }
+
+    /// The tone step at the end of a frame without the chain in a global mode: the picture of the
+    /// frame, toned into `target`. In "mge", nothing.
+    fn tone_without_chain(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        let Some(choice) = self.end_tone() else {
+            return;
+        };
+        let Some(picture) = scene.picture else {
+            // `reads` asks for the picture in a global mode, so the renderer gives one.
+            debug_assert!(false, "a global mode without the picture of the frame");
+            return;
+        };
+        self.tone_end(scene, choice).run(scene, encoder, picture, target);
     }
 
     /// The chain of post shaders into `target`, with the values of the frame. False without
@@ -9516,6 +9610,7 @@ mod set_free_tests {
             frame: 0,
             view_key: nirender_wgpu::ViewKey::MAIN,
             samples: 1,
+            tone_at_end: false,
             view: [0.0; 16],
             projection: [0.0; 16],
             eye: [0.0; 3],
@@ -9662,6 +9757,7 @@ mod interior_start_tests {
             frame: 0,
             view_key: nirender_wgpu::ViewKey::MAIN,
             samples: 1,
+            tone_at_end: false,
             view: [0.0; 16],
             projection: [0.0; 16],
             eye: [0.0; 3],
@@ -9761,6 +9857,7 @@ mod frame_value_tests {
                 frame: 0,
                 view_key: nirender_wgpu::ViewKey::MAIN,
                 samples: 1,
+                tone_at_end: false,
                 view: [0.0; 16],
                 projection: [0.0; 16],
                 eye: [0.0; 3],
@@ -11478,8 +11575,96 @@ mod tone_curve_tests {
         color.map(|v| v + (new_peak - v) * g)
     }
 
+    /// The CPU's copy of `tone_step` of [`TONE_CURVES`], in f64, with its `TONE_EXPOSURE` of 1.
+    fn tone_step(choice: f32, c: [f64; 3]) -> [f64; 3] {
+        let linear = c.map(|v| v.max(0.0).powf(2.2));
+        let toned = if choice < 1.5 { pbr_neutral(linear) } else { linear };
+        toned.map(|v| v.max(0.0).powf(1.0 / 2.2).clamp(0.0, 1.0))
+    }
+
     fn near(out: [f64; 3], expected: [f64; 3]) -> bool {
         out.iter().zip(expected).all(|(v, e)| (v - e).abs() < 1e-6)
+    }
+
+    /// The tone step at the end of a global mode (W766 commit 6) at the greys 0, 0.5, 1, 2 and 4
+    /// and at two colours, against numbers that a separate Python script worked out from
+    /// pbrNeutral.glsl of the Khronos reference. A value below 0 counts as 0; the result is from
+    /// 0 to 1. The null: Khronos PBR Neutral and no curve differ at 0.5, 1 and 2.
+    #[test]
+    fn the_tone_step_at_the_end_gives_its_numbers() {
+        assert_eq!(TONE_CURVES.matches("const TONE_EXPOSURE: f32 = 1.0;").count(), 1);
+        let greys = [0.0, 0.5, 1.0, 2.0, 4.0];
+        let numbers = [
+            (ToneCurve::KhronosPbrNeutral, [0.0, 0.455910, 0.938215, 0.993486, 0.998725]),
+            (ToneCurve::None, [0.0, 0.5, 1.0, 1.0, 1.0]),
+        ];
+        for (curve, expected) in numbers {
+            for (grey, number) in greys.into_iter().zip(expected) {
+                let out = tone_step(tone_curve_value(curve), [grey; 3]);
+                assert!(near(out, [number; 3]), "{curve:?} at {grey}: {out:?}, not {number}");
+            }
+        }
+
+        let neutral = tone_curve_value(ToneCurve::KhronosPbrNeutral);
+        let none = tone_curve_value(ToneCurve::None);
+        let out = tone_step(neutral, [2.0, 1.0, 0.3]);
+        assert!(near(out, [0.993486, 0.715721, 0.619031]), "{out:?}");
+        let out = tone_step(neutral, [-0.5, 0.5, 3.0]);
+        assert!(near(out, [0.793921, 0.798476, 0.997548]), "{out:?}");
+        let out = tone_step(none, [-0.5, 0.5, 3.0]);
+        assert!(near(out, [0.0, 0.5, 1.0]), "{out:?}");
+
+        for grey in [0.5, 1.0, 2.0] {
+            let toned = tone_step(neutral, [grey; 3])[0];
+            let plain = tone_step(none, [grey; 3])[0];
+            assert!((toned - plain).abs() > 0.005, "at {grey}: {toned} and {plain}");
+        }
+    }
+
+    /// `extension_finish` gives the curve in "mge" only: the one call of `tone_curve` is behind
+    /// `!MGE_XE_TONE_AT_END`, and a global mode passes the shaded colour on (W766 commit 6).
+    #[test]
+    fn the_draws_take_the_curve_in_the_mode_mge_only() {
+        let call =
+            format!("if !MGE_XE_TONE_AT_END {{\n            lit = tone_curve(frame.values[{TONE_CURVE_SLOT}].x, shaded);");
+        assert_eq!(DRAW_SHADER.matches(call.as_str()).count(), 1);
+        assert_eq!(DRAW_SHADER.matches("var lit = shaded;").count(), 1);
+    }
+
+    /// The mode of the session: the two global modes tone at the end with their curve, "mge"
+    /// does not.
+    #[test]
+    fn the_global_modes_tone_at_the_end() {
+        assert!(!tones_at_end(ToneCurve::Mge));
+        assert!(tones_at_end(ToneCurve::KhronosPbrNeutral));
+        assert!(tones_at_end(ToneCurve::None));
+    }
+
+    /// A frame without the chain: in a global mode the post call reads the picture (not the
+    /// depth) for the tone step at the end, with the curve of the mode; in "mge" it reads nothing
+    /// and has no tone step.
+    #[test]
+    fn a_frame_without_the_chain_reads_the_picture_in_a_global_mode_only() {
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-tone-reads");
+        land.answers = FrameAnswers::World(WorldAnswers {
+            chain: Some("no shader"),
+            sea_caustics: None,
+        });
+        land.menu_keeping = false;
+        let picture_only = Reads {
+            picture: true,
+            depth: false,
+        };
+        for (curve, reads, tone) in [
+            (ToneCurve::Mge, Reads::NONE, None),
+            (ToneCurve::KhronosPbrNeutral, picture_only, Some(1.0)),
+            (ToneCurve::None, picture_only, Some(2.0)),
+        ] {
+            land.tone_curve = curve;
+            assert_eq!(land.reads(ReadingCall::Post), reads, "{curve:?}");
+            assert_eq!(land.end_tone(), tone, "{curve:?}");
+        }
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// The three curves at the greys 0, 0.5, 1, 2.2 and 3 and at one colour, against numbers
@@ -11525,9 +11710,9 @@ mod tone_curve_tests {
         assert!(draw_shader_text("", None).contains(TONE_CURVES));
     }
 
-    /// The GPU's `tone_curve` ([`TONE_CURVES`]) gives the CPU's copy for the three curves, at the
-    /// greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a twentieth of a level
-    /// of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
+    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies for the three
+    /// curves, at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
+    /// twentieth of a level of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
     #[test]
     #[ignore = "needs a GPU"]
     fn the_gpu_and_the_cpu_give_one_tone_curve() {
@@ -11549,7 +11734,8 @@ mod tone_curve_tests {
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
     if id.x >= arrayLength(&cases) {{ return; }}
     let c = cases[id.x];
-    curves[id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+    curves[2u * id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+    curves[2u * id.x + 1u] = vec4f(tone_step(c.w, c.xyz), 0.0);
 }}"
         );
 
@@ -11571,18 +11757,27 @@ mod tone_curve_tests {
             compilation_options: Default::default(),
             cache: None,
         });
+        // Two results for each case: the curve, then the step.
         let bytes = (cases.len() * size_of::<[f32; 4]>()) as u64;
-        let buffer = |label: &str, usage: wgpu::BufferUsages| {
+        let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.counted_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: bytes,
+                size,
                 usage,
                 mapped_at_creation: false,
             })
         };
-        let input = buffer("cases", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
-        let output = buffer("curves", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
-        let readback = buffer("readback", wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let input = buffer("cases", bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let output = buffer(
+            "curves",
+            2 * bytes,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = buffer(
+            "readback",
+            2 * bytes,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
         queue.write_buffer(&input, 0, bytemuck::cast_slice(&cases));
         let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tone curve test"),
@@ -11605,7 +11800,7 @@ mod tone_curve_tests {
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups((cases.len() as u32).div_ceil(64), 1, 1);
         }
-        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, bytes);
+        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 2 * bytes);
         queue.submit([encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).expect("the readback");
@@ -11613,12 +11808,17 @@ mod tone_curve_tests {
         let gpu: Vec<[f32; 4]> = bytemuck::cast_slice(&mapped[..]).to_vec();
 
         let mut largest = 0.0f64;
-        for (case, gpu) in cases.iter().zip(&gpu) {
-            let cpu = tone_curve(case[3], [case[0], case[1], case[2]].map(f64::from));
-            for (gpu, cpu) in gpu.iter().zip(cpu) {
-                let difference = (f64::from(*gpu) - cpu).abs();
-                largest = largest.max(difference);
-                assert!(difference <= 1e-4, "case {case:?}: GPU {gpu}, CPU {cpu}");
+        for (case, gpu) in cases.iter().zip(gpu.chunks_exact(2)) {
+            let colour = [case[0], case[1], case[2]].map(f64::from);
+            for (name, gpu, cpu) in [
+                ("curve", gpu[0], tone_curve(case[3], colour)),
+                ("step", gpu[1], tone_step(case[3], colour)),
+            ] {
+                for (gpu, cpu) in gpu.iter().zip(cpu) {
+                    let difference = (f64::from(*gpu) - cpu).abs();
+                    largest = largest.max(difference);
+                    assert!(difference <= 1e-4, "{name}, case {case:?}: GPU {gpu}, CPU {cpu}");
+                }
             }
         }
         println!(

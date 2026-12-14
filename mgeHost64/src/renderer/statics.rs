@@ -5048,7 +5048,10 @@ fn statics_pipeline(
             module,
             entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
+                constants: &[
+                    ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
+                    nirender_wgpu::keeps_above_1_constant(scene),
+                ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
@@ -5171,7 +5174,10 @@ fn grass_pipeline_of(
             module,
             entry_point: Some(fragment_entry),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
+                constants: &[
+                    ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
+                    nirender_wgpu::keeps_above_1_constant(scene),
+                ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {

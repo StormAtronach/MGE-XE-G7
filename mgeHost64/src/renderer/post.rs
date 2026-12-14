@@ -984,6 +984,108 @@ pub(super) fn stored_blit_source() -> String {
     format!("{STORED_BLIT_SHADER}{}", nirender_wgpu::store_wgsl())
 }
 
+/// The copy of a picture with the tone step at the end of a global mode (W766 commit 6):
+/// `tone_step` of [`super::TONE_CURVES`] with the curve `TONE_CHOICE`. The step gives values from
+/// 0 to 1, as the store of "mge" does.
+const TONE_BLIT_SHADER: &str = concat!(
+    blit_head!(),
+    "
+@fragment fn fs(in: Quad) -> @location(0) vec4f {
+    let c = textureSampleLevel(source, source_sampler, in.tex, 0.0);
+    return vec4f(tone_step(TONE_CHOICE, c.rgb), clamp(c.a, 0.0, 1.0));
+}
+"
+);
+
+/// The full text of [`TONE_BLIT_SHADER`] for the curve `choice` (`tone_curve_value` of the
+/// renderer: 1 Khronos PBR Neutral, 2 no curve).
+pub(super) fn tone_blit_source(choice: f32) -> String {
+    format!(
+        "const TONE_CHOICE: f32 = {choice:?};\n{TONE_BLIT_SHADER}{}",
+        super::TONE_CURVES
+    )
+}
+
+/// The copy of the picture before the chain into `lastshader`: with the store of "mge", or in
+/// a global mode (`tone` is the curve) with the tone step at the end.
+fn lastshader_source(tone: Option<f32>) -> String {
+    tone.map_or_else(stored_blit_source, tone_blit_source)
+}
+
+/// The curve of the copy into `lastshader` for a view, from the curve `tone` of a global mode
+/// (W766 commit 6). The main view's picture is the final picture: it takes the tone step at the
+/// end. A place's picture goes into a rendered texture that the main view can show (a mirror), so
+/// it takes the store of "mge", and the main view's end tone tones it once. None in "mge".
+fn lastshader_tone(main: bool, tone: Option<f32>) -> Option<f32> {
+    tone.filter(|_| main)
+}
+
+/// The tone step at the end of the frame in a global mode, for a frame without the post chain
+/// and for the picture that a menu keeps (W766 commit 6): the picture of the scene, with its light
+/// above 1, toned into a target of the scene's format. With the chain, the copy into `lastshader`
+/// tones the picture ([`Post::new`]).
+pub(super) struct ToneEnd {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+}
+
+impl ToneEnd {
+    /// The pipeline of the curve `choice` (see [`tone_blit_source`]).
+    pub fn new(scene: &SceneView, choice: f32) -> ToneEnd {
+        let device = scene.device;
+        let layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tone step"),
+            entries: &[
+                texture(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D2,
+                ),
+                sampler(1, wgpu::SamplerBindingType::Filtering),
+            ],
+        });
+        let pipeline = full_screen_pipeline(device, "tone step", &tone_blit_source(choice), &layout, scene.target_format);
+        let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tone step"),
+            ..Default::default()
+        });
+        ToneEnd {
+            layout,
+            pipeline,
+            sampler,
+        }
+    }
+
+    /// Tones `source` (a picture of the scene's size) into `target`, the whole picture.
+    pub fn run(
+        &self,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+    ) {
+        let group = scene.device.counted_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tone step"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(source),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load, "tone step");
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
 /// A look at a term, for a test: the debug view `post 1` tints the result, `post 2` shows the linear
 /// depth over 10000 units as grey.
 const DEBUG_BLIT_SHADER: &str = "
@@ -1097,6 +1199,9 @@ pub struct PostView {
     /// This view measures the adaptation point (the main view); the others read its point.
     owns_hdr: bool,
     hdr: Option<Hdr>,
+    /// The main view: its picture is the final picture, which the copy into `lastshader` tones in
+    /// a global mode ([`lastshader_tone`]). False for a place.
+    main: bool,
 }
 
 impl PostView {
@@ -1119,7 +1224,9 @@ impl PostView {
         view
     }
 
-    fn new(device: &wgpu::Device, owns_hdr: bool) -> PostView {
+    /// `main`: the state of the main view, which measures the adaptation point and has the final
+    /// picture; false for a place.
+    fn new(device: &wgpu::Device, main: bool) -> PostView {
         let uniforms = device.counted_buffer(&wgpu::BufferDescriptor {
             label: Some("post"),
             size: size_of::<Variables>() as u64,
@@ -1152,8 +1259,9 @@ impl PostView {
             pass_groups: std::collections::HashMap::new(),
             blit_group: KeptGroup::default(),
             lastshader_group: KeptGroup::default(),
-            owns_hdr,
+            owns_hdr: main,
             hdr: None,
+            main,
         }
     }
 
@@ -1292,6 +1400,9 @@ pub struct Post {
     blit_pipeline: wgpu::RenderPipeline,
     /// The copy of the picture into `lastshader` ([`PostView::lastshader`]), clamped as the blit.
     lastshader_pipeline: wgpu::RenderPipeline,
+    /// The copy into `lastshader` of a place, when it differs from the main view's: in a global
+    /// mode, with the store of "mge" and no tone step ([`lastshader_tone`]).
+    place_lastshader_pipeline: Option<wgpu::RenderPipeline>,
     blit_layout: wgpu::BindGroupLayout,
     /// The term of the debug view `post` (0: off): [`Post::set_debug`].
     debug: f32,
@@ -1320,13 +1431,16 @@ impl Post {
     /// Makes the chain from the names of the settings. A name is a WGSL file
     /// (`shaders/XEshaders/<name>.wgsl`, see [`Definition::of_file`]), of our package or of a
     /// mod; a name with no file, and a file that does not compile, is reported and skipped. `waves` is the 3D wave texture of the water; `read` gives the
-    /// bytes of a file under `Data Files`; `hdr_reaction` is `render.hdr_reaction_time`.
+    /// bytes of a file under `Data Files`; `hdr_reaction` is `render.hdr_reaction_time`. `tone`
+    /// is the curve of the tone step at the end in a global mode (W766 commit 6), which the copy
+    /// into `lastshader` applies; None in "mge".
     pub fn new(
         scene: &SceneView,
         chain: &[String],
         waves: wgpu::TextureView,
         read: &dyn Fn(&str) -> Option<Vec<u8>>,
         hdr_reaction: f32,
+        tone: Option<f32>,
     ) -> Post {
         let device = scene.device;
         // The groups of the shaders (`COMMON`): 0 the frame, 1 the shader, 2 the pass.
@@ -1501,10 +1615,20 @@ impl Post {
         let lastshader_pipeline = full_screen_pipeline(
             device,
             "post lastshader",
-            &stored_blit_source(),
+            &lastshader_source(lastshader_tone(true, tone)),
             &blit_layout,
             LASTSHADER_FORMAT,
         );
+        // A place has a copy of its own only when it differs from the main view's: in a global mode.
+        let place_lastshader_pipeline = (lastshader_tone(false, tone) != lastshader_tone(true, tone)).then(|| {
+            full_screen_pipeline(
+                device,
+                "post lastshader of a place",
+                &lastshader_source(lastshader_tone(false, tone)),
+                &blit_layout,
+                LASTSHADER_FORMAT,
+            )
+        });
         let debug = 0.0f32;
         let debug_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post debug"),
@@ -1568,6 +1692,7 @@ impl Post {
             depth_layout,
             blit_pipeline,
             lastshader_pipeline,
+            place_lastshader_pipeline,
             blit_layout,
             debug,
             debug_pipeline,
@@ -1902,8 +2027,10 @@ impl Post {
         }
         let device = scene.device;
         view.size_textures(device, scene.target_size);
-        // The picture clamped to 0..1 into `lastshader`, the tone step of "mge" (W766 commit 5).
-        // The measure and the first shader read it, as they read the 8-bit picture before.
+        // The picture clamped to 0..1 into `lastshader`, the tone step of "mge" (W766 commit 5), or
+        // in a global mode the main view's picture toned by the tone step at the end (commit 6;
+        // a place keeps the clamp, `lastshader_tone`). The measure and the first shader read it, as
+        // they read the 8-bit picture before.
         let lastshader = view.lastshader.as_ref().expect("size_textures makes it").1.clone();
         {
             let stamps = scene.commands.stamps();
@@ -1935,7 +2062,11 @@ impl Post {
                 wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                 "post: the picture into lastshader",
             );
-            pass.set_pipeline(&self.lastshader_pipeline);
+            let pipeline = match (&self.place_lastshader_pipeline, view.main) {
+                (Some(place), false) => place,
+                _ => &self.lastshader_pipeline,
+            };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
@@ -2390,6 +2521,34 @@ mod shader_tests {
         let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
         stored("post blit", &stored_blit_source(), "fs");
         stored("post debug", &debug_blit_source(), "fs");
+    }
+
+    /// The tone step at the end (W766 commit 6) compiles for the two global curves. The copy into
+    /// `lastshader` has the store of "mge" in "mge" and the tone step in a global mode, with the
+    /// curve of the mode.
+    #[test]
+    fn the_tone_step_at_the_end_is_valid_and_takes_the_curve_of_the_mode() {
+        let check = crate::renderer::shader_check::check;
+        for choice in [1.0, 2.0] {
+            let source = tone_blit_source(choice);
+            check("tone step", &source).unwrap();
+            assert_eq!(source.matches(&format!("const TONE_CHOICE: f32 = {choice:?};")).count(), 1);
+            assert_eq!(source.matches("tone_step(TONE_CHOICE, c.rgb)").count(), 1);
+            assert_eq!(lastshader_source(Some(choice)), source);
+        }
+        assert_eq!(lastshader_source(None), stored_blit_source());
+    }
+
+    /// Each picture is toned once (W766 commit 6). In a global mode the main view's copy into
+    /// `lastshader` takes the tone step and a place's copy takes the store of "mge" (the main
+    /// view tones a mirror when it shows it). In "mge" both take the store of "mge".
+    #[test]
+    fn the_main_view_tones_its_lastshader_and_a_place_does_not() {
+        for (tone, main) in [(None, None), (Some(1.0), Some(1.0)), (Some(2.0), Some(2.0))] {
+            assert_eq!(lastshader_tone(true, tone), main, "main view, {tone:?}");
+            assert_eq!(lastshader_tone(false, tone), None, "place, {tone:?}");
+        }
+        assert_eq!(lastshader_source(lastshader_tone(false, Some(1.0))), stored_blit_source());
     }
 }
 

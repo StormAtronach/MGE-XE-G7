@@ -200,7 +200,8 @@ impl CoreFile {
             Some(part) => self.part(part),
             None => self.text(),
         };
-        stored_entry(text, entry.entry, entry.form).unwrap_or_else(|fault| panic!("{}: {fault}", self.name))
+        stored_entry(text, entry.entry, entry.form, entry.keeps_above_1)
+            .unwrap_or_else(|fault| panic!("{}: {fault}", self.name))
     }
 }
 
@@ -222,6 +223,11 @@ pub(crate) struct StoredEntry {
     pub part: Option<&'static str>,
     pub entry: &'static str,
     pub form: EntryForm,
+    /// The entry keeps its values above 1 in a global tone mode (W766 commit 6, the design's 3.2
+    /// list): its store is `nirender_wgpu::store_keeping_wgsl`, and its pipeline sets the
+    /// constant `mge_xe_keeps_above_1` from the session's mode
+    /// (`nirender_wgpu::keeps_above_1_constant`). False: the store of "mge" in every mode.
+    pub keeps_above_1: bool,
 }
 
 /// The entries of the core files that draw the colour of the scene. The other core files give
@@ -234,36 +240,42 @@ pub(crate) const STORED_ENTRIES: [StoredEntry; 6] = [
         part: None,
         entry: "fs",
         form: EntryForm::Colour,
+        keeps_above_1: true,
     },
     StoredEntry {
         file: "XE Mod Water.wgsl",
         part: Some("plane"),
         entry: "fs",
         form: EntryForm::Pixel,
+        keeps_above_1: true,
     },
     StoredEntry {
         file: "XE Mod Water Volume.wgsl",
         part: Some("volume"),
         entry: "fs",
         form: EntryForm::Colour,
+        keeps_above_1: true,
     },
     StoredEntry {
         file: "XE Mod Caustics.wgsl",
         part: Some("caustics"),
         entry: "fs",
         form: EntryForm::Colour,
+        keeps_above_1: false,
     },
     StoredEntry {
         file: "XE Mod Statics.wgsl",
         part: Some("statics"),
         entry: "fs",
         form: EntryForm::Colour,
+        keeps_above_1: true,
     },
     StoredEntry {
         file: "XE Mod Landscape.wgsl",
         part: Some("landscape"),
         entry: "fs",
         form: EntryForm::Colour,
+        keeps_above_1: true,
     },
 ];
 
@@ -272,10 +284,11 @@ pub(crate) const STORED_FS: &str = "mge_xe_stored_fs";
 
 /// `text` with its fragment entry `entry` made a plain function, and a host entry
 /// `mge_xe_stored_<entry>` after the text that returns its colour through `mge_xe_store`
-/// (`nirender_wgpu::store_wgsl`, which follows it). The header `@fragment fn <entry>(...) -> ...
+/// (`nirender_wgpu::store_wgsl`, which follows it; with `keeps_above_1`,
+/// `nirender_wgpu::store_keeping_wgsl`, whose constant the pipeline sets). The header `@fragment fn <entry>(...) -> ...
 /// {` may have any white space and line breaks; it must be there once. The plain function keeps
 /// the line count of the text, and its parameters lose their attributes.
-pub(crate) fn stored_entry(text: &str, entry: &str, form: EntryForm) -> Result<String, String> {
+pub(crate) fn stored_entry(text: &str, entry: &str, form: EntryForm, keeps_above_1: bool) -> Result<String, String> {
     let starts: Vec<usize> = text
         .match_indices("@fragment")
         .map(|(at, _)| at)
@@ -337,12 +350,12 @@ pub(crate) fn stored_entry(text: &str, entry: &str, form: EntryForm) -> Result<S
             "@fragment fn mge_xe_stored_{entry}({parameters}) -> {result} {{\n    var pixel = {call};\n    pixel.color = mge_xe_store(pixel.color);\n    return pixel;\n}}\n"
         ),
     };
-    Ok(format!(
-        "{}{header}{}\n{wrapper}{}",
-        &text[..start],
-        &text[brace + 1..],
+    let store = if keeps_above_1 {
+        nirender_wgpu::store_keeping_wgsl()
+    } else {
         nirender_wgpu::store_wgsl()
-    ))
+    };
+    Ok(format!("{}{header}{}\n{wrapper}{store}", &text[..start], &text[brace + 1..]))
 }
 
 /// The place of the parenthesis that closes the one at the start of `text`.
@@ -423,7 +436,7 @@ fn entry_rule(file: &CoreFile, text: &str) -> Result<(), String> {
                 .ok_or_else(|| format!("the part {name} is missing"))?,
             None => text,
         };
-        stored_entry(part_text, entry.entry, entry.form).map_err(|fault| match entry.part {
+        stored_entry(part_text, entry.entry, entry.form, entry.keeps_above_1).map_err(|fault| match entry.part {
             Some(name) => format!("the part {name}: {fault}"),
             None => fault,
         })?;
@@ -836,7 +849,7 @@ mod tests {
     #[test]
     fn a_header_with_other_white_space_wraps() {
         let text = "struct Out { @location(0) c: vec4f }\n@fragment\n  fn   fs ( @builtin(position) p: vec4f,\n in : Out, )\n ->  @location( 0 ) vec4f\n{\n    return in.c;\n}\n";
-        let stored = stored_entry(text, "fs", EntryForm::Colour).unwrap();
+        let stored = stored_entry(text, "fs", EntryForm::Colour, false).unwrap();
         assert!(stored.contains("fn fs(p: vec4f, in : Out) -> vec4f {\n\n\n"), "{stored}");
         assert!(
             stored.contains(
@@ -846,7 +859,7 @@ mod tests {
         );
         assert_valid_wgsl(&stored);
         let pixel = "struct Pixel { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }\n@fragment fn fs(@builtin(position) p: vec4f) -> Pixel { return Pixel(vec4f(2.0), 0.5); }\n";
-        let stored = stored_entry(pixel, "fs", EntryForm::Pixel).unwrap();
+        let stored = stored_entry(pixel, "fs", EntryForm::Pixel, false).unwrap();
         assert!(stored.contains("pixel.color = mge_xe_store(pixel.color);"), "{stored}");
         assert_valid_wgsl(&stored);
     }
@@ -868,7 +881,7 @@ mod tests {
             ),
             (colour, EntryForm::Pixel, "not a struct"),
         ] {
-            let error = stored_entry(text, "fs", form).unwrap_err();
+            let error = stored_entry(text, "fs", form, false).unwrap_err();
             assert!(error.contains(fault), "{error}");
         }
     }
