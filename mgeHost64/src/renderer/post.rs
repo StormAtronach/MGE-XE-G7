@@ -130,6 +130,10 @@ struct FrameLightInfo {
 }
 @group(0) @binding(9) var<storage, read> frame_lights: array<FrameLight>;
 @group(0) @binding(10) var<uniform> frame_light_info: FrameLightInfo;
+// The float scene before the exposure and the tone step (W766 commit 7, the design's 3.3): the
+// light above 1 is kept, for a shader that wants the real highlights. `lastshader` is the picture
+// in 0..1. A view of its own (a place) gives its own picture.
+@group(0) @binding(11) var hdrframe: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
 // The variables of the shader that a mod sets from Lua. The renderer makes a function for
@@ -1492,6 +1496,8 @@ impl Post {
                     count: None,
                 },
                 uniform(10, wgpu::ShaderStages::FRAGMENT),
+                // `hdrframe`, the float scene before the tone step (W766 commit 7).
+                colour(11),
             ],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
@@ -2072,6 +2078,8 @@ impl Post {
             drop(pass);
             stamps.end(encoder, at);
         }
+        // `hdrframe`: the scene's copy of the picture, before the tone step (W766 commit 7).
+        let hdrframe = picture;
         let picture = &lastshader;
         // The adaptation point of the frame, from the picture before the chain: the main view
         // measures it, a view of its own reads the main view's.
@@ -2219,6 +2227,10 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 10,
                         resource: view.light_info.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::TextureView(hdrframe),
                     },
                 ],
             },

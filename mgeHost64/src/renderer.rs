@@ -10662,6 +10662,131 @@ mod frame_value_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// `hdrframe` (W766 commit 7, the design's 3.3): a shader of the chain reads the float scene
+    /// before the tone step, with its light above 1, where `lastshader` has it clamped to 1. The
+    /// scene's copy holds 2.0 in red. The test shader writes `hdrframe` / 4 into red and
+    /// `lastshader` / 4 into green: 0.5 and 0.25 in the 8-bit target. The null: `hdrframe` bound
+    /// to `lastshader` gives 0.25 in red.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_shader_of_the_chain_reads_the_light_above_1_in_hdrframe() {
+        const FILE: &str = "//! interface: mge-xe-wgsl 1
+//! passes: main
+//! category: tone
+
+@fragment fn main(in: Quad) -> @location(0) vec4f {
+    let scene = textureSampleLevel(hdrframe, point_clamp, in.tex, 0.0).r;
+    let clamped = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0).r;
+    return vec4f(scene / 4.0, clamped / 4.0, 0.0, 1.0);
+}
+";
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let (width, height) = (64u32, 64u32);
+        let texture = |format, usage| {
+            gpu.device.counted_texture(&wgpu::TextureDescriptor {
+                label: Some("hdrframe test"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        // The scene's copy of the picture: (2, 0.5, 0, 1) in each pixel.
+        let picture = texture(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        let texel: Vec<u8> = [2.0f32, 0.5, 0.0, 1.0]
+            .into_iter()
+            .flat_map(|value| half::f16::from_f32(value).to_le_bytes())
+            .collect();
+        gpu.queue.write_texture(
+            picture.as_image_copy(),
+            &texel.repeat((width * height) as usize),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 8),
+                rows_per_image: Some(height),
+            },
+            picture.size(),
+        );
+        let picture_view = picture.counted_view(&Default::default());
+        let depth = texture(
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        let depth_view = depth.counted_view(&Default::default());
+        let target = texture(
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let target_view = target.counted_view(&Default::default());
+        let mut scene = gpu.scene();
+        assert_eq!(scene.target_format, target.format(), "the target has the scene's format");
+        scene.projection = GAME_PROJECTION;
+        scene.picture = Some(&picture_view);
+        scene.depth = Some(&depth_view);
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-hdrframe");
+        feed(&mut land, &day_record());
+        post_values(&land, &scene);
+        let waves = water::flat_wave_texture(&scene);
+        let read = |path: &str| (path == "shaders/XEshaders/w766 hdrframe.wgsl").then(|| FILE.as_bytes().to_vec());
+        land.post = Some(Post::new(&scene, &["w766 hdrframe".to_string()], waves, &read, 1.0, None));
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        assert!(land.run_post(&scene, &mut encoder, &target_view), "the chain ran");
+        let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
+            label: Some("hdrframe test read"),
+            size: u64::from(width * height * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+            },
+            target.size(),
+        );
+        gpu.queue.submit([encoder.finish()]);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.expect("the readback maps"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the device waits");
+        let bytes = readback.slice(..).get_mapped_range().expect("the readback").to_vec();
+        // Bgra8Unorm: blue, green, red, alpha. 0.5 is 127.5 levels and 0.25 is 63.75.
+        let wrong: Vec<[u8; 4]> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|[_, green, red, _]| !(127..=128).contains(red) || !(63..=64).contains(green))
+            .copied()
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{} pixels without hdrframe / 4 in red and lastshader / 4 in green; the first (BGRA) {:?}",
+            wrong.len(),
+            wrong.first()
+        );
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// Without a record the post chain has no inputs, before the first `frame` and after it. A
     /// record of another version is no record, and it does not replace one.
     #[test]

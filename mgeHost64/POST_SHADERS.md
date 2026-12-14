@@ -125,8 +125,10 @@ The renderer puts a common part before the file. A shader does not declare these
   the pass before, the picture for the first pass), `pass0` to `pass7` (the outputs of the
   first eight passes of this shader, white before they are drawn), `depthframe` (the
   distance of the pixel from the camera along the view axis in its red part, in units of
-  the game; `1e38` where the game drew nothing), `watertexture` (the wave texture of the
-  water, 3D), `tex1` to `tex10` (the textures of the shader, white without one).
+  the game; `1e38` where the game drew nothing), `hdrframe` (the scene before the tone step;
+  in the main view in 16-bit floats, with the light above 1 that `lastshader` clamps to 1), `watertexture` (the
+  wave texture of the water, 3D), `tex1` to `tex10` (the textures of the shader, white without
+  one).
 - The samplers: `point_clamp`, `linear_clamp`, `linear_wrap`, `linear_mirror`,
   `point_wrap`, `point_mirror`. Read a texture with `textureSampleLevel(texture, sampler, coordinate, 0.0)`.
   `depthframe` takes `point_clamp`, `point_wrap` or `point_mirror` only (32-bit floats take no
