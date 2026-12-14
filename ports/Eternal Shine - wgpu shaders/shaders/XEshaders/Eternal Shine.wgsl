@@ -20,8 +20,8 @@
 //   storm     the strength of the air in ash, blight and blizzard (0.75)
 //
 // The differences from the mod on Direct3D 9:
-// - The lights are those of the lit draws of the world in the frame. A light with no lit draw
-//   in view gives no glow; the mod's Lua took every light of the active cells.
+// - The lights are those that are on in the active cells, as the mod's Lua took them, but only
+//   those whose sphere meets the view, the nearest 64 (POST_SHADERS.md, "What a shader has").
 // - The strength of the air follows a change of the weather as it comes, and mixes the
 //   strengths of the two weathers by the ratio of the change. The mod's Lua took the weather at
 //   a change of cell only, with no mix.

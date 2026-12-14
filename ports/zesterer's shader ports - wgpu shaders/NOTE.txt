@@ -1,13 +1,17 @@
 zesterer's shader ports - wgpu shaders
 
-This pack holds all the ports of the ideas of zesterer's openmw-shaders for the wgpu renderer
-of MGE XE. Each file is a core mod: put it in Data Files/shaders/core-mods. Later ports go into
-this pack too.
+This pack holds all the ports of the ideas of zesterer's mods for the wgpu renderer of MGE XE.
+Later ports go into this pack too.
 
-shaders/core-mods/XE Mod Caustics.wgsl holds two looks of the water: the absorption of the
-light under the sea, and the water line on the shore (the froth and the wet band). The
-renderer's own caustics stay.
+shaders/core-mods/XE Mod Caustics.wgsl is a core mod: put it in Data Files/shaders/core-mods.
+It holds two looks of the water, from zesterer's openmw-shaders: the absorption of the light
+under the sea, and the water line on the shore (the froth and the wet band). The renderer's own
+caustics stay.
 
-The code is our own. It was written from descriptions of the techniques of zesterer's
-openmw-shaders, not from their code (the owner's decision D1226). The wgpu port is by
-StormAtronach.
+shaders/XEshaders/Point Glow.wgsl is a post shader: put it in Data Files/shaders/XEshaders and
+add "Point Glow" to the shader chain. It gives a soft halo in the air around each light, from
+zesterer's Volumetric Clouds & Mist. With Eternal Shine in the same chain, two glows add on one
+light: use one of the two.
+
+The code is our own. It was written from descriptions of the techniques of zesterer's mods, not
+from their code (the owner's decision D1226). The wgpu port is by StormAtronach.
