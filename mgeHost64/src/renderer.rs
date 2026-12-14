@@ -346,7 +346,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 4;
+const EXTENSION_FORMAT: u32 = 5;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -964,7 +964,9 @@ struct Environment {
     /// scene says if the cell is like an exterior ([`SceneView::like_exterior`](nirender_wgpu::SceneView::like_exterior)).
     /// 16: the camera is in a water volume; the
     /// level of the water is the top of the volume. 32: the camera is in a dry space. 64:
-    /// the game is in a menu. 128: a mouse click in this frame.
+    /// the game is in a menu. 128: a mouse click in this frame. 512 (version 11): the engine
+    /// mixes its sun, ambient and fog colours with `underwater_col` by `underwater_weight` in
+    /// this frame ([`Environment::underwater_mix`]).
     flags: u32,
     near_view_range: f32,
     fog_start: f32,
@@ -1021,12 +1023,17 @@ struct Environment {
     /// when the player is in an exterior. The game has that cell and the eight around it.
     exterior_grid: [i32; 2],
     exterior_grid_valid: u32,
+    /// Version 11: the colour of the water and the weight by which the engine mixes it into its
+    /// light under water (Morrowind.ini `[Weather]` Underwater Color and Underwater Color
+    /// Weight), in each record; the flag 512 says when the engine mixes.
+    underwater_col: [f32; 3],
+    underwater_weight: f32,
 }
 
 impl Environment {
     /// The version of the record that this build reads, the one `Deviceless::sendEnvironment`
     /// writes.
-    const VERSION: u32 = 10;
+    const VERSION: u32 = 11;
 
     /// The range of x and y of the cells that the game has loaded, `[min x, min y, max x, max
     /// y]`: the player's cell and the eight around it, as `loadedCells` of the Direct3D 9
@@ -1050,6 +1057,12 @@ impl Environment {
     /// engine's water plane.
     fn sea_plane(&self) -> f32 {
         self.water_plane
+    }
+
+    /// The colour of the water and the weight by which the engine mixes it into its sun,
+    /// ambient and fog colours in this frame (flag 512); [`None`] when it does not mix.
+    fn underwater_mix(&self) -> Option<([f32; 3], f32)> {
+        (self.flags & 512 != 0).then_some((self.underwater_col, self.underwater_weight))
     }
 
     /// The height of the water surface that MGE XE draws: the engine's water plane, or the top
@@ -5894,6 +5907,12 @@ impl Extension for DistantLand {
                 sun_vis: w.sun_vis,
                 fog_color_far: w.fog_color_far,
                 near_view_range: self.environment.map_or(7168.0, |e| e.near_view_range),
+                sun_color: scene.sun_color,
+                underwater: caustics::underwater_values(
+                    self.environment.map_or([0.0; 3], |e| e.underwater_col),
+                    self.environment.and_then(|e| e.underwater_mix()).map(|(_, weight)| weight),
+                    scene.sun_direction.is_some(),
+                ),
             });
             let views = self.view_binding.as_ref();
             if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
@@ -8481,11 +8500,30 @@ mod environment_tests {
         let bytes = bytemuck::bytes_of(&e).to_vec();
         assert_eq!(Environment::read(&bytes).map(|e| e.sea_plane()), Some(512.0));
         assert!(Environment::read(&bytes[..bytes.len() - 4]).is_none());
-        for version in [0, 8, Environment::VERSION + 1] {
+        for version in [0, 8, 10, Environment::VERSION + 1] {
             let mut other = bytes.clone();
             other[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Environment::read(&other).is_none(), "version {version}");
         }
+    }
+
+    /// Version 11 ends with the colour of the water and its weight, the last 16 bytes; the
+    /// engine mixes them into its light only with the flag 512.
+    #[test]
+    fn the_colour_of_the_water_is_mixed_only_with_the_flag_512() {
+        let mut e: Environment = bytemuck::Zeroable::zeroed();
+        e.version = Environment::VERSION;
+        let mut bytes = bytemuck::bytes_of(&e).to_vec();
+        let end = bytes.len();
+        for (at, value) in [0.047f32, 0.118, 0.145, 0.85].into_iter().enumerate() {
+            bytes[end - 16 + 4 * at..end - 12 + 4 * at].copy_from_slice(&value.to_le_bytes());
+        }
+        let read = Environment::read(&bytes).unwrap();
+        assert_eq!(read.underwater_col, [0.047, 0.118, 0.145]);
+        assert_eq!(read.underwater_mix(), None);
+        bytes[4..8].copy_from_slice(&(2u32 | 512).to_le_bytes());
+        let mixed = Environment::read(&bytes).unwrap();
+        assert_eq!(mixed.underwater_mix(), Some(([0.047, 0.118, 0.145], 0.85)));
     }
 
     /// The loaded cells are the player's cell and the eight around it, from the grid that the
