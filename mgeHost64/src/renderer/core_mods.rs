@@ -567,9 +567,14 @@ struct CausticsPixel {
 /// The library of the caustics hooks as declarations, for the check of a file alone. The pass
 /// has the bodies (`caustics.rs`): the time of the waves (`caustics_time`), the direction that
 /// the light of the sun goes in (`caustics_sun_direction`), the visibility of the sun 0 to 1, the
-/// strength of the built-in caustics, the place of the eye, the level of the sea, and a read of
+/// strength of the built-in caustics, the place of the eye, the level of the sea, a read of
 /// the wave texture of the water at level 0 (`caustics_wave`, with the coordinates of
-/// `wave_at` of the water: x and y repeat, z is the time).
+/// `wave_at` of the water: x and y repeat, z is the time), the colour of the sun as the engine
+/// gives it (`caustics_sun_color`, before the multipliers of MGE XE), and the colour of the
+/// water with its weight in that sun in this frame (`caustics_underwater_color`,
+/// `caustics_underwater_weight`: Morrowind.ini `[Weather]` Underwater Color and Underwater
+/// Color Weight; the weight is 0 when the engine does not mix the colour in, or with no sun).
+/// Under water the engine's sun is `(1 - weight) * sun + weight * colour`.
 pub(crate) const CAUSTICS_LIBRARY: &str = "
 fn caustics_time() -> f32 { return 0.0; }
 fn caustics_sun_direction() -> vec3f { return vec3f(0.0); }
@@ -578,10 +583,13 @@ fn caustics_strength() -> f32 { return 0.0; }
 fn caustics_eye() -> vec3f { return vec3f(0.0); }
 fn caustics_level() -> f32 { return 0.0; }
 fn caustics_wave(coords: vec3f) -> vec4f { return vec4f(0.0); }
+fn caustics_sun_color() -> vec3f { return vec3f(0.0); }
+fn caustics_underwater_color() -> vec3f { return vec3f(0.0); }
+fn caustics_underwater_weight() -> f32 { return 0.0; }
 ";
 
 /// The names of [`CAUSTICS_LIBRARY`] and of [`CAUSTICS_INTERFACE`].
-const CAUSTICS_LIBRARY_NAMES: [&str; 8] = [
+const CAUSTICS_LIBRARY_NAMES: [&str; 11] = [
     "caustics_time",
     "caustics_sun_direction",
     "caustics_sun_visibility",
@@ -589,6 +597,9 @@ const CAUSTICS_LIBRARY_NAMES: [&str; 8] = [
     "caustics_eye",
     "caustics_level",
     "caustics_wave",
+    "caustics_sun_color",
+    "caustics_underwater_color",
+    "caustics_underwater_weight",
     "CausticsPixel",
 ];
 

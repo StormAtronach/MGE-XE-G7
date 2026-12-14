@@ -749,6 +749,9 @@ also has the library. The built-in hooks and the struct `CausticsPixel` are in `
 | `caustics_eye() -> vec3f` | The place of the camera. |
 | `caustics_level() -> f32` | The level of the sea. |
 | `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water, at level 0. It also works in a branch. |
+| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it, before the multipliers of MGE XE. |
+| `caustics_underwater_color() -> vec3f` | The colour of the water (Morrowind.ini `[Weather]` Underwater Color). |
+| `caustics_underwater_weight() -> f32` | The weight of the colour of the water in the game's sun in this frame (Underwater Color Weight under water, else 0; 0 with no sun). |
 
 ## Names that are taken
 

@@ -65,7 +65,9 @@ mods, and post shaders of mods that the renderer had no built-in port of.
   `core_mods.rs` checks the file.
 - `zesterer's shader ports - wgpu shaders/shaders/core-mods/XE Mod Caustics.wgsl`: the two caustics
   hooks, from the descriptions of a page of our team, not from code (D1226). The three looks
-  are the constants `mod_absorption`, `mod_water_line` and `mod_wet_band`, all on. The test
+  are the constants `mod_absorption`, `mod_water_line` and `mod_wet_band`, all on. Under water
+  the bright lines of the built-in caustics take the sun of the weather (`mod_open_sun_gain`,
+  from `caustics_underwater_color` and `caustics_underwater_weight`). The test
   `the_caustics_file_of_the_pack_is_used` of `core_mods.rs` checks the file.
 - `zesterer's shader ports - wgpu shaders/shaders/XEshaders/Point Glow.wgsl`: a halo in the air
   around each light of the frame, from the description of a page of our team, not from code

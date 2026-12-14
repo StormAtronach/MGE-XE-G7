@@ -50,6 +50,21 @@ pub struct CausticsFrame {
     pub fog_color_far: [f32; 3],
     /// The view range of the game (the game view has the start and the end of its fog).
     pub near_view_range: f32,
+    /// The colour of the sun as the engine gives it (the scene's, before the multipliers of
+    /// MGE XE): under water it holds the colour of the water (`underwater`).
+    pub sun_color: [f32; 3],
+    /// The colour of the water, and the weight of it in the engine's sun in this frame
+    /// ([`underwater_values`]).
+    pub underwater: [f32; 4],
+}
+
+/// The `underwater` of the caustics: the colour of the water (Morrowind.ini `[Weather]`
+/// Underwater Color), and the weight by which the engine mixed it into its sun in this frame,
+/// `mixing`. The weight is 0 when the engine does not mix, and 0 in a scene with no sun: its sun
+/// colour is 0 then, and a hook would take back no sun from it (verdict 1098 C1).
+pub fn underwater_values(colour: [f32; 3], mixing: Option<f32>, sun: bool) -> [f32; 4] {
+    let weight = mixing.filter(|_| sun).unwrap_or(0.0);
+    [colour[0], colour[1], colour[2], weight]
 }
 
 pub struct Caustics {
@@ -176,7 +191,7 @@ impl Caustics {
         let pipeline_cut = make_pipeline(cut);
         let uniforms = device.counted_buffer(&wgpu::BufferDescriptor {
             label: Some("caustics"),
-            size: 64 + 4 * 16,
+            size: 64 + 6 * 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -212,7 +227,7 @@ impl Caustics {
         cut: bool,
     ) {
         let strength = super::water::caustic_strength(self.intensity, frame.sun_vis, frame.fog_color_far);
-        let mut values = [0.0f32; 16 + 16];
+        let mut values = [0.0f32; 16 + 24];
         values[..16].copy_from_slice(&scene.view);
         let [depth_a, depth_b] = nirender_wgpu::depth::terms(&scene.projection);
         values[16..20].copy_from_slice(&[scene.projection[0], scene.projection[5], depth_a, depth_b]);
@@ -224,6 +239,9 @@ impl Caustics {
         ]);
         values[24..28].copy_from_slice(&[frame.water_level, frame.time, 0.0, 0.0]);
         values[28..32].copy_from_slice(&[strength, frame.near_view_range, frame.sun_vis, 0.0]);
+        let [r, g, b] = frame.sun_color;
+        values[32..36].copy_from_slice(&[r, g, b, 0.0]);
+        values[36..40].copy_from_slice(&frame.underwater);
         scene.queue.write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&values));
         let group = self.group.get(
             scene.device,
@@ -288,6 +306,22 @@ mod tests {
         assert!(source.contains("fn caustics_reach() -> f32 {\n    return 0.0;\n}"));
         assert_eq!(source.matches("fn caustics_factor(").count(), 1);
         assert_eq!(source.matches("fn caustics_reach(").count(), 1);
+    }
+
+    /// The weight of the water in the sun is the engine's while it mixes, and 0 when it does not
+    /// or when the scene has no sun (verdict 1098 C1); the colour always goes.
+    #[test]
+    fn the_weight_of_the_water_needs_the_mix_and_a_sun() {
+        let colour = [0.047, 0.118, 0.145];
+        assert_eq!(
+            super::underwater_values(colour, Some(0.85), true),
+            [0.047, 0.118, 0.145, 0.85]
+        );
+        assert_eq!(
+            super::underwater_values(colour, Some(0.85), false),
+            [0.047, 0.118, 0.145, 0.0]
+        );
+        assert_eq!(super::underwater_values(colour, None, true), [0.047, 0.118, 0.145, 0.0]);
     }
 
     /// The chain has a draw for each doubling of the most factor, 1 + the strength: one to a

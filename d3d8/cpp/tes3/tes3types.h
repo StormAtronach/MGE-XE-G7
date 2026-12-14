@@ -266,7 +266,14 @@ struct WeatherController {
     // The camera is under the water plane of a cell with water (MWSE
     // TES3WeatherController.h; WeatherController::updateUnderwaterSounds 0x440AF0).
     bool underwaterPitchbendState;                   // 0x199
-    char pad_19A[0x56];                              // 0x19A
+    char pad_19A[0x1A];                              // 0x19A
+    // The colour of the water and its weight, from Morrowind.ini [Weather] Underwater Color and
+    // Underwater Color Weight (MWSE TES3WeatherController.h). While underwaterPitchbendState is
+    // set, the engine mixes its sun, ambient and fog colours with this colour by this weight
+    // (WeatherController::lerpSunDay 0x442D10,getUnderwaterBlendedColour 0x4532A0).
+    NI::Point3 underwaterCol;                        // 0x1B4
+    float underwaterColWeight;                       // 0x1C0
+    char pad_1C4[0x2C];                              // 0x1C4
 };
 static_assert(sizeof(WeatherController) == 0x1F0, "TES3::WeatherController failed size validation");
 static_assert(offsetof(WeatherController, arrayWeathers) == 0x14, "TES3::WeatherController::arrayWeathers failed offset validation");
@@ -281,6 +288,8 @@ static_assert(offsetof(WeatherController, ambientPreSunriseTime) == 0xF0, "TES3:
 static_assert(offsetof(WeatherController, ambientPostSunsetTime) == 0xFC, "TES3::WeatherController::ambientPostSunsetTime failed offset validation");
 static_assert(offsetof(WeatherController, transitionScalar) == 0x170, "TES3::WeatherController::transitionScalar failed offset validation");
 static_assert(offsetof(WeatherController, underwaterPitchbendState) == 0x199, "TES3::WeatherController::underwaterPitchbendState failed offset validation");
+static_assert(offsetof(WeatherController, underwaterCol) == 0x1B4, "TES3::WeatherController::underwaterCol failed offset validation");
+static_assert(offsetof(WeatherController, underwaterColWeight) == 0x1C0, "TES3::WeatherController::underwaterColWeight failed offset validation");
 
 //-----------------------------------------------------------------------------
 // Mobiles

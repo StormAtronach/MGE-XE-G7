@@ -68,7 +68,9 @@ and in `Deviceless`; each side names the other.
 The environment flags (record 1): 1 exponential fog, 2 under water, 4 an exterior or an
 interior like one, 16 in a water volume, 32 in a dry space, 64 in a menu, 128 a mouse click
 in this frame, 256 a game was loaded (in one record only; the helper latches it in `data()`,
-because a loading screen has no world frame).
+because a loading screen has no world frame), 512 the engine mixes its sun, ambient and fog
+colours with the colour of the water (version 11, which also carries that colour and its
+weight from Morrowind.ini `[Weather]`, for the caustics hooks).
 
 ### Messages (helper to game)
 

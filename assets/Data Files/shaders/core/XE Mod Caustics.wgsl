@@ -14,6 +14,11 @@ struct Caustics {
     water: vec4f,
     // x: the strength; y: the view range of the game; z: the visibility of the sun.
     values: vec4f,
+    // The colour of the sun as the engine gives it, before the multipliers of MGE XE.
+    sun: vec4f,
+    // The colour of the water, and its weight in the engine's sun in this frame (0 when the
+    // engine does not mix it in, or with no sun).
+    underwater: vec4f,
 }
 @group(1) @binding(0) var<uniform> c: Caustics;
 @group(1) @binding(1) var depth: texture_depth_2d;
@@ -27,6 +32,9 @@ fn caustics_sun_visibility() -> f32 { return c.values.z; }
 fn caustics_strength() -> f32 { return c.values.x; }
 fn caustics_eye() -> vec3f { return u.eye.xyz; }
 fn caustics_level() -> f32 { return c.water.x; }
+fn caustics_sun_color() -> vec3f { return c.sun.rgb; }
+fn caustics_underwater_color() -> vec3f { return c.underwater.rgb; }
+fn caustics_underwater_weight() -> f32 { return c.underwater.w; }
 // The level 0 of the texture, so that a hook can read it in any branch.
 fn caustics_wave(coords: vec3f) -> vec4f { return textureSampleLevel(waves, wave_sampler, coords, 0.0); }
 

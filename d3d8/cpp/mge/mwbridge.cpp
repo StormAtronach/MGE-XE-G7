@@ -369,6 +369,28 @@ bool MWBridge::IsUnderwater(float eyeZ) {
 
 //-----------------------------------------------------------------------------
 
+// True while the engine mixes its sun, ambient and fog colours with the colour of the water:
+// its own state, not the test of IsUnderwater, which a water volume and a dry space change.
+bool MWBridge::EngineLightUnderwater() {
+    assert(m_loaded);
+    return weatherController()->underwaterPitchbendState;
+}
+
+//-----------------------------------------------------------------------------
+
+// The colour of the water and the weight by which the engine mixes it into its light
+// (Morrowind.ini [Weather] Underwater Color and Underwater Color Weight).
+void MWBridge::getUnderwaterLight(RGBVECTOR& colour, float& weight) {
+    assert(m_loaded);
+    const auto controller = weatherController();
+    colour.r = controller->underwaterCol.x;
+    colour.g = controller->underwaterCol.y;
+    colour.b = controller->underwaterCol.z;
+    weight = controller->underwaterColWeight;
+}
+
+//-----------------------------------------------------------------------------
+
 // simulationTime - Total real time elapsed this session, does not advance in menus
 float MWBridge::simulationTime() {
     assert(m_loaded);
