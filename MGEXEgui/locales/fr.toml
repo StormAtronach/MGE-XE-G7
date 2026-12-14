@@ -147,6 +147,7 @@ tone_curve_tip = "La courbe appliquée aux couleurs éclairées par le shader pa
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Aucune"
+tone_curve_agx = "AgX"
 settings_tip = "Modifie les multiplicateurs de luminosité du soleil et de l'ambiance par météo utilisés par l'éclairage par pixel."
 sun_multiplier_tip = "Multiplie la luminosité du soleil pour chaque météo lorsque l'éclairage par pixel est actif."
 ambient_multiplier_tip = "Multiplie la luminosité ambiante pour chaque météo lorsque l'éclairage par pixel est actif."

@@ -2541,7 +2541,7 @@ mod shader_tests {
     #[test]
     fn the_tone_step_at_the_end_is_valid_and_takes_the_curve_of_the_mode() {
         let check = crate::renderer::shader_check::check;
-        for choice in [1.0, 2.0] {
+        for choice in [1.0, 2.0, 3.0] {
             let source = tone_blit_source(choice);
             check("tone step", &source).unwrap();
             assert_eq!(source.matches(&format!("const TONE_CHOICE: f32 = {choice:?};")).count(), 1);

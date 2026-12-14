@@ -147,6 +147,7 @@ tone_curve_tip = "Krzywa stosowana do kolorów oświetlanych przez shader na pik
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Brak"
+tone_curve_agx = "AgX"
 settings_tip = "Edytuje zależne od pogody mnożniki jasności słońca i otoczenia używane przez oświetlenie per-piksel."
 sun_multiplier_tip = "Mnoży jasność światła słonecznego dla każdej pogody przy aktywnym oświetleniu per-piksel."
 ambient_multiplier_tip = "Mnoży jasność światła otoczenia dla każdej pogody przy aktywnym oświetleniu per-piksel."

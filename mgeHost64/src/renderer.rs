@@ -1803,6 +1803,7 @@ fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
         mge_config::ToneCurve::Mge => 0.0,
         mge_config::ToneCurve::KhronosPbrNeutral => 1.0,
         mge_config::ToneCurve::None => 2.0,
+        mge_config::ToneCurve::Agx => 3.0,
     }
 }
 
@@ -1811,7 +1812,8 @@ fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
 /// (gamma values, not linear).
 const TONE_CURVES: &str = "
 // The tone curve `choice` of the colour `c`: 0 the curve of MGE XE, 1 Khronos PBR Neutral, and
-// 2 no curve (the slot TONE_CURVE_SLOT of the frame values).
+// 2 no curve (the slot TONE_CURVE_SLOT of the frame values). The draws call it in `mge` only; the
+// global modes (1, 2 and 3, AgX) tone at the end of the frame (`tone_step`), and here 3 cuts at 1.
 fn tone_curve(choice: f32, c: vec3f) -> vec3f {
     if choice < 0.5 {
         // 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
@@ -1829,16 +1831,66 @@ fn tone_curve(choice: f32, c: vec3f) -> vec3f {
 // The exposure of the tone step at the end of a global mode: fixed (the owner's Q5, W766).
 const TONE_EXPOSURE: f32 = 1.0;
 
-// The tone step at the end of a global mode (W766 commit 6; `choice` 1 Khronos PBR Neutral, 2 no
-// curve): the gamma value of the scene to linear light, times the exposure, the curve, and back
-// to gamma values from 0 to 1. A value above 1 is light above white; a value below 0 counts as 0.
+// The tone step at the end of a global mode (W766 commits 6 and 8; `choice` 1 Khronos PBR Neutral,
+// 2 no curve, 3 AgX): the gamma value of the scene to linear light, times the exposure, the curve,
+// and back to gamma values from 0 to 1. A value above 1 is light above white; a value below 0
+// counts as 0.
 fn tone_step(choice: f32, c: vec3f) -> vec3f {
     let linear = pow(max(c, vec3f(0.0)), vec3f(2.2)) * TONE_EXPOSURE;
     var toned = linear;
     if choice < 1.5 {
         toned = tone_pbr_neutral(linear);
+    } else if choice > 2.5 {
+        toned = tone_agx(linear);
     }
     return clamp(pow(max(toned, vec3f(0.0)), vec3f(1.0 / 2.2)), vec3f(0.0), vec3f(1.0));
+}
+
+// AgX (W766 commit 8): a WGSL port of AgXToneMapping of three.js
+// (src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js at commit 7b690028, MIT,
+// third_party/agx_threejs), in its order, with the sigmoid of degree 7 of Filament
+// (filament/src/ToneMapper.cpp:691-788 at commit 0880ea05, Apache-2.0, third_party/agx_filament).
+// Both follow Blender's AgX with Rec. 2020 primaries. Linear Rec. 709 values in; linear values from
+// 0 to 1 out. The matrices are written column by column, as in GLSL.
+fn tone_agx(color_in: vec3f) -> vec3f {
+    // three.js LINEAR_SRGB_TO_LINEAR_REC2020 and LINEAR_REC2020_TO_LINEAR_SRGB (ITU-R BT.2407).
+    let srgb_to_rec2020 = mat3x3f(
+        vec3f(0.6274, 0.0691, 0.0164),
+        vec3f(0.3293, 0.9195, 0.0880),
+        vec3f(0.0433, 0.0113, 0.8956),
+    );
+    let rec2020_to_srgb = mat3x3f(
+        vec3f(1.6605, -0.1246, -0.0182),
+        vec3f(-0.5876, 1.1329, -0.1006),
+        vec3f(-0.0728, -0.0083, 1.1187),
+    );
+    // Filament ToneMapper.cpp:699-703: the inset matrix.
+    let inset = mat3x3f(
+        vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
+        vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+        vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859),
+    );
+    // The inverse of Filament's AgXOutsetMatrixInv (ToneMapper.cpp:704-709), as three.js writes it.
+    let outset = mat3x3f(
+        vec3f(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+        vec3f(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+        vec3f(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405),
+    );
+    // Filament ToneMapper.cpp:714-715: log2 of 2^-10 and of 2^6.5 times the middle grey 0.18.
+    let min_ev = -12.47393;
+    let max_ev = 4.026069;
+
+    var v = inset * (srgb_to_rec2020 * max(color_in, vec3f(0.0)));
+    v = log2(max(v, vec3f(1e-10)));
+    v = clamp((v - vec3f(min_ev)) / (max_ev - min_ev), vec3f(0.0), vec3f(1.0));
+    // Filament ToneMapper.cpp:718-730, agxDefaultContrastApprox: a fit of the default contrast.
+    let x2 = v * v;
+    let x4 = x2 * x2;
+    let x6 = x4 * x2;
+    v = -17.86 * x6 * v + 78.01 * x6 - 126.7 * x4 * v + 92.06 * x4 - 28.72 * x2 * v + 4.361 * x2
+        - 0.1718 * v + vec3f(0.002857);
+    v = pow(max(outset * v, vec3f(0.0)), vec3f(2.2));
+    return clamp(rec2020_to_srgb * v, vec3f(0.0), vec3f(1.0));
 }
 
 // Khronos PBR Neutral: a WGSL port of PBRNeutralToneMapping in PBR_Neutral/pbrNeutral.glsl of
@@ -1879,7 +1931,7 @@ fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bo
     }
 }
 
-/// True for a global tone mode of `render.tone_curve` (W766 commit 6): the scene keeps its light
+/// True for a global tone mode of `render.tone_curve` (W766 commits 6 and 8): the scene keeps its light
 /// above 1 and the tone step at the end of the frame ([`TONE_CURVES`] `tone_step`) tones it.
 /// False for "mge": each draw lit for each pixel takes its curve.
 fn tones_at_end(curve: mge_config::ToneCurve) -> bool {
@@ -11746,9 +11798,58 @@ mod tone_curve_tests {
 
     /// The CPU's copy of `tone_step` of [`TONE_CURVES`], in f64, with its `TONE_EXPOSURE` of 1.
     fn tone_step(choice: f32, c: [f64; 3]) -> [f64; 3] {
+        tone_step_with(choice, c, AGX_OUTSET)
+    }
+
+    /// [`tone_step`] with the outset matrix `outset` of AgX (the null puts the identity there).
+    fn tone_step_with(choice: f32, c: [f64; 3], outset: [[f64; 3]; 3]) -> [f64; 3] {
         let linear = c.map(|v| v.max(0.0).powf(2.2));
-        let toned = if choice < 1.5 { pbr_neutral(linear) } else { linear };
+        let toned = if choice < 1.5 {
+            pbr_neutral(linear)
+        } else if choice > 2.5 {
+            agx(linear, outset)
+        } else {
+            linear
+        };
         toned.map(|v| v.max(0.0).powf(1.0 / 2.2).clamp(0.0, 1.0))
+    }
+
+    /// A matrix of 3 x 3 given column by column, as `mat3x3f`, times `v`.
+    fn times(columns: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|row| (0..3).map(|column| columns[column][row] * v[column]).sum())
+    }
+
+    /// The outset matrix of `tone_agx`, column by column.
+    const AGX_OUTSET: [[f64; 3]; 3] = [
+        [1.1271005818144368, -0.1413297634984383, -0.14132976349843826],
+        [-0.11060664309660323, 1.157823702216272, -0.11060664309660294],
+        [-0.016493938717834573, -0.016493938717834257, 1.2519364065950405],
+    ];
+
+    /// The CPU's copy of `tone_agx` of [`TONE_CURVES`], in f64, with the outset matrix `outset`.
+    fn agx(linear: [f64; 3], outset: [[f64; 3]; 3]) -> [f64; 3] {
+        let srgb_to_rec2020 = [[0.6274, 0.0691, 0.0164], [0.3293, 0.9195, 0.0880], [0.0433, 0.0113, 0.8956]];
+        let rec2020_to_srgb = [
+            [1.6605, -0.1246, -0.0182],
+            [-0.5876, 1.1329, -0.1006],
+            [-0.0728, -0.0083, 1.1187],
+        ];
+        let inset = [
+            [0.856627153315983, 0.137318972929847, 0.11189821299995],
+            [0.0951212405381588, 0.761241990602591, 0.0767994186031903],
+            [0.0482516061458583, 0.101439036467562, 0.811302368396859],
+        ];
+        let (min_ev, max_ev) = (-12.47393, 4.026069);
+        let v = times(inset, times(srgb_to_rec2020, linear.map(|x| x.max(0.0))));
+        let v = v.map(|x| ((x.max(1e-10).log2() - min_ev) / (max_ev - min_ev)).clamp(0.0, 1.0));
+        let v = v.map(|x| {
+            -17.86 * x.powi(7) + 78.01 * x.powi(6) - 126.7 * x.powi(5) + 92.06 * x.powi(4) - 28.72 * x.powi(3)
+                + 4.361 * x.powi(2)
+                - 0.1718 * x
+                + 0.002857
+        });
+        let v = times(outset, v).map(|x| x.max(0.0).powf(2.2));
+        times(rec2020_to_srgb, v).map(|x| x.clamp(0.0, 1.0))
     }
 
     fn near(out: [f64; 3], expected: [f64; 3]) -> bool {
@@ -11800,13 +11901,47 @@ mod tone_curve_tests {
         assert_eq!(DRAW_SHADER.matches("var lit = shaded;").count(), 1);
     }
 
-    /// The mode of the session: the two global modes tone at the end with their curve, "mge"
+    /// The tone step "agx" (W766 commit 8) at the greys 0, 0.18, 0.5, 1, 2, 4 and 16 and at two
+    /// colours with one channel high, against numbers that a separate Python script worked out
+    /// in float64 from the formulas of Filament's ToneMapper.cpp and three.js's order
+    /// (agx_numbers.py of the commit's checks), within 1e-5. The null: the outset matrix replaced
+    /// with the identity changes the two colours.
+    #[test]
+    fn the_tone_step_agx_gives_its_numbers() {
+        let agx_choice = tone_curve_value(ToneCurve::Agx);
+        let numbers: [([f64; 3], [f64; 3]); 9] = [
+            ([0.0; 3], [0.002857, 0.002857, 0.002857]),
+            ([0.18; 3], [0.176043, 0.176018, 0.176022]),
+            ([0.5; 3], [0.531134, 0.531084, 0.531079]),
+            ([1.0; 3], [0.782497, 0.782441, 0.782420]),
+            ([2.0; 3], [0.937433, 0.937382, 0.937346]),
+            ([4.0; 3], [0.982102, 0.982057, 0.982012]),
+            ([16.0; 3], [0.982102, 0.982057, 0.982012]),
+            ([2.0, 1.0, 0.3], [0.979037, 0.806867, 0.654890]),
+            ([0.2, 0.5, 4.0], [0.816768, 0.891768, 1.0]),
+        ];
+        for (colour, expected) in numbers {
+            let out = tone_step(agx_choice, colour);
+            let close = out.iter().zip(expected).all(|(v, e)| (v - e).abs() < 1e-5);
+            assert!(close, "agx at {colour:?}: {out:?}, not {expected:?}");
+        }
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        for colour in [[2.0, 1.0, 0.3], [0.2, 0.5, 4.0]] {
+            let out = tone_step(agx_choice, colour);
+            let null = tone_step_with(agx_choice, colour, identity);
+            let moved = out.iter().zip(null).any(|(v, n)| (v - n).abs() > 1e-3);
+            assert!(moved, "the identity outset at {colour:?}: {null:?} against {out:?}");
+        }
+    }
+
+    /// The mode of the session: the three global modes tone at the end with their curve, "mge"
     /// does not.
     #[test]
     fn the_global_modes_tone_at_the_end() {
         assert!(!tones_at_end(ToneCurve::Mge));
         assert!(tones_at_end(ToneCurve::KhronosPbrNeutral));
         assert!(tones_at_end(ToneCurve::None));
+        assert!(tones_at_end(ToneCurve::Agx));
     }
 
     /// A frame without the chain: in a global mode the post call reads the picture (not the
@@ -11828,6 +11963,7 @@ mod tone_curve_tests {
             (ToneCurve::Mge, Reads::NONE, None),
             (ToneCurve::KhronosPbrNeutral, picture_only, Some(1.0)),
             (ToneCurve::None, picture_only, Some(2.0)),
+            (ToneCurve::Agx, picture_only, Some(3.0)),
         ] {
             land.tone_curve = curve;
             assert_eq!(land.reads(ReadingCall::Post), reads, "{curve:?}");
@@ -11879,14 +12015,14 @@ mod tone_curve_tests {
         assert!(draw_shader_text("", None).contains(TONE_CURVES));
     }
 
-    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies for the three
-    /// curves, at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
+    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies for the four
+    /// values, at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
     /// twentieth of a level of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
     #[test]
     #[ignore = "needs a GPU"]
     fn the_gpu_and_the_cpu_give_one_tone_curve() {
         let mut cases: Vec<[f32; 4]> = Vec::new();
-        for curve in [ToneCurve::Mge, ToneCurve::KhronosPbrNeutral, ToneCurve::None] {
+        for curve in [ToneCurve::Mge, ToneCurve::KhronosPbrNeutral, ToneCurve::None, ToneCurve::Agx] {
             let choice = tone_curve_value(curve);
             for step in 0..=60 {
                 let grey = step as f32 * 0.05;
