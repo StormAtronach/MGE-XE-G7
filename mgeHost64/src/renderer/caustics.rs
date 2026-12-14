@@ -35,7 +35,7 @@ pub(super) fn shader(hooks: &str) -> String {
         "{}{}{CAUSTICS_INTERFACE}{}{}{}{hooks}",
         super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
-        CAUSTICS.part("caustics"),
+        CAUSTICS.stored(Some("caustics")),
         super::water::caustics(),
         super::blend::DISTANCE
     )
@@ -160,7 +160,7 @@ impl Caustics {
                 multisample: scene.multisample(false),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry(&source, "fs")),
+                    entry_point: Some(fragment_entry(&source, super::core_files::STORED_FS)),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,

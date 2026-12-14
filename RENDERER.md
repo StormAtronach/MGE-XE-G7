@@ -426,6 +426,10 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   helper uses a core file that has the build line of its own build, and an edited one only after
   the check of every shader that it is part of. The log has one `core file` line for each file:
   the file, or the built-in and why.
+- `MGE_XE_CHECK_CORE_FOLDER=<folder>` (W766, a test only): the ignored test
+  `the_core_files_of_a_folder_wrap` of `core_files.rs` reads the core files of this folder and
+  checks that each entry that draws the scene wraps with the store of "mge". The helper does
+  not read it.
 - `MGE_XE_CORE_MODS=0`: no core mod (`Data Files/shaders/core-mods/XE Mod <name>.wgsl`, the
   WGSL hook files of `mgeHost64/src/renderer/core_mods.rs`) joins the shaders: the built-in
   hooks only. The baseline gate of the plugin sets it for its replays. The log names the files

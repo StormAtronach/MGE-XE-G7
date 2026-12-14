@@ -982,6 +982,22 @@ pub(super) const BLIT_SHADER: &str = concat!(
 "
 );
 
+/// The copy of a picture into the scene: [`BLIT_SHADER`] with the store of "mge" (W766), so that
+/// a value above 1 of the source does not stay in a float scene.
+const STORED_BLIT_SHADER: &str = concat!(
+    blit_head!(),
+    "
+@fragment fn fs(in: Quad) -> @location(0) vec4f {
+    return mge_xe_store(textureSampleLevel(source, source_sampler, in.tex, 0.0));
+}
+"
+);
+
+/// The full text of [`STORED_BLIT_SHADER`], with the store of "mge".
+pub(super) fn stored_blit_source() -> String {
+    format!("{STORED_BLIT_SHADER}{}", nirender_wgpu::store_wgsl())
+}
+
 /// The copy of a 16-bit result of the chain into the picture of the frame, with the dither of a
 /// store into 8 bits (`dither_wgsl!`; W660): the one dither of the chain. An 8-bit result (a last
 /// pass of another form) goes through the plain copy ([`BLIT_SHADER`]), as on Direct3D 9.
@@ -1019,11 +1035,16 @@ struct Quad {
 @fragment fn fs(in: Quad) -> @location(0) vec4f {
     let c = textureSampleLevel(source, source_sampler, in.tex, 0.0);
     if mode.x == 2.0 {
-        return vec4f(vec3f(clamp(c.r / 10000.0, 0.0, 1.0)), 1.0);
+        return mge_xe_store(vec4f(vec3f(c.r / 10000.0), 1.0));
     }
-    return vec4f(c.r, 0.5 * c.g, 0.5 * c.b, 1.0);
+    return mge_xe_store(vec4f(c.r, 0.5 * c.g, 0.5 * c.b, 1.0));
 }
 ";
+
+/// The full text of [`DEBUG_BLIT_SHADER`], with the store of "mge" (W766).
+fn debug_blit_source() -> String {
+    format!("{DEBUG_BLIT_SHADER}{}", nirender_wgpu::store_wgsl())
+}
 
 /// A pass as it runs: its pipeline, and the scale and the format of its target. The uniform with
 /// the size of the target is a view's own ([`PostView::pass_info`]).
@@ -1482,7 +1503,8 @@ impl Post {
                 sampler(1, wgpu::SamplerBindingType::Filtering),
             ],
         });
-        let blit_pipeline = full_screen_pipeline(device, "post blit", BLIT_SHADER, &blit_layout, scene.target_format);
+        let blit_pipeline =
+            full_screen_pipeline(device, "post blit", &stored_blit_source(), &blit_layout, scene.target_format);
         let dithered_blit_pipeline = full_screen_pipeline(
             device,
             "post dithered blit",
@@ -1513,7 +1535,7 @@ impl Post {
             ],
         });
         let debug_pipeline =
-            full_screen_pipeline(device, "post debug", DEBUG_BLIT_SHADER, &debug_layout, scene.target_format);
+            full_screen_pipeline(device, "post debug", &debug_blit_source(), &debug_layout, scene.target_format);
         let debug_uniform = {
             device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("post debug"),
@@ -2324,14 +2346,16 @@ mod shader_tests {
     use super::*;
 
     /// The shaders of the chain itself compile as the device checks them: the depth frame,
-    /// the blit of a picture and its dithered form, and the debug tint.
+    /// the blit of a picture, its form with the store of "mge" and its dithered form, and the debug
+    /// tint.
     #[test]
     fn the_shaders_of_the_chain_are_valid() {
         let check = crate::renderer::shader_check::check;
         check("post depth", &format!("{}{DEPTH_SHADER}", nirender_wgpu::depth::wgsl())).unwrap();
-        check("post blit", BLIT_SHADER).unwrap();
+        check("post hdr", BLIT_SHADER).unwrap();
+        check("post blit", &stored_blit_source()).unwrap();
         check("post dithered blit", DITHERED_BLIT_SHADER).unwrap();
-        check("post debug", DEBUG_BLIT_SHADER).unwrap();
+        check("post debug", &debug_blit_source()).unwrap();
     }
 }
 

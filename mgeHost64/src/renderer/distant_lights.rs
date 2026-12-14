@@ -360,7 +360,7 @@ fn point(vertex: u32, instance: u32, side: f32) -> Out {
     let disc = clamp((1.0 - r) * 4.0, 0.0, 1.0);
     let core = clamp(1.0 - r * 2.2, 0.0, 1.0);
     let color = in.color + (vec3f(in.shown) - in.color) * 0.6 * core;
-    return vec4f(color * disc * (0.75 + 0.5 * core), 1.0);
+    return mge_xe_store(vec4f(color * disc * (0.75 + 0.5 * core), 1.0));
 }
 ";
 
@@ -521,7 +521,7 @@ fn puff(vertex: u32, instance: u32, side: f32) -> Out {
     var puff = clamp(1.0 - dot(in.corner, in.corner), 0.0, 1.0);
     puff *= puff;
     puff *= 0.75 + 0.25 * sin(in.corner.x * 5.1 + in.corner.y * 3.7 + s.range.y * 0.7);
-    return vec4f(in.color, in.alpha * puff);
+    return mge_xe_store(vec4f(in.color, in.alpha * puff));
 }
 ";
 
@@ -546,14 +546,24 @@ struct CullUniforms {
     counts: [u32; 4],
 }
 
-/// The shader of the glows: the view group, [`FOG_LEFT`] and [`GLOW_SHADER`].
+/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store of
+/// "mge" (`nirender_wgpu::store_wgsl`, W766).
 pub(super) fn glow_source() -> String {
-    format!("{}{FOG_LEFT}{GLOW_SHADER}", super::view::wgsl())
+    format!(
+        "{}{FOG_LEFT}{GLOW_SHADER}{}",
+        super::view::wgsl(),
+        nirender_wgpu::store_wgsl()
+    )
 }
 
-/// The shader of the smoke: the view group, [`FOG_LEFT`] and [`SMOKE_SHADER`].
+/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store of
+/// "mge" (`nirender_wgpu::store_wgsl`, W766).
 pub(super) fn smoke_source() -> String {
-    format!("{}{FOG_LEFT}{SMOKE_SHADER}", super::view::wgsl())
+    format!(
+        "{}{FOG_LEFT}{SMOKE_SHADER}{}",
+        super::view::wgsl(),
+        nirender_wgpu::store_wgsl()
+    )
 }
 
 /// Group 1 of the glows: `Glow` of [`GLOW_SHADER`].
