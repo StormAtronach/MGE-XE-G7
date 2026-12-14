@@ -27,7 +27,10 @@
 	An entry of a vector is for each of its parts. Without the file, or for a variable that
 	the file does not name, the row has the buttons - and + in place of a slider.
 
-	The values are not saved.
+	The values of a group are not saved, and neither are the values of a shader's variables.
+	The exception is the settings of a shader (the line `//! settings:` of its WGSL file):
+	d3d8.dll keeps them in `<shader>.values.toml` beside the shader (shadervalues.cpp,
+	mge-config post_values.rs, W576 part 4).
 ]=]--
 
 local this = {}
