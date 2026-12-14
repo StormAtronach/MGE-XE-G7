@@ -29,7 +29,6 @@ fn draws(strength: f32) -> u32 {
     (1.0 + strength.max(0.0)).log2().ceil().max(1.0) as u32
 }
 
-/// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::caustics_hooks`).
 /// The blend of the caustics: it multiplies the target, colour * target + target * colour; the
 /// alpha is a replace. The clamp of the float scene reads it before each draw (W766).
 pub(super) const BLEND: wgpu::BlendState = wgpu::BlendState {
@@ -41,6 +40,7 @@ pub(super) const BLEND: wgpu::BlendState = wgpu::BlendState {
     alpha: wgpu::BlendComponent::REPLACE,
 };
 
+/// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::caustics_hooks`).
 pub(super) fn shader(hooks: &str) -> String {
     format!(
         "{}{}{CAUSTICS_INTERFACE}{}{}{}{hooks}",
