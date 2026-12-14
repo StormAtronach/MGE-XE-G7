@@ -1531,24 +1531,29 @@ mod tests {
     use crate::renderer::core_mods::{self, CoreMods};
 
     /// W766 commit 6 (the Architect's condition 2): each module whose store keeps its values
-    /// above 1 in a global tone mode (the design's 3.2 list: the distant land, the distant
-    /// statics, the grass, the water plane and the water volume) has the keeping store once. With
-    /// its constant processed for the stored entry, false and true, the branch of the lower bound
-    /// in `mge_xe_store` is off and on. nirender's GPU test gives the store's numbers.
+    /// above 1 in a global tone mode (the design's 3.2 list and item 6 of the brief: the distant
+    /// land, the distant statics, the grass, the water plane, the water volume, and the distant
+    /// lights' glows and smoke) has the keeping store once. With its constant processed for the
+    /// entry of its fragment stage, false and true, the branch of the lower bound in
+    /// `mge_xe_store` is off and on. nirender's GPU test gives the store's numbers.
     #[test]
     fn the_listed_modules_keep_values_above_1_only_in_a_global_mode() {
         use nirender_wgpu::wgpu::naga::{self, Expression, Literal, Statement};
         let built_in = CoreMods::built_in();
         let keeping = nirender_wgpu::store_keeping_wgsl();
-        for (name, source) in [
-            ("distant land", super::super::land_source()),
-            ("distant statics", super::super::statics::shader_source()),
+        let wrapped = super::super::core_files::STORED_FS;
+        for (name, source, entry) in [
+            ("distant land", super::super::land_source(), wrapped),
+            ("distant statics", super::super::statics::shader_source(), wrapped),
             (
                 "grass",
                 super::super::statics::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+                wrapped,
             ),
-            ("water plane", plane_source(built_in.water_hooks())),
-            ("water volume", volume::standard_source(built_in.shadow_hooks())),
+            ("water plane", plane_source(built_in.water_hooks()), wrapped),
+            ("water volume", volume::standard_source(built_in.shadow_hooks()), wrapped),
+            ("distant glows", super::super::distant_lights::glow_source(), "fs"),
+            ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
         ] {
             assert_eq!(source.matches(keeping.as_str()).count(), 1, "{name}: the keeping store once");
             let module = naga::front::wgsl::parse_str(&source)
@@ -1561,9 +1566,10 @@ mod tests {
                     [(nirender_wgpu::KEEPS_ABOVE_1.to_string(), f64::from(u8::from(keeps)))]
                         .into_iter()
                         .collect();
-                let entry = Some((naga::ShaderStage::Fragment, super::super::core_files::STORED_FS));
-                let (processed, _) = naga::back::pipeline_constants::process_overrides(&module, &info, entry, &constants)
-                    .unwrap_or_else(|error| panic!("{name}, {keeps}: {error:?}"));
+                let stage_entry = Some((naga::ShaderStage::Fragment, entry));
+                let (processed, _) =
+                    naga::back::pipeline_constants::process_overrides(&module, &info, stage_entry, &constants)
+                        .unwrap_or_else(|error| panic!("{name}, {keeps}: {error:?}"));
                 let store = processed
                     .functions
                     .iter()

@@ -560,23 +560,25 @@ struct CullUniforms {
     counts: [u32; 4],
 }
 
-/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store of
-/// "mge" (`nirender_wgpu::store_wgsl`, W766).
+/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store that
+/// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
+/// commit 6; the store of "mge" in "mge"): a glow is a light.
 pub(super) fn glow_source() -> String {
     format!(
         "{}{FOG_LEFT}{GLOW_SHADER}{}",
         super::view::wgsl(),
-        nirender_wgpu::store_wgsl()
+        nirender_wgpu::store_keeping_wgsl()
     )
 }
 
-/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store of
-/// "mge" (`nirender_wgpu::store_wgsl`, W766).
+/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store that
+/// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
+/// commit 6): the smoke is lit by the sun and the ambient light, as the other lit draws.
 pub(super) fn smoke_source() -> String {
     format!(
         "{}{FOG_LEFT}{SMOKE_SHADER}{}",
         super::view::wgsl(),
-        nirender_wgpu::store_wgsl()
+        nirender_wgpu::store_keeping_wgsl()
     )
 }
 
@@ -1317,7 +1319,11 @@ fn make_sprites(
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
-                compilation_options: Default::default(),
+                // The tone mode of the session for the store (W766 commit 6).
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format: scene.target_format,
                     blend: Some(blend),

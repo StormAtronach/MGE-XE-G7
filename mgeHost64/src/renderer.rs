@@ -5869,7 +5869,11 @@ impl Extension for DistantLand {
             self.tone_without_chain(scene, encoder, target);
             return;
         }
-        self.run_post(scene, encoder, target);
+        // A chain that did not run (no inputs, or no post state) wrote nothing: a global mode
+        // still tones the picture once (the Reviewer's C3, verdict 1154).
+        if !self.run_post(scene, encoder, target) {
+            self.tone_without_chain(scene, encoder, target);
+        }
     }
 
     /// The line source `shadow-boxes`: the box that each layer of the shadow map drew in this
