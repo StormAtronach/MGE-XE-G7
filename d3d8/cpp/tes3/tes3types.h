@@ -270,7 +270,7 @@ struct WeatherController {
     // The colour of the water and its weight, from Morrowind.ini [Weather] Underwater Color and
     // Underwater Color Weight (MWSE TES3WeatherController.h). While underwaterPitchbendState is
     // set, the engine mixes its sun, ambient and fog colours with this colour by this weight
-    // (WeatherController::lerpSunDay 0x442D10,getUnderwaterBlendedColour 0x4532A0).
+    // (WeatherController::lerpSunDay 0x442D10, getUnderwaterBlendedColour 0x4532A0).
     NI::Point3 underwaterCol;                        // 0x1B4
     float underwaterColWeight;                       // 0x1C0
     char pad_1C4[0x2C];                              // 0x1C4
