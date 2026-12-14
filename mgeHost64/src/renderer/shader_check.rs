@@ -139,11 +139,164 @@ impl Counts {
     }
 }
 
+/// Fails unless each return of the fragment entry `entry` of `source` gives a colour of the store
+/// of "mge" (`nirender_wgpu::store_wgsl`, W766). The test reads naga's module, not the text. A
+/// return passes in two forms, the two forms of `core_files::stored_entry`:
+/// - the result of a call to `mge_xe_store`;
+/// - a local struct whose member at `@location(0)` the entry set to the result of a call to
+///   `mge_xe_store`.
+#[cfg(test)]
+pub(crate) fn assert_entry_returns_through_the_store(label: &str, source: &str, entry: &str) {
+    use naga::{Binding, Block, Expression, Function, Handle, Module, ShaderStage, Statement, TypeInner};
+
+    /// The returns of an entry: all of them, and those of a stored colour.
+    struct Returns {
+        all: usize,
+        stored: usize,
+    }
+
+    /// `value` is the result of a call to `mge_xe_store`.
+    fn is_store_call(module: &Module, function: &Function, value: Handle<Expression>) -> bool {
+        match function.expressions[value] {
+            Expression::CallResult(called) => module.functions[called].name.as_deref() == Some("mge_xe_store"),
+            _ => false,
+        }
+    }
+
+    /// `function` sets the member at `@location(0)` of its local `local` to a stored colour.
+    fn stores_the_colour_member(
+        module: &Module,
+        function: &Function,
+        block: &Block,
+        local: Handle<naga::LocalVariable>,
+    ) -> bool {
+        let colour_index = match &module.types[function.local_variables[local].ty].inner {
+            TypeInner::Struct { members, .. } => members
+                .iter()
+                .position(|member| matches!(member.binding, Some(Binding::Location { location: 0, .. }))),
+            _ => None,
+        };
+        let Some(colour_index) = colour_index else {
+            return false;
+        };
+        block.iter().any(|statement| match *statement {
+            Statement::Store { pointer, value } => {
+                let to_colour = match function.expressions[pointer] {
+                    Expression::AccessIndex { base, index } => {
+                        index as usize == colour_index
+                            && matches!(function.expressions[base], Expression::LocalVariable(base) if base == local)
+                    }
+                    _ => false,
+                };
+                to_colour && is_store_call(module, function, value)
+            }
+            _ => false,
+        })
+    }
+
+    fn count(module: &Module, function: &Function, block: &Block, returns: &mut Returns) {
+        for statement in block.iter() {
+            match statement {
+                Statement::Return { value } => {
+                    returns.all += 1;
+                    let stored = value.is_some_and(|value| {
+                        is_store_call(module, function, value)
+                            || match function.expressions[value] {
+                                Expression::Load { pointer } => match function.expressions[pointer] {
+                                    Expression::LocalVariable(local) => {
+                                        stores_the_colour_member(module, function, &function.body, local)
+                                    }
+                                    _ => false,
+                                },
+                                _ => false,
+                            }
+                    });
+                    if stored {
+                        returns.stored += 1;
+                    }
+                }
+                Statement::Block(inner) => count(module, function, inner, returns),
+                Statement::If { accept, reject, .. } => {
+                    count(module, function, accept, returns);
+                    count(module, function, reject, returns);
+                }
+                Statement::Switch { cases, .. } => {
+                    for case in cases {
+                        count(module, function, &case.body, returns);
+                    }
+                }
+                Statement::Loop { body, continuing, .. } => {
+                    count(module, function, body, returns);
+                    count(module, function, continuing, returns);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let module =
+        naga::front::wgsl::parse_str(source).unwrap_or_else(|error| panic!("{label}: {}", error.emit_to_string(source)));
+    let point = module
+        .entry_points
+        .iter()
+        .find(|point| point.name == entry && point.stage == ShaderStage::Fragment)
+        .unwrap_or_else(|| panic!("{label}: the module has no fragment entry {entry}"));
+    let mut returns = Returns { all: 0, stored: 0 };
+    count(&module, &point.function, &point.function.body, &mut returns);
+    assert!(returns.all > 0, "{label}: the entry {entry} has no return");
+    assert_eq!(
+        returns.stored, returns.all,
+        "{label}: {} of the {} returns of {entry} give a stored colour",
+        returns.stored, returns.all
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const VERTEX: &str = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i), 0.0, 0.0, 1.0); }\n";
+
+    /// The entry of a test of [`assert_entry_returns_through_the_store`]: `body` in a fragment
+    /// entry `fs` of the colour form, with the store of "mge".
+    fn colour_entry(body: &str) -> String {
+        format!(
+            "fn plain() -> vec4f {{ return vec4f(2.0); }}\n@fragment fn fs() -> @location(0) vec4f {{ {body} }}\n{}",
+            nirender_wgpu::store_wgsl()
+        )
+    }
+
+    /// The two forms of `core_files::stored_entry` pass the check of the store.
+    #[test]
+    fn both_stored_forms_pass_the_check_of_the_store() {
+        assert_entry_returns_through_the_store("colour", &colour_entry("return mge_xe_store(plain());"), "fs");
+        let pixel = format!(
+            "struct Pixel {{ @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }}\n\
+             @fragment fn fs() -> Pixel {{ var pixel = Pixel(vec4f(2.0), 0.5); pixel.color = mge_xe_store(pixel.color); return pixel; }}\n{}",
+            nirender_wgpu::store_wgsl()
+        );
+        assert_entry_returns_through_the_store("pixel", &pixel, "fs");
+    }
+
+    /// The null test of the check: an entry with one return of a plain colour fails it.
+    #[test]
+    #[should_panic(expected = "1 of the 2 returns of fs give a stored colour")]
+    fn a_plain_return_fails_the_check_of_the_store() {
+        let body = "if plain().x > 1.0 { return plain(); } return mge_xe_store(plain());";
+        assert_entry_returns_through_the_store("plain", &colour_entry(body), "fs");
+    }
+
+    /// The null test of the pixel form: a struct whose colour the entry does not store fails.
+    #[test]
+    #[should_panic(expected = "0 of the 1 returns of fs give a stored colour")]
+    fn a_pixel_with_an_unstored_colour_fails_the_check_of_the_store() {
+        let pixel = format!(
+            "struct Pixel {{ @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }}\n\
+             @fragment fn fs() -> Pixel {{ var pixel = Pixel(vec4f(2.0), 0.5); pixel.depth = mge_xe_store(pixel.color).x; return pixel; }}\n{}",
+            nirender_wgpu::store_wgsl()
+        );
+        assert_entry_returns_through_the_store("pixel", &pixel, "fs");
+    }
 
     #[test]
     fn a_shader_within_the_request_passes() {

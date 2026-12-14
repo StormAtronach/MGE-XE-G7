@@ -5250,6 +5250,15 @@ mod shader_tests {
             ),
         )
         .unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        let entry = crate::renderer::core_files::STORED_FS;
+        stored("distant statics", &super::shader_source(), entry);
+        let built_in = crate::renderer::core_mods::CoreMods::built_in();
+        stored(
+            "grass",
+            &super::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+            entry,
+        );
     }
 }
 

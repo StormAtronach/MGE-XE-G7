@@ -234,5 +234,6 @@ mod tests {
     #[test]
     fn the_shader_is_valid() {
         crate::renderer::shader_check::check("blend", &super::shader()).unwrap();
+        crate::renderer::shader_check::assert_entry_returns_through_the_store("blend", &super::shader(), "fs");
     }
 }

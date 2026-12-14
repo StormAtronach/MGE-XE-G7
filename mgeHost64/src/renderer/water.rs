@@ -1695,6 +1695,17 @@ mod tests {
         );
     }
 
+    /// The plane's entry returns its pixel with the colour of the store of "mge" (W766).
+    #[test]
+    fn the_plane_returns_through_the_store() {
+        let source = plane_source(CoreMods::built_in().water_hooks());
+        crate::renderer::shader_check::assert_entry_returns_through_the_store(
+            "water plane",
+            &source,
+            crate::renderer::core_files::STORED_FS,
+        );
+    }
+
     /// The water hooks of a mod join the plane only: the surfaces of the water volumes and the
     /// dry spaces keep the built-in normal, and have no water colour of a mod.
     #[test]

@@ -266,6 +266,11 @@ mod tests {
     fn the_shader_is_valid() {
         let hooks = core_mods::CoreMods::built_in();
         crate::renderer::shader_check::check("caustics", &super::shader(hooks.caustics_hooks())).unwrap();
+        crate::renderer::shader_check::assert_entry_returns_through_the_store(
+            "caustics",
+            &super::shader(hooks.caustics_hooks()),
+            crate::renderer::core_files::STORED_FS,
+        );
     }
 
     /// The library of the caustics hooks in the pass has the signatures of the stub that checks a

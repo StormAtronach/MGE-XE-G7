@@ -1618,6 +1618,11 @@ mod tests {
         for entry in ["vs", "vs_far", crate::renderer::core_files::STORED_FS, "fs_depth"] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
+        crate::renderer::shader_check::assert_entry_returns_through_the_store(
+            "water volume",
+            &shader(),
+            crate::renderer::core_files::STORED_FS,
+        );
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the shader of the surfaces

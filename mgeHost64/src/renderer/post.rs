@@ -2387,6 +2387,9 @@ mod shader_tests {
         check("post hdr", BLIT_SHADER).unwrap();
         check("post blit", &stored_blit_source()).unwrap();
         check("post debug", &debug_blit_source()).unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        stored("post blit", &stored_blit_source(), "fs");
+        stored("post debug", &debug_blit_source(), "fs");
     }
 }
 

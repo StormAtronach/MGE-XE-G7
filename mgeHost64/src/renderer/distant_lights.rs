@@ -1457,6 +1457,9 @@ mod tests {
         check("distant lights, glows", &glow_source()).unwrap();
         check("distant lights, smoke cull", SMOKE_CULL_SHADER).unwrap();
         check("distant lights, smoke", &smoke_source()).unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        stored("distant lights, glows", &glow_source(), "fs");
+        stored("distant lights, smoke", &smoke_source(), "fs");
     }
 
     /// Each override constant of a cull shader gets its value from the pipeline: an override

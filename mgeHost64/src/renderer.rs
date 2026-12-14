@@ -7657,6 +7657,7 @@ mod shader_tests {
     fn the_land_shaders_are_valid() {
         let land = land_source();
         shader_check::check("distant land", &land).unwrap();
+        shader_check::assert_entry_returns_through_the_store("distant land", &land, core_files::STORED_FS);
         let shadow = land_shadow_source();
         shader_check::check("distant land shadow", &shadow).unwrap();
     }
