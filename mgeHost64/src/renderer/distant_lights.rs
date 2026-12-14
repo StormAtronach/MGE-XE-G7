@@ -54,6 +54,20 @@ use nirender_wgpu::wgpu;
 /// The values of a source in the list of the glows: two rows of four numbers.
 const GLOW_WORDS: u64 = 8;
 
+/// The blend of the glows: they add to the picture, One with One. The clamp of the float scene
+/// reads it before their draws (W766).
+pub(super) const GLOW_BLEND: wgpu::BlendState = {
+    let add = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState { color: add, alpha: add }
+};
+
+/// The blend of the smoke: wgpu's alpha blend over the picture.
+pub(super) const SMOKE_BLEND: wgpu::BlendState = wgpu::BlendState::ALPHA_BLENDING;
+
 /// What the file has.
 struct LightsFile {
     /// The sources of every block, one block after the other, as the file has them, 32 bytes
@@ -752,15 +766,8 @@ impl Kind {
     /// The points are added to the picture; the smoke is blended over it.
     fn blend(self) -> wgpu::BlendState {
         match self {
-            Kind::Points => {
-                let add = wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                };
-                wgpu::BlendState { color: add, alpha: add }
-            }
-            Kind::Smoke => wgpu::BlendState::ALPHA_BLENDING,
+            Kind::Points => GLOW_BLEND,
+            Kind::Smoke => SMOKE_BLEND,
         }
     }
 }

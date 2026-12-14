@@ -30,6 +30,17 @@ fn draws(strength: f32) -> u32 {
 }
 
 /// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::caustics_hooks`).
+/// The blend of the caustics: it multiplies the target, colour * target + target * colour; the
+/// alpha is a replace. The clamp of the float scene reads it before each draw (W766).
+pub(super) const BLEND: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Dst,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent::REPLACE,
+};
+
 pub(super) fn shader(hooks: &str) -> String {
     format!(
         "{}{}{CAUSTICS_INTERFACE}{}{}{}{hooks}",
@@ -126,16 +137,8 @@ impl Caustics {
             immediate_size: 0,
         });
         // In the pass of the world: no test of the depth and no write, and the stencil of the
-        // dry spaces for the cut. The blend multiplies the target: colour * target + target *
-        // colour.
-        let modulate = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Dst,
-                dst_factor: wgpu::BlendFactor::Src,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent::REPLACE,
-        };
+        // dry spaces for the cut. The blend multiplies the target ([`BLEND`]).
+        let modulate = BLEND;
         let make_pipeline = |stencil: wgpu::StencilState| {
             device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("caustics"),
