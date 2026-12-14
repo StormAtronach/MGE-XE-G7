@@ -130,9 +130,10 @@ struct FrameLightInfo {
 }
 @group(0) @binding(9) var<storage, read> frame_lights: array<FrameLight>;
 @group(0) @binding(10) var<uniform> frame_light_info: FrameLightInfo;
-// The float scene before the exposure and the tone step (W766 commit 7, the design's 3.3): the
-// light above 1 is kept, for a shader that wants the real highlights. `lastshader` is the picture
-// in 0..1. A view of its own (a place) gives its own picture.
+// The float scene before the exposure and the tone step (W766 commit 7, the design's 3.3): in a
+// global tone mode the light above 1 is kept, for a shader that wants the real highlights. The
+// values are gamma values; pow(c, 2.2) gives linear light. `lastshader` is the picture in 0..1. A
+// view of its own (a place) gives its own picture.
 @group(0) @binding(11) var hdrframe: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
