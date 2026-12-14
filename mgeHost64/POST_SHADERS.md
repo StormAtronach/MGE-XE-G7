@@ -126,7 +126,8 @@ The renderer puts a common part before the file. A shader does not declare these
   first eight passes of this shader, white before they are drawn), `depthframe` (the
   distance of the pixel from the camera along the view axis in its red part, in units of
   the game; `1e38` where the game drew nothing), `hdrframe` (the scene before the tone step;
-  in the main view in 16-bit floats, with the light above 1 that `lastshader` clamps to 1), `watertexture` (the
+  in the main view in 16-bit floats; in a global tone mode it keeps the light above 1 and
+  `lastshader` holds the toned picture; in `mge` both hold values in 0 to 1), `watertexture` (the
   wave texture of the water, 3D), `tex1` to `tex10` (the textures of the shader, white without
   one).
 - The samplers: `point_clamp`, `linear_clamp`, `linear_wrap`, `linear_mirror`,
