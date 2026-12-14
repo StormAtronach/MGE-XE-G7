@@ -74,9 +74,14 @@ struct Out {
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     let d = textureSample(source, source_sampler, in.uv).r / u.x;
-    return vec4f(d, d, d, 1.0);
+    return mge_xe_store(vec4f(d, d, d, 1.0));
 }
 ";
+
+/// The full text of [`DEBUG_SHADER`], with the store of "mge" (W766).
+fn debug_source() -> String {
+    format!("{DEBUG_SHADER}{}", nirender_wgpu::store_wgsl())
+}
 
 pub struct Shadow {
     pub resolution: u32,
@@ -595,7 +600,7 @@ impl Shadow {
         let blur_pipeline = make_pipeline("shadow blur", SHADOWMAP.part("blur"), wgpu::TextureFormat::R16Float, None, 1);
         let debug_pipeline = make_pipeline(
             "shadow debug",
-            DEBUG_SHADER,
+            &debug_source(),
             scene.target_format,
             Some(wgpu::DepthStencilState {
                 format: scene.depth_format,
@@ -836,8 +841,8 @@ const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
 #[cfg(test)]
 mod tests {
     use super::{
-        BAND, CASCADES, Cascades, DEBUG_SHADER, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, RADII, Shadow, cascade_of,
-        delta_in_unit, depth_step, layer_matrix, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
+        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, RADII, Shadow, cascade_of, delta_in_unit,
+        depth_step, layer_matrix, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
 
@@ -1231,7 +1236,7 @@ mod tests {
     fn the_shaders_of_the_shadow_map_are_valid() {
         let check = crate::renderer::shader_check::check;
         check("shadow blur", crate::renderer::core_files::SHADOWMAP.part("blur")).unwrap();
-        check("shadow debug", DEBUG_SHADER).unwrap();
+        check("shadow debug", &super::debug_source()).unwrap();
     }
 
     /// The shadow map keeps the depth bits of the frame's format and drops the stencil. A format

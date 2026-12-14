@@ -38,7 +38,7 @@ struct Uniforms {
     if v < 0.0 {
         discard;
     }
-    return vec4f(textureLoad(before, at, 0).rgb, clamp(v, 0.0, 1.0));
+    return mge_xe_store(vec4f(textureLoad(before, at, 0).rgb, v));
 }
 ";
 
@@ -75,8 +75,16 @@ fn blend_distance(depth_texture: texture_depth_2d, at: vec2i, depth_of: vec2f, s
 }
 ";
 
+/// The shader of the blend. Its colour goes through the store of "mge" (W766): the copy `before`
+/// of a float scene can hold values above 1.
 fn shader() -> String {
-    format!("{}{}{}", nirender_wgpu::depth::wgsl(), SHADER, DISTANCE)
+    format!(
+        "{}{}{}{}",
+        nirender_wgpu::depth::wgsl(),
+        SHADER,
+        DISTANCE,
+        nirender_wgpu::store_wgsl()
+    )
 }
 
 /// The length of the blend, in the units of the game: `zone` of `MGEBlendPS`.

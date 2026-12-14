@@ -13,7 +13,7 @@
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::{SceneView, wgpu};
 
-use super::post::{BLIT_SHADER, full_screen_pass, full_screen_pipeline};
+use super::post::{full_screen_pass, full_screen_pipeline, stored_blit_source};
 
 pub struct MenuKeep {
     texture: Option<wgpu::Texture>,
@@ -46,7 +46,7 @@ impl MenuKeep {
                 },
             ],
         });
-        let pipeline = full_screen_pipeline(device, "menu keep", BLIT_SHADER, &layout, scene.target_format);
+        let pipeline = full_screen_pipeline(device, "menu keep", &stored_blit_source(), &layout, scene.target_format);
         let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
             label: Some("menu keep"),
             ..Default::default()
