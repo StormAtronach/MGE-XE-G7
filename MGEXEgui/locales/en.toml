@@ -91,10 +91,10 @@ landscape = "Landscape"
 landscape_tip = "Includes distant landscape in water reflections."
 blur_reflections = "Blur reflections"
 blur_contact_hardening = "Sharp at the waterline"
-blur_contact_hardening_tip = "With blurred reflections, in the wgpu renderer: a reflection stays sharp where the object meets the water and blurs with the distance of the object from the water. Off gives an even blur."
+blur_contact_hardening_tip = "With blurred reflections, in Numidium: a reflection stays sharp where the object meets the water and blurs with the distance of the object from the water. Off gives an even blur."
 blur_reflections_tip = "Blurs water reflections."
 reflection_resolution = "Reflection size"
-reflection_resolution_tip = "In the wgpu renderer: the size of the reflection in the water. Full is 1024 x 1024 pixels and half is 512 x 512. A smaller reflection is softer. A change acts at the next start of the game."
+reflection_resolution_tip = "In Numidium: the size of the reflection in the water. Full is 1024 x 1024 pixels and half is 512 x 512. A smaller reflection is softer. A change acts at the next start of the game."
 resolution_full = "Full"
 resolution_half = "Half"
 nearby_statics = "Nearby statics"
@@ -254,7 +254,7 @@ z_offset_tip = "Moves the third-person camera vertically. Negative values move d
 
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
-disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
 disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
 
 [input.game]
@@ -402,7 +402,7 @@ monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary 
 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
-last_start_wgpu = "Last start: wgpu, %{time}"
+last_start_wgpu = "Last start: Numidium (wgpu), %{time}"
 last_start_direct3d9 = "Last start: Direct3D 9, %{time}"
 last_start_plain = "Last start: without MGE XE (%{reason}), %{time}"
 last_start_tip = "The renderer that the game's last start chose. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
@@ -793,7 +793,7 @@ active = "in the chain"
 available = "available"
 problem = "cannot be used"
 unreadable = "The file cannot be read."
-fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with Numidium."
 
 [shader_mods.core]
 title = "Core mods at the last start"
@@ -848,7 +848,7 @@ runtime = "Compilation and preview now happen in Morrowind. Runtime messages rep
 title = "Troubleshooting"
 location = "• Keep this utility in the Morrowind directory beside Morrowind.exe."
 close_game = "• Close Morrowind before changing settings or regenerating distant land."
-logs = "• Review mgeXE.log and mgeHost64.log when a runtime feature fails."
+logs = "• Review mgeXE.log and nirender-host.log when a runtime feature fails."
 regenerate = "• Re-generate distant land after changing installed world content."
 
 [startup]

@@ -561,6 +561,14 @@ The library of the caustics hooks:
 | `caustics_eye() -> vec3f` | The place of the eye in the world. |
 | `caustics_level() -> f32` | The level of the sea. |
 | `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water at `coords`: x and y repeat, z is the time (the built-in caustics read `vec3f(xy / 1104.0, 0.4 * caustics_time())`). |
+| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it, before the multipliers of MGE XE. Under water it holds the colour of the water. |
+| `caustics_underwater_color() -> vec3f` | The colour of the water: Underwater Color of the `[Weather]` section of Morrowind.ini. |
+| `caustics_underwater_weight() -> f32` | The weight of that colour in the game's sun in this frame: Underwater Color Weight of Morrowind.ini while the camera is under water, else 0. It is also 0 in a scene with no sun. |
+
+Under water the game mixes its sun with the colour of the water: the sun is
+`(1 - weight) * sun + weight * colour`. A hook can take the sun of the weather back with
+`(caustics_sun_color() - weight * caustics_underwater_color()) / (1 - weight)`. Test the weight
+first: at a weight of 1 nothing of the weather's sun is left.
 
 A sample that makes the water under the sea a little bluer with the depth, and keeps the
 built-in caustics:

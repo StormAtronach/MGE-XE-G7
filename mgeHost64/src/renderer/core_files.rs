@@ -684,8 +684,9 @@ mod tests {
         assert_eq!(fnv(WATER_VOLUME.part("volume")), 0xd03b_f973_198b_6830);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
-        // W788: the caustics hooks, their library and the factor for each channel.
-        assert_eq!(fnv(CAUSTICS.part("caustics")), 0xd820_fb86_c135_9321);
+        // W788: the caustics hooks, their library and the factor for each channel; the sun of the
+        // engine and the colour of the water with its weight in the library.
+        assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9ab5_ca36_6540_b980);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         assert_eq!(fnv(STATICS.part("statics")), 0x69a9_edab_d438_69b5);
         assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x0235_f973_da6d_5c95);

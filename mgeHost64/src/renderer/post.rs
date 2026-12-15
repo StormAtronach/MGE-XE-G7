@@ -3696,9 +3696,9 @@ fn case_of(i: u32) -> vec4f {
     /// The settings of the point glow with their defaults, in the order of the header.
     const POINT_GLOW_SETTINGS: [(&str, f32); 11] = [
         ("intensity", 0.35),
-        ("falloff", 1.2),
+        ("falloff", 1.175),
         ("spread", 0.6),
-        ("core", 40.0),
+        ("core", 42.0),
         ("reach", 5000.0),
         ("near_start", 50.0),
         ("near_full", 100.0),
@@ -3718,11 +3718,13 @@ fn case_of(i: u32) -> vec4f {
 
     /// The halo of one light by the steps of the plan, with the default settings: the nearest
     /// point of the ray between the eye and the surface, the window of the radius cut (0 for
-    /// none), the profile, the far fade and the near fade.
+    /// none), the profile, the far fade by the light's distance along the ray (not stopped at
+    /// the surface, W788 F2) and the near fade.
     fn halo_by_steps(centre: [f64; 3], dir: [f64; 3], far: f64, radius: f64) -> f64 {
-        let (core, falloff, spread, reach) = (40.0_f64, 1.2_f64, 0.6_f64, 5000.0_f64);
+        let (core, falloff, spread, reach) = (42.0_f64, 1.175_f64, 0.6_f64, 5000.0_f64);
         let (near_start, near_full, near_floor) = (50.0_f64, 100.0_f64, 0.2_f64);
-        let along = (centre[0] * dir[0] + centre[1] * dir[1] + centre[2] * dir[2]).clamp(0.0, far);
+        let light_along = centre[0] * dir[0] + centre[1] * dir[1] + centre[2] * dir[2];
+        let along = light_along.clamp(0.0, far);
         let off: Vec<f64> = (0..3).map(|a| centre[a] - along * dir[a]).collect();
         let d2 = off.iter().map(|x| x * x).sum::<f64>();
         let window = if radius > 0.0 {
@@ -3734,7 +3736,7 @@ fn case_of(i: u32) -> vec4f {
             1.0
         };
         let profile = (1.0 / (core * core + d2.powf(falloff))).powf(spread);
-        let far_fade = (1.0 - along / reach).clamp(0.0, 1.0);
+        let far_fade = (1.0 - light_along.max(0.0) / reach).clamp(0.0, 1.0);
         let eye = centre.iter().map(|x| x * x).sum::<f64>().sqrt();
         let near_fade = near_floor + (1.0 - near_floor) * ((eye - near_start) / (near_full - near_start)).clamp(0.0, 1.0);
         profile * window * far_fade * near_fade
@@ -3767,7 +3769,7 @@ fn case_of(i: u32) -> vec4f {
             })
             .collect::<String>();
         let source = format!(
-            "fn case_of(i: u32) -> vec4f {{\n    let shape = vec4f(40.0, 1.2, 0.6, 5000.0);\n    let near = vec3f(50.0, 100.0, 0.2);\n{body}    return vec4f(0.0);\n}}\n"
+            "fn case_of(i: u32) -> vec4f {{\n    let shape = vec4f(42.0, 1.175, 0.6, 5000.0);\n    let near = vec3f(50.0, 100.0, 0.2);\n{body}    return vec4f(0.0);\n}}\n"
         );
         let results = cases_on_gpu(halo_terms(), &source, cases.len() as u32);
         for ((centre, far, radius), result) in cases.iter().zip(&results) {
@@ -3785,7 +3787,7 @@ fn case_of(i: u32) -> vec4f {
         assert_eq!(results[3][0], 0.0, "a light out of the radius cut");
         assert_eq!(results[6][0], 0.0, "a light beyond the reach");
         // The light 25 units ahead is on the ray: the peak, its far fade, and the near floor 0.2.
-        let peak = (1.0_f64 / 1600.0).powf(0.6) * (1.0 - 25.0 / 5000.0);
+        let peak = (1.0_f64 / (42.0 * 42.0)).powf(0.6) * (1.0 - 25.0 / 5000.0);
         let floor = f64::from(results[5][0]) / peak;
         assert!((floor - 0.2).abs() < 1e-3, "the near floor: {floor}");
     }
@@ -3810,6 +3812,72 @@ fn case_of(i: u32) -> vec4f {
             "point, spot, spot with spot_lights, directional"
         );
         assert_eq!(results[1], [500.0, 350.0, 0.0, 0.0], "the radius, the range, no cut, none");
+    }
+
+    /// The knee of the point glow's add: from `HALO_KNEE` to `HALO_SKY`. It reads nothing of
+    /// the frame, so a test runs it alone.
+    fn knee_terms() -> &'static str {
+        let start = POINT_GLOW_FILE.find("const HALO_KNEE").expect("HALO_KNEE in the file");
+        let end = POINT_GLOW_FILE.find("const HALO_SKY").expect("HALO_SKY in the file");
+        &POINT_GLOW_FILE[start..end]
+    }
+
+    /// The add of a halo `h` by the steps of the plan (W788 F1): h itself up to the knee 0.25,
+    /// and above it 0.25 + 0.75 x / (1 + x), with x = (h - 0.25) / 0.75.
+    fn knee_by_steps(h: f64) -> f64 {
+        let knee = 0.25;
+        if h <= knee {
+            return h;
+        }
+        let x = (h - knee) / (1.0 - knee);
+        knee + (1.0 - knee) * x / (1.0 + x)
+    }
+
+    /// The add of the halo is the knee by the steps, for each channel, with the added levels of
+    /// the plan's table: the weak halo is the plain add, and a strong one stays under 1.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_halo_add_is_the_knee_by_the_steps() {
+        // The halo and its added level of 8 bits in the plan's table.
+        let table: [(f64, f64); 6] = [
+            (0.0175, 4.5),
+            (0.05, 12.8),
+            (0.126, 32.1),
+            (0.39, 93.8),
+            (1.0, 159.4),
+            (5.0, 228.9),
+        ];
+        let body = table
+            .iter()
+            .enumerate()
+            .map(|(i, (h, _))| format!("    if i == {i}u {{ return vec4f(halo_knee(vec3f({h:?})), 0.0); }}\n"))
+            .collect::<String>();
+        let channels = table.len();
+        let source = format!(
+            "fn case_of(i: u32) -> vec4f {{\n{body}    if i == {channels}u {{ return vec4f(halo_knee(vec3f(0.05, 0.39, 100.0)), 0.0); }}\n    return vec4f(0.0);\n}}\n"
+        );
+        let results = cases_on_gpu(knee_terms(), &source, channels as u32 + 1);
+        for ((h, levels), result) in table.iter().zip(&results) {
+            let want = knee_by_steps(*h);
+            let have = f64::from(result[0]);
+            assert!(
+                (want - have).abs() <= 1e-5,
+                "the halo {h}: the shader gave {have}, the steps {want}"
+            );
+            assert!(
+                (have * 255.0 - levels).abs() <= 0.05,
+                "the halo {h}: {} levels, the table {levels}",
+                have * 255.0
+            );
+        }
+        // Each channel takes its own knee: the plain add, the soft limit, and near 1 but under it.
+        let mixed = results[channels];
+        assert!((f64::from(mixed[0]) - 0.05).abs() <= 1e-6, "the weak channel: {mixed:?}");
+        assert!(
+            (f64::from(mixed[1]) - knee_by_steps(0.39)).abs() <= 1e-5,
+            "the middle channel: {mixed:?}"
+        );
+        assert!(mixed[2] > 0.99 && mixed[2] < 1.0, "the strong channel: {mixed:?}");
     }
 
     /// The variables of the point glow are its settings with the defaults of the plan, the file

@@ -1,7 +1,7 @@
 return {
     ["PleaseUpgrade"] = "Zaktualizuj MGE XE do wersji 0.14+.",
 	["Parameters"] = "Parametry",
-	["ParamsNote"] = "Do oceny na oko. Wartości nie są zapisywane.",
+	["ParamsNote"] = "Do oceny na oko. Niektóre shadery, np. Eternal Shine, zapisują swoje ustawienia w pliku <nazwa shadera>.values.toml obok shadera i wczytują je przy następnym uruchomieniu. Pozostałe wartości nie są zapisywane.",
 	["ResetAll"] = "Resetuj wszystko",
 	["Reload"] = "Przeładuj",
 	["Switch"] = "Przełącz",

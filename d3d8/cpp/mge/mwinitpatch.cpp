@@ -22,7 +22,7 @@ static void setupBorderlessWindow() {
 
     if (!gameOptions->fullscreen && Configuration.Borderless) {
         if (!placeBorderlessWindow(hMainWnd, gameOptions->windowWidth, gameOptions->windowHeight, Configuration.WindowAlignX, Configuration.WindowAlignY)) {
-            LOG::logline("!! Borderless window: the nirender plugin did not place it (its log says why)");
+            LOG::logline("!! Borderless window: akulakhan.dll did not place it (its lines in this log say why)");
         }
     }
 }

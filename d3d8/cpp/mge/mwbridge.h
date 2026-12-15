@@ -57,6 +57,8 @@ public:
     void SetWthrString(int wthr, int offset, char str[]);
     bool CellHasWater();
     bool IsUnderwater(float eyeZ);
+    bool EngineLightUnderwater();
+    void getUnderwaterLight(RGBVECTOR& colour, float& weight);
     float simulationTime();
     float frameTime();
 

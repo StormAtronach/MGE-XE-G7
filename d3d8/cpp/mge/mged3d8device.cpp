@@ -168,7 +168,8 @@ namespace Deviceless {
         // 1: exponential fog. 2: the camera is under water. 4: not used since version 10 (the
         // plugin's scene record says if the cell is like an exterior). 16: in a water volume.
         // 32: in a dry space. 64: in a menu. 128: a mouse click in this frame. 256: a game
-        // was loaded.
+        // was loaded. 512 (version 11): the engine mixes its sun, ambient and fog colours with
+        // underwaterCol by underwaterWeight in this frame (MWBridge::EngineLightUnderwater).
         UINT flags;
         float nearViewRange;
         float fogStart, fogEnd;
@@ -223,6 +224,11 @@ namespace Deviceless {
         int exteriorGrid[2];
         UINT exteriorGridValid;
         // Version 10: no new member; the flag 4 is not set (W84).
+        // Version 11: the colour of the water and the weight by which the engine mixes it into
+        // its light under water (Morrowind.ini [Weather] Underwater Color and Underwater Color
+        // Weight, MWBridge::getUnderwaterLight), in each frame; the flag 512 says when it does.
+        float underwaterCol[3];
+        float underwaterWeight;
     };
     static const UINT EnvironmentId = 1;
 
@@ -234,7 +240,7 @@ namespace Deviceless {
     // them for the Direct3D 9 path, without its device calls.
     static void sendEnvironment(MWBridge* mwBridge) {
         Environment e = {};
-        e.version = 10;
+        e.version = 11;
         e.nearViewRange = mwBridge->GetViewDistance();
         e.lightSunMult = 1.0f;
         e.lightAmbMult = 1.0f;
@@ -338,6 +344,15 @@ namespace Deviceless {
             e.flags |= 256u;
             gameLoaded = false;
         }
+        // The engine's light under water: the caustics take the sun before its mix.
+        if (mwBridge->EngineLightUnderwater()) {
+            e.flags |= 512u;
+        }
+        RGBVECTOR underwaterCol;
+        mwBridge->getUnderwaterLight(underwaterCol, e.underwaterWeight);
+        e.underwaterCol[0] = underwaterCol.r;
+        e.underwaterCol[1] = underwaterCol.g;
+        e.underwaterCol[2] = underwaterCol.b;
 
         // The scattering of the atmosphere. The shaders of the Direct3D 9 path scatter by the
         // weather and by the eye above the sea (fogColourScatter), also under a water volume
