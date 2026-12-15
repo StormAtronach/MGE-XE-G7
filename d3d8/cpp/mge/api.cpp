@@ -489,15 +489,10 @@ namespace api {
         return true;
     }
 
-    bool MGEAPIv1::shaderGetString(ShaderHandle handle, const char* variableName, const char** out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        const char* text = shader->values ? shader->values->getString(variableName) : nullptr;
-        if (!text) {
-            return false;
-        }
-        *out_value = text;
-        return true;
+    bool MGEAPIv1::shaderGetString(ShaderHandle, const char*, const char**) {
+        // No shader has a string variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv1::shaderGetFloatArray(ShaderHandle handle, const char* variableName, float* out_values, size_t* count) {
@@ -518,10 +513,10 @@ namespace api {
         return shader->values && shader->values->get(variableName, out_values, count) != 0;
     }
 
-    bool MGEAPIv1::shaderGetMatrix(ShaderHandle handle, const char* variableName, float* out_values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->get(variableName, out_values, 16) != 0;
+    bool MGEAPIv1::shaderGetMatrix(ShaderHandle, const char*, float*) {
+        // No shader has a matrix variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv3::shaderGetBoolArray(ShaderHandle handle, const char* variableName, int* out_values, size_t* count) {
@@ -589,10 +584,10 @@ namespace api {
         return shader->values && shader->values->set(variableName, &number, 1);
     }
 
-    bool MGEAPIv1::shaderSetString(ShaderHandle handle, const char* variableName, const char* value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->setString(variableName, value);
+    bool MGEAPIv1::shaderSetString(ShaderHandle, const char*, const char*) {
+        // No shader has a string variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv1::shaderSetFloatArray(ShaderHandle handle, const char* variableName, const float* values, size_t* count) {
@@ -607,10 +602,10 @@ namespace api {
         return shader->values && shader->values->set(variableName, values, count);
     }
 
-    bool MGEAPIv1::shaderSetMatrix(ShaderHandle handle, const char* variableName, const float* values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->set(variableName, values, 16);
+    bool MGEAPIv1::shaderSetMatrix(ShaderHandle, const char*, const float*) {
+        // No shader has a matrix variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv3::shaderSetBoolArray(ShaderHandle handle, const char* variableName, const int* values, size_t* count) {

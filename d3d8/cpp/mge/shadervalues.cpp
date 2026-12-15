@@ -90,7 +90,7 @@ ShaderVariable* ShaderValues::find(const char* name) {
 
 bool ShaderValues::set(const char* name, const float* values, size_t count) {
     ShaderVariable* variable = find(name);
-    if (!variable || variable->type == 's') {
+    if (!variable) {
         return false;
     }
     for (size_t n = 0; n < count && n < variable->values.size(); ++n) {
@@ -122,18 +122,4 @@ size_t ShaderValues::get(const char* name, float* out, size_t count) {
         out[n] = variable->values[n];
     }
     return variable->values.size();
-}
-
-const char* ShaderValues::getString(const char* name) {
-    ShaderVariable* variable = find(name);
-    return (variable && variable->type == 's') ? variable->text.c_str() : nullptr;
-}
-
-bool ShaderValues::setString(const char* name, const char* value) {
-    ShaderVariable* variable = find(name);
-    if (!variable || variable->type != 's' || !value) {
-        return false;
-    }
-    variable->text = value;
-    return true;
 }

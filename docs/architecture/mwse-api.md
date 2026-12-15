@@ -199,8 +199,8 @@ the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the di
 | `camera`: fov, zoom (all calls), shake, thirdPersonOffset, nearRenderDistance | work (`Deviceless::transform`, `updateFrameLogic`) |
 | `shaders.hdrReactionSpeed` | followed |
 | `shaders.find`, `list`, `load` | placeholders parsed from the `//!` header of the `.wgsl`; the helper runs the WGSL; nil if there is no `.wgsl` file, or if its header is not right (the log says why) |
-| shader `enabled`, `orderPriority`, number variables (bool, int, float, vector, matrix, arrays), `reload()` | work (shader record; `reload()` makes the helper reload its WGSL) |
-| shader string variables | work (the store keeps the text; the helper does not get it) |
+| shader `enabled`, `orderPriority`, number variables (bool, int, float, vector, arrays), `reload()` | work (shader record; `reload()` makes the helper reload its WGSL) |
+| shader string and matrix variables | none: no WGSL header gives one, so `shaderGetVariableInfo` never names one, and `shaderGetString`, `shaderSetString`, `shaderGetMatrix` and `shaderSetMatrix` give false. The 4 entries stay in the vtable of MWSE's `MGEApi.h` |
 | old calls `enableShader`, `disableShader`, `setShaderFloat`, `setShaderLong` (opcodes 0x3AB0-0x3AB4) | write to the placeholder store |
 | `saveScreenshot` | the helper writes the picture; a request before the first frame waits for it. The extension of the path picks the format: `.bmp`, `.tga`, `.dds`, `.jpg` or `.jpeg`; any other extension gives PNG data (run 20261112-183552-w423-d397) |
 | `macros.takeScreenshot` (and PrintScreen) | the helper writes the picture, with the name, folder and format of the settings |
