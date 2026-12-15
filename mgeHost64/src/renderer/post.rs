@@ -746,7 +746,7 @@ impl HdrClock {
 }
 
 impl Hdr {
-    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout, reaction: f32) -> Hdr {
+    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout) -> Hdr {
         let texture = device.counted_texture(&wgpu::TextureDescriptor {
             label: Some("post hdr"),
             size: wgpu::Extent3d {
@@ -791,7 +791,8 @@ impl Hdr {
             cycle: HdrCycle::default(),
             mapped: None,
             copy_submission: None,
-            reaction: reaction.clamp(0.01, 30.0),
+            // Post::run sets the value of the settings before each frame.
+            reaction: 1.0,
         }
     }
 
@@ -1917,9 +1918,7 @@ impl Post {
                 variables.hdr = main_point;
             }
         } else if self.needs_hdr {
-            let hdr = view
-                .hdr
-                .get_or_insert_with(|| Hdr::new(device, &self.blit_layout, self.hdr_reaction));
+            let hdr = view.hdr.get_or_insert_with(|| Hdr::new(device, &self.blit_layout));
             hdr.reaction = self.hdr_reaction.clamp(0.01, 30.0);
             variables.hdr = if self.hdr_on {
                 hdr.frame(
@@ -2532,7 +2531,7 @@ mod tests {
         work(copies);
         let copies_after_map = (busy_after_map.as_secs_f64() / per_copy).ceil() as u32;
 
-        let mut hdr = Hdr::new(&device, &blit_layout, 1.0);
+        let mut hdr = Hdr::new(&device, &blit_layout);
         assert_eq!(hdr.luminance, 0.5, "the luminance before the first read");
         let mut run = HdrRun {
             calls: 0,
