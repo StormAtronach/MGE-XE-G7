@@ -894,12 +894,6 @@ impl Environment {
         }
     }
 
-    /// The height of the mirror of the reflection and of the split of the blends at the water:
-    /// the surface.
-    fn mirror_level(&self) -> f32 {
-        self.surface_level()
-    }
-
     /// The values of the sky of MGE XE ([`sky_shader`] has their places). The caller checks
     /// [`sky_scattering`] first. The clouds hook has the sun colour and the ambient light of the
     /// land from `light`, which has the multipliers of the weather already. `eye` is the eye of
@@ -4181,7 +4175,7 @@ impl Extension for DistantLand {
             // side goes into the picture before the water, so the water shows it, and what
             // blends on the side of the camera goes over the water.
             class_plane: (water && !in_volume).then(|| {
-                let level = self.environment.map_or(-1.0, |e| e.mirror_level()) as f64;
+                let level = self.environment.map_or(-1.0, |e| e.surface_level()) as f64;
                 (
                     10,
                     if self.under_water() {
@@ -6709,7 +6703,7 @@ impl DistantLand {
             let [red, green, blue, _] = view.near_fog;
             return Ok(WaterFrame {
                 water_level: e.surface_level(),
-                mirror_level: e.mirror_level(),
+                mirror_level: e.surface_level(),
                 underwater,
                 like_exterior: false,
                 time: e.time,
@@ -6733,7 +6727,7 @@ impl DistantLand {
         let sun_pos = e.sun_pos;
         Ok(WaterFrame {
             water_level: e.surface_level(),
-            mirror_level: e.mirror_level(),
+            mirror_level: e.surface_level(),
             underwater,
             like_exterior: true,
             time: e.time,

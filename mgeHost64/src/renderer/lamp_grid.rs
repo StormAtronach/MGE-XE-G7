@@ -771,20 +771,16 @@ fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
     lists
 }
 
-/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
-pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
-    build_lists(lamps, bound)
-}
-
 /// [`build`] for lamps packed for the original lights ([`gpu_lamps`] with `original`): the
 /// shaders take the original light function.
 pub fn build_original(lamps: Vec<GpuLamp>, bound: usize, original: bool) -> LampGrid {
-    let mut grid = build_lists(lamps, bound);
+    let mut grid = build(lamps, bound);
     grid.values.values[2] = if original { 1.0 } else { 0.0 };
     grid
 }
 
-fn build_lists(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
+/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
+pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
     let mut report = GridReport {
         lamps: lamps.len(),
         bound,
