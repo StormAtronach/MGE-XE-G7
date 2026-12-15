@@ -56,18 +56,6 @@ void WaterLooks::set(unsigned int slot, const WaterLook* look) {
     looksChanged = true;
 }
 
-WaterLook WaterLooks::get(unsigned int slot) {
-    std::lock_guard<std::mutex> lock(looksMutex);
-    if (slot == 0 || slot >= looks.size()) {
-        return standardLook;
-    }
-    return looks[slot];
-}
-
-const WaterLook& WaterLooks::standard() {
-    return standardLook;
-}
-
 // In main.cpp: sends data to the wgpu renderer in the helper.
 void sendToRenderer(unsigned int id, const void* data, unsigned int length);
 

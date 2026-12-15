@@ -168,11 +168,6 @@ void NI::Camera::updateWorldData() {
 
 namespace CameraFov {
 
-bool follows(const NI::Camera* camera) {
-    Followers followers;
-    return collectFollowers(followers) && isFollower(followers, camera);
-}
-
 void atClick(NI::Camera* camera) {
     Followers followers;
     if (!collectFollowers(followers)) {
