@@ -148,6 +148,8 @@ namespace Deviceless {
     // object at the world scene's Click.
     static float eye[3] = { 0, 0, 0 };
     static float look[3] = { 0, 1, 0 };
+    // True after the first world scene wrote look: lookDirection gives zeros before it.
+    static bool lookSet = false;
     // The environment of this frame went at the start of its world scene; Present sends it
     // only for a frame without one (a menu, a load).
     static bool environmentSent = false;
@@ -1277,6 +1279,7 @@ namespace Deviceless {
                 eye[i] = float(scene->cameraOrigin[i]);
                 look[i] = direction[i];
             }
+            lookSet = true;
             // The environment of this frame, before its world draws: from Present it reached
             // the helper one frame late.
             if (mwBridge->IsLoaded()) {
@@ -1293,6 +1296,12 @@ namespace Deviceless {
         if (sceneFogColour) {
             scene->mgeFogColor = scatterFogColour;
             scene->mgeFlags |= MGE_LINK_SCENE_MGE_FOG_COLOR;
+        }
+    }
+
+    void lookDirection(float out[3]) {
+        for (int i = 0; i < 3; ++i) {
+            out[i] = lookSet ? look[i] : 0.0f;
         }
     }
 }

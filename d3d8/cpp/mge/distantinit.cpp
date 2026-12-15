@@ -45,7 +45,6 @@ bool DistantLand::visGroupsDeferred = false;
 bool DistantLand::isDistantLandLoaded = false;
 bool DistantLand::staticsUploaded = false;
 
-D3DXVECTOR4 DistantLand::eyeVec;
 RGBVECTOR DistantLand::atmOutscatter(0.07, 0.36, 0.76);
 RGBVECTOR DistantLand::atmInscatter(0.25, 0.38, 0.48);
 D3DXVECTOR4 DistantLand::atmSkylightScatter(0.4456, 0.6194, 1.0, 0.44);

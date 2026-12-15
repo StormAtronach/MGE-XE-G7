@@ -82,7 +82,12 @@ At its start the renderer writes one line for each event:
   is dropped, and why. A caustics file without a hook is listed as `(no hook)` and changes
   nothing;
 - `core mod: XE Mod <name>.fx is for Direct3D 9; the wgpu renderer reads XE Mod <name>.wgsl,
-  and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it;
+  and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it (Shadow, Shadow
+  Data, Water, Caustics, Grass, Sky);
+- `core mod: XE Mod <name>.<fx or wgsl> is not read; on wgpu, the core file shaders/core/XE Mod
+  <name>.wgsl draws this part`: a core mod file of a part that a core file draws on wgpu (Water
+  Standard, Water Volume, Landscape, Statics). No core mod replaces these parts: edit the core
+  file;
 - `core mods: off (MGE_XE_CORE_MODS=0)`: the switch is set;
 - `core mods: read <path>`: a core mod file was read from that place;
 - `core mods: only the folder <folder> (MGE_XE_CORE_MODS_DIR)`, or `core mods:

@@ -103,20 +103,14 @@ pub(crate) const INTERFACE: &str = "mge-xe-core 1";
 /// The folder of the files, under `Data Files`.
 const FOLDER: &str = "shaders/core-mods";
 
-/// The core files of the Direct3D 9 path that a mod can replace with an `.fx`: such a file
-/// without its `.wgsl` is named in the log.
-const DIRECT3D9_FILES: [&str; 10] = [
-    "Shadow",
-    "Shadow Data",
-    "Water",
-    "Water Standard",
-    "Water Volume",
-    "Caustics",
-    "Grass",
-    "Landscape",
-    "Sky",
-    "Statics",
-];
+/// The core files of the Direct3D 9 path that a mod can replace with an `.fx`, and that the
+/// wgpu renderer reads here as a `.wgsl`: such an `.fx` without its `.wgsl` is named in the log.
+const DIRECT3D9_CORE_MOD_FILES: [&str; 6] = ["Shadow", "Shadow Data", "Water", "Caustics", "Grass", "Sky"];
+
+/// The core files of the Direct3D 9 path that a mod can replace with an `.fx`, and that the
+/// wgpu renderer draws with a core file of `shaders/core` (`core_files.rs`), not a core mod:
+/// an `.fx` or a `.wgsl` of such a name is named in the log with that core file.
+const DIRECT3D9_CORE_FILE_FILES: [&str; 4] = ["Water Standard", "Water Volume", "Landscape", "Statics"];
 
 /// A function of the renderer that a core mod may replace: its name, the types of its
 /// arguments and of its result as naga writes them, and its built-in WGSL.
@@ -776,9 +770,16 @@ impl CoreMods {
                 .map(|bytes| String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string())
         };
         let mut report = Vec::new();
-        for name in DIRECT3D9_FILES {
+        for name in DIRECT3D9_CORE_MOD_FILES {
             if file(name, "wgsl").is_none() && file(name, "fx").is_some() {
                 report.push(format!("core mod: XE Mod {name}.fx is for Direct3D 9; the wgpu renderer reads XE Mod {name}.wgsl, and there is none"));
+            }
+        }
+        for name in DIRECT3D9_CORE_FILE_FILES {
+            for extension in ["fx", "wgsl"] {
+                if file(name, extension).is_some() {
+                    report.push(format!("core mod: XE Mod {name}.{extension} is not read; on wgpu, the core file shaders/core/XE Mod {name}.wgsl draws this part"));
+                }
             }
         }
         let mut texts = Texts {

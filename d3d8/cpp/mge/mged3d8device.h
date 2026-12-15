@@ -22,6 +22,10 @@ namespace Deviceless {
     // The Click of a camera starts: the plugin's scene packet (its contract,
     // mge_render_link.h). Writes the fog colour that MGE XE gives the scene into the packet.
     void sceneBegin(MgeLinkSceneV2* scene);
+    // The direction that the world camera looks in, at the Click of the last world scene
+    // (NiCamera kWorldDir). The camera effects of transform, a roll about the view's z axis and
+    // a shake along its x axis, do not change this direction. Zeros before the first world scene.
+    void lookDirection(float out[3]);
     // A message of the extension in the helper (Extension::messages of the crate).
     void message(unsigned id, const void* data, unsigned length);
     // The build of this d3d8.dll and the format of its records, for the helper's check.

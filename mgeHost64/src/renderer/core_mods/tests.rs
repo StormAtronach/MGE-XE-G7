@@ -320,6 +320,22 @@ fn an_fx_file_without_its_wgsl_is_named() {
     assert!(mods.sky_hooks().is_none());
 }
 
+/// The `.fx` and the `.wgsl` of a part that a core file of `shaders/core` draws are each named
+/// with that core file: no core mod reads them.
+#[test]
+fn a_file_of_a_core_file_part_names_the_core_file() {
+    let mods = mods_of(&[("Landscape.fx", "technique T {}"), ("Landscape.wgsl", "fn f() {}")], &HOMES);
+    assert_eq!(
+        mods.report()[..2],
+        [
+            "core mod: XE Mod Landscape.fx is not read; on wgpu, the core file shaders/core/XE Mod Landscape.wgsl draws this part",
+            "core mod: XE Mod Landscape.wgsl is not read; on wgpu, the core file shaders/core/XE Mod Landscape.wgsl draws this part",
+        ]
+    );
+    assert_eq!(mods.report().len(), 3, "{:?}", mods.report());
+    assert!(mods.report()[2].starts_with("core mods: none used"), "{:?}", mods.report());
+}
+
 /// Blank lines between the `//!` lines keep the values; a `//!` line after the code drops
 /// the file with a word; a byte order mark before the first line is not read.
 #[test]
