@@ -24,7 +24,7 @@ use nirender_wgpu::ranges::Ranges;
 use nirender_wgpu::wgpu;
 
 /// The bytes of a vertex of a statics file.
-const VERTEX: u64 = 20;
+const VERTEX: u64 = super::VERTEX as u64;
 /// The places of a workgroup.
 const GROUP: u32 = 256;
 /// The first size of a pool, in vertices and in indexes.
