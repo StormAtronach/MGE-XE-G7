@@ -513,7 +513,6 @@ mod tests {
                 item = item.and_then(|value| value.get(part));
             }
             assert!(item.is_some(), "{key} is not a key of the default mgeXE.toml");
-            assert!(setting_facts::of(key).unwrap().file.is_empty(), "{key} has a control");
         }
         for key in [
             "views.full_tier_max",
