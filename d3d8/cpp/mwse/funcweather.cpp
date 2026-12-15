@@ -322,9 +322,9 @@ bool mwseGetWeatherPPLLight::execute(mwseInstruction* _this) {
         return true;
     }
 
-    const int index = ConfigurationStruct::weatherTableIndex(weather_id);
-    _this->vmPush(Configuration.Lighting.SunMult[index]);
-    _this->vmPush(Configuration.Lighting.AmbMult[index]);
+    // The per-pixel light multipliers are removed (W814): 1 and 1 for each id.
+    _this->vmPush(VMFLOAT(1));
+    _this->vmPush(VMFLOAT(1));
 
     return true;
 }
@@ -344,13 +344,9 @@ bool mwseSetWeatherPPLLight::execute(mwseInstruction* _this) {
         return true;
     }
 
-    if (weather_id >= 0 && weather_id <= 9) {
-        Configuration.Lighting.SunMult[weather_id] = sun;
-        Configuration.Lighting.AmbMult[weather_id] = amb;
-    } else {
-        static bool logged = false;
-        ConfigurationStruct::logUnusedWeatherValue("SetWeatherPPLLight", weather_id, logged);
-    }
+    // The per-pixel light multipliers are removed (W814): no change.
+    static bool logged = false;
+    ConfigurationStruct::logRemovedLightMultipliers("SetWeatherPPLLight", weather_id, logged);
 
     return true;
 }

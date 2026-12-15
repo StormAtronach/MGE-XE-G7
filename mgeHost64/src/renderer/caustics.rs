@@ -50,8 +50,8 @@ pub struct CausticsFrame {
     pub fog_color_far: [f32; 3],
     /// The view range of the game (the game view has the start and the end of its fog).
     pub near_view_range: f32,
-    /// The colour of the sun as the engine gives it (the scene's, before the multipliers of
-    /// MGE XE): under water it holds the colour of the water (`underwater`).
+    /// The colour of the sun as the engine gives it (the scene's): under water it holds the
+    /// colour of the water (`underwater`).
     pub sun_color: [f32; 3],
     /// The colour of the water, and the weight of it in the engine's sun in this frame
     /// ([`underwater_values`]).

@@ -129,12 +129,7 @@ per_pixel = "Shader oświetlenia typu per-pixel"
 always = "Zawsze"
 interiors_only = "Tylko wnętrza"
 light_fade = "Płynne wygaszanie świateł punktowych"
-settings = "Ustawienia oświetlenia…"
-dialog_title = "Ustawienia oświetlenia typu per-pixel"
-sun_multiplier = "Jasność słońca"
-ambient_multiplier = "Jasność otoczenia"
-reset_tip = "Resetuje wszystkie ustawienia oświetlenia do wartości domyślnych."
-needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
+needs_distant_land = "The sun shadows need distant land."
 
 solar_shadows_tip = "Włącza dynamiczne cienie rzucane przez słońce."
 shadow_detail_tip = "Wybiera mapę cieni słonecznych 1024 lub 2048 pikseli. Dostępne przy włączonych cieniach."
@@ -147,11 +142,6 @@ tone_curve_tip = "Krzywa stosowana do kolorów oświetlanych przez shader na pik
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Brak"
-settings_tip = "Edytuje zależne od pogody mnożniki jasności słońca i otoczenia używane przez oświetlenie per-piksel."
-sun_multiplier_tip = "Mnoży jasność światła słonecznego dla każdej pogody przy aktywnym oświetleniu per-piksel."
-ambient_multiplier_tip = "Mnoży jasność światła otoczenia dla każdej pogody przy aktywnym oświetleniu per-piksel."
-save_tip = "Zachowuje ustawienia światła i zamyka okno. Przycisk Zapisz zapisuje je w mgeXE.toml."
-cancel_tip = "Zamyka okno bez zastosowania zmian oświetlenia."
 
 [distant.automatic]
 title = "Automatyczne odległości"
@@ -844,7 +834,6 @@ file_missing_invalid = "brakuje pliku lub jest on nieprawidłowy"
 morrowind_ini_missing_owned = "Brak %{path}; MGE XE nie utworzy pliku INI należącego do gry"
 display_mode_applied = "Zastosowano tryb wyświetlania. Zapisz ustawienia, aby zapisać rejestr."
 weather_applied = "Zastosowano ustawienia pogody."
-lighting_applied = "Zastosowano ustawienia oświetlenia."
 
 [facts]
 next_start = "Zmiany działają przy następnym uruchomieniu gry."

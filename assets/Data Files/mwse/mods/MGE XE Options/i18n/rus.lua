@@ -65,7 +65,6 @@ return {
 	["WindSectionTitle"] = "К. скорости ветра",
 
 	["LightingPerPixelMode"] = "На пиксель режим освещения *",
-	["LightingSectionTitle"] = "Множители яркости",
 	["LightingSun"] = "Солнце",
 	["LightingAmbient"] = "Окружающий",
 	["LightingCaveat"] = "* Это не будет работать правильно, если сначала в MGE XE Config не будет настроено попиксельное освещение.",

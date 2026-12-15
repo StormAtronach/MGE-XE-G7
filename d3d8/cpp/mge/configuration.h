@@ -190,11 +190,6 @@ struct ConfigurationStruct {
     } WaterVolume;
 
     struct {
-        float SunMult[10];
-        float AmbMult[10];
-    } Lighting;
-
-    struct {
         char Macros[4096];
         char Triggers[4096];
         char Remap[4096];
@@ -218,6 +213,9 @@ struct ConfigurationStruct {
     // the first time only, because the tables have no entry for the id and the value is not
     // used. `logged` is the flag of the setter.
     static void logUnusedWeatherValue(const char* setter, int weatherID, bool& logged);
+    // For a setter of the per-pixel light multipliers, which are removed (W814): one line in
+    // mgeXE.log, the first time only. `logged` is the flag of the setter.
+    static void logRemovedLightMultipliers(const char* setter, int weatherID, bool& logged);
 };
 
 extern ConfigurationStruct Configuration;

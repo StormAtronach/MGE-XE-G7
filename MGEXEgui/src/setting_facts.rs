@@ -80,7 +80,6 @@ const NO_CONTROL: &str = "";
 
 const GRAPHICS: &str = "graphics.rs";
 const DISTANT: &str = "distant/page.rs";
-const LIGHTING: &str = "distant/lighting.rs";
 const WEATHER: &str = "distant/weather.rs";
 const INPUT: &str = "input/page.rs";
 
@@ -345,9 +344,6 @@ pub const FACTS: &[Fact] = &[
     fact("distant_land.wait_on_load", DISTANT, "wait_on_load", Wgpu, Gui),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
     fact("render.tone_curve", DISTANT, "tone_curve", Wgpu, Gui),
-    // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.
-    fact("lighting.weather.*.sun", LIGHTING, "sun", Both, GuiAndGameMenu),
-    fact("lighting.weather.*.ambient", LIGHTING, "ambient", Both, GuiAndGameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
     fact(
         "distant_land.grass.interior_wind",
@@ -515,7 +511,6 @@ mod tests {
     const SOURCES: &[(&str, &str)] = &[
         (GRAPHICS, include_str!("ui/graphics.rs")),
         (DISTANT, include_str!("ui/distant/page.rs")),
-        (LIGHTING, include_str!("ui/distant/lighting.rs")),
         (WEATHER, include_str!("ui/distant/weather.rs")),
         (INPUT, include_str!("ui/input/page.rs")),
     ];
@@ -610,7 +605,7 @@ mod tests {
     #[test]
     fn each_key_of_the_schema_has_exactly_one_row() {
         let keys = schema_keys();
-        assert!(keys.len() > 150, "default.toml gave only {} keys", keys.len());
+        assert!(keys.len() > 130, "default.toml gave only {} keys", keys.len());
         for key in &keys {
             let rows: Vec<&str> = FACTS
                 .iter()

@@ -684,20 +684,16 @@ namespace api {
         }
     }
 
+    // The per-pixel light multipliers are removed (W814). MWSE still calls these two through the
+    // vtable of the API: the getter gives 1 and 1 for each id, and the setter changes nothing.
     void MGEAPIv1::weatherPerPixelLightGet(int weatherID, float* sunMult, float* ambMult) {
-        const int index = ConfigurationStruct::weatherTableIndex(weatherID);
-        *sunMult = Configuration.Lighting.SunMult[index];
-        *ambMult = Configuration.Lighting.AmbMult[index];
+        *sunMult = 1.0f;
+        *ambMult = 1.0f;
     }
 
     void MGEAPIv1::weatherPerPixelLightSet(int weatherID, float sunMult, float ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            Configuration.Lighting.SunMult[weatherID] = sunMult;
-            Configuration.Lighting.AmbMult[weatherID] = ambMult;
-        } else {
-            static bool logged = false;
-            ConfigurationStruct::logUnusedWeatherValue("mge.weather.setPerPixelLighting", weatherID, logged);
-        }
+        static bool logged = false;
+        ConfigurationStruct::logRemovedLightMultipliers("mge.weather.setPerPixelLighting", weatherID, logged);
     }
 
     //

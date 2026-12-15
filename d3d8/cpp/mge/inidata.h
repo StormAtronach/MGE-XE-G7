@@ -12,9 +12,7 @@
 #define WEATHER_BIND(index, name) \
     NUM(Configuration.DL.Wind[index], t_float, "distant_land.weather." name ".wind", 0), \
     NUM(Configuration.DL.FogD[index], t_float, "distant_land.weather." name ".fog_ratio", 0), \
-    NUM(Configuration.DL.FgOD[index], t_float, "distant_land.weather." name ".fog_offset", 0), \
-    NUM(Configuration.Lighting.SunMult[index], t_float, "lighting.weather." name ".sun", 0), \
-    NUM(Configuration.Lighting.AmbMult[index], t_float, "lighting.weather." name ".ambient", 0)
+    NUM(Configuration.DL.FgOD[index], t_float, "distant_land.weather." name ".fog_offset", 0)
 
 const iniSetting iniSettings[] = {
     BIT(Configuration.MGEFlags, MGE_DISABLED_BIT, "runtime.disabled", DONT_SAVE),

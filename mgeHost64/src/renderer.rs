@@ -346,7 +346,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 5;
+const EXTENSION_FORMAT: u32 = 6;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -659,20 +659,20 @@ impl SceneLight {
         }
     }
 
-    /// The ambient light: the ambient sum of the scene and the ambient colour of the sun,
-    /// times `multiplier`. A draw without a sun has a sun ambient of 0.
-    fn ambient(&self, multiplier: f32) -> [f32; 3] {
-        core::array::from_fn(|i| (self.ambient[i] + self.sun_ambient[i]) * multiplier)
+    /// The ambient light: the ambient sum of the scene and the ambient colour of the sun. A
+    /// draw without a sun has a sun ambient of 0.
+    fn ambient(&self) -> [f32; 3] {
+        core::array::from_fn(|i| self.ambient[i] + self.sun_ambient[i])
     }
 
     /// The sun colour and the ambient light of the land and the statics. Without a sun in the
     /// draw, the sun colour is 0 and the ambient light is that of the scene only.
-    fn land(&self, sun_mult: f32, ambient_mult: f32) -> ([f32; 3], [f32; 3]) {
+    fn land(&self) -> ([f32; 3], [f32; 3]) {
         let sun_color = match self.sun_direction {
-            Some(_) => self.sun_color.map(|c| c * sun_mult),
+            Some(_) => self.sun_color,
             None => [0.0; 3],
         };
-        (sun_color, self.ambient(ambient_mult))
+        (sun_color, self.ambient())
     }
 }
 
@@ -791,8 +791,7 @@ struct Environment {
     fog_near_start: f32,
     fog_near_end: f32,
     nice_weather: f32,
-    light_sun_mult: f32,
-    light_amb_mult: f32,
+    /// Version 12: the two per-pixel light multipliers that were here are removed (W814).
     wind_scaling: f32,
     /// The eye of the game when it wrote this record. Nothing reads it: the eye of a call is that
     /// of its scene.
@@ -848,7 +847,7 @@ struct Environment {
 impl Environment {
     /// The version of the record that this build reads, the one `Deviceless::sendEnvironment`
     /// writes.
-    const VERSION: u32 = 11;
+    const VERSION: u32 = 12;
 
     /// The range of x and y of the cells that the game has loaded, `[min x, min y, max x, max
     /// y]`: the player's cell and the eight around it, as `loadedCells` of the Direct3D 9
@@ -899,7 +898,7 @@ impl Environment {
 
     /// The values of the sky of MGE XE ([`sky_shader`] has their places). The caller checks
     /// [`sky_scattering`] first. The clouds hook has the sun colour and the ambient light of the
-    /// land from `light`, which has the multipliers of the weather already. `eye` is the eye of
+    /// land from `light`. `eye` is the eye of
     /// the scene: the dome has the scattering only with the eye above the sea.
     fn sky(&self, light: &LightFacts, eye: [f32; 3]) -> [[f32; 4]; 8] {
         let ScatteringNumbers { sky, altitude } = ScatteringNumbers::of(self);
@@ -3084,10 +3083,6 @@ fn planes(m: &[f32; 16]) -> [[f32; 4]; 6] {
 /// The light for each pixel of MGE XE, for the draws of the world of a frame.
 #[derive(Clone, Copy)]
 struct PerPixel {
-    /// The numbers that the light of the sun and the ambient light are multiplied with: the
-    /// settings of MGE XE for the weather.
-    sun: f32,
-    ambient: f32,
     /// A point light ends at this number times its radius. 0: a light has no end.
     fade: f32,
     /// The lights as MGE XE on Direct3D 9 decodes them
@@ -3157,9 +3152,19 @@ impl PerPixel {
                 let length = (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2])
                     .sqrt()
                     .max(1e-12);
-                let (sun, amb) = if sky { (0.0, 0.0) } else { (self.sun, self.ambient) };
-                light.diffuse = [light.diffuse[0] * sun, light.diffuse[1] * sun, light.diffuse[2] * sun, 0.0];
-                light.ambient = [light.ambient[0] * amb, light.ambient[1] * amb, light.ambient[2] * amb, 0.0];
+                let scale = if sky { 0.0 } else { 1.0 };
+                light.diffuse = [
+                    light.diffuse[0] * scale,
+                    light.diffuse[1] * scale,
+                    light.diffuse[2] * scale,
+                    0.0,
+                ];
+                light.ambient = [
+                    light.ambient[0] * scale,
+                    light.ambient[1] * scale,
+                    light.ambient[2] * scale,
+                    0.0,
+                ];
                 light.position = [0.0, 0.0, 0.0, 3.0];
                 light.direction = [direction[0] / length, direction[1] / length, direction[2] / length, 0.0];
             } else if !self.original {
@@ -4243,16 +4248,9 @@ impl Extension for DistantLand {
         // the ambient is no test: a cell can have a white ambient light.
         let sky = sky_class(facts.class);
         p.shade_lights(lights, camera_z, sky);
-        draw.scene_ambient = if sky {
-            [1.25, 1.25, 1.25, 1.0]
-        } else {
-            [
-                draw.scene_ambient[0] * p.ambient,
-                draw.scene_ambient[1] * p.ambient,
-                draw.scene_ambient[2] * p.ambient,
-                draw.scene_ambient[3],
-            ]
-        };
+        if sky {
+            draw.scene_ambient = [1.25, 1.25, 1.25, 1.0];
+        }
         DrawLights::WithWorld
     }
 
@@ -4278,7 +4276,6 @@ impl Extension for DistantLand {
         }
         if let Some(p) = self.shade {
             p.shade_lights(lights, [view[2], view[6], view[10]], false);
-            table.ambient_scale = [p.ambient; 3];
             table.radial_fog = true;
         }
         table
@@ -6640,7 +6637,7 @@ impl DistantLand {
             None => [0.0, 1.0, self.settings_fog.0, self.settings_fog.1],
         };
         let sun = scene.sun_direction.unwrap_or([0.0, 0.0, -1.0]);
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let mut scattering = [[0.0f32; 4]; 5];
         if let Some(e) = self.environment.filter(|e| view_scattering(e, scene.like_exterior)) {
@@ -6738,7 +6735,7 @@ impl DistantLand {
             time: e.time,
             sun_pos,
             sun_vis: e.sun_vis,
-            sun_color: LightFacts::of(&SceneLight::of(scene), self.per_pixel()).grass_sun,
+            sun_color: LightFacts::of(&SceneLight::of(scene)).grass_sun,
             sky_color: e.sky_col,
             fog_color_far,
             nice_weather: e.nice_weather,
@@ -6762,7 +6759,7 @@ impl DistantLand {
     /// The values of the sky of MGE XE, in a frame that has it ([`sky_scattering`]).
     fn sky(&mut self, scene: &SceneView) -> Option<[[f32; 4]; 8]> {
         let environment = self.environment.filter(|e| sky_scattering(e, self.facts))?;
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         Some(environment.sky(&light, scene.eye.map(|v| v as f32)))
     }
 
@@ -7232,7 +7229,7 @@ impl DistantLand {
         let eye = scene.eye.map(|v| v as f32);
         let environment = self.environment;
         // The shadow of the ground (`shadow_sun`) takes the same sun.
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         let (sun_color, ambient) = (light.grass_sun, light.lit_ambient);
         statics::GrassFrame {
             // The view range of the game is the end of the grass. Without it from the game,
@@ -7328,8 +7325,7 @@ impl DistantLand {
     }
 
     /// [`DrawData::extension`] 5 and 7 of a draw with these facts: the sun for its shadow, its
-    /// direction and the light it gives, as shadowSunEstimate takes it (with the multiplier
-    /// of the per-pixel light). The sun is the scene's (the weather's sky light), so the
+    /// direction and the light it gives, as shadowSunEstimate takes it. The sun is the scene's (the weather's sky light), so the
     /// lights of a draw do not change the shadow. A scene without a sun gives no shadow.
     fn shadow_sun(&self, facts: &DrawFacts) -> Option<([f32; 4], [f32; 4])> {
         let shadows = self.shadow.is_some() && self.shadow_in_frame;
@@ -7338,9 +7334,8 @@ impl DistantLand {
         }
         let (d, diffuse) = self.scene_sun?;
         let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-12);
-        let mult = self.shade.map_or(1.0, |p| p.sun);
         let sun_vis = self.environment.map_or(0.0, |e| e.sun_vis);
-        let light = shadow::sun_light([diffuse[0], diffuse[1], diffuse[2]], sun_vis, self.shadow_day) * mult;
+        let light = shadow::sun_light([diffuse[0], diffuse[1], diffuse[2]], sun_vis, self.shadow_day);
         Some(([d[0] / length, d[1] / length, d[2] / length, 0.0], [light, 0.0, 0.0, 0.0]))
     }
 
@@ -7418,13 +7413,7 @@ impl DistantLand {
         if !on || (interiors_only && !self.interior) {
             return None;
         }
-        // The numbers of the environment packet: those of the weather in an exterior and in
-        // an interior that is like one, and 1 in each other interior, as `adjustFog` of the
-        // Direct3D 9 path has them.
-        let (sun, ambient) = self.environment.map_or((1.0, 1.0), |e| (e.light_sun_mult, e.light_amb_mult));
         Some(PerPixel {
-            sun,
-            ambient,
             fade,
             original,
             bright: self.pbr_bright,

@@ -65,7 +65,6 @@ return {
 	["WindSectionTitle"] = "Facteur vitesse vent pour animation de l'herbe",
 
 	["LightingPerPixelMode"] = "Shader d'éclairage par pixel *",
-	["LightingSectionTitle"] = "Multiplicateurs de la luminosité",
 	["LightingSun"] = "Soleil",
 	["LightingAmbient"] = "Ambiante",
 	["LightingCaveat"] = "* Ne fonctionnera pas correctement si l'éclairage par pixel n'est pas d'abord configuré dans MGEXEgui.exe.",

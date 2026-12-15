@@ -1,8 +1,7 @@
-//! Distant Land UI: the settings tab and the two dialog windows (`weather`,
-//! `lighting`) which share the layout vocabulary in `dialog_layout`.
+//! Distant Land UI: the settings tab and the weather dialog window (`weather`), which uses
+//! the layout vocabulary in `dialog_layout`.
 
 mod dialog_layout;
-mod lighting;
 mod page;
 mod weather;
 
@@ -21,8 +20,6 @@ pub(crate) struct DistantUiState {
     pub(crate) plugin_changes: Option<Result<PluginChanges, String>>,
     /// The weather fog/wind window, when open. `None` while closed.
     weather: Option<weather::WeatherEditorState>,
-    /// The per-pixel lighting window, when open. `None` while closed.
-    lighting: Option<lighting::LightingEditorState>,
     /// The distant-land generation window, when open. `None` while closed.
     /// Owned by `ui/generate.rs`.
     pub(crate) generator: Option<GeneratorState>,
@@ -34,7 +31,6 @@ impl DistantUiState {
             status,
             plugin_changes: None,
             weather: None,
-            lighting: None,
             generator: None,
         }
     }

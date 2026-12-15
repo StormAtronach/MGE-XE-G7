@@ -14,7 +14,7 @@ struct Caustics {
     water: vec4f,
     // x: the strength; y: the view range of the game; z: the visibility of the sun.
     values: vec4f,
-    // The colour of the sun as the engine gives it, before the multipliers of MGE XE.
+    // The colour of the sun as the engine gives it.
     sun: vec4f,
     // The colour of the water, and its weight in the engine's sun in this frame (0 when the
     // engine does not mix it in, or with no sun).

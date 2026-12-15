@@ -178,7 +178,7 @@ namespace Deviceless {
         float fogExpStart, fogExpDivisor;
         float fogNearStart, fogNearEnd;
         float niceWeather;
-        float lightSunMult, lightAmbMult;
+        // Version 12: the two per-pixel light multipliers that were here are removed (W814).
         float windScaling;
         float eye[3];
         // Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
@@ -243,10 +243,8 @@ namespace Deviceless {
     // more (a custom weather) takes the values of clear (ConfigurationStruct::weatherTableIndex).
     static void sendEnvironment(MWBridge* mwBridge) {
         Environment e = {};
-        e.version = 11;
+        e.version = 12;
         e.nearViewRange = mwBridge->GetViewDistance();
-        e.lightSunMult = 1.0f;
-        e.lightAmbMult = 1.0f;
         std::memcpy(e.eye, eye, sizeof(eye));
 
         // The water volume of the camera, as DistantLand::setView selects it on Direct3D 9:
@@ -274,15 +272,11 @@ namespace Deviceless {
                 ws = mix(Configuration.DL.Wind[wthr1], Configuration.DL.Wind[wthr2], ratio);
                 e.niceWeather = mix((wthr1 <= 1) ? 1.0f : 0.0f, (wthr2 <= 1) ? 1.0f : 0.0f, ratio);
                 e.niceWeather *= e.niceWeather;
-                e.lightSunMult = mix(Configuration.Lighting.SunMult[wthr1], Configuration.Lighting.SunMult[wthr2], ratio);
-                e.lightAmbMult = mix(Configuration.Lighting.AmbMult[wthr1], Configuration.Lighting.AmbMult[wthr2], ratio);
             } else {
                 ff = Configuration.DL.FogD[wthr1];
                 fo = Configuration.DL.FgOD[wthr1] / 100.0f;
                 ws = Configuration.DL.Wind[wthr1];
                 e.niceWeather = (wthr1 <= 1) ? 1.0f : 0.0f;
-                e.lightSunMult = Configuration.Lighting.SunMult[wthr1];
-                e.lightAmbMult = Configuration.Lighting.AmbMult[wthr1];
             }
             e.windScaling = ws;
         }

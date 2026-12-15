@@ -261,6 +261,14 @@ void ConfigurationStruct::logUnusedWeatherValue(const char* setter, int weatherI
     LOG::logline("-- %s: weather %d has no entry in the per-weather tables; the value is not used, and the weather uses the values of clear", setter, weatherID);
 }
 
+void ConfigurationStruct::logRemovedLightMultipliers(const char* setter, int weatherID, bool& logged) {
+    if (logged) {
+        return;
+    }
+    logged = true;
+    LOG::logline("-- %s: weather %d: the per-pixel sun and ambient multipliers are removed, and the value is not used. The sun and ambient colours of each weather (tes3weather) set the light", setter, weatherID);
+}
+
 bool ConfigurationStruct::EnsureSettingsFile() {
     if (!configDocument || !mge_config_needs_creation(configDocument)) {
         return true;
