@@ -91,7 +91,3 @@ namespace DistantLoadInstrumentation {
     }
 
 }
-
-class DistantLandShare {
-public:
-};

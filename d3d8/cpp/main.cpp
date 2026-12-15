@@ -108,13 +108,8 @@ static void startWgpu() {
 
 
 
-bool g_isProcessExiting = false;
-
 extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved) {
     if (reason == DLL_PROCESS_DETACH) {
-        if (lpvReserved != NULL) {
-            g_isProcessExiting = true;
-        }
         return true;
     }
 

@@ -136,10 +136,3 @@ void DistantLand::logWorkerStalls(size_t groups, long long scanCounts) {
         unsigned(groups), scanMs, stalls.count, stalls.totalMs, stalls.longestMs,
         visGroupsDeferred ? "; the unique objects deferred: the cell worker runs" : "");
 }
-
-// requestCapture - Set a function to be called with a screen capture
-// Either before the UI is drawn, or after UI and before MGE messages
-void DistantLand::requestCapture(std::function<void(IDirect3DSurface9*)> handler, bool captureWithUI) {
-    captureScreenHandler = handler;
-    captureScreenWithUI = captureWithUI;
-}

@@ -115,7 +115,8 @@ struct ConfigurationStruct {
     // Restart-required. Standalone rather than an MGEFlags bit: that legacy
     // bitfield is full.
     bool EnableIndexedSkinning;
-    // Camera-relative rendering of the Morrowind near scene (see camerarelative.h).
+    // The setting render.camera_relative. No code reads it: the code of the Direct3D 9
+    // path that did is gone.
     bool EnableCameraRelativeRendering;
     // Per-pixel point lights fade to zero before this multiple of their radius.
     bool PerPixelLightFade;

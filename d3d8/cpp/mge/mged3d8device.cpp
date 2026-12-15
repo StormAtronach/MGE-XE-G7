@@ -34,7 +34,7 @@ static float crosshairTimeout;
 // sensitivity, screen rotation and shake. The stream of the nirender plugin runs it
 // (Deviceless::present).
 static void updateFrameLogic(MWBridge* mwBridge) {
-    if (Configuration.Force3rdPerson && (DistantLand::canRenderDistantLand() || Deviceless::active())) {
+    if (Configuration.Force3rdPerson && Deviceless::active()) {
         // Set 3rd person camera
         D3DXVECTOR3* camera = mwBridge->PCam3Offset();
         if (camera) {
@@ -124,7 +124,7 @@ void sendToRenderer(UINT id, const void* data, UINT length);
 bool DistantLand::helperLandLoaded = false;
 
 bool DistantLand::isLoadedForSession() {
-    return Deviceless::active() ? helperLandLoaded : isDistantLandLoaded;
+    return Deviceless::active() && helperLandLoaded;
 }
 
 namespace Deviceless {
