@@ -667,6 +667,11 @@ pub struct DistantLandSettings {
     /// mask of the lights of its draw. The same picture as without them; the cost moves
     /// from the GPU to the CPU of the renderer.
     pub clustered_lights: bool,
+    /// The wgpu renderer blends 4 land textures for each pixel, with the weights of the
+    /// prototype grass_expirements (W811, the owner's D1316), in the distant land. Off: the
+    /// engine's base texture and one decal. Off by default until the owner accepts the look.
+    /// Read by numidium.exe when it starts.
+    pub land_blend: bool,
     pub horizon: HorizonSettings,
     pub weather: WeatherSet,
 }
@@ -706,6 +711,7 @@ impl Default for DistantLandSettings {
             pbr_lights: PbrLights::Game,
             per_pixel_particles: false,
             clustered_lights: false,
+            land_blend: false,
             horizon: HorizonSettings::default(),
             weather: WeatherSet::default(),
         }

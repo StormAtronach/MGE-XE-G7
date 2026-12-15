@@ -6,6 +6,10 @@ use smallvec::{SmallVec, smallvec};
 
 pub(super) const FLAG_HAS_DECAL: u8 = 1 << 0;
 pub(super) const FLAG_USES_DEFAULT_TEXTURE: u8 = 1 << 1;
+/// The square is outside every LAND cell. The land shader's 4-texture blend (W811) gives such a
+/// neighbour the id of the pixel's own square, so that a coast does not blend in the default
+/// texture from the sea.
+pub(super) const FLAG_NO_LAND: u8 = 1 << 2;
 pub(super) type BlendAlphaGrid = [[u8; 5]; 5];
 pub(super) const EMPTY_BLEND_ALPHA_GRID: BlendAlphaGrid = [[0; 5]; 5];
 
@@ -159,7 +163,8 @@ pub(super) fn build_terrain_material_plan<'a>(
             decal_id: 0,
             // Slot 0 is the empty grid, remapped to its atlas ID with every other patch below.
             pattern_id: 0,
-            flags: FLAG_USES_DEFAULT_TEXTURE,
+            // A LAND cell below writes each of its 256 squares, so this stays only outside them.
+            flags: FLAG_USES_DEFAULT_TEXTURE | FLAG_NO_LAND,
         };
         width as usize * height as usize
     ];

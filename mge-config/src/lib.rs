@@ -43,6 +43,17 @@ mod tests {
         assert!(on.distant_land.per_pixel_particles);
     }
 
+    /// W811: the default document has `land_blend = false`, a file without the key reads false
+    /// (the engine's base and decal), and a file that says true keeps the 4-texture blend.
+    #[test]
+    fn a_file_without_land_blend_keeps_the_engines_land_textures() {
+        assert!(DEFAULT_DOCUMENT.contains("land_blend = false"));
+        let settings: Settings = toml_edit::de::from_str("[distant_land]\nenabled = true\n").unwrap();
+        assert!(!settings.distant_land.land_blend);
+        let on: Settings = toml_edit::de::from_str("[distant_land]\nland_blend = true\n").unwrap();
+        assert!(on.distant_land.land_blend);
+    }
+
     #[test]
     fn template_covers_every_typed_default_entry() {
         let template: toml_edit::DocumentMut = DEFAULT_DOCUMENT.parse().unwrap();

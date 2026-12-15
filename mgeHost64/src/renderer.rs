@@ -1124,6 +1124,8 @@ pub struct DistantLand {
     pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
     clustered_lights: bool,
+    /// `distant_land.land_blend` with its test switches: [`LandBlend::of`].
+    land_blend: LandBlend,
     /// The tune `lights world` or `lights engine`: [`FrameParameters::world_lights`].
     world_lights: bool,
     /// The debug view of the frame. Its lights view: a draw lit for each pixel shows only the
@@ -1451,8 +1453,41 @@ struct LandUniforms {
     atlas_more: [f32; 4],
     /// Of the patterns: the tile size, the gutter, the physical size, the patterns in a row.
     patterns: [f32; 4],
-    /// x: the view range of the game; y, z and w are 0.
+    /// x: the view range of the game; y: the ground blend ([`LandBlend::uniform`]); z and w are 0.
     range: [f32; 4],
+}
+
+/// The 4-texture ground blend of W811 ([`nirender_wgpu::LAND_BLEND_WGSL`]): off (the engine's
+/// base and decal), in the values of the scene, or in linear light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LandBlend {
+    Off,
+    Gamma,
+    Linear,
+}
+
+impl LandBlend {
+    /// The setting `distant_land.land_blend`, with the test switches over it:
+    /// `MGE_XE_LAND_BLEND=0` or `1` turns the blend off or on, and `MGE_XE_LAND_BLEND_LINEAR=1`
+    /// blends in linear light, for the owner's pick by eye.
+    fn of(setting: bool) -> LandBlend {
+        if !nirender_wgpu::switches::on("MGE_XE_LAND_BLEND").unwrap_or(setting) {
+            LandBlend::Off
+        } else if nirender_wgpu::switches::on("MGE_XE_LAND_BLEND_LINEAR") == Some(true) {
+            LandBlend::Linear
+        } else {
+            LandBlend::Gamma
+        }
+    }
+
+    /// The value of `land.range.y` in the land's shader: 0 off, 1 the scene's values, 2 linear.
+    fn uniform(self) -> f32 {
+        match self {
+            LandBlend::Off => 0.0,
+            LandBlend::Gamma => 1.0,
+            LandBlend::Linear => 2.0,
+        }
+    }
 }
 
 /// The bytes of a file under `Data Files`: in the game folder (the mods of Mod Organizer are
@@ -1821,13 +1856,14 @@ fn water_homes() -> [core_mods::Home; 1] {
     }]
 }
 
-/// The shader of the distant land: the view group, the light of the distant lamps, the land
-/// (`XE Mod Landscape.fx`) and the fog with its scattering.
+/// The shader of the distant land: the view group, the light of the distant lamps, the ground
+/// blend of the crate, the land (`XE Mod Landscape.fx`) and the fog with its scattering.
 fn land_source() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         view::wgsl(),
         lamp_grid::light_wgsl(),
+        nirender_wgpu::LAND_BLEND_WGSL,
         core_files::LANDSCAPE.stored(Some("landscape")),
         scattering_function(),
         fog_function()
@@ -1976,6 +2012,7 @@ impl DistantLand {
             ),
             pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
+            land_blend: LandBlend::of(settings.land_blend),
             world_lights: false,
             debug_view: DebugView::default(),
             lua_shapes: lua_shapes::LuaShapes::default(),
@@ -4854,7 +4891,7 @@ impl Extension for DistantLand {
         } else {
             eye_range
         };
-        let range = [view_range, 0.0, 0.0, 0.0];
+        let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
         let land = LandUniforms {
             terrain: gpu.terrain,
             atlas: gpu.atlas,

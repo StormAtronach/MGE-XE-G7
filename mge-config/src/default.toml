@@ -182,6 +182,10 @@ per_pixel_particles = false
 # the mask of the lights of its draw. The picture is the same either way; they
 # can pay with many lights for each object, and cost CPU time otherwise.
 clustered_lights = false
+# The wgpu renderer blends 4 land textures for each pixel of the distant land, with
+# soft edges between the squares of the land. Off: the land's own texture and one
+# neighbour, as the original engine does. Read once when the renderer starts.
+land_blend = false
 
 # Water reflections, ripples, and underwater effects.
 [distant_land.water]

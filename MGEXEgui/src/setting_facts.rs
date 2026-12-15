@@ -448,6 +448,8 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.statics_resident_mb", Both, TomlOnly),
     setting("distant_land.expanded_light_limit", Both, TomlOnly),
     setting("distant_land.clustered_lights", Both, TomlOnly),
+    // mgeHost64 renderer.rs, LandBlend::of (W811).
+    setting("distant_land.land_blend", Wgpu, TomlOnly),
     setting("distant_land.pbr_lights", Both, TomlOnly),
     setting("render.table_order", Both, TomlOnly),
     setting("distant_land.per_pixel_original_lights", Both, TomlOnly),

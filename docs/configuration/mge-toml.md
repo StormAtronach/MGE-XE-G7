@@ -215,6 +215,7 @@ still installed.
 | (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false` since 2026-11-15; `true` from 2026-10-16) |
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
 | (new, no INI key) | `distant_land.wait_on_load` (default `true` since 2026-11-17, the owner's D581; `false` before) |
+| (new, no INI key) | `distant_land.land_blend` (default `false`, W811) |
 | (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of MGE XE that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
 
 `src/default.toml` describes each of these new keys, and `render.camera_relative` too.
@@ -300,6 +301,13 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   lights of its draw. The picture is the same either way; `false` lights each pixel from
   the list of its draw. The environment variable `MGE_XE_CLUSTERS` (`0` or `1`) overrides
   it, for tests.
+- `distant_land.land_blend` (default `false`): the wgpu renderer blends 4 land textures for
+  each pixel of the distant land: the texture of the pixel's own square of 512 units and of
+  the 3 squares toward the pixel, with soft edges (the blend of the prototype
+  grass_expirements, W811). `false` draws the land's own texture and one neighbour, as the
+  original engine does. A file without the key reads `false`. Read by numidium.exe when it
+  starts. For tests, the environment variable `MGE_XE_LAND_BLEND` (`0` or `1`) overrides it,
+  and `MGE_XE_LAND_BLEND_LINEAR=1` blends in linear light.
 - `distant_land.water.blur_contact_hardening` (default `true`): with
   `distant_land.water.blur_reflections`, a reflection is sharp where the thing meets the
   water and its blur grows with distance from the water. `false` gives the even blur of
