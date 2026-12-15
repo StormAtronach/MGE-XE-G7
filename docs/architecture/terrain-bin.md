@@ -146,7 +146,10 @@ The Stage 1 parser and note agree on these checks:
 ## Texture-side byte contracts referenced by the runtime
 
 - `terrain_material.dds`: `A8B8G8R8`, `R/G = base_id lo/hi`, `B/A = decal_id lo/hi`
-- `terrain_material_flags.dds`: `A8B8G8R8`, `R = pattern_id`, `G = flags`, `B = 0`, `A = 255`
+- `terrain_material_flags.dds`: `A8B8G8R8`, `R = pattern_id`, `G = flags`, `B = 0`, `A = 255`.
+  The bits of `G`: bit 0 the square has a decal, bit 1 the square uses the default texture, bit 2
+  the square is outside every LAND cell (W811; the 4-texture blend gives such a neighbour the id
+  of the pixel's own square).
 - `terrain_blend_patterns.dds`: `A8B8G8R8`, alpha/pattern value written to `R`, sampled from `.r`
 - `terrain_patch_albedo.dds`: `DXT1`, one texel per 512-unit patch plus mips
 - `terrain_atlas.dds`: DXT1 source terrain atlas; the deepest stored/sampled mip is `atlas_max_lod`

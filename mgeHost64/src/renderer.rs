@@ -1124,6 +1124,8 @@ pub struct DistantLand {
     pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
     clustered_lights: bool,
+    /// `distant_land.land_blend` with its test switches: [`nirender_wgpu::LandBlendMode::of`].
+    land_blend: nirender_wgpu::LandBlendMode,
     /// The tune `lights world` or `lights engine`: [`FrameParameters::world_lights`].
     world_lights: bool,
     /// The debug view of the frame. Its lights view: a draw lit for each pixel shows only the
@@ -1451,7 +1453,8 @@ struct LandUniforms {
     atlas_more: [f32; 4],
     /// Of the patterns: the tile size, the gutter, the physical size, the patterns in a row.
     patterns: [f32; 4],
-    /// x: the view range of the game; y, z and w are 0.
+    /// x: the view range of the game; y: the ground blend
+    /// ([`nirender_wgpu::LandBlendMode::uniform`]); z and w are 0.
     range: [f32; 4],
 }
 
@@ -1821,13 +1824,14 @@ fn water_homes() -> [core_mods::Home; 1] {
     }]
 }
 
-/// The shader of the distant land: the view group, the light of the distant lamps, the land
-/// (`XE Mod Landscape.fx`) and the fog with its scattering.
+/// The shader of the distant land: the view group, the light of the distant lamps, the ground
+/// blend of the crate, the land (`XE Mod Landscape.fx`) and the fog with its scattering.
 fn land_source() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         view::wgsl(),
         lamp_grid::light_wgsl(),
+        nirender_wgpu::LAND_BLEND_WGSL,
         core_files::LANDSCAPE.stored(Some("landscape")),
         scattering_function(),
         fog_function()
@@ -1976,6 +1980,7 @@ impl DistantLand {
             ),
             pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
+            land_blend: nirender_wgpu::LandBlendMode::of(settings.land_blend),
             world_lights: false,
             debug_view: DebugView::default(),
             lua_shapes: lua_shapes::LuaShapes::default(),
@@ -3879,6 +3884,10 @@ impl Extension for DistantLand {
         self.frame_latency
     }
 
+    fn land_blend(&self) -> nirender_wgpu::LandBlendMode {
+        self.land_blend
+    }
+
     fn table_order(&self) -> Option<nirender_wgpu::TableOrder> {
         Some(self.table_order)
     }
@@ -4854,7 +4863,7 @@ impl Extension for DistantLand {
         } else {
             eye_range
         };
-        let range = [view_range, 0.0, 0.0, 0.0];
+        let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
         let land = LandUniforms {
             terrain: gpu.terrain,
             atlas: gpu.atlas,

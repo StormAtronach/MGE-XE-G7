@@ -676,7 +676,8 @@ mod tests {
         assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9ab5_ca36_6540_b980);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         assert_eq!(fnv(STATICS.part("statics")), 0x69a9_edab_d438_69b5);
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x0235_f973_da6d_5c95);
+        // W811: the 4-texture ground blend behind land.range.y.
+        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x8611_aafe_491a_0aac);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         assert_eq!(fnv(COMMON.part("view")), 0x3c1f_60c5_8e41_40d5);
