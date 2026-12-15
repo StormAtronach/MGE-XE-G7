@@ -57,7 +57,6 @@ return {
 	["interiorFogStart"] = "В помещениях Начало",
 	["interiorFogEnd"] = "В помещениях Граница",
 
-
 	["WaveHeight"] = "Высота волн",
 	["CausticsStrength"] = "Каустика яркости",
 	["WeatherSectionTitle"] = "Множитель Дистанция обзора",

@@ -57,7 +57,6 @@ return {
 	["interiorFogStart"] = "Brouillard en intérieur débute à",
 	["interiorFogEnd"] = "Brouillard en intérieur finit à",
 
-
 	["WaveHeight"] = "Hauteur des vagues",
 	["CausticsStrength"] = "Intensité caustique",
 	["WeatherSectionTitle"] = "Multiplicateurs de la distance d'affichage",

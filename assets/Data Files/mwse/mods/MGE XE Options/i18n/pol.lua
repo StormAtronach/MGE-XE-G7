@@ -57,7 +57,6 @@ return {
 	["interiorFogStart"] = "Odległa mgła wnętrz start",
 	["interiorFogEnd"] = "Odległa mgła wnętrz koniec",
 
-
 	["WaveHeight"] = "Wysokość fal",
 	["CausticsStrength"] = "Jasność caustics",
 	["WeatherSectionTitle"] = "Mnożniki odległości rysowania",

@@ -150,7 +150,6 @@ return {
 	["interiorFogEnd"] = "Interior fog end",
 	["fogHelp"] = "Where the fog starts and where it hides everything, in cells.",
 
-
 	["WaveHeight"] = "Dynamic wave height",
 	["WaveHeightHelp"] = "The height of the waves.",
 	["CausticsStrength"] = "Caustics strength",
