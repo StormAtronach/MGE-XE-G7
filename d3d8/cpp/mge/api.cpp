@@ -716,24 +716,6 @@ namespace api {
             const auto controller = *reinterpret_cast<uintptr_t*>(WORLD_CONTROLLER_POINTER);
             return controller ? *reinterpret_cast<void**>(controller + WORLD_CONTROLLER_WORLD_NICAMERA) : nullptr;
         }
-
-        struct ViewKey {
-            ViewKeyKind kind;
-            void* key;
-            bool operator==(const ViewKey& other) const { return kind == other.kind && key == other.key; }
-        };
-
-        struct ViewKeyHash {
-            size_t operator()(const ViewKey& key) const {
-                return std::hash<void*>()(key.key) ^ (static_cast<size_t>(key.kind) << 1);
-            }
-        };
-
-        // The options of the views while there is no function of the plugin to ask
-        // (queryViewOptions gives -1), by the key's address. Nothing here sees the key's object
-        // freed, so an address that the engine reuses gives its new object the old options to a
-        // getViewOptions; nothing draws from them.
-        std::unordered_map<ViewKey, uint32_t, ViewKeyHash> viewOptions;
     }
 
     bool MGEAPIv4::viewOptionsSet(ViewKeyKind kind, void* key, const ViewOptions* options) {
@@ -742,45 +724,27 @@ namespace api {
         if (!known || key == nullptr || (camera && key == worldCamera())) {
             return false;
         }
-        // The plugin keeps the options (viewOptionsGet asks it). This copy is only for when there
-        // is no function of the plugin to ask.
-        UINT unused = 0;
-        const bool renderer = queryViewOptions(static_cast<UINT>(kind), key, &unused) >= 0;
+        // The plugin keeps the options (viewOptionsGet asks it).
         if (options == nullptr) {
-            if (!renderer) {
-                viewOptions.erase(ViewKey{ kind, key });
-            }
             return sendViewOptions(static_cast<UINT>(kind), key, nullptr);
         }
         if (options->size < sizeof(ViewOptions)) {
             return false;
         }
         const UINT parts = options->parts & VIEW_PARTS_ALL;
-        if (!renderer) {
-            viewOptions[ViewKey{ kind, key }] = parts;
-        }
         // False when the plugin refuses the key: a plugin from before a key kind draws nothing for
-        // it. Without the plugin's function to set them (sendViewOptions), the call is true.
+        // it.
         return sendViewOptions(static_cast<UINT>(kind), key, &parts);
     }
 
     bool MGEAPIv4::viewOptionsGet(ViewKeyKind kind, void* key, ViewOptions* options) {
-        // The plugin has the options, and drops them when the key's object is freed. The stored
-        // copy is only for when there is no function of the plugin to ask. It cannot see a free.
+        // The plugin has the options, and drops them when the key's object is freed.
         UINT fromPlugin = 0;
-        const int asked = queryViewOptions(static_cast<UINT>(kind), key, &fromPlugin);
-        if (asked >= 0) {
-            if (asked == 0 || options == nullptr || options->size < sizeof(ViewOptions)) {
-                return false;
-            }
-            options->parts = fromPlugin;
-            return true;
-        }
-        const auto found = viewOptions.find(ViewKey{ kind, key });
-        if (found == viewOptions.end() || options == nullptr || options->size < sizeof(ViewOptions)) {
+        if (queryViewOptions(static_cast<UINT>(kind), key, &fromPlugin) == 0 || options == nullptr
+            || options->size < sizeof(ViewOptions)) {
             return false;
         }
-        options->parts = found->second;
+        options->parts = fromPlugin;
         return true;
     }
 }
