@@ -159,10 +159,11 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `mproj(row: u32, col: u32) -> f32` | A number of the Direct3D projection matrix. |
 | `use_expfog() -> bool` | True when distant land and the exponential fog setting are on. This also counts under water. |
 | `weather_known() -> bool` | False until the game has sent its weather. The other `weather_` functions then give weather 0. |
-| `weather_now() -> u32` | The weather now, 0 to 9. The guide lists the numbers. |
-| `weather_next() -> u32` | The weather that it changes to, 0 to 9. |
+| `weather_now() -> u32` | The weather now, 0 to 9. The guide lists the numbers. A custom weather (id 10 to 254) gives 0, as clear. |
+| `weather_next() -> u32` | The weather that it changes to, 0 to 9. A custom weather gives 0. |
 | `weather_ratio() -> f32` | How far the change is, 0 to 1. |
-| `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. |
+| `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. A custom weather takes the value of clear. |
+| `weather_other() -> f32` | How much of the weather is a custom weather, 0 to 1. It is 1 while the weather is one, and the ratio during a change into or out of one. |
 | `rcpres() -> vec2f` | 1 over the size of the picture in pixels. |
 | `target_size() -> vec2f` | The size of this pass's target in pixels. |
 | `target_rcpres() -> vec2f` | 1 over the size of this pass's target. |
@@ -771,7 +772,7 @@ Post shaders. Each shader is joined with the common part and its own variable fu
   `linear_mirror`.
 - Structs: `Variables`, `FrameLight`, `FrameLightInfo`, `ModValues` and `Quad`.
 - Functions: `mview`, `mproj`, `use_expfog`, `weather_known`, `weather_now`, `weather_next`,
-  `weather_ratio`, `weather_mix`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
+  `weather_ratio`, `weather_mix`, `weather_other`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
   `saturate3` and `vs`.
 - The name of each variable in your header, with `_` at its end where
   [Variables in WGSL](#variables-in-wgsl) says so.
