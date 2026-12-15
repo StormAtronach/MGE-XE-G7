@@ -18,10 +18,15 @@ fn invproj() -> vec2f {
     return 2.0 * tan(0.5 * radians(fov)) * vec2f(1.0, rcpres().x / rcpres().y);
 }
 
-// The position in the view, with y down as the picture has it.
+// The position in the view, with y down as the picture has it. The depth of one texel, and the
+// place of that texel's centre: a read from a reduced pass falls on the border of two texels, and
+// a point read there takes either one by rounding. The quarter texel makes the choice definite; the
+// place from the same texel keeps the point on the surface whichever texel it is.
 fn to_view(tex: vec2f) -> vec3f {
-    let depth = textureSampleLevel(depthframe, point_clamp, tex, 0.0).r;
-    return vec3f(depth * (tex - 0.5) * invproj(), depth);
+    let size = vec2f(textureDimensions(depthframe));
+    let at = (floor(tex * size + 0.25) + 0.5) / size;
+    let depth = textureSampleLevel(depthframe, point_clamp, at, 0.0).r;
+    return vec3f(depth * (at - 0.5) * invproj(), depth);
 }
 
 // A noise without a texture: interleaved gradient noise over the pixels of the target.
