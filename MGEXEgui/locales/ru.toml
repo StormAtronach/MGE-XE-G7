@@ -91,9 +91,9 @@ sky = "Небо"
 landscape = "Ландшафт"
 blur_reflections = "Размытые отражения"
 blur_contact_hardening = "Чёткость у кромки воды"
-blur_contact_hardening_tip = "При размытых отражениях, в рендерере wgpu: отражение остаётся чётким там, где объект касается воды, и размывается с расстоянием объекта от воды. Если выключено, размытие равномерное."
+blur_contact_hardening_tip = "При размытых отражениях, в Numidium: отражение остаётся чётким там, где объект касается воды, и размывается с расстоянием объекта от воды. Если выключено, размытие равномерное."
 reflection_resolution = "Размер отражения"
-reflection_resolution_tip = "В рендерере wgpu: размер отражения в воде. Полный — 1024 x 1024 пикселя, половина — 512 x 512. Меньшее отражение менее чёткое. Изменение действует при следующем запуске игры."
+reflection_resolution_tip = "В Numidium: размер отражения в воде. Полный — 1024 x 1024 пикселя, половина — 512 x 512. Меньшее отражение менее чёткое. Изменение действует при следующем запуске игры."
 resolution_full = "Полный"
 resolution_half = "Половина"
 nearby_statics = "Ближние статические объекты"
@@ -406,7 +406,7 @@ monitor_missing = "Адаптер %{adapter}: не подключён (игра 
 
 [graphics.renderer]
 last_start_none = "Запуски ещё не записаны"
-last_start_wgpu = "Последний запуск: wgpu, %{time}"
+last_start_wgpu = "Последний запуск: Numidium (wgpu), %{time}"
 last_start_direct3d9 = "Последний запуск: Direct3D 9, %{time}"
 last_start_plain = "Последний запуск: без MGE XE (%{reason}), %{time}"
 last_start_tip = "Рендерер, выбранный при последнем запуске игры. MGE XE записывает его при каждом запуске в mgeXE-last-start.toml в папке игры."
@@ -799,7 +799,7 @@ runtime = "Компиляция и предварительный просмот
 title = "Устранение неполадок"
 location = "• Храните эту утилиту в каталоге Morrowind рядом с Morrowind.exe."
 close_game = "• Закройте Morrowind перед изменением настроек или повторной генерацией удалённого ландшафта."
-logs = "• Просмотрите mgeXE.log и mgeHost64.log в случае сбоя функции среды выполнения."
+logs = "• Просмотрите mgeXE.log и nirender-host.log в случае сбоя функции среды выполнения."
 regenerate = "• Повторно сгенерируйте удалённый ландшафт после изменения установленного содержимого мира."
 
 [startup]
@@ -874,7 +874,7 @@ lost = "Несохранённые изменения будут потерян�
 
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
-disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
 disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
 
 [input.game]
@@ -927,7 +927,7 @@ active = "in the chain"
 available = "available"
 problem = "cannot be used"
 unreadable = "The file cannot be read."
-fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with Numidium."
 
 [shader_mods.core]
 title = "Core mods at the last start"

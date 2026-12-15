@@ -438,7 +438,7 @@ fn no_hello_text() -> String {
 /// reads, then what to do. The same form as the host crate's for the stream format.
 fn mismatch_text(writer: &str, writes: &str) -> String {
     format!(
-        "The parts of the wgpu renderer of MGE XE do not match.\n\
+        "The parts of Numidium, the renderer of MGE XE, do not match.\n\
          {writer} {writes}.\n\
          numidium.exe ({}, {}) reads the extension format {EXTENSION_FORMAT}.\n\
          Install akulakhan.dll, numidium.exe and d3d8.dll from one archive.",

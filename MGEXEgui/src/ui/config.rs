@@ -20,7 +20,7 @@ use super::{
 };
 
 /// The log files the Logs card offers, all of them written into the game root.
-const LOG_FILES: [&str; 2] = ["mgeXE.log", "mgeHost64.log"];
+const LOG_FILES: [&str; 2] = ["mgeXE.log", "nirender-host.log"];
 
 /// Log-viewer window geometry. Wide enough for the runtime's longest banner
 /// lines without a horizontal scroll, and freely resizable below that.
