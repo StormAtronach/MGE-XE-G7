@@ -417,6 +417,34 @@ fn the_end_with_the_fade_is_the_near_lights_end() {
     assert_eq!(end_of(9000.0, [0.0, 0.0, 0.0], 1.75), 8192.0);
 }
 
+/// `fade_end` gives the same bits as the two expressions that it replaced: the near lights' in
+/// `PerPixel::shade_lights` (for the point and the spot lights, behind its test of a fade and a
+/// radius), and the lamps' in `end_of` with the fade.
+#[test]
+fn the_end_of_the_fade_is_the_same_as_before() {
+    let terms = [0.0, 0.0075, 0.0];
+    for fade in [0.0f32, 0.25, 1.0, 1.75, 5.0] {
+        for radius in [0.0f32, 1.0, 15.5, 16.0, 300.0, 4681.25, 9000.0, 1e6] {
+            let near_before = if fade > 0.0 && radius > 0.0 {
+                (fade * radius.max(16.0)).min(8192.0)
+            } else {
+                0.0
+            };
+            let near_now = if fade > 0.0 && radius > 0.0 {
+                fade_end(radius, fade)
+            } else {
+                0.0
+            };
+            assert_eq!(near_now.to_bits(), near_before.to_bits(), "near: fade {fade} radius {radius}");
+            if fade > 0.0 {
+                let lamp_before = (fade * radius.max(16.0)).min(8192.0);
+                let lamp_now = end_of(radius, terms, fade);
+                assert_eq!(lamp_now.to_bits(), lamp_before.to_bits(), "lamp: fade {fade} radius {radius}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_end_without_the_fade_is_where_the_falloff_is_a_25th() {
     // Outlander-test: 1 / (0.36 + 3.25 (d/r)^2) = 0.04 at d = 2.75 r (the fork's reach).

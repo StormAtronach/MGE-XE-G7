@@ -138,6 +138,9 @@ use water::{Water, WaterFrame};
 const CELL: f32 = 8192.0;
 /// The near plane of the projection of the distant land.
 const NEAR: f32 = 64.0;
+/// The view range of the game when no environment record gave it: the top of the game's
+/// "Render Distance" (2500 to 7168, default 4834), which the Direct3D 9 path set at the load.
+const DEFAULT_NEAR_VIEW_RANGE: f32 = 7168.0;
 /// A test mask (`MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke` at the start, the tune `skip` while the
 /// game runs: [`live_parts`]): the parts named are not drawn, for a test of one suspect at a time.
 fn skipped(part: &str) -> bool {
@@ -3168,7 +3171,7 @@ impl PerPixel {
                 // light keeps its type and its cone.
                 let radius = light.cone[2];
                 let cutoff = if self.fade > 0.0 && radius > 0.0 {
-                    (self.fade * radius.max(16.0)).min(8192.0)
+                    lamp_grid::fade_end(radius, self.fade)
                 } else {
                     0.0
                 };
@@ -3190,7 +3193,7 @@ impl PerPixel {
                 );
                 let radius = light.cone[2];
                 let cutoff = if self.fade > 0.0 && radius > 0.0 {
-                    (self.fade * radius.max(16.0)).min(8192.0)
+                    lamp_grid::fade_end(radius, self.fade)
                 } else {
                     0.0
                 };
@@ -5730,7 +5733,7 @@ impl Extension for DistantLand {
                 time: w.time,
                 sun_vis: w.sun_vis,
                 fog_color_far: w.fog_color_far,
-                near_view_range: self.environment.map_or(7168.0, |e| e.near_view_range),
+                near_view_range: self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
                 sun_color: scene.sun_color,
                 underwater: caustics::underwater_values(
                     self.environment.map_or([0.0; 3], |e| e.underwater_col),
@@ -5870,9 +5873,7 @@ impl Extension for DistantLand {
         if skipped("blend") || self.debug_view.fog() {
             return;
         }
-        // Without the view range from the game, 7168: the top of the game's "Render Distance",
-        // as for the grass.
-        let near_view_range = self.environment.map_or(7168.0, |e| e.near_view_range);
+        let near_view_range = self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range);
         self.blend
             .get_or_insert_with(|| timed("the blend's pipeline", || blend::Blend::new(scene)))
             .draw(scene, pass, before, depth, near_view_range);
@@ -7235,10 +7236,13 @@ impl DistantLand {
         let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
         let (sun_color, ambient) = (light.grass_sun, light.lit_ambient);
         statics::GrassFrame {
-            // The view range of the game is the end of the grass. Without it from the game,
-            // 7168 units: the top of the game's "Render Distance" (2500 to 7168, default 4834),
-            // which the Direct3D 9 path sets at the load. This mode does not set it.
-            eye: [eye[0], eye[1], eye[2], environment.map_or(7168.0, |e| e.near_view_range)],
+            // The view range of the game is the end of the grass.
+            eye: [
+                eye[0],
+                eye[1],
+                eye[2],
+                environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
+            ],
             // The grass has the linear fog of the near cells (in the game view), with their
             // fog colour.
             fog_color: ViewFacts::of(scene, environment.as_ref(), self.facts).near_fog,
