@@ -57,15 +57,6 @@ return {
 	["interiorFogStart"] = "Odległa mgła wnętrz start",
 	["interiorFogEnd"] = "Odległa mgła wnętrz koniec",
 
-	["horizonCulling"] = "Usuwanie za horyzontem terenu",
-	["horizonHeightBias"] = "Przesunięcie wysokości horyzontu",
-	["horizonObjectBias"] = "Przesunięcie obiektów horyzontu",
-	["horizonNearExclude"] = "Bliskie wykluczenie horyzontu",
-	["horizonRingStep"] = "Krok pierścienia horyzontu",
-	["horizonMaxRange"] = "Maks. zasięg horyzontu",
-	["horizonBins"] = "Przedziały azymutu horyzontu",
-	["horizonSampleSpacing"] = "Odstęp próbkowania horyzontu",
-	["horizonAdaptiveGate"] = "Adaptacyjne usuwanie",
 
 	["WaveHeight"] = "Wysokość fal",
 	["CausticsStrength"] = "Jasność caustics",

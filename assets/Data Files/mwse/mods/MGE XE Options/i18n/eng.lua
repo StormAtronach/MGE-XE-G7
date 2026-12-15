@@ -150,15 +150,6 @@ return {
 	["interiorFogEnd"] = "Interior fog end",
 	["fogHelp"] = "Where the fog starts and where it hides everything, in cells.",
 
-	["horizonCulling"] = "Terrain horizon culling",
-	["horizonHeightBias"] = "Horizon height bias",
-	["horizonObjectBias"] = "Horizon object bias",
-	["horizonNearExclude"] = "Horizon near exclude",
-	["horizonRingStep"] = "Horizon ring step",
-	["horizonMaxRange"] = "Horizon max range",
-	["horizonBins"] = "Horizon azimuth bins",
-	["horizonSampleSpacing"] = "Horizon sample spacing",
-	["horizonAdaptiveGate"] = "Adaptive culling gate",
 
 	["WaveHeight"] = "Dynamic wave height",
 	["WaveHeightHelp"] = "The height of the waves.",
