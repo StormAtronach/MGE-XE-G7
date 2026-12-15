@@ -31,6 +31,8 @@
 
 use std::{fmt, io};
 
+/// The name of the file in the distant land folder.
+pub const LIGHTS_FILE_NAME: &str = "lights.data";
 /// The magic of the file.
 pub const LIGHTS_MAGIC: &[u8; 8] = b"XELIGHT1";
 /// The version of the layout.

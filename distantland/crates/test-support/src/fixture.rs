@@ -837,7 +837,6 @@ mod tests {
 
         let resolve = || {
             let vfs = Vfs {
-                ini_path: temp.path().join("Morrowind.ini"),
                 data_dirs: vec![temp.path().to_path_buf()],
                 active_plugins: vec![],
                 archives: vec![],

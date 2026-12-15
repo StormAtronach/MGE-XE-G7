@@ -41,17 +41,13 @@ use super::storage::authority::WriterSession;
 use super::storage::durable::SyncClass;
 use super::storage::state::{self, ArtifactKind, CommittedState, RequiredArtifact};
 use super::{GenerationSettings, OutputPaths, PublicationWrites};
-use crate::mge_xe::lights::{EXTERIOR_KEY, Key, Lamp, LampRecord, LightBlock, Lights, SmokeSource, key};
+use crate::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHTS_FILE_NAME, Lamp, LampRecord, LightBlock, Lights, SmokeSource, key};
 use crate::statics::{LampGlow, LampModel};
-use crate::{UsageInfo, Vfs};
+use crate::{EXTERIOR_CELL, UsageInfo, Vfs};
 
-/// The key of the exterior's references in [`UsageInfo::cells`].
-const EXTERIOR_CELL: &str = "\0";
 /// The strength of the smoke of a smoke effect, and of a fire.
 const EFFECT_SMOKE: f32 = 1.0;
 const FIRE_SMOKE: f32 = 0.5;
-/// The file's path in the inventory, relative to `distantland`.
-const RELATIVE_PATH: &str = "lights.data";
 
 /// The bytes of the file, and what they hold.
 pub(crate) struct LightsOutput {
@@ -428,7 +424,7 @@ pub(crate) fn entry(
         .with_context(|| format!("Failed to write {}", paths.lights_path.display()))?;
     Ok(Some(state::artifact_from_written(
         ArtifactKind::Lights,
-        RELATIVE_PATH,
+        LIGHTS_FILE_NAME,
         written.byte_length,
         written.content_blake3,
     )))

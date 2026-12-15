@@ -32,8 +32,7 @@ pub use distantland_foundation::output_index;
 /// Virtual filesystem resolution for Morrowind data directories, BSAs, and assets.
 pub use distantland_vfs as vfs;
 pub use vfs::{
-    TextureSym, Vfs, VfsLoadOptions, find_morrowind_ini, morrowind_data_dirs, parse_morrowind_game_files,
-    parse_morrowind_game_files_with_data_dirs,
+    TextureSym, Vfs, VfsLoadOptions, find_morrowind_ini, morrowind_data_dirs, parse_morrowind_game_files_with_data_dirs,
 };
 
 /// NIF traversal and normalization helpers used during static extraction.

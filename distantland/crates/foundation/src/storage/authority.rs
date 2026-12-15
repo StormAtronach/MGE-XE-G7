@@ -13,6 +13,7 @@ use hashbrown::HashSet;
 use tracing::{field, info, info_span, warn};
 
 use crate::commit::{PublicationWrites, WrittenFile};
+use crate::mge_xe::lights::LIGHTS_FILE_NAME;
 use crate::output::{GENERATION_REPORT_NAME, MGE_DL_VERSION, OutputPaths};
 
 use super::capacity;
@@ -271,7 +272,7 @@ impl WriterSession {
             if path::TERRAIN_DDS_PATHS.contains(&name.as_ref())
                 || name == "terrain.bin"
                 || name == "terrain_occlusion.bin"
-                || name == "lights.data"
+                || name == LIGHTS_FILE_NAME
             {
                 if !keep.contains(name.as_ref()) {
                     remove_file_if_exists(&entry.path())?;
