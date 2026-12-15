@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(unsafe { mge_log_test_plugin_text(path_text.as_ptr(), text.as_ptr()) }, 0);
         let written = std::fs::read_to_string(&path).unwrap();
         let expected = format!(
-            "before\r\nnirender: own device: made\r\nnirender: stream: two\r\nnirender: lines\r\nnirender: {long}\r\nafter\r\n"
+            "before\r\nakulakhan.dll: own device: made\r\nakulakhan.dll: stream: two\r\nakulakhan.dll: lines\r\nakulakhan.dll: {long}\r\nafter\r\n"
         );
         assert_eq!(written, expected);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -131,7 +131,7 @@ mod tests {
         let lines: Vec<&str> = written.split_terminator("\r\n").collect();
         let plugin = lines
             .iter()
-            .filter(|line| **line == "nirender: plugin line of the cell worker")
+            .filter(|line| **line == "akulakhan.dll: plugin line of the cell worker")
             .count();
         let own = lines.iter().filter(|line| **line == "own line of MGE XE").count();
         assert_eq!((plugin, own, lines.len()), (2000, 2000, 4000), "a line mixed with another");

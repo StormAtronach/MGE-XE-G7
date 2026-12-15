@@ -16,7 +16,7 @@ namespace {
     std::string pendingBox;
 
     const char* const BoxWhat =
-        "MGE XE's renderer is not in use in this session. The game runs as it does without MGE XE: "
+        "Numidium, the renderer of MGE XE, is not in use in this session. The game runs as it does without MGE XE: "
         "no distant land and no MGE XE graphics.";
     const char* const BoxLog = "The log of MGE XE is mgeXE.log in the Morrowind folder.";
 
@@ -40,9 +40,9 @@ namespace {
         case Session::Why::EventRefused:
             return "MWSE refused " + text(detail);
         case Session::Why::PluginFailed:
-            return "the plugin did not start: " + text(detail);
+            return "akulakhan.dll did not start: " + text(detail);
         case Session::Why::PluginRefused:
-            return "the plugin refused: " + text(detail);
+            return "akulakhan.dll refused: " + text(detail);
         }
         return "not known";
     }
@@ -70,10 +70,10 @@ namespace {
             whyAndWhat = "MWSE refused a function that the renderer needs: " + text(detail) + ".\n\nSee MWSE.log.";
             break;
         case Session::Why::PluginFailed:
-            whyAndWhat = "The renderer's plugin (akulakhan.dll) did not start.\n\nInstall MGE XE again.";
+            whyAndWhat = "The plugin of Numidium (akulakhan.dll) did not start.\n\nInstall MGE XE again.";
             break;
         case Session::Why::PluginRefused:
-            whyAndWhat = "The renderer's plugin (akulakhan.dll) refused: " + text(detail) + ".\n\nSee mgeXE.log.";
+            whyAndWhat = "The plugin of Numidium (akulakhan.dll) refused: " + text(detail) + ".\n\nSee mgeXE.log.";
             break;
         }
         return std::string(BoxWhat) + "\n\n" + whyAndWhat + "\n\n" + BoxLog;
@@ -190,11 +190,11 @@ void Session::showPendingBox() {
 }
 
 void Session::closeAfterPluginRefusal(const char* detail) {
-    LOG::logline("!! wgpu renderer: the plugin refused after it changed the game's code (%s). MGE XE closes the game with the exit code %u",
+    LOG::logline("!! wgpu renderer: akulakhan.dll refused after it changed the game's code (%s). MGE XE closes the game with the exit code %u",
                  text(detail).c_str(), ExitPluginRefused);
     // The session chose the wgpu path before the refusal: the file must not keep "wgpu".
     writeLastStart("plain", reasonOf(Why::PluginRefused, detail).c_str());
-    showBox("MGE XE's renderer could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
+    showBox("Numidium, the renderer of MGE XE, could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
             "See mgeXE.log.");
     LOG::flush();
     ExitProcess(ExitPluginRefused);

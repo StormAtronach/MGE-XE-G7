@@ -6,14 +6,14 @@ return {
 	["Reload"] = "Reload",
 	["Switch"] = "Switch",
 	["HotReload"] = "Reload a shader when its file changes",
-	["BuiltinSuffix"] = "(renderer)",
+	["BuiltinSuffix"] = "(Numidium)",
 	["NotEditable"] = "not editable here",
 	["NoParameters"] = "This shader has no parameters.",
 	["ShaderReloaded"] = "shader reloaded.",
 	["ShaderError"] = "the shader does not compile.",
 	["ShaderSeeMessage"] = "The full text is in MWSE.log.",
 	["ShaderSeeLog"] = "The shader was not reloaded. See mgeXE.log.",
-	["ShaderNoAnswer"] = "no answer from the renderer, so the result is not known. An numidium.exe older than these options gives no answer.",
+	["ShaderNoAnswer"] = "no answer from the renderer, so the result is not known. A numidium.exe older than these options gives no answer.",
 
     ["MsgSaved"] = "Config saved.",
     ["Close"] = "Close",
@@ -54,7 +54,7 @@ return {
 	["DerivedFromFogEnd"] = "Set from the fog end. To set it by hand, turn off the automatic distances in the setup program.",
 
 	-- The page of the renderer's debug views (wgpu only; debugviews.lua).
-	["DebugViewTitle"] = "Debug view of the renderer",
+	["DebugViewTitle"] = "Debug view of Numidium",
 	["DebugView"] = "View",
 	["DebugView_off"] = "Off",
 	["DebugView_lights"] = "Lights",

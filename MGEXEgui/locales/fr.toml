@@ -91,9 +91,9 @@ sky = "Ciel"
 landscape = "Paysages"
 blur_reflections = "Réflexions floutées"
 blur_contact_hardening = "Net à la ligne d'eau"
-blur_contact_hardening_tip = "Avec les reflets floutés, dans le moteur de rendu wgpu : un reflet reste net là où l'objet touche l'eau et se floute avec la distance entre l'objet et l'eau. Désactivé, le flou est uniforme."
+blur_contact_hardening_tip = "Avec les reflets floutés, dans Numidium : un reflet reste net là où l'objet touche l'eau et se floute avec la distance entre l'objet et l'eau. Désactivé, le flou est uniforme."
 reflection_resolution = "Taille du reflet"
-reflection_resolution_tip = "Dans le moteur de rendu wgpu : la taille du reflet dans l'eau. Entière : 1024 x 1024 pixels, moitié : 512 x 512. Un reflet plus petit est plus flou. Une modification prend effet au prochain démarrage du jeu."
+reflection_resolution_tip = "Dans Numidium : la taille du reflet dans l'eau. Entière : 1024 x 1024 pixels, moitié : 512 x 512. Un reflet plus petit est plus flou. Une modification prend effet au prochain démarrage du jeu."
 resolution_full = "Entière"
 resolution_half = "Moitié"
 nearby_statics = "Objets statiques proches"
@@ -406,7 +406,7 @@ monitor_missing = "Adaptateur %{adapter} : non connecté (le jeu utilise l'écra
 
 [graphics.renderer]
 last_start_none = "Aucun démarrage enregistré"
-last_start_wgpu = "Dernier démarrage : wgpu, %{time}"
+last_start_wgpu = "Dernier démarrage : Numidium (wgpu), %{time}"
 last_start_direct3d9 = "Dernier démarrage : Direct3D 9, %{time}"
 last_start_plain = "Dernier démarrage : sans MGE XE (%{reason}), %{time}"
 last_start_tip = "Le moteur de rendu choisi au dernier démarrage du jeu. MGE XE l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
@@ -799,7 +799,7 @@ runtime = "La compilation et l'aperçu s'effectuent désormais dans Morrowind. L
 title = "Dépannage"
 location = "• Conservez cet utilitaire dans le répertoire Morrowind à côté de Morrowind.exe."
 close_game = "• Fermez Morrowind avant de modifier les paramètres ou de régénérer les paysages distants."
-logs = "• Examinez mgeXE.log et mgeHost64.log lorsqu'une fonctionnalité d'exécution échoue."
+logs = "• Examinez mgeXE.log et nirender-host.log lorsqu'une fonctionnalité d'exécution échoue."
 regenerate = "• Régénérez les paysages distants après toute modification du contenu du monde installé."
 
 [startup]
@@ -874,7 +874,7 @@ lost = "Les modifications non enregistrées seront perdues. %{changes}"
 
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
-disable_mge_line = "The game starts without MGE XE's renderer and features."
+disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
 disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
 
 [input.game]
@@ -927,7 +927,7 @@ active = "in the chain"
 available = "available"
 problem = "cannot be used"
 unreadable = "The file cannot be read."
-fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with the wgpu renderer."
+fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with Numidium."
 
 [shader_mods.core]
 title = "Core mods at the last start"
