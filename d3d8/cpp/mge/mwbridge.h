@@ -229,6 +229,10 @@ protected:
     // which only ever fires while the two disagree.
     bool m_loaded;
 
+    // MWSE.dll exports MWSEGetInterface, the export of MWSE's custom weathers (MWSE PR #662).
+    // Set by Load().
+    bool m_mwseCustomWeathers = false;
+
     LightAttenuation m_lightAttenuation;
     bool m_lightAttenuationKept = false;
 
