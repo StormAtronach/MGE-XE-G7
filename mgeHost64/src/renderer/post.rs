@@ -3361,6 +3361,19 @@ mod tests {
 mod pack_tests {
     use super::*;
 
+    /// Each setting of `header` with the first value of its default (0 without one), in the
+    /// order of the settings.
+    fn setting_defaults(header: &mge_config::post_header::Header) -> Vec<(&str, f32)> {
+        header
+            .settings
+            .iter()
+            .map(|name| {
+                let default = header.variable(name).and_then(|variable| variable.default.first().copied());
+                (name.as_str(), default.unwrap_or(0.0))
+            })
+            .collect()
+    }
+
     /// The file of the pack "Eternal Shine - wgpu shaders".
     const ETERNAL_SHINE_FILE: &str =
         include_str!("../../../ports/Eternal Shine - wgpu shaders/shaders/XEshaders/Eternal Shine.wgsl");
@@ -3598,12 +3611,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(ETERNAL_SHINE_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         let want = [
             ("radmult", 0.3),
             ("int", 0.25),
@@ -3816,12 +3824,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_point_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(POINT_GLOW_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         assert_eq!(have, POINT_GLOW_SETTINGS);
         assert_eq!(header.variables.len(), header.settings.len());
         for (name, _) in POINT_GLOW_SETTINGS {

@@ -1,6 +1,6 @@
 use crate::schema::{
-    Alignment, Anisotropy, AntiAliasing, FogMode, PbrLights, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings,
-    StaticsResidency, VSync, WEATHER_NAMES, ZBufferFormat,
+    Alignment, Anisotropy, AntiAliasing, FogMode, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
+    WEATHER_NAMES, ZBufferFormat,
 };
 
 #[cfg(feature = "contract-test")]
@@ -170,9 +170,6 @@ impl Settings {
             "distant_land.very_far_static_end" => self.distant_land.very_far_static_end.into(),
             "distant_land.far_static_min_size" => self.distant_land.far_static_min_size.into(),
             "distant_land.very_far_static_min_size" => self.distant_land.very_far_static_min_size.into(),
-            "distant_land.statics_fallback_cap_mb" => self.distant_land.statics_fallback_cap_mb.into(),
-            "distant_land.statics_residency" => self.distant_land.statics_residency.runtime_value().into(),
-            "distant_land.statics_resident_mb" => self.distant_land.statics_resident_mb.into(),
             "distant_land.water.reflect_land" => bool_number(self.distant_land.water.reflect_land),
             "distant_land.water.reflect_near_statics" => bool_number(self.distant_land.water.reflect_near_statics),
             "distant_land.water.reflect_interiors" => bool_number(self.distant_land.water.reflect_interiors),
@@ -200,9 +197,6 @@ impl Settings {
             "distant_land.per_pixel_mode" => self.distant_land.per_pixel_mode.runtime_value().into(),
             "distant_land.per_pixel_light_fade" => bool_number(self.distant_land.per_pixel_light_fade),
             "distant_land.per_pixel_light_fade_radius" => self.distant_land.per_pixel_light_fade_radius.into(),
-            "distant_land.per_pixel_original_lights" => bool_number(self.distant_land.per_pixel_original_lights),
-            "distant_land.pbr_lights" => self.distant_land.pbr_lights.runtime_value().into(),
-            "distant_land.per_pixel_particles" => bool_number(self.distant_land.per_pixel_particles),
             "distant_land.horizon.culling" => bool_number(self.distant_land.horizon.culling),
             "distant_land.horizon.height_bias" => self.distant_land.horizon.height_bias.into(),
             "distant_land.horizon.object_bias" => self.distant_land.horizon.object_bias.into(),
@@ -313,14 +307,6 @@ impl Settings {
             "distant_land.very_far_static_end" => self.distant_land.very_far_static_end = finite_f32(value, path)?,
             "distant_land.far_static_min_size" => self.distant_land.far_static_min_size = finite_f32(value, path)?,
             "distant_land.very_far_static_min_size" => self.distant_land.very_far_static_min_size = finite_f32(value, path)?,
-            "distant_land.statics_fallback_cap_mb" => {
-                self.distant_land.statics_fallback_cap_mb = integer::<u32>(value, path)?
-            }
-            "distant_land.statics_residency" => {
-                self.distant_land.statics_residency = StaticsResidency::from_runtime(integer::<u32>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
-            "distant_land.statics_resident_mb" => self.distant_land.statics_resident_mb = integer::<u32>(value, path)?,
             "distant_land.water.reflect_land" => self.distant_land.water.reflect_land = number_bool(value, path)?,
             "distant_land.water.reflect_near_statics" => {
                 self.distant_land.water.reflect_near_statics = number_bool(value, path)?
@@ -360,14 +346,6 @@ impl Settings {
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
             "distant_land.per_pixel_light_fade" => self.distant_land.per_pixel_light_fade = number_bool(value, path)?,
-            "distant_land.per_pixel_original_lights" => {
-                self.distant_land.per_pixel_original_lights = number_bool(value, path)?
-            }
-            "distant_land.pbr_lights" => {
-                self.distant_land.pbr_lights = PbrLights::from_runtime(integer::<u32>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
-            "distant_land.per_pixel_particles" => self.distant_land.per_pixel_particles = number_bool(value, path)?,
             "distant_land.per_pixel_light_fade_radius" => {
                 self.distant_land.per_pixel_light_fade_radius = finite_f32(value, path)?
             }
