@@ -69,7 +69,6 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     row("gui.match_fov_to_aspect_ratio", "graphics.renderer.auto_fov", Display),
     row("Morrowind.ini [General] Max FPS", "graphics.renderer.fps_limiter", Display),
     row("render.ui_scale", "graphics.renderer.ui_scaling", Display),
-    row("render.fog_mode", "graphics.renderer.fog_mode", Display),
     row(
         "Morrowind.ini [General] Screen Shot Enable",
         "input.morrowind.screenshots",
@@ -396,9 +395,7 @@ mod tests {
         assert!(!keys("show fps").contains(&"Morrowind.ini [General] Show FPS"));
         assert!(keys("  ").is_empty());
         assert!(keys("no such setting").is_empty());
-        // A hidden Direct3D 9 control is not listed.
         assert!(keys("fog").contains(&"distant_land.fog.exponential"));
-        assert!(!keys("fog").contains(&"render.fog_mode"));
         assert_eq!(keys("save_on_exit"), ["gui.save_on_exit"]);
     }
 }

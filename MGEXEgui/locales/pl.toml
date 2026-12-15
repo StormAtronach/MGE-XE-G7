@@ -418,7 +418,6 @@ auto_fov = "Automatyczne pole widzenia"
 horizontal_fov = "Poziome pole widzenia"
 fps_limiter = "Ogranicznik klatek"
 ui_scaling = "Skalowanie interfejsu"
-fog_mode = "Tryb mgły"
 
 enable_shaders_tip = "Stosuje aktywny łańcuch shaderów post-processingu. Shadery można też przełączać w grze makrem."
 shader_setup_tip = "Otwiera ustawienia łańcucha shaderów i jakości efektów."
@@ -428,12 +427,6 @@ horizontal_fov_tip = "Ustawia poziome pole widzenia w stopniach. Domyślnie 75°
 fps_limiter_tip = "Ustawia wewnętrzny limit klatek Morrowinda przez Morrowind.ini. 0: bez limitu."
 fps_no_limit = "Bez limitu"
 ui_scaling_tip = "Skaluje menu i interfejs Morrowinda. Wartość domyślna to 1.0."
-fog_mode_tip = "Wybiera sposób obliczania mgły w Morrowindzie. Range vertex jest najdokładniejszy, a depth pixel stawia na szybkość i zgodność."
-
-[graphics.fog_mode]
-depth_pixel = "Depth pixel (Najszybszy)"
-depth_vertex = "Depth vertex"
-range_vertex = "Range vertex (Najlepszy)"
 
 [graphics.screenshots]
 title = "Zrzuty ekranu"
