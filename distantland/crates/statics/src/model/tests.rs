@@ -3,7 +3,7 @@ use crate::Vfs;
 use crate::extract::{inferred_static_type, resolve_static_type};
 use crate::overrides::StaticOverrides;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bytemuck;
 use itertools::Itertools;
@@ -11,7 +11,6 @@ use tempfile::tempdir;
 
 fn pack_subset_normal_and_emissive(emissive: f32) -> [u8; 4] {
     let vfs = crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -40,7 +39,6 @@ fn pack_subset_normal_and_emissive(emissive: f32) -> [u8; 4] {
 #[test]
 fn static_vertex_color_is_packed_as_d3dcolor_bytes() {
     let vfs = crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -144,7 +142,6 @@ fn static_min_radius_reads_the_building_cutoff_off_the_static() {
 #[test]
 fn door_static_inflates_only_written_top_level_sphere_radius() {
     let vfs = crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -182,7 +179,6 @@ fn door_static_inflates_only_written_top_level_sphere_radius() {
 #[test]
 fn horizon_footprint_requires_explicit_eligibility() {
     let vfs = crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -231,7 +227,6 @@ fn horizon_footprint_requires_explicit_eligibility() {
 
 fn test_vfs() -> crate::Vfs {
     crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -329,7 +324,6 @@ fn make_test_vfs(dir: &Path) -> Vfs {
 
     let maps = build_directory_map(&[dir.to_path_buf()]).expect("directory map");
     Vfs {
-        ini_path: dir.join("Morrowind.ini"),
         data_dirs: vec![dir.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],

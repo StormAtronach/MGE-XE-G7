@@ -108,7 +108,6 @@ extern "C" {
     // under the surface it is. Called on the main thread when that changes.
     void MGE_WaterDrySet(int dry) {
         MWBridge::get()->setCameraDry(dry != 0);
-        DistantLand::cameraInDrySpace = dry != 0;
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua

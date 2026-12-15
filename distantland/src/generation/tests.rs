@@ -428,7 +428,6 @@ fn static_mesh_input_fingerprint_tracks_order() {
 #[test]
 fn finalized_static_order_is_shard_major_and_stabilizes_usage_indices() {
     let vfs = crate::Vfs {
-        ini_path: PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],
@@ -476,7 +475,7 @@ fn finalized_static_order_is_shard_major_and_stabilizes_usage_indices() {
     ]);
     usage.sort_for_deterministic_output();
 
-    let ordinals = crate::usage::StaticOrdinalView::from_packed(&finalized);
+    let ordinals = crate::usage::StaticOrdinalView::from_ordered_keys(finalized.keys().cloned());
     let bytes = crate::usage::serialize_usage_data(
         &usage,
         &ordinals,

@@ -15,7 +15,6 @@
 
 
 
-IDirect3DDevice9* PostShaders::device;
 std::vector<std::unique_ptr<MGEShader>> PostShaders::shaders;
 
 // The wgpu renderer mode (see loadNewShader): the object of a shader.
@@ -65,12 +64,9 @@ static ShaderPriorityValue getShaderPriority(const std::string& s) {
     return ShaderPriorityValue::Default;
 }
 
-// The wgpu renderer mode: the priority and the environment flags of a shader, from the
-// header of its WGSL file.
+// The wgpu renderer mode: the priority of a shader, from the header of its WGSL file.
 static void placeholderFileState(MGEShader& shader) {
     shader.priority = int(getShaderPriority(shader.values->category)) + shader.values->priorityAdjust;
-    float flags = 0;
-    shader.disableFlags = shader.values->get("mgeflags", &flags, 1) ? int(flags) : 0;
 }
 
 // The folder of the WGSL files and of the values files of their settings.
@@ -114,7 +110,7 @@ static std::unique_ptr<MGEShader> placeholderShader(const char* name) {
 
 void PostShaders::initShaderChainPlaceholders() {
     static bool made = false;
-    if (made || device || !Session::wgpu()) {
+    if (made || !Session::wgpu()) {
         return;
     }
     made = true;

@@ -32,11 +32,9 @@ use nirender_wgpu::objects::Create;
 use nirender_wgpu::wgpu;
 
 use super::lamp_values::{LightRecord, LightRecords, LightSettings};
-use super::{ORIGINAL_SHARED_CONSTANT, original_light};
+use super::{CELL, ORIGINAL_SHARED_CONSTANT, original_light};
 use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, key};
 
-/// The side of an exterior cell of the game.
-const CELL: f32 = 8192.0;
 /// The sizes of a small cell that the grid tries, the largest first. Each divides [`CELL`].
 const SIZES: [f32; 3] = [1024.0, 512.0, 256.0];
 /// An exterior cell without lamps in the first level.
@@ -45,9 +43,9 @@ const NO_CELL: u32 = u32::MAX;
 /// [`MOST_RADII`] times its radius: the end of the Worldspaces fork.
 const LEAST_FALLOFF: f32 = 0.04;
 const MOST_RADII: f32 = 4.0;
-/// The end of a light, at most: as the near lights of `PerPixel::shade_lights`.
+/// The end of a light with the light fade, at most.
 const MOST_END: f32 = 8192.0;
-/// The radius of a light that the end takes at least: as `PerPixel::shade_lights`.
+/// The radius of a light that the end with the light fade takes at least.
 const LEAST_RADIUS: f32 = 16.0;
 /// The brightness of the sun and the ambient light of a frame at which the lamps no longer
 /// light, and the band below it where their light comes in: the darkness rule of the
@@ -619,7 +617,7 @@ pub struct LampGrid {
 /// [`LEAST_FALLOFF`], at most [`MOST_RADII`] radii.
 pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
     if fade > 0.0 {
-        return (fade * radius.max(LEAST_RADIUS)).min(MOST_END);
+        return fade_end(radius, fade);
     }
     let most = MOST_RADII * radius.max(0.0);
     let [constant, linear, quadratic] = terms.map(f64::from);
@@ -636,6 +634,13 @@ pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
         f64::INFINITY
     };
     (distance as f32).min(most)
+}
+
+/// The distance where the light fade ends a light of `radius`: `fade` radii, with the radius
+/// at least [`LEAST_RADIUS`], at most [`MOST_END`]. The near lights (`PerPixel::shade_lights`)
+/// and the lamps ([`end_of`]) end there.
+pub fn fade_end(radius: f32, fade: f32) -> f32 {
+    (fade * radius.max(LEAST_RADIUS)).min(MOST_END)
 }
 
 /// How the near lights of a cell are made and drawn, which its distant lamps take too.
@@ -766,20 +771,16 @@ fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
     lists
 }
 
-/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
-pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
-    build_lists(lamps, bound)
-}
-
 /// [`build`] for lamps packed for the original lights ([`gpu_lamps`] with `original`): the
 /// shaders take the original light function.
 pub fn build_original(lamps: Vec<GpuLamp>, bound: usize, original: bool) -> LampGrid {
-    let mut grid = build_lists(lamps, bound);
+    let mut grid = build(lamps, bound);
     grid.values.values[2] = if original { 1.0 } else { 0.0 };
     grid
 }
 
-fn build_lists(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
+/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
+pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
     let mut report = GridReport {
         lamps: lamps.len(),
         bound,

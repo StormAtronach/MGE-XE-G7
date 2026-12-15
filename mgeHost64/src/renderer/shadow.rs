@@ -16,8 +16,6 @@ use nirender_wgpu::{SceneView, wgpu};
 
 use super::core_files::SHADOWMAP;
 use super::debug_view::DebugView;
-#[cfg(test)]
-use super::multiply;
 
 /// The constants of `XE Mod Shadow Data.fx`: the built-in values of a core mod's
 /// `XE Mod Shadow Data.wgsl` (`core_mods::ShadowValues`). `ESM_SCALE` matches the map's format.
@@ -45,10 +43,7 @@ pub fn light_vector(sun_direction: Option<[f32; 3]>) -> Option<[f32; 3]> {
     (length > 1e-6).then(|| [x / length, y / length, z / length])
 }
 
-/// The radii of the two layers before the cascades (a test shows their snap fault), and the
-/// depth range of a layer in units.
-#[cfg(test)]
-pub const RADII: [f32; 2] = [1000.0, 4000.0];
+/// The depth range of a shadow view in units.
 const ZRANGE: f32 = 8192.0;
 
 const DEBUG_SHADER: &str = "
@@ -125,91 +120,6 @@ pub struct Receiver {
     pub ranges: [f32; CASCADES],
     /// The view axis of the camera (w 0).
     pub axis: [f32; 4],
-}
-
-/// `D3DXMatrixLookAtRH`, with the layout of Direct3D (a position is a row vector).
-#[cfg(test)]
-fn look_at_rh(eye: [f32; 3], at: [f32; 3], up: [f32; 3]) -> [f32; 16] {
-    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let cross = |a: [f32; 3], b: [f32; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let normalize = |a: [f32; 3]| {
-        let l = dot(a, a).sqrt().max(1e-12);
-        [a[0] / l, a[1] / l, a[2] / l]
-    };
-    let z = normalize(sub(eye, at));
-    let x = normalize(cross(up, z));
-    let y = cross(z, x);
-    [
-        x[0],
-        y[0],
-        z[0],
-        0.0,
-        x[1],
-        y[1],
-        z[1],
-        0.0,
-        x[2],
-        y[2],
-        z[2],
-        0.0,
-        -dot(x, eye),
-        -dot(y, eye),
-        -dot(z, eye),
-        1.0,
-    ]
-}
-
-/// `D3DXMatrixOrthoRH`.
-#[cfg(test)]
-fn ortho_rh(width: f32, height: f32, near: f32, far: f32) -> [f32; 16] {
-    let mut m = [0.0f32; 16];
-    m[0] = 2.0 / width;
-    m[5] = 2.0 / height;
-    m[10] = 1.0 / (near - far);
-    m[14] = near / (near - far);
-    m[15] = 1.0;
-    m
-}
-
-/// The matrix of a layer, as `renderShadowLayer` of the Direct3D 9 path makes it: an
-/// orthographic view from the sun, centred `radius` ahead of the camera (half of that up),
-/// snapped to whole texels. The cascades replace it; a test keeps it to show its snap fault.
-#[cfg(test)]
-pub fn layer_matrix(eye: [f32; 3], eye_vec: [f32; 3], light_vec: [f32; 3], radius: f32, resolution: u32) -> [f32; 16] {
-    let look_at = [
-        eye[0] + radius * eye_vec[0],
-        eye[1] + radius * eye_vec[1],
-        eye[2] + 0.5 * radius * eye_vec[2],
-    ];
-    let look_at_eye = eye.map(|v| 16.0 * (0.0625 * v).floor());
-    let camera = [
-        look_at_eye[0] - ZRANGE * light_vec[0],
-        look_at_eye[1] - ZRANGE * light_vec[1],
-        look_at_eye[2] - ZRANGE * light_vec[2],
-    ];
-    let view = look_at_rh(camera, look_at_eye, [0.0, 0.0, 1.0]);
-    let projection = ortho_rh(2.0 * radius, (1.0 + light_vec[2].abs()) * radius, 0.0, 2.0 * ZRANGE);
-    let mut viewproj = multiply(&view, &projection);
-    // The point `look_at` goes to the middle of the layer, in whole texels.
-    let delta = [
-        look_at_eye[0] - look_at[0],
-        look_at_eye[1] - look_at[1],
-        look_at_eye[2] - look_at[2],
-    ];
-    let dv: [f32; 3] =
-        core::array::from_fn(|i| delta[0] * viewproj[i] + delta[1] * viewproj[4 + i] + delta[2] * viewproj[8 + i]);
-    let quantizer = 2.0 / resolution as f32;
-    viewproj[12] += quantizer * (dv[0] / quantizer).floor();
-    viewproj[13] += quantizer * (dv[1] / quantizer).floor();
-    viewproj[14] += dv[2];
-    viewproj
 }
 
 /// The number of cascades of the map. Cascade i has the square (i mod 2, i div 2) of the atlas.
@@ -313,7 +223,8 @@ fn sun_basis(light_vec: [f32; 3]) -> [[f64; 3]; 3] {
     } else {
         [0.0, 0.0, 1.0]
     };
-    // As `look_at_rh`: z is toward the sun, so the map's x and y keep the layers' turn.
+    // As `D3DXMatrixLookAtRH`: z is toward the sun, so the map's x and y keep the turn of the
+    // Direct3D 9 layers.
     let z = forward.map(|v| -v);
     let x = normalize64(cross64(up, z));
     let y = cross64(z, x);
@@ -352,9 +263,6 @@ pub struct Cascades {
     pub ends: [f32; CASCADES],
     /// The depth range of each cascade in units: the sphere's diameter and the reach.
     pub ranges: [f32; CASCADES],
-    /// The spheres: the centre in the world, and the radius (the tests read them).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub spheres: [([f64; 3], f64); CASCADES],
     /// The world matrices.
     pub world: [[f64; 16]; CASCADES],
 }
@@ -364,18 +272,22 @@ impl Cascades {
     /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`.
     pub fn new(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], reach: f32, light_vec: [f32; 3], resolution: u32) -> Self {
         let ends = slice_ends(reach);
-        let axis = normalize64(eye_vec.map(f64::from));
-        let spheres: [([f64; 3], f64); CASCADES] = core::array::from_fn(|i| {
-            let (along, radius) = slice_sphere(fit_start(&ends, i), ends[i], tan[0], tan[1]);
-            let centre = core::array::from_fn(|c| eye[c] as f64 + along * axis[c]);
-            (centre, radius)
-        });
+        let spheres = Self::spheres(eye, eye_vec, tan, &ends);
         Cascades {
             ends,
             ranges: spheres.map(|(_, radius)| (2.0 * radius + REACH) as f32),
-            spheres,
             world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution)),
         }
+    }
+
+    /// The sphere of each slice to `ends`: the centre in the world, and the radius.
+    fn spheres(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], ends: &[f32; CASCADES]) -> [([f64; 3], f64); CASCADES] {
+        let axis = normalize64(eye_vec.map(f64::from));
+        core::array::from_fn(|i| {
+            let (along, radius) = slice_sphere(fit_start(ends, i), ends[i], tan[0], tan[1]);
+            let centre = core::array::from_fn(|c| eye[c] as f64 + along * axis[c]);
+            (centre, radius)
+        })
     }
 }
 
@@ -841,8 +753,8 @@ const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
 #[cfg(test)]
 mod tests {
     use super::{
-        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, RADII, Shadow, cascade_of, delta_in_unit,
-        depth_step, layer_matrix, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
+        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, Shadow, cascade_of, delta_in_unit, depth_step,
+        light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
 
@@ -940,15 +852,8 @@ mod tests {
                 ends[cascade - 1] - BAND * (ends[cascade - 1] - before)
             };
             for direction in directions {
-                let cascades = Cascades::new(
-                    eye.map(|v| v as f32),
-                    direction.map(|v| v as f32),
-                    tan,
-                    DRAW_DISTANCE,
-                    [0.4, -0.5, -0.75],
-                    2048,
-                );
-                let (centre, radius) = cascades.spheres[cascade];
+                let (centre, radius) =
+                    Cascades::spheres(eye.map(|v| v as f32), direction.map(|v| v as f32), tan, &ends)[cascade];
                 assert!((radius - expected).abs() < 1.0, "cascade {cascade}: {radius}");
                 assert_eq!(radius, slice_sphere(near, ends[cascade], tan[0], tan[1]).1);
                 for corner in slice_corners(eye, unit(direction), tan, near as f64, ends[cascade] as f64) {
@@ -963,8 +868,7 @@ mod tests {
     }
 
     /// The place of a fixed world point in its texel, in each cascade, while the eye moves in
-    /// steps of one unit over 64 units: the snap keeps it. The same test on the layers of today
-    /// finds a change.
+    /// steps of one unit over 64 units: the snap keeps it.
     #[test]
     fn a_fixed_point_keeps_its_place_in_its_texel_when_the_eye_moves() {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
@@ -988,21 +892,6 @@ mod tests {
                 }
             }
         }
-        // Today's layers: the place in the texel changes.
-        let mut largest = 0.0f64;
-        for radius in RADII {
-            let start = layer_matrix(eye_at(0), [0.0, 1.0, 0.0], light, radius, 2048).map(f64::from);
-            let start = project64(&start, point);
-            for step in 1..=64 {
-                let moved = layer_matrix(eye_at(step), [0.0, 1.0, 0.0], light, radius, 2048).map(f64::from);
-                let moved = project64(&moved, point);
-                for axis in 0..2 {
-                    let (a, b) = (place(start[axis]), place(moved[axis]));
-                    largest = largest.max((a - b).abs().min(1.0 - (a - b).abs()));
-                }
-            }
-        }
-        assert!(largest > 0.1, "{largest}");
     }
 
     /// The cascade of a distance and the weights of the cascades are continuous over each
@@ -1079,18 +968,13 @@ mod tests {
     #[test]
     fn a_caster_gives_the_same_shadow_in_every_cascade() {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
-        let cascades = Cascades::new(
-            [32864.0, -107932.0, 1835.0],
-            [0.0, 1.0, 0.0],
-            default_tan(),
-            DRAW_DISTANCE,
-            light,
-            2048,
-        );
+        let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
+        let cascades = Cascades::new(eye, eye_vec, default_tan(), DRAW_DISTANCE, light, 2048);
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
         let esm = |dz: f32| 1.0 - (ESM_C * dz + ESM_BIAS).exp().clamp(0.0, 1.0);
         let exact = -100.0 / DEPTH_UNIT;
         for cascade in 0..CASCADES {
-            let (receiver, _) = cascades.spheres[cascade];
+            let (receiver, _) = spheres[cascade];
             let caster: [f64; 3] = core::array::from_fn(|c| receiver[c] - 100.0 * light[c] as f64);
             let world = &cascades.world[cascade];
             let (pixel, map) = (project64(world, receiver)[2] as f32, project64(world, caster)[2] as f32);
@@ -1206,28 +1090,6 @@ mod tests {
         assert_eq!(ends(DRAW_DISTANCE, -1.0), slice_ends(DRAW_DISTANCE));
         assert_eq!(ends(5000.0, 7168.0), slice_ends(5000.0));
         assert_eq!(receiver_reach(DRAW_DISTANCE, 7168.0), 7168.0);
-    }
-
-    /// The camera of each layer looks along the light vector it is given: a point moved along
-    /// that vector keeps its place in the map and only goes deeper.
-    #[test]
-    fn a_layer_looks_along_the_light_vector() {
-        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
-        let eye = [32864.0, -107932.0, 1835.0];
-        let project = |m: &[f32; 16], p: [f32; 3]| {
-            let w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
-            [0, 1, 2].map(|c| (p[0] * m[c] + p[1] * m[4 + c] + p[2] * m[8 + c] + m[12 + c]) / w)
-        };
-        for radius in RADII {
-            let matrix = layer_matrix(eye, [0.0, 1.0, 0.0], light, radius, 2048);
-            let near = project(&matrix, eye);
-            let far = project(&matrix, [0, 1, 2].map(|c| eye[c] + 500.0 * light[c]));
-            assert!(
-                (near[0] - far[0]).abs() < 1e-4 && (near[1] - far[1]).abs() < 1e-4,
-                "radius {radius}: {near:?} {far:?}"
-            );
-            assert!(far[2] > near[2], "radius {radius}: {near:?} {far:?}");
-        }
     }
 
     /// The shaders of the shadow map compile as the device checks them: the blur of the map,

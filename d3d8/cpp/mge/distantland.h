@@ -35,78 +35,21 @@ public:
         std::vector<Range> ranges;
     };
 
-    struct ObservedPointLight {
-        DWORD id;
-        D3DVECTOR position;
-        D3DCOLORVALUE diffuse;
-        D3DVECTOR falloff;
-    };
-
-    static constexpr float kDistantZBias = 5e-6f;
-
-    // Distant-land initialization lifecycle, replacing the old single `ready` bool.
-    enum class InitState {
-        Uninitialized,         // no resources created
-        DeviceResourcesReady,  // owns D3D resources (shaders/RTs/decls); geometry not yet uploaded
-        RenderReady,           // geometry uploaded; fully renderable (old `ready == true`)
-        FailedDisabled,        // init failed; partial resources have been torn down
-    };
-    static InitState state;
-
-    // True once distant land is fully initialized and the render path may run (old `ready`).
-    static bool canRenderDistantLand() { return state == InitState::RenderReady; }
-
-    // Frame-budgeted upload pump. The heavy terrain/statics/grass upload is armed at createScene and
-    // ticked across idle menu/load frames from Present, instead of blocking in one synchronous call.
-    enum class UploadPhase : uint8_t {
-        None,             // pump idle / not armed
-        HostWait,         // 64-bit host launched, waiting for its RPC loop to come up
-        OutputWait,       // polling the host until distant-land generation/output resolves
-        IpcSetup,         // allocate the long-lived shared vectors
-        Landscape,        // single-slice terrain upload; leaves InitLandscape in flight
-        Statics,          // resumable distant-statics upload (the dominant phase)
-        Grass,            // single-slice grass setup, overlapping the host's statics build
-        StaticsHostWait,  // collect InitDistantStatics and free its staging vectors
-        ResidencyFullDrain,  // fitting/fallback session: ordered merged upload before rendering
-        ResidencyBootstrap,  // capped session only: drain the nearest merged ring before rendering
-        Done,             // all phases uploaded
-    };
-
-    static IDirect3DDevice9* device;
-    static ID3DXEffect* effect;
-
     static std::vector<DynamicVisGroup> dynamicVisGroups;
     static void* lastDistantVisCell;
     // The last scan kept the state of the unique-object groups because the cell worker ran.
     static bool visGroupsDeferred;
-    static bool isDistantLandLoaded;
     // The wgpu renderer mode: the helper said that the land of the session is loaded
-    // (DistantLandReady::Loaded). Nothing sets isDistantLandLoaded to true: the Direct3D 9
-    // path did.
+    // (DistantLandReady::Loaded).
     static bool helperLandLoaded;
     // The land of the session is loaded, so that USE_DISTANT_LAND may go on: on wgpu after
     // the helper's message.
     static bool isLoadedForSession();
-    static bool staticsUploaded;
 
     static RGBVECTOR atmOutscatter, atmInscatter;
     static D3DXVECTOR4 atmSkylightScatter;
 
-    static std::function<void(IDirect3DSurface9*)> captureScreenHandler;
-    static bool captureScreenWithUI;
-
-    enum class NativeDepthMode {
-        Replace,
-        MergeNearest
-    };
-    enum class NativeDepthBackend {
-        None,
-        IntzMainDsv,
-        DxvkMsaaResolve
-    };
-
     static bool loadVisGroupsClient(HANDLE h);
-    static bool reloadShaders();
 
     static void resolveDynamicVisGroups();
     // A scan of the vis groups is due: the player's cell changed, or the last scan deferred
@@ -121,7 +64,4 @@ public:
 
     // The dry spaces that a mod reports: water volumes are not drawn inside them.
     static void setWaterMasks(const float* corners, unsigned int triangles);
-    static bool cameraInDrySpace;
-
-    static void requestCapture(std::function<void(IDirect3DSurface9*)> handler, bool captureWithUI);
 };

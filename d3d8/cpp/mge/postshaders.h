@@ -11,7 +11,6 @@
 
 struct MGEShader {
     bool enabled;
-    int disableFlags;
     int priority;
     std::string name;
     // The variables of the shader in the wgpu renderer mode.
@@ -19,7 +18,6 @@ struct MGEShader {
 };
 
 class PostShaders {
-    static IDirect3DDevice9* device;
     static std::vector<std::unique_ptr<MGEShader>> shaders;
 
 public:
@@ -41,11 +39,4 @@ public:
     static bool setShaderVar(const char* shaderName, const char* varName, float x);
     static bool setShaderVar(const char* shaderName, const char* varName, float* v);
     static bool setShaderEnable(const char* shaderName, bool enable);
-
-    enum HDRReadbackState {
-        HDR_IDLE,
-        HDR_DOWNSAMPLING,
-        HDR_WAITING,
-        HDR_READY_TO_READ
-    };
 };

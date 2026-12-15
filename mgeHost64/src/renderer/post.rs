@@ -746,7 +746,7 @@ impl HdrClock {
 }
 
 impl Hdr {
-    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout, reaction: f32) -> Hdr {
+    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout) -> Hdr {
         let texture = device.counted_texture(&wgpu::TextureDescriptor {
             label: Some("post hdr"),
             size: wgpu::Extent3d {
@@ -791,7 +791,8 @@ impl Hdr {
             cycle: HdrCycle::default(),
             mapped: None,
             copy_submission: None,
-            reaction: reaction.clamp(0.01, 30.0),
+            // Post::run sets the value of the settings before each frame.
+            reaction: 1.0,
         }
     }
 
@@ -1917,9 +1918,7 @@ impl Post {
                 variables.hdr = main_point;
             }
         } else if self.needs_hdr {
-            let hdr = view
-                .hdr
-                .get_or_insert_with(|| Hdr::new(device, &self.blit_layout, self.hdr_reaction));
+            let hdr = view.hdr.get_or_insert_with(|| Hdr::new(device, &self.blit_layout));
             hdr.reaction = self.hdr_reaction.clamp(0.01, 30.0);
             variables.hdr = if self.hdr_on {
                 hdr.frame(
@@ -2532,7 +2531,7 @@ mod tests {
         work(copies);
         let copies_after_map = (busy_after_map.as_secs_f64() / per_copy).ceil() as u32;
 
-        let mut hdr = Hdr::new(&device, &blit_layout, 1.0);
+        let mut hdr = Hdr::new(&device, &blit_layout);
         assert_eq!(hdr.luminance, 0.5, "the luminance before the first read");
         let mut run = HdrRun {
             calls: 0,
@@ -3362,6 +3361,19 @@ mod tests {
 mod pack_tests {
     use super::*;
 
+    /// Each setting of `header` with the first value of its default (0 without one), in the
+    /// order of the settings.
+    fn setting_defaults(header: &mge_config::post_header::Header) -> Vec<(&str, f32)> {
+        header
+            .settings
+            .iter()
+            .map(|name| {
+                let default = header.variable(name).and_then(|variable| variable.default.first().copied());
+                (name.as_str(), default.unwrap_or(0.0))
+            })
+            .collect()
+    }
+
     /// The file of the pack "Eternal Shine - wgpu shaders".
     const ETERNAL_SHINE_FILE: &str =
         include_str!("../../../ports/Eternal Shine - wgpu shaders/shaders/XEshaders/Eternal Shine.wgsl");
@@ -3599,12 +3611,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(ETERNAL_SHINE_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         let want = [
             ("radmult", 0.3),
             ("int", 0.25),
@@ -3817,12 +3824,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_point_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(POINT_GLOW_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         assert_eq!(have, POINT_GLOW_SETTINGS);
         assert_eq!(header.variables.len(), header.settings.len());
         for (name, _) in POINT_GLOW_SETTINGS {

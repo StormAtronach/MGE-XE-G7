@@ -1127,19 +1127,19 @@ mod environment_tests {
         e.water_level = 0.0;
         e.water_plane = -1.0;
         e.has_water = 1;
-        assert_eq!((e.surface_level(), e.mirror_level()), (-1.0, -1.0));
+        assert_eq!(e.surface_level(), -1.0);
         // In a water volume: its top. The sea stays at the engine's plane: the sea caustics
         // take that level, so the ground below the volume's top gets none (W69).
         e.flags = 16;
         e.water_level = 300.0;
-        assert_eq!((e.surface_level(), e.mirror_level()), (300.0, 300.0));
+        assert_eq!(e.surface_level(), 300.0);
         assert_eq!(e.sea_plane(), -1.0);
         // A cell without water: the record's level, never the plane's lowest float.
         e.flags = 0;
         e.has_water = 0;
         e.water_level = 0.0;
         e.water_plane = f32::MIN;
-        assert_eq!((e.surface_level(), e.mirror_level()), (0.0, 0.0));
+        assert_eq!(e.surface_level(), 0.0);
     }
 
     /// Of the record's flags, the sky needs the scattering (the flag 8) only. Since version 10 the
