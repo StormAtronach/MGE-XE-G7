@@ -249,6 +249,18 @@ unsigned int ConfigurationStruct::ReadAutoDistanceState(unsigned int* enabled, u
     return static_cast<unsigned int>(mge_config_auto_distance_state(configDocument, enabled, mode));
 }
 
+int ConfigurationStruct::weatherTableIndex(int weatherID) {
+    return (weatherID >= 0 && weatherID <= 9) ? weatherID : 0;
+}
+
+void ConfigurationStruct::logUnusedWeatherValue(const char* setter, int weatherID, bool& logged) {
+    if (logged || weatherID < 10 || weatherID > 254) {
+        return;
+    }
+    logged = true;
+    LOG::logline("-- %s: weather %d has no entry in the per-weather tables; the value is not used, and the weather uses the values of clear", setter, weatherID);
+}
+
 bool ConfigurationStruct::EnsureSettingsFile() {
     if (!configDocument || !mge_config_needs_creation(configDocument)) {
         return true;

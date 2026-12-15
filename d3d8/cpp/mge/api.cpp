@@ -667,31 +667,36 @@ namespace api {
         memcpy(&DistantLand::atmOutscatter.r, outscatter, 3 * sizeof(float));
     }
 
+    // Each id gets the values in use: those of clear for an id outside 0 to 9.
     void MGEAPIv1::weatherDistantFogGet(int weatherID, float* fogDistMult, float* fogOffset) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *fogDistMult = Configuration.DL.FogD[weatherID];
-            *fogOffset = Configuration.DL.FgOD[weatherID];
-        }
+        const int index = ConfigurationStruct::weatherTableIndex(weatherID);
+        *fogDistMult = Configuration.DL.FogD[index];
+        *fogOffset = Configuration.DL.FgOD[index];
     }
 
     void MGEAPIv1::weatherDistantFogSet(int weatherID, float fogDistMult, float fogOffset) {
         if (weatherID >= 0 && weatherID <= 9) {
             Configuration.DL.FogD[weatherID] = fogDistMult;
             Configuration.DL.FgOD[weatherID] = fogOffset;
+        } else {
+            static bool logged = false;
+            ConfigurationStruct::logUnusedWeatherValue("mge.weather.setDistantFog", weatherID, logged);
         }
     }
 
     void MGEAPIv1::weatherPerPixelLightGet(int weatherID, float* sunMult, float* ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *sunMult = Configuration.Lighting.SunMult[weatherID];
-            *ambMult = Configuration.Lighting.AmbMult[weatherID];
-        }
+        const int index = ConfigurationStruct::weatherTableIndex(weatherID);
+        *sunMult = Configuration.Lighting.SunMult[index];
+        *ambMult = Configuration.Lighting.AmbMult[index];
     }
 
     void MGEAPIv1::weatherPerPixelLightSet(int weatherID, float sunMult, float ambMult) {
         if (weatherID >= 0 && weatherID <= 9) {
             Configuration.Lighting.SunMult[weatherID] = sunMult;
             Configuration.Lighting.AmbMult[weatherID] = ambMult;
+        } else {
+            static bool logged = false;
+            ConfigurationStruct::logUnusedWeatherValue("mge.weather.setPerPixelLighting", weatherID, logged);
         }
     }
 
