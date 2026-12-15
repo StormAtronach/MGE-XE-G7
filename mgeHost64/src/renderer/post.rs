@@ -884,8 +884,8 @@ impl Hdr {
                 // the copy, the map stays and the read comes again at the next call (the buffer
                 // is not copied into while the map is open).
                 if let Some(ready) = self.mapped.take() {
-                    if !ready.load(Ordering::Relaxed) && !nirender_wgpu::gpu::lost() {
-                        let _ = device.poll(hdr_wait(self.copy_submission.clone()));
+                    if !ready.load(Ordering::Relaxed) {
+                        nirender_wgpu::gpu::poll(device, hdr_wait(self.copy_submission.clone()));
                     }
                     if ready.load(Ordering::Relaxed) {
                         if let Ok(pixel) = self.buffer.slice(..).get_mapped_range() {

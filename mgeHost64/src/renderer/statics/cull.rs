@@ -987,7 +987,7 @@ impl Culling {
         }
         nirender_wgpu::gpu::submit(queue, [encoder.finish()]);
         read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        nirender_wgpu::gpu::poll(device, wgpu::PollType::wait_indefinitely());
         let Ok(data) = read.slice(..).get_mapped_range() else {
             return Vec::new();
         };
