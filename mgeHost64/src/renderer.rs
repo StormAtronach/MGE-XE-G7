@@ -4109,14 +4109,14 @@ impl Extension for DistantLand {
         let mut texture = None;
         self.shadow_in_frame = false;
         if let Some(shadow) = self.shadow.as_mut() {
-            shadow.set_debug(&self.debug_view);
+            shadow.set_debug(scene, &self.debug_view);
         }
         if let Some(reason) = self.shadow_skip(distant) {
             Self::note_shadow_skipped(reason);
         } else {
             if self.shadow.is_none() {
                 let mut shadow = timed("the shadow map's pipelines", || Shadow::new(scene, self.shadow_resolution));
-                shadow.set_debug(&self.debug_view);
+                shadow.set_debug(scene, &self.debug_view);
                 self.shadow = Some(shadow);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
@@ -5591,7 +5591,7 @@ impl Extension for DistantLand {
         } else {
             statics.draw_grass(scene, pass, &frame);
         }
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }
@@ -5851,7 +5851,7 @@ impl Extension for DistantLand {
             }
         }
         // The debug view of the shadow map again: the water is drawn over that corner.
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }

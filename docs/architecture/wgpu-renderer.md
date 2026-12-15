@@ -456,8 +456,8 @@ smoke has no darkness rule: it is chosen at day and at night, not under water.
 **"shadow blur"** and **"shadow debug"** (`renderer/shadow.rs`) share one layout: 0
 uniform (VF), 1 texture, 2 sampler (F). Blur: 2 groups, one per pass (along x into the blur
 texture, along y into the cascade's square of the atlas), 2 passes for each cascade, R16Float.
-Debug: with
-the debug view `shadow-map`.
+Debug: 1 group and its pipeline, made only while
+the debug view `shadow-map` is on (`Shadow::set_debug`).
 
 ### 4.4 Helper: water
 

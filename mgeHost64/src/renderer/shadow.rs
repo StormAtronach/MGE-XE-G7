@@ -78,6 +78,108 @@ fn debug_source() -> String {
     format!("{DEBUG_SHADER}{}", nirender_wgpu::store_wgsl())
 }
 
+/// A pipeline of the blur or of the debug view: a strip with no vertex buffer, the group of
+/// `layout`, and no blend. `samples`: the sample count of the pass the pipeline draws into.
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    source: &str,
+    format: wgpu::TextureFormat,
+    depth: Option<wgpu::DepthStencilState>,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// A uniform buffer of 4 values for a group of the blur or of the debug view.
+fn uniform(device: &wgpu::Device, values: [f32; 4]) -> wgpu::Buffer {
+    device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("shadow"),
+        contents: bytemuck::cast_slice(&values),
+        usage: wgpu::BufferUsages::UNIFORM,
+    })
+}
+
+/// A group of `layout`: the uniform, the texture `view` and the sampler.
+fn group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    uniform: &wgpu::Buffer,
+    view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.counted_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("shadow"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// The parts of the debug view `shadow-map`, which draws the atlas small over the frame. Only
+/// [`Shadow::set_debug`] makes them, while the view is on.
+struct DebugAtlas {
+    pipeline: wgpu::RenderPipeline,
+    /// The sample count of [`DebugAtlas::pipeline`]: that of the frame when it was made.
+    samples: u32,
+    group: wgpu::BindGroup,
+    /// The uniform of the group, kept alive with it.
+    _uniform: wgpu::Buffer,
+}
+
 pub struct Shadow {
     pub resolution: u32,
     /// The atlas of the four cascades, 2 x res by 2 x res: cascade i in the square
@@ -93,12 +195,11 @@ pub struct Shadow {
     blur_groups: [wgpu::BindGroup; 2],
     /// The uniforms of the blur groups, kept alive with them.
     _blur_uniforms: [wgpu::Buffer; 2],
-    debug_pipeline: wgpu::RenderPipeline,
-    /// The sample count of [`Shadow::debug_pipeline`]: that of the frame when the map was made.
-    debug_samples: u32,
-    debug_group: wgpu::BindGroup,
-    /// The debug view `shadow-map`: the map drawn small over the frame.
-    pub debug: bool,
+    /// The layout and the sampler of the blur groups, for the group of [`Shadow::debug`].
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// The debug view `shadow-map`: its parts while it is on.
+    debug: Option<DebugAtlas>,
     /// The cascades of this frame.
     pub cascades: Cascades,
     /// Their world matrices in f32, with the layout of Direct3D: the casters and the cull.
@@ -460,104 +561,28 @@ impl Shadow {
                 },
             ],
         });
-        // `samples`: the sample count of the pass the pipeline draws into.
-        let make_pipeline = |label: &str,
-                             source: &str,
-                             format: wgpu::TextureFormat,
-                             depth: Option<wgpu::DepthStencilState>,
-                             samples: u32| {
-            let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
-            let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: depth,
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        // The blur draws into the atlas (1 sample); the debug view draws into the main pass.
-        let blur_pipeline = make_pipeline("shadow blur", SHADOWMAP.part("blur"), wgpu::TextureFormat::R16Float, None, 1);
-        let debug_pipeline = make_pipeline(
-            "shadow debug",
-            &debug_source(),
-            scene.target_format,
-            Some(wgpu::DepthStencilState {
-                format: scene.depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            scene.samples,
+        // The blur draws into the atlas (1 sample).
+        let blur_pipeline = pipeline(
+            device,
+            &layout,
+            "shadow blur",
+            SHADOWMAP.part("blur"),
+            wgpu::TextureFormat::R16Float,
+            None,
+            1,
         );
-        let uniform = |values: [f32; 4]| {
-            device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("shadow"),
-                contents: bytemuck::cast_slice(&values),
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
-        };
         // The blur steps in texels as the layers had them (shadowRcpRes of the Direct3D 9 path,
         // 1 / res on both axes of an atlas 2 res wide): 2 texels along x, 1 along y.
         let rcp = 1.0 / resolution as f32;
-        let blur_uniforms = [uniform([2.0 * rcp, 0.0, 0.0, 0.0]), uniform([0.0, rcp, 0.0, 0.0])];
-        let group = |uniform: &wgpu::Buffer, view: &wgpu::TextureView| {
-            device.counted_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("shadow"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            })
-        };
+        let blur_uniforms = [
+            uniform(device, [2.0 * rcp, 0.0, 0.0, 0.0]),
+            uniform(device, [0.0, rcp, 0.0, 0.0]),
+        ];
         // Along x: the cast texture into the blur texture. Along y: into the cascade's square.
-        let blur_groups = [group(&blur_uniforms[0], &cast_view), group(&blur_uniforms[1], &blur_view)];
-        let debug_uniform = uniform([ESM_SCALE, 0.0, 0.0, 0.0]);
-        let debug_group = group(&debug_uniform, &atlas_view);
+        let blur_groups = [
+            group(device, &layout, &sampler, &blur_uniforms[0], &cast_view),
+            group(device, &layout, &sampler, &blur_uniforms[1], &blur_view),
+        ];
         Shadow {
             resolution,
             atlas_view,
@@ -567,10 +592,9 @@ impl Shadow {
             blur_pipeline,
             blur_groups,
             _blur_uniforms: blur_uniforms,
-            debug_pipeline,
-            debug_samples: scene.samples,
-            debug_group,
-            debug: false,
+            layout,
+            sampler,
+            debug: None,
             cascades: Cascades::default(),
             viewproj: [[0.0; 16]; CASCADES],
             reach: 0.0,
@@ -677,22 +701,55 @@ impl Shadow {
     }
 
     /// The shadow map's debug view as the frame's view has it. The view of the cascades is a
-    /// variant of the world shader (`DebugView::frame_id`).
-    pub fn set_debug(&mut self, view: &DebugView) {
-        self.debug = view.shadow_map();
-    }
-
-    /// The atlas in the lower left of the picture, for a test. `samples`: the sample count of
-    /// the frame (`SceneView::samples` of the main view), not of the pass. A frame whose count
-    /// is not the one the pipeline was made with (the count changed after the map was made)
-    /// gets no atlas. The check does not see a pass of its own count, such as a rendered
-    /// picture.
-    pub fn draw_debug(&self, pass: &mut wgpu::RenderPass<'static>, samples: u32) {
-        if samples != self.debug_samples {
+    /// variant of the world shader (`DebugView::frame_id`). The view's parts are made when it
+    /// goes on, or when the frame's sample count changes while it is on, and dropped when it
+    /// goes off.
+    pub fn set_debug(&mut self, scene: &SceneView, view: &DebugView) {
+        if !view.shadow_map() {
+            self.debug = None;
             return;
         }
-        pass.set_pipeline(&self.debug_pipeline);
-        pass.set_bind_group(0, &self.debug_group, &[]);
+        if self.debug.as_ref().is_some_and(|debug| debug.samples == scene.samples) {
+            return;
+        }
+        let _long = nirender_wgpu::LongStep::begin();
+        let device = scene.device;
+        // The debug view draws into the main pass.
+        let depth = wgpu::DepthStencilState {
+            format: scene.depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        };
+        let source = debug_source();
+        let atlas_uniform = uniform(device, [ESM_SCALE, 0.0, 0.0, 0.0]);
+        self.debug = Some(DebugAtlas {
+            pipeline: pipeline(
+                device,
+                &self.layout,
+                "shadow debug",
+                &source,
+                scene.target_format,
+                Some(depth),
+                scene.samples,
+            ),
+            samples: scene.samples,
+            group: group(device, &self.layout, &self.sampler, &atlas_uniform, &self.atlas_view),
+            _uniform: atlas_uniform,
+        });
+    }
+
+    /// The atlas in the lower left of the picture, for a test, while the debug view is on.
+    /// `samples`: the sample count of the frame (`SceneView::samples` of the main view), not
+    /// of the pass. A frame whose count is not the one the pipeline was made with gets no
+    /// atlas. The check does not see a pass of its own count, such as a rendered picture.
+    pub fn draw_debug(&self, pass: &mut wgpu::RenderPass<'static>, samples: u32) {
+        let Some(debug) = self.debug.as_ref().filter(|debug| debug.samples == samples) else {
+            return;
+        };
+        pass.set_pipeline(&debug.pipeline);
+        pass.set_bind_group(0, &debug.group, &[]);
         pass.draw(0..4, 0..1);
     }
 
