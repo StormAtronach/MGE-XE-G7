@@ -231,7 +231,7 @@ static void* createStreamedD3D(UINT version) {
     typedef void* (__cdecl * CreateProc) (UINT);
     CreateProc create = (CreateProc)GetProcAddress(plugin, "nirender_direct3d_create8");
     if (!create) {
-        Session::toPlainGame(Session::Why::PluginFailed, "the nirender plugin has no nirender_direct3d_create8");
+        Session::toPlainGame(Session::Why::PluginFailed, "akulakhan.dll has no nirender_direct3d_create8");
         return nullptr;
     }
     streamExtension = (void (__cdecl *)(UINT, const void*, UINT))GetProcAddress(plugin, "nirender_stream_extension");
@@ -248,7 +248,7 @@ static void* createStreamedD3D(UINT version) {
     if (!buildId) {
         LOG::logline("!! wgpu renderer: akulakhan.dll is from before the version handshake (no nirender_build_id); this d3d8.dll is " MGE_BUILD_ID "; the helper refuses its stream");
     }
-    LOG::logline("-- wgpu renderer: the nirender plugin (%s) gives the game its Direct3D 8", buildId ? buildId() : "a build from before the handshake");
+    LOG::logline("-- wgpu renderer: akulakhan.dll (%s) gives the game its Direct3D 8", buildId ? buildId() : "a build from before the handshake");
     // Before the stream starts: the plugin keeps the record and writes it after the header.
     // Once per process: the game asks for its Direct3D 8 again when it makes its renderer
     // again (a change of its resolution), and the stream of the first device goes on.
@@ -272,12 +272,12 @@ static void* createStreamedD3D(UINT version) {
     typedef const char* (__cdecl * RefusalProc) (UINT*);
     RefusalProc refusal = (RefusalProc)GetProcAddress(plugin, "nirender_refusal");
     if (!refusal) {
-        Session::closeAfterPluginRefusal("the plugin gave no Direct3D 8 and has no nirender_refusal");
+        Session::closeAfterPluginRefusal("akulakhan.dll gave no Direct3D 8 and has no nirender_refusal");
     }
     UINT codeChanged = 1;
     const char* cause = refusal(&codeChanged);
     if (!cause) {
-        cause = "the plugin gave no Direct3D 8 and names no refusal";
+        cause = "akulakhan.dll gave no Direct3D 8 and names no refusal";
     }
     if (codeChanged != 0) {
         Session::closeAfterPluginRefusal(cause);

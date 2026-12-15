@@ -206,10 +206,10 @@ extern "C" void __cdecl mge_log_line(const char* text) {
 
 // The plugin's lines in mgeXE.log (the contract mge_render_link.h, the logs-and-files design of
 // the Numidium notes): each line of `text` (a text can have more than one, at its '\n') is
-// written as "nirender: <line>\r\n", with no limit of length, all under the lock, so that the
+// written as "akulakhan.dll: <line>\r\n", with no limit of length, all under the lock, so that the
 // lines of another thread do not come between them. Any thread may call it.
 extern "C" void __cdecl MGE_LogLine(const char* text) {
-    static const char prefix[] = "nirender: ";
+    static const char prefix[] = "akulakhan.dll: ";
     if (!text) {
         return;
     }
