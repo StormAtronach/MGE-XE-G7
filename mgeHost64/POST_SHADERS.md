@@ -21,7 +21,8 @@ there:
   Depth of Field S_A is off by default.
 
 The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu shaders` with the
-`.wgsl` files of the mod's shaders (the folders of `ports/` in the repository), installed after
+`.wgsl` files of the mod's shaders (the folders of `ports/` in the repository, and of
+`MGE XE docs/ports` in the archive), installed after
 the mod. A mod without its pack runs no shader on wgpu: the log names each one that is skipped.
 A mod's file with the name of a stock shader (the Sunshafts of the STEP Shaders Compilation and
 of Watch the Skies, the Eye Adaptation (HDR) and SSAO HQ of STEP, Krokantor's Underwater
@@ -113,8 +114,8 @@ each picture in 8 bits and has no dither.
 
 ## What a shader has
 
-In the source code of MGE XE, `docs/shader-mod-reference.md` lists in short form what a shader
-can read.
+`docs/shader-mod-reference.md` (in the repository, and in the folder `MGE XE docs` of the
+archive) lists in short form what a shader can read.
 
 The renderer puts a common part before the file. A shader does not declare these:
 
@@ -191,8 +192,8 @@ size and format.
 
 ## A shader that a mod drives from Lua
 
-A mod can load a shader and set its variables with the MWSE functions of MGE XE. In the source
-code of MGE XE, `docs/shader-mod-reference.md` has a list of these functions.
+A mod can load a shader and set its variables with the MWSE functions of MGE XE.
+`docs/shader-mod-reference.md` has a list of these functions.
 
 ```lua
 local shader = mge.shaders.load({ name = "my_shader" })
@@ -301,8 +302,8 @@ part.
 
 ## Edit a shader while the game runs
 
-The MGE XE options (the mod configuration menu, MGE XE, then the button that opens the
-settings) have the list of the loaded post shaders on the page Rendering.
+The MGE XE options (the mod configuration menu, then MGE XE) have the list of the loaded post
+shaders on the page Effects.
 
 - **Reload when the file changes.** With the setting "Reload a shader when its file
   changes" on (it is off at the start: switch it on while you work on a shader), the
@@ -314,7 +315,8 @@ settings) have the list of the loaded post shaders on the page Rendering.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
   variable of the shader that a mod can set (the variables of its header; not
   the variables that MGE XE sets itself, such as `time` or `eyepos`). A change is in the
-  picture at once. The values are not saved: they are for a look by eye. The button
+  picture at once. MGE XE keeps the values of the line `settings` (see "Settings"). The
+  other values are not saved: they are for a look by eye. The button
   "Reload" of the window loads the shader again by hand.
 
 Without more, each number has the buttons - and +. A file `<name>.toml` beside the shader
@@ -336,5 +338,6 @@ The rows of the parameters that the file names come first, in its order. An entr
 vector (`float3`) is for each of its parts. An array, a matrix and a text are listed, but
 they are not editable in the window.
 
-The water of the wgpu renderer has a row of its own in the list ("water (renderer)"): its
-parameters are in `tunables.toml` of the MGE XE options, in the same form.
+Each part of the wgpu renderer that has parameters (its water, its lights, its distant
+statics, its shadow and its grass) has a row of its own in the list, for example "water
+(Numidium)". Their parameters are in `tunables.toml` of the MGE XE options, in the same form.
