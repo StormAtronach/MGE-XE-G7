@@ -209,7 +209,7 @@ cancel_tip = "Closes the window without saving changed settings."
 disable_mge = "Disable MGE in-game"
 disable_mge_tip = "Disables MGE XE rendering and features while keeping the configured display mode."
 disable_mwse = "Disable MWSE support"
-disable_mwse_tip = "Disables MGE XE's built-in MWSE integration and extension commands."
+disable_mwse_tip = "The game starts without MWSE and without MGE XE, because the renderer of MGE XE needs MWSE. Lua mods do not run."
 skip_intro = "Skip opening movie"
 skip_intro_tip = "Skips both opening movies when Morrowind starts."
 pause_menus = "Pause rendering in menus"
@@ -251,7 +251,7 @@ z_offset_tip = "Moves the third-person camera vertically. Negative values move d
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
 disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
-disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+disable_mwse_line = "The game starts without MWSE and without MGE XE. Lua mods do not run."
 
 [input.game]
 title = "In the game"
@@ -832,7 +832,7 @@ save = "4. Click Save in the bar at the bottom, then start Morrowind the usual w
 [instructions.shaders]
 title = "Shaders"
 management = "The configuration utility manages the active chain."
-runtime = "Compilation and preview now happen in Morrowind. Runtime messages report compiler errors, and live reload gives an accurate in-engine preview."
+runtime = "The game compiles the shaders. In the game, the MGE XE options (in the mod configuration menu) can load a shader again when you save its file. They show the error of a shader that does not compile."
 
 [instructions.troubleshooting]
 title = "Troubleshooting"

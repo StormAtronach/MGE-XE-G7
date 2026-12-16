@@ -111,10 +111,13 @@ We do this by:
 With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
 wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
 with no distant land and no MGE XE graphics. To do so, close the game, start `MGEXEgui.exe`,
-and tick "Disable MGE in-game" on the In-Game tab. How to install and use it, its known issues and
+and tick "Disable MGE in-game" on the Advanced page. How to install and use it, its known issues and
 how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
 or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the
 reference for developers and mod authors.
+
+A recommended mod for the post shader Point Glow: [Improved Lights for All Shaders](https://www.nexusmods.com/morrowind/mods/51463)
+(ILFAS) 1.3, meshes only. It moves the lights of the lamp meshes to their flames, where Point Glow draws its halo.
 
 ## Requirements (IMPORTANT, READ CAREFULLY)
 
@@ -161,9 +164,9 @@ The install steps of the test archive with the wgpu renderer (its name ends in
 
 After installing run `MGEXEgui.exe` from the Morrowind folder:
 
-1. Set your resolution and graphics options on the Graphics tab. Prefer
+1. Set your resolution and graphics options on the Display page. Prefer
    borderless windowed mode if possible.
-2. Generate distant land on the Distant Land tab. This part can take a while.
+2. Generate distant land on the Home page or the Distant land page. This part can take a while.
 
 Re-run the generator whenever you add or remove mods that change the world, or
 enable automatic regeneration.

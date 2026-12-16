@@ -100,9 +100,9 @@ This section gives the checks behind them.
 - Parameters of a shader: the shader list of the MGE XE options has a Parameters button on
   each row. It opens an editor for each number of that shader, a slider where a mod gives
   the range in `Data Files/shaders/XEshaders/<name>.toml` (see
-  `MGE XE Post Shaders Readme.md`). The row
-  "water (renderer)" has the numbers of the blur of the reflection. A change lasts until the
-  game ends.
+  `MGE XE Post Shaders Readme.md`). Each part of the wgpu renderer that has parameters (its
+  water, its lights, its distant statics, its shadow and its grass) has a row of its own, for
+  example "water (Numidium)". A change lasts until the game ends.
 - Reload of a shader when its file changes (an option of the MGE XE options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in

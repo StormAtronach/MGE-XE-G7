@@ -19,8 +19,9 @@ pub enum View {
     /// textures and the fog.
     Lights,
     /// The draw shader colours each pixel by the layer of the shadow map that serves it (red
-    /// the first, green the second, blue outside both, grey a draw without the shadow test),
-    /// darker where the map shadows the pixel.
+    /// the first, green the second, blue the third, yellow the fourth, a mix of two in a blend
+    /// band, black past the last, grey a draw without the shadow test), darker where the map
+    /// shadows the pixel.
     ShadowLayers,
     /// The shadow map, drawn small over the frame.
     ShadowMap,

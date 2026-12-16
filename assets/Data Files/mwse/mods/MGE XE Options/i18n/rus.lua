@@ -64,16 +64,16 @@ return {
 	["WeatherOffset"] = "Позиция тумана",
 	["WindSectionTitle"] = "К. скорости ветра",
 
-	["LightingPerPixelMode"] = "На пиксель режим освещения *",
+	["LightingPerPixelMode"] = "На пиксель режим освещения",
 	["LightingSun"] = "Солнце",
 	["LightingAmbient"] = "Окружающий",
-	["LightingCaveat"] = "* Это не будет работать правильно, если сначала в MGE XE Config не будет настроено попиксельное освещение.",
+	["LightingCaveat"] = "Standard is the lighting of the game. Per-pixel lights each pixel. Per-pixel in interiors does so only in interior cells.",
 
 	["ppl_0"] = "Стандарт",
 	["ppl_1"] = "На пиксель",
 	["ppl_2"] = "На пиксель в интерьерах",
 
-	["Weather0"] = "Сброс",
+	["Weather0"] = "Ясно",
 	["Weather1"] = "Облачно",
 	["Weather2"] = "Туманность",
 	["Weather3"] = "Сплошная облачность",
