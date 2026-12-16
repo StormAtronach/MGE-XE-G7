@@ -348,14 +348,23 @@ pub struct CullUniforms {
     /// x: the distance before which a static is gone (the handoff). y: 0, read by no shader. z:
     /// the least level of detail of the set's places (0, 1 or 2; [`super::raised_faces`]).
     pub limits: [f32; 4],
-    /// x: the places in the list. y: the textures (the place of the counts of the work).
+    /// x: the places in the list. y: the textures (the place of the counts of the work). z:
+    /// the rule of the loaded cells (`LoadedCells` of statics.rs: 0 none, 1 count, 2 count and
+    /// skip).
     pub counts: [u32; 4],
+    /// The loaded cells of the rule: min x, min y, max x, max y.
+    pub loaded: [f32; 4],
+    /// The marked cells (`LoadedCells::marked` of statics.rs): the origin cell, the mask of the 3 x 3
+    /// cells, and 0.
+    pub marks: [i32; 4],
 }
 
 /// The counts of the work of a set, on the GPU: places visited, out of their band, out of the
 /// view, not on the GPU, drawn, triangles (the low word), of hidden groups, triangles (the high
-/// word).
-pub const STATS: usize = 8;
+/// word); the places in the loaded cells that draw or that the rule skips, their triangles (the
+/// low word, the high word); the places that the marked cells skip, their triangles (the low
+/// word, the high word).
+pub const STATS: usize = 14;
 
 const SHADER: &str = "
 struct Cull {
@@ -364,6 +373,8 @@ struct Cull {
     bands: vec4f,
     limits: vec4f,
     counts: vec4u,
+    loaded: vec4f,
+    marks: vec4i,
 }
 struct Place {
     center: vec3f,
@@ -400,6 +411,32 @@ struct Draw {
 @group(0) @binding(7) var<storage, read_write> draws: array<Draw>;
 // The draws of each texture, then the counts of the work (`STATS`, from c.counts.y on).
 @group(0) @binding(8) var<storage, read_write> counts: array<atomic<u32>>;
+
+// The place is in the loaded cells of the rule (`c.counts.z`, the area `c.loaded`): the helper's
+// table casts the game's shapes there.
+fn in_loaded_cells(center: vec3f) -> bool {
+    return c.counts.z != 0u && all(center.xy >= c.loaded.xy) && all(center.xy < c.loaded.zw);
+}
+
+// The place is inside one marked cell (`c.marks`), with the margin of the map camera's view at
+// its top: as `LoadedCells::marked` of statics.rs.
+fn in_marked_cell(center: vec3f, radius: f32) -> bool {
+    let mask = u32(c.marks.z);
+    if mask == 0u {
+        return false;
+    }
+    let margin = radius + 4096.0 * max(center.z + radius, 0.0) / 1.0e6;
+    let low = vec2i(floor((center.xy - vec2f(margin)) / 8192.0));
+    let high = vec2i(floor((center.xy + vec2f(margin)) / 8192.0));
+    if any(low != high) {
+        return false;
+    }
+    let cell = low - c.marks.xy;
+    if any(cell < vec2i(0)) || any(cell > vec2i(2)) {
+        return false;
+    }
+    return ((mask >> u32(3 * cell.y + cell.x)) & 1u) != 0u;
+}
 
 fn level_faces(s: Subset, level: u32) -> u32 {
     if level == 0u {
@@ -459,6 +496,24 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
             raised -= 1u;
         }
         faces = level_faces(s, raised);
+    }
+    if faces != 0u && in_marked_cell(place.center, place.radius) {
+        atomicAdd(&counts[c.counts.y + 11u], 1u);
+        let low_marked = atomicAdd(&counts[c.counts.y + 12u], faces);
+        if low_marked > 0xffffffffu - faces {
+            atomicAdd(&counts[c.counts.y + 13u], 1u);
+        }
+        return;
+    }
+    if faces != 0u && in_loaded_cells(place.center) {
+        atomicAdd(&counts[c.counts.y + 8u], 1u);
+        let low_loaded = atomicAdd(&counts[c.counts.y + 9u], faces);
+        if low_loaded > 0xffffffffu - faces {
+            atomicAdd(&counts[c.counts.y + 10u], 1u);
+        }
+        if c.counts.z == 2u {
+            return;
+        }
     }
     if faces != 0u {
         flags[i] = faces;
@@ -1053,9 +1108,10 @@ mod tests {
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
-        // Three near places (the level of the range is 0) and one far place (level 2), all of tier 2.
+        // Three near places (the level of the range is 0) and one far place (level 2), all of tier 2,
+        // in the middle of their cells in y.
         let place = |x: f32, subset: u32| Place {
-            center: [x, 0.0, 0.0],
+            center: [x, 4096.0, 0.0],
             radius: 10.0,
             subset,
             tier: 2,
@@ -1072,19 +1128,29 @@ mod tests {
         queue.write_buffer(&culling.subsets, 0, bytemuck::cast_slice(&subsets));
         culling.set_world(&device, b"test", &[(0, 0), (0, 1), (0, 2), (0, 3)]);
         let set = 2;
-        let drawn = |least: f32| {
+        let drawn_marked = |least: f32, rule: u32, loaded: [f32; 4], marks: [i32; 4]| {
             let values = CullUniforms {
                 planes: [[0.0, 0.0, 0.0, 1.0]; 6],
-                eye: [0.0; 4],
+                eye: [0.0, 4096.0, 0.0, 0.0],
                 bands: [1000.0, 5000.0, 1.0e6, 1.0e9],
                 limits: [-1.0, 0.0, least, 0.0],
-                counts: [0; 4],
+                counts: [0, 0, rule, 0],
+                loaded,
+                marks,
             };
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
             culling.encode(&queue, &mut encoder, set, &values);
             queue.submit([encoder.finish()]);
             let counts = culling.take_stats(&device, &queue)[set];
-            (counts[4], counts[5])
+            (counts[4], counts[5], counts[8], counts[9], counts[11], counts[12])
+        };
+        let drawn_loaded = |least: f32, rule: u32, loaded: [f32; 4]| {
+            let (places, triangles, in_loaded, loaded_triangles, ..) = drawn_marked(least, rule, loaded, [0; 4]);
+            (places, triangles, in_loaded, loaded_triangles)
+        };
+        let drawn = |least: f32| {
+            let (places, triangles, ..) = drawn_loaded(least, 0, [0.0; 4]);
+            (places, triangles)
         };
         // The level of the range: 100 + 100 + 100; the far place has no faces2.
         assert_eq!(drawn(0.0), (3, 300));
@@ -1092,6 +1158,18 @@ mod tests {
         assert_eq!(drawn(1.0), (3, 180));
         // At least level 2: 10, then 40 (no faces2), then 100 (no faces2 or faces1).
         assert_eq!(drawn(2.0), (3, 150));
+        // W437 8.1: the near places are in cell (0, 0), the far one in (1, 0). The count of the
+        // loaded cells (0, 0) has the three near places; the skip counts them and draws none.
+        // Loaded cells with only the far place count nothing: it draws nothing at its level.
+        let near_cell = [0.0, 0.0, 8192.0, 8192.0];
+        assert_eq!(drawn_loaded(0.0, 1, near_cell), (3, 300, 3, 300));
+        assert_eq!(drawn_loaded(0.0, 2, near_cell), (0, 0, 3, 300));
+        assert_eq!(drawn_loaded(0.0, 1, [8192.0, 0.0, 16384.0, 8192.0]), (3, 300, 0, 0));
+        // W437 (e'): the marked cell (0, 0) of the grid from (-1, 0) skips the three near places
+        // (x = 100, radius 10: inside the cell) before the count of the loaded cells.
+        assert_eq!(drawn_marked(0.0, 1, near_cell, [-1, 0, 0b10, 0]), (0, 0, 0, 0, 3, 300));
+        // Only cell (1, 0) marked: the far place has no triangles at its level, so nothing skips.
+        assert_eq!(drawn_marked(0.0, 1, near_cell, [-1, 0, 0b100, 0]), (3, 300, 3, 300, 0, 0));
     }
 
     // The tests of the ranges of a pool are in nirender's host/src/ranges.rs since W773.

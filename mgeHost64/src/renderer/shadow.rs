@@ -511,7 +511,7 @@ impl Shadow {
         };
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let atlas = target("shadow atlas", wgpu::TextureFormat::R16Float, usage, 2 * resolution);
-        let cast = target("shadow cast", wgpu::TextureFormat::R16Float, usage, resolution);
+        let cast = target("shadow cast", CAST_FORMAT, usage, resolution);
         let blur = target("shadow blur", wgpu::TextureFormat::R16Float, usage, resolution);
         let depth_view = target(
             "shadow depth",
@@ -806,6 +806,76 @@ impl Shadow {
 /// The first row of each cascade's matrix in the frame values (`shadow_place` of the world
 /// shader): rows 8 to 12 keep the places they had before the cascades.
 const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
+
+/// The format of the cast texture: the casters' values before the blur.
+pub const CAST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+
+/// The casts of the helper's table into the cascades in the session
+/// ([`nirender_wgpu::Replay::cast_table`], W437), for the log line at the end: for each cascade,
+/// the casts and the sums of their counts.
+#[derive(Default)]
+pub struct TableCasts {
+    casts: [u64; CASCADES],
+    casters: [u64; CASCADES],
+    casters_most: [u32; CASCADES],
+    buckets: [u64; CASCADES],
+    triangles: [u64; CASCADES],
+    skinned: [u64; CASCADES],
+    skinned_triangles: [u64; CASCADES],
+    loose: [u64; CASCADES],
+    /// The casts that drew nothing because no scene slot was free.
+    no_slot: [u64; CASCADES],
+}
+
+impl TableCasts {
+    /// One cast of `cascade`. The first cast with no free scene slot writes a line.
+    pub fn note(&mut self, cascade: usize, count: &nirender_wgpu::CastCount) {
+        if count.no_slot {
+            if self.no_slot[cascade] == 0 {
+                println!("table cast: no free scene slot for cascade {cascade}; its cast is not drawn");
+            }
+            self.no_slot[cascade] += 1;
+            return;
+        }
+        self.casts[cascade] += 1;
+        self.casters[cascade] += u64::from(count.casters);
+        self.casters_most[cascade] = self.casters_most[cascade].max(count.casters);
+        self.buckets[cascade] += u64::from(count.buckets);
+        self.triangles[cascade] += count.triangles;
+        self.skinned[cascade] += u64::from(count.skinned);
+        self.skinned_triangles[cascade] += count.skinned_triangles;
+        self.loose[cascade] += u64::from(count.loose);
+    }
+
+    /// The line of the log: the means for each cast of each cascade.
+    pub fn line(&self) -> String {
+        let cascades: Vec<String> = (0..CASCADES)
+            .map(|c| {
+                let mean = |sum: u64| {
+                    if self.casts[c] == 0 {
+                        0.0
+                    } else {
+                        sum as f64 / self.casts[c] as f64
+                    }
+                };
+                format!(
+                    "cascade {c}: {} casts, mean {:.1} casters (most {}), {:.1} buckets, {:.0} triangles, \
+                     {:.1} skinned with {:.0} triangles, {:.1} loose; {} casts with no scene slot",
+                    self.casts[c],
+                    mean(self.casters[c]),
+                    self.casters_most[c],
+                    mean(self.buckets[c]),
+                    mean(self.triangles[c]),
+                    mean(self.skinned[c]),
+                    mean(self.skinned_triangles[c]),
+                    mean(self.loose[c]),
+                    self.no_slot[c]
+                )
+            })
+            .collect();
+        format!("table casts: {}", cascades.join("; "))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1186,5 +1256,44 @@ mod tests {
         assert!((sun_light(white, 1.0, 1.0) - 1.0).abs() < 1e-6);
         assert!((sun_light(white, 1.0, 0.5) - 0.5).abs() < 1e-6);
         assert!((sun_light(white, 0.0, 1.0) - 0.25).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod table_cast_tests {
+    use super::{CASCADES, TableCasts};
+
+    #[test]
+    fn the_line_gives_the_means_of_each_cascade() {
+        let mut casts = TableCasts::default();
+        let count = |casters, triangles| nirender_wgpu::CastCount {
+            casters,
+            buckets: 2,
+            triangles,
+            skinned: 1,
+            skinned_triangles: 100,
+            characters: 0,
+            objects: 0,
+            loose: 0,
+            no_slot: false,
+        };
+        casts.note(0, &count(10, 1000));
+        casts.note(0, &count(20, 3000));
+        casts.note(
+            CASCADES - 1,
+            &nirender_wgpu::CastCount {
+                no_slot: true,
+                ..Default::default()
+            },
+        );
+        let line = casts.line();
+        assert!(
+            line.starts_with(
+                "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 2.0 buckets, 2000 triangles, \
+                 1.0 skinned with 100 triangles, 0.0 loose; 0 casts with no scene slot;"
+            ),
+            "{line}"
+        );
+        assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 buckets, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose; 1 casts with no scene slot"), "{line}");
     }
 }

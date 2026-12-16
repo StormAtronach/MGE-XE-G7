@@ -1209,7 +1209,9 @@ mod settings_tests {
             bytes.extend(number.to_le_bytes());
         }
         bytes.extend(SETTINGS_DEBUG_LIGHT.to_le_bytes());
+        bytes.extend((SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN).to_le_bytes());
         assert_eq!(bytes.len(), size_of::<Settings>());
+        assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(size_of::<Settings>()));
         let settings = Settings::read(&bytes).unwrap();
         assert_eq!(settings.flags, USE_DISTANT_LAND | USE_SHADOWS);
         assert_eq!(settings.per_pixel_mode, 1);
@@ -1217,12 +1219,83 @@ mod settings_tests {
         assert_eq!(settings.draw_distance, 5.0);
         assert_eq!(settings.interior_fog_end, 0.8);
         assert_eq!(settings.debug, SETTINGS_DEBUG_LIGHT);
-        // A record without its last word, and a record of another version, are not read.
+        assert_eq!(settings.shadow_casters, SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN);
+        // A record without its last word is not read.
         assert!(Settings::read(&bytes[..size_of::<Settings>() - 4]).is_none());
-        for version in [0, 1, Settings::VERSION + 1] {
+
+        // A record of another version is not read.
+        for version in [0, 1, 2, Settings::VERSION + 1] {
             bytes[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Settings::read(&bytes).is_none(), "version {version}");
+            assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(4), "version {version}");
         }
+    }
+
+    /// The three cast keys of mgeXE.toml give the cast mask at the start. A record takes it
+    /// over them, and a mask of 0 leaves the frame with no shadow map, with its own reason.
+    #[test]
+    fn the_shadow_casters_come_from_the_file_and_the_record() {
+        let root = std::env::temp_dir().join(format!("mge-shadow-casters-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        assert_eq!(DistantLand::start(&root, false).shadow_casters, SHADOW_CASTS_ALL);
+        std::fs::write(
+            root.join(FILE_NAME),
+            "[distant_land]\nenabled = false\n[distant_land.shadows]\ncast_characters = false\ncast_terrain = false\n",
+        )
+        .unwrap();
+        let mut land = DistantLand::start(&root, false);
+        assert_eq!(land.shadow_casters, SHADOW_CASTS_OBJECTS);
+
+        land.facts.like_exterior = true;
+        land.shadow_day = 1.0;
+        assert_eq!(land.shadow_skip(true), None);
+        land.settings = Some(Settings {
+            version: Settings::VERSION,
+            flags: USE_SHADOWS,
+            ..bytemuck::Zeroable::zeroed()
+        });
+        land.apply_settings();
+        assert_eq!(land.shadow_casters, 0);
+        assert_eq!(land.shadow_skip(true), Some("no class casts shadows"));
+        land.settings = Some(Settings {
+            version: Settings::VERSION,
+            flags: USE_SHADOWS,
+            shadow_casters: SHADOW_CASTS_TERRAIN,
+            ..bytemuck::Zeroable::zeroed()
+        });
+        land.apply_settings();
+        assert_eq!(land.shadow_skip(true), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The characters are the table's class 0, the objects its class 12; the terrain casts no
+    /// class of the table.
+    #[test]
+    fn the_table_casts_the_classes_of_the_switches() {
+        assert_eq!(table_cast_classes(SHADOW_CASTS_ALL), 1 | 1 << 12);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_CHARACTERS), 1);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_OBJECTS), 1 << 12);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_TERRAIN), 0);
+        assert_eq!(table_cast_classes(0), 0);
+    }
+
+    /// The line of the first map after a change names each switch's casters in each cascade.
+    #[test]
+    fn the_casters_line_has_each_cascade() {
+        let mut casters = CastersLine::default();
+        casters.terrain[0] = 12;
+        casters.statics[1] = 30;
+        casters.characters[2] = 4;
+        casters.objects[3] = 7;
+        assert_eq!(
+            casters.line(),
+            "shadow casters, the first map after the change: \
+             cascade 0: 12 terrain meshes, 0 distant static draws, 0 characters, 0 objects; \
+             cascade 1: 0 terrain meshes, 30 distant static draws, 0 characters, 0 objects; \
+             cascade 2: 0 terrain meshes, 0 distant static draws, 4 characters, 0 objects; \
+             cascade 3: 0 terrain meshes, 0 distant static draws, 0 characters, 7 objects"
+        );
     }
 
     /// A picture without the interface gives its frame the post call, even with no chain.
@@ -1632,7 +1705,7 @@ mod extension_record_tests {
             }
             SETTINGS_ID => {
                 let mut record = vec![0u8; size_of::<Settings>()];
-                record[..4].copy_from_slice(&2u32.to_le_bytes());
+                record[..4].copy_from_slice(&Settings::VERSION.to_le_bytes());
                 record
             }
             WATER_LOOKS_ID => {
@@ -1750,8 +1823,8 @@ mod extension_record_tests {
         assert_eq!(extension_needed(ENVIRONMENT_ID, &words(&[3])), Some(4));
         assert_eq!(extension_needed(SETTINGS_ID, &words(&[0])), Some(4));
         // The newest versions need the whole structs, which the C++ senders fill: the
-        // settings of version 2 are 14 words (`Deviceless::Settings`).
-        assert_eq!(size_of::<Settings>(), 14 * 4);
+        // settings of version 3 are 15 words (`Deviceless::Settings`).
+        assert_eq!(size_of::<Settings>(), 15 * 4);
         assert_eq!(extension_needed(TUNE_ID, b"set x 1"), None);
         assert_eq!(extension_needed(HELLO_ID, &[1, 0, 0, 0]), None);
         assert_eq!(extension_needed(99, &[]), None);
@@ -1791,7 +1864,7 @@ mod extension_record_tests {
         assert!(refused > 0);
         // The whole records were taken.
         assert_eq!(land.environment.map(|e| e.version), Some(Environment::VERSION));
-        assert_eq!(land.settings.map(|s| s.version), Some(2));
+        assert_eq!(land.settings.map(|s| s.version), Some(Settings::VERSION));
         assert_eq!(land.vis_groups, vec![1, 0]);
         assert_eq!(land.water_masks.as_ref().map(Vec::len), Some(3));
         assert_eq!(land.water_looks.len(), 2);

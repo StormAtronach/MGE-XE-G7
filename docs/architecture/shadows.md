@@ -360,12 +360,28 @@ passes do not sample the shadow map. Distant geometry casts but does not receive
 [distant_land.shadows]
 enabled = true
 map_resolution = 2048
+cast_characters = true
+cast_objects = true
+cast_terrain = true
 ```
 
 | TOML key | Default | Range | C++ binding |
 | --- | --- | --- | --- |
 | `distant_land.shadows.enabled` | `true` | bool | `Configuration.MGEFlags & USE_SHADOWS` (bit 31) |
 | `distant_land.shadows.map_resolution` | `2048` | clamped to [1024, 2048] | `Configuration.DL.ShadowResolution` |
+| `distant_land.shadows.cast_characters` | `true` | bool | `Configuration.ShadowCasters.Characters` |
+| `distant_land.shadows.cast_objects` | `true` | bool | `Configuration.ShadowCasters.Objects` |
+| `distant_land.shadows.cast_terrain` | `true` | bool | `Configuration.ShadowCasters.Terrain` |
+
+The three cast keys are for the wgpu renderer only. The Direct3D 9 renderer does not read
+them. `cast_characters` is the table's class 0: the characters and the loose objects.
+`cast_objects` is the other objects of the game and the distant statics. `cast_terrain` is the
+distant terrain, whose meshes cover the loaded cells too: the game's own land shapes do not
+cast. `Deviceless::sendSettings` sends them in the settings record
+(record 4, version 3) as the word `shadowCasters`: bit 1 the characters, bit 2 the objects,
+bit 4 the terrain. With the
+three off, the helper makes no shadow map, with the reason "no class casts shadows". The
+in-game menu sets them through `MGE_MenuSettingSet` (ids 2 to 4).
 
 The GUI puts both on the Distant Land tab under "Lighting and shadows": a "Dynamic solar
 shadows" checkbox and a resolution dropdown offering Medium (1024) and High (2048).

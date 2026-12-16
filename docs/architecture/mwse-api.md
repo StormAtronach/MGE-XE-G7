@@ -174,7 +174,8 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 - record 1, the environment (fog, sun, weather, scattering, flags of the camera);
 - record 2, the shader state (the chain, the enabled flags, the variables), on a change;
 - record 3, a picture request (`saveScreenshot`, the screenshot macro);
-- record 4, the settings (`MGEFlags`, the distances, water, the lighting mode), on a change;
+- record 4, the settings (`MGEFlags`, the distances, water, the lighting mode, the shadow
+  casters), on a change;
 - record 9, the status text, after a new text.
 
 `DistantLand::init` returns false without a device, so `canRenderDistantLand()` is false and
@@ -224,9 +225,10 @@ automatic distances of mge-config's rule (`mge-config/src/auto_distances.rs`) an
 MGEXEgui applies the same rule. `MGE_AutoDistanceState` (`mge/apiffi.cpp`) gives the setup
 program's switch and mode of that rule (`gui.auto_distances`, `gui.auto_distance_mode`) from the
 loaded mgeXE.toml; the game menu shows them and does not change them. `MGE_MenuSettingGet/Set`
-read and set the two settings of the game menu that the `mge` API does not have:
-`runtime.custom_camera` (id 0) and `distant_land.grass.interior_wind` (id 1, clamped to its schema
-range by mge-config's `ffi::menu_setting_value`). The game menu's `autodistances.lua` and
+read and set the settings of the game menu that the `mge` API does not have:
+`runtime.custom_camera` (id 0), `distant_land.grass.interior_wind` (id 1, clamped to its schema
+range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast_characters`,
+`cast_objects` and `cast_terrain` (ids 2 to 4, 0 or 1). The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use

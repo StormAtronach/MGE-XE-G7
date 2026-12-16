@@ -129,9 +129,15 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.water.volume_shadows", Both, Gui),
     setting("distant_land.water.volume_point_lights", Both, Gui),
     setting("distant_land.water.volume_caustics", Both, Gui),
-    // mgeHost64 renderer.rs:2099 (USE_SHADOWS) and 2100 (the map size).
+    // mgeHost64 renderer.rs:2063 and 6640 (USE_SHADOWS), 2065 (the map size).
     setting("distant_land.shadows.enabled", Both, GuiAndGameMenu),
     setting("distant_land.shadows.map_resolution", Both, Gui),
+    // mgeHost64 renderer.rs:2064 and 6641 (the cast mask of the settings record, d3d8
+    // mged3d8device.cpp sendSettings); the game menu sets them through d3d8 apiffi.cpp. The
+    // Direct3D 9 path does not read them.
+    setting("distant_land.shadows.cast_characters", Wgpu, GuiAndGameMenu),
+    setting("distant_land.shadows.cast_objects", Wgpu, GuiAndGameMenu),
+    setting("distant_land.shadows.cast_terrain", Wgpu, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2017-2020; d3d8 mged3d8device.cpp:2245-2246, ffeshader.cpp:400-431.
     setting("distant_land.per_pixel_lighting", Both, GuiAndGameMenu),
     setting("distant_land.per_pixel_mode", Both, GuiAndGameMenu),

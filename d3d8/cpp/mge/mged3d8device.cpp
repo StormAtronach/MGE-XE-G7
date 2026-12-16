@@ -612,17 +612,29 @@ namespace Deviceless {
         // Version 2: the debug views of a run; 1 the view of the light
         // (FixedFunctionShader::lightDebug). Never saved.
         UINT debug;
+        // Version 3: the classes that cast sun shadows (Configuration.ShadowCasters).
+        // 1 the characters and the loose objects, 2 the other objects and the distant
+        // statics, 4 the distant terrain.
+        UINT shadowCasters;
     };
+    static_assert(sizeof(Settings) == 60, "record 4 of version 3 has 15 words");
     static const UINT SettingsId = 4;
+    static const UINT SettingsVersion = 3;
     static const UINT SettingsDebugLight = 1;
+    static const UINT SettingsCastCharacters = 1;
+    static const UINT SettingsCastObjects = 2;
+    static const UINT SettingsCastTerrain = 4;
     static Settings lastSettings;
     static bool settingsSent = false;
 
     // Sends the settings when one of them changed since the last record.
     static void sendSettings() {
         Settings s = {};
-        s.version = 2;
+        s.version = SettingsVersion;
         s.debug = FixedFunctionShader::lightDebug ? SettingsDebugLight : 0;
+        s.shadowCasters = (Configuration.ShadowCasters.Characters ? SettingsCastCharacters : 0)
+            | (Configuration.ShadowCasters.Objects ? SettingsCastObjects : 0)
+            | (Configuration.ShadowCasters.Terrain ? SettingsCastTerrain : 0);
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;
