@@ -304,10 +304,10 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 - `distant_land.land_blend` (default `false`): the wgpu renderer blends 4 land textures for
   each pixel of the distant land: the texture of the pixel's own square of 512 units and of
   the 3 squares toward the pixel, with soft edges (the blend of the prototype
-  grass_expirements, W811). `false` draws the land's own texture and one neighbour, as the
+  grass_expirements, W811), added in linear light. `false` draws the land's own texture and one neighbour, as the
   original engine does. A file without the key reads `false`. Read by numidium.exe when it
   starts. For tests, the environment variable `MGE_XE_LAND_BLEND` (`0` or `1`) overrides it,
-  and `MGE_XE_LAND_BLEND_LINEAR=1` blends in linear light.
+  and `MGE_XE_LAND_BLEND_LINEAR=0` adds the values of the scene, not linear light.
 - `distant_land.water.blur_contact_hardening` (default `true`): with
   `distant_land.water.blur_reflections`, a reflection is sharp where the thing meets the
   water and its blur grows with distance from the water. `false` gives the even blur of

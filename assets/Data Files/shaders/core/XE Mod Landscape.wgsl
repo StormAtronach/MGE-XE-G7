@@ -78,23 +78,27 @@ fn material_id(square: vec2i) -> f32 {
 // The 4-texture ground blend of W811 (`land_blend` of the crate nirender_wgpu): the own square
 // and its 3 neighbours toward the pixel. A neighbour outside the material map, or outside every
 // LAND cell (bit 2 of the flags), takes the id of the own square, so that a coast does not blend
-// in the default texture from the sea. land.range.y: 1 the scene's values, 2 linear light.
+// in the default texture from the sea. A neighbour with the own id takes the own sample, with no
+// second read (`land_blend_mix` then makes no sum where all 4 are the own sample).
+// land.range.y: 1 the scene's values, 2 linear light.
 fn blended_albedo(square: vec2i, patch_uv: vec2f, ddx_atlas: vec2f, ddy_atlas: vec2f) -> vec3f {
     let size = vec2i(textureDimensions(material));
     let blend = land_blend(patch_uv);
     var squares = blend.squares;
     let own_id = material_id(square);
-    var samples: array<vec4f, 4>;
-    for (var at = 0; at < 4; at++) {
+    let own = textureSampleGrad(atlas, smooth_sampler, atlas_uv(own_id, patch_uv), ddx_atlas, ddy_atlas);
+    var samples = array<vec4f, 4>(own, own, own, own);
+    for (var at = 1; at < 4; at++) {
         let neighbour = square + squares[at];
-        var id = own_id;
-        if at > 0 && all(neighbour >= vec2i(0)) && all(neighbour < size) {
+        if all(neighbour >= vec2i(0)) && all(neighbour < size) {
             let flags = u32(byte_of(textureLoad(material_flags, neighbour, 0).g));
             if (flags & 4u) == 0u {
-                id = material_id(neighbour);
+                let id = material_id(neighbour);
+                if id != own_id {
+                    samples[at] = textureSampleGrad(atlas, smooth_sampler, atlas_uv(id, patch_uv), ddx_atlas, ddy_atlas);
+                }
             }
         }
-        samples[at] = textureSampleGrad(atlas, smooth_sampler, atlas_uv(id, patch_uv), ddx_atlas, ddy_atlas);
     }
     return land_blend_mix(samples, blend.weights, land.range.y > 1.5).rgb;
 }

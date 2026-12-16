@@ -412,9 +412,9 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   static whose subset is not loaded, or whose group a quest hides, stays out. The mirror and
   the shadow map keep their cull. The statics report counts what was cut and why.
 - `MGE_XE_LAND_BLEND=0` or `1`: the 4-texture ground blend of W811 off or on, over the setting
-  `distant_land.land_blend`; `0` is the null arm of its tests. `MGE_XE_LAND_BLEND_LINEAR=1`: the
-  blend adds the 4 textures in linear light, not in the values of the scene, for the owner's pick
-  by eye; it goes when the owner has picked.
+  `distant_land.land_blend`; `0` is the null arm of its tests. The blend adds the 4 textures in
+  linear light (the owner's D1387). `MGE_XE_LAND_BLEND_LINEAR=0`: the blend adds the values of
+  the scene, the gamma arm of the tests.
 - `MGE_XE_LAMP_VIEW=1`: the land and the distant statics show the light of the distant lamps
   alone, without their colour, their texture, the sun and the fog; `2`: the light times the
   colour and the texture, without the sun and the fog. For the test of the lamps' light.
