@@ -186,8 +186,9 @@ the sun, and moves its depth toward the sun by `shadow_receiver_bias()`. Then it
 | --- | --- | --- | --- |
 | `shadow_filter` | `fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` | The shadow amount, 0 (lit) to 1 (in shadow), of a receiver at `uv` of the cascade (0 to 1) with the depth `depth` (0 at the sun side of the cascade, 1 at its far end). The renderer scales it by the sun's light, and the blend and the fade of the cascades act on it. | the filter of `shadowESM` |
 
-The built-in `shadow_filter` is percentage-closer filtering: a tent filter of 3 x 3 texels,
-made from 4 bilinear compares. With `shadow_kernel()` 1 it makes one compare. Its helpers are
+The built-in `shadow_filter` is percentage-closer filtering: a tent filter of 5 x 5 texels,
+made from 9 bilinear compares. With `shadow_kernel()` 3 it is a tent of 3 x 3 texels from 4
+compares, and with 1 it makes one compare. Its helpers are
 `mod_tent_cdf` and `mod_tent_taps`, so a copy of the built-in is a valid file.
 
 The library of the shadow hooks:
@@ -196,7 +197,7 @@ The library of the shadow hooks:
 | --- | --- |
 | `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` | One compare of the map with a bilinear filter of 2 x 2 texels: 1 where `depth` is at or before the depth in the map (lit), 0 behind it. `cascade` is 0 to 3; `uv` is 0 to 1 over the cascade. |
 | `shadow_texel() -> f32` | 1 over the resolution of a cascade. |
-| `shadow_kernel() -> f32` | The setting `shadow.kernel`: 3 for the tent, 1 for one compare. |
+| `shadow_kernel() -> f32` | The setting `shadow.kernel`: 5 or 3 for the tent of that width in texels, 1 for one compare. |
 | `shadow_normal_offset() -> f32` | The setting `shadow.normal_offset`, in texels of the cascade. |
 | `shadow_receiver_bias() -> f32` | The setting `shadow.bias`, divided by 16384 world units. |
 | `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of the cascade, in world units. |

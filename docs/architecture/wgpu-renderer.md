@@ -462,7 +462,7 @@ smoke has no darkness rule: it is chosen at day and at night, not under water.
 the receivers) and a Depth16Unorm cast texture of one layer. Each cascade's casters draw into
 the cast texture, cleared to 1, and a copy puts it into the cascade's layer: the table casts bind
 the frame group, which holds the map, so the map cannot be their attachment. The receivers filter
-the map with a tent of 3 x 3 texels from 4 bilinear compares (`shadow_filter`, the core-mod hook).
+the map with a tent of 5 x 5 texels from 9 bilinear compares (`shadow_filter`, the core-mod hook).
 **"shadow debug"**: 0 the depth array (F), read with `textureLoad`; 1 group and its pipeline,
 made only while the debug view `shadow-map` is on (`Shadow::set_debug`).
 

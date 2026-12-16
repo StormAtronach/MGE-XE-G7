@@ -30,12 +30,12 @@
 //!   the water volumes. Each home also gets the shadow of the cascades (`cascades` of `XE Mod
 //!   Shadow.wgsl`, not a hook): it chooses the cascade of a pixel, moves the point by the normal
 //!   offset and the depth by the receiver bias, and calls `shadow_filter`. The built-in is the
-//!   tent of 3 x 3 texels from 4 bilinear compares. The library:
+//!   tent of 5 x 5 texels from 9 bilinear compares (3 x 3 from 4 with the kernel 3). The library:
 //!   `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` (one bilinear compare of
 //!   the map: 1 where `depth` is at or before the map's depth, that is lit, and 0 behind it;
 //!   cascade 0 to 3, `uv` 0 to 1 over the cascade, the depth 0 at the sun side to 1),
-//!   `shadow_texel() -> f32` (1 over the resolution of a cascade), `shadow_kernel() -> f32` (3
-//!   the tent, 1 one compare: the tunable `shadow.kernel`), `shadow_normal_offset() -> f32` (in
+//!   `shadow_texel() -> f32` (1 over the resolution of a cascade), `shadow_kernel() -> f32` (5
+//!   or 3 the tent of that width, 1 one compare: the tunable `shadow.kernel`), `shadow_normal_offset() -> f32` (in
 //!   texels), `shadow_receiver_bias() -> f32` (in the unit of 16384 world units),
 //!   `shadow_texel_size(cascade: u32) -> f32` (a texel of the cascade in world units),
 //!   `shadow_depth_range(cascade: u32) -> f32` (the cascade's depth range / 16384),
@@ -154,7 +154,7 @@ fn shadow_text(defined: &[&str], text: &str) -> String {
     joined
 }
 
-/// The built-in `shadow_filter`: the tent of 3 x 3 texels.
+/// The built-in `shadow_filter`: the tent of 5 x 5 or 3 x 3 texels.
 fn shadow_filter() -> &'static str {
     SHADOW.part("shadow_filter")
 }

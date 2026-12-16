@@ -2,47 +2,56 @@
 
 // The shadow amount, 0 to 1, of a receiver at `uv` (0 to 1 over the cascade) with the depth
 // `depth` in a cascade: percentage-closer filtering. Each `shadow_map_compare` is one compare
-// of the hardware with a bilinear filter of 2 x 2 texels. The filter is a tent of 3 x 3 texels
-// (half width 1.5 texels on each axis, area 1) over the compares of the texels: 2 x 2
-// bilinear taps, whose places and weights come from the place of `uv` in its texel
-// (`mod_tent_taps`), give it exactly. With `shadow_kernel()` 1, one tap only (as OpenMW).
+// of the hardware with a bilinear filter of 2 x 2 texels. The filter is a tent of n x n texels
+// (n = `shadow_kernel()`, 3 or 5; half width n / 2 texels on each axis, area 1) over the
+// compares of the texels: 2 x 2 (n 3) or 3 x 3 (n 5) bilinear taps, whose places and weights
+// come from the place of `uv` in its texel (`mod_tent_taps`), give it exactly. With
+// `shadow_kernel()` 1, one tap only (as OpenMW).
 fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {
-    if shadow_kernel() < 2.0 {
+    let kernel = shadow_kernel();
+    if kernel < 2.0 {
         return 1.0 - shadow_map_compare(cascade, uv, depth);
     }
+    let half_width = select(1.5, 2.5, kernel > 4.0);
+    let taps = select(2u, 3u, kernel > 4.0);
     let texel = shadow_texel();
-    let x = mod_tent_taps(uv.x / texel);
-    let y = mod_tent_taps(uv.y / texel);
-    var lit = x.z * y.z * shadow_map_compare(cascade, vec2f(x.x, y.x) * texel, depth);
-    lit += x.w * y.z * shadow_map_compare(cascade, vec2f(x.y, y.x) * texel, depth);
-    lit += x.z * y.w * shadow_map_compare(cascade, vec2f(x.x, y.y) * texel, depth);
-    lit += x.w * y.w * shadow_map_compare(cascade, vec2f(x.y, y.y) * texel, depth);
+    var x = mod_tent_taps(uv.x / texel, half_width);
+    var y = mod_tent_taps(uv.y / texel, half_width);
+    var lit = 0.0;
+    for (var j = 0u; j < taps; j++) {
+        for (var i = 0u; i < taps; i++) {
+            let place = vec2f(x[i].x, y[j].x) * texel;
+            lit += x[i].y * y[j].y * shadow_map_compare(cascade, place, depth);
+        }
+    }
     return 1.0 - lit;
 }
 
-// The part of the tent (half width 1.5, area 1) left of `x`, in texels from its middle.
-fn mod_tent_cdf(x: f32) -> f32 {
-    let t = clamp(x, -1.5, 1.5);
+// The part of the tent (half width `h`, area 1) left of `x`, in texels from its middle.
+fn mod_tent_cdf(x: f32, h: f32) -> f32 {
+    let t = clamp(x, -h, h);
     if t <= 0.0 {
-        return (t + 1.5) * (t + 1.5) / 4.5;
+        return (t + h) * (t + h) / (2.0 * h * h);
     }
-    return 1.0 - (1.5 - t) * (1.5 - t) / 4.5;
+    return 1.0 - (h - t) * (h - t) / (2.0 * h * h);
 }
 
-// The two bilinear taps on one axis of the tent at `u` (in texels; texel k covers k to k + 1):
-// the places of the two taps (x, y, in texels) and their weights (z, w; the sum is 1). The tent
-// covers the texels k0 to k0 + 3 with k0 = floor(u - 1.5), each with the weight of the tent over
-// it. The first tap reads k0 and k0 + 1 with the fraction of their weights between their
-// middles, the second k0 + 2 and k0 + 3.
-fn mod_tent_taps(u: f32) -> vec4f {
-    let k = floor(u - 1.5);
-    let w0 = mod_tent_cdf(k + 1.0 - u) - mod_tent_cdf(k - u);
-    let w1 = mod_tent_cdf(k + 2.0 - u) - mod_tent_cdf(k + 1.0 - u);
-    let w2 = mod_tent_cdf(k + 3.0 - u) - mod_tent_cdf(k + 2.0 - u);
-    let w3 = mod_tent_cdf(k + 4.0 - u) - mod_tent_cdf(k + 3.0 - u);
-    let a = w0 + w1;
-    let b = w2 + w3;
-    return vec4f(k + 0.5 + w1 / max(a, 1e-6), k + 2.5 + w3 / max(b, 1e-6), a, b);
+// The three bilinear taps on one axis of the tent of half width `h` (1.5 or 2.5) at `u` (in
+// texels; texel k covers k to k + 1): for each its place in texels (x) and its weight (y); the
+// weights sum to 1. The tent covers the texels k0 to k0 + 5 with k0 = floor(u - h), each with
+// the weight of the tent over it (0 past its end: for h 1.5 the third tap has the weight 0).
+// Tap m reads the texels k0 + 2m and k0 + 2m + 1 with the fraction of their weights between
+// their middles.
+fn mod_tent_taps(u: f32, h: f32) -> array<vec2f, 3> {
+    let k = floor(u - h);
+    var taps: array<vec2f, 3>;
+    for (var m = 0u; m < 3u; m++) {
+        let first = k + 2.0 * f32(m);
+        let a = mod_tent_cdf(first + 1.0 - u, h) - mod_tent_cdf(first - u, h);
+        let b = mod_tent_cdf(first + 2.0 - u, h) - mod_tent_cdf(first + 1.0 - u, h);
+        taps[m] = vec2f(first + 0.5 + b / max(a + b, 1e-6), a + b);
+    }
+    return taps;
 }
 //! part: cascades
 

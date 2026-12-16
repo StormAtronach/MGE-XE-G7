@@ -572,7 +572,8 @@ MGE XE's per-weather multipliers of them are removed (W814).
 
 The hook runs in three shaders: the one for the game's draws (the world shader), the grass,
 and the water volumes. The built-in hook is the part `shadow_filter` of
-`shaders/core/XE Mod Shadow.wgsl`: a tent filter of 3 x 3 texels from 4 bilinear compares.
+`shaders/core/XE Mod Shadow.wgsl`: a tent filter of 5 x 5 texels from 9 bilinear compares
+(3 x 3 texels from 4 compares with the setting `shadow.kernel` 3).
 
 | Hook | Description |
 | --- | --- |
@@ -582,7 +583,7 @@ and the water volumes. The built-in hook is the part `shadow_filter` of
 | --- | --- |
 | `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` | One compare of a cascade (0 to 3) with a bilinear filter of 2 x 2 texels: 1 where `depth` is at or before the depth in the map, 0 behind it. `uv` is 0 to 1 over the cascade. |
 | `shadow_texel() -> f32` | 1 over the resolution of a cascade. |
-| `shadow_kernel() -> f32` | 3 for the tent filter, 1 for one compare (the setting `shadow.kernel`). |
+| `shadow_kernel() -> f32` | 5 or 3 for the tent filter of that width in texels, 1 for one compare (the setting `shadow.kernel`). |
 | `shadow_normal_offset() -> f32` | The normal offset, in texels (the setting `shadow.normal_offset`). |
 | `shadow_receiver_bias() -> f32` | The receiver bias, divided by 16384 world units (the setting `shadow.bias`). |
 | `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of a cascade, in world units. |

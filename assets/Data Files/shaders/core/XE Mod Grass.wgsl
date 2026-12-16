@@ -42,7 +42,7 @@ struct Grass {
     cascade_ranges: vec4f,
     view_axis: vec4f,
     // The receiver bias in the unit of 16384 world units, the normal offset in texels, the
-    // kernel (1 or 3), and 1 over the resolution of a cascade (`Shadow::filter_values`).
+    // kernel (1, 3 or 5), and 1 over the resolution of a cascade (`Shadow::filter_values`).
     filter_values: vec4f,
     // The size of a texel of each cascade in world units.
     cascade_texels: vec4f,

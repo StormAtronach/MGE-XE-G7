@@ -67,7 +67,8 @@ pub const SHADOW_SNAP: &str = "shadow.snap";
 pub const SHADOW_BIAS: &str = "shadow.bias";
 /// The normal offset of the shadow's receivers, in texels of their cascade.
 pub const SHADOW_NORMAL_OFFSET: &str = "shadow.normal_offset";
-/// The filter of the shadow's edge: 3 the tent of 3 x 3 texels, 1 one compare.
+/// The filter of the shadow's edge: 5 the tent of 5 x 5 texels, 3 the tent of 3 x 3 texels, 1 one
+/// compare.
 pub const SHADOW_KERNEL: &str = "shadow.kernel";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`

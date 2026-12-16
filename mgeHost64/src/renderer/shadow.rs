@@ -67,15 +67,16 @@ pub const MAP_BINDING: wgpu::BindingType = wgpu::BindingType::Texture {
 };
 
 /// The depth bias of the casters (OpenMW's polygon offset: factor 1.1, units 4). The constant
-/// is in steps of the map (1 / 65536 of the range for a unorm format): 4 steps are 0.6 to 2.4
-/// world units. The slope part is 1.1 times the depth slope of the triangle. The clamp limits
-/// the bias of a triangle that the sun grazes to 1 / 2000 of the range (5 to 20 world units),
-/// so its shadow keeps its contact with the ground. wgpu takes a bias only on a pipeline of
-/// triangles: every caster pipeline draws triangle lists.
+/// is in steps of the map (1 / 65536 of the range for a unorm format). The slope part is 1.1
+/// times the depth slope of the triangle. The clamp limits the bias of a triangle that the sun
+/// grazes to 1 / 200 of the range, so its shadow keeps its contact with the ground. A clamp of
+/// 1 / 2000 let the surfaces that the sun grazes shadow themselves: with the unclipped depth it
+/// is less than one texel of cascade 0 (the owner saw it on a rock, W874). wgpu takes a bias
+/// only on a pipeline of triangles: every caster pipeline draws triangle lists.
 pub const CASTER_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     constant: 4,
     slope_scale: 1.1,
-    clamp: 0.0005,
+    clamp: 0.005,
 };
 
 /// The depth state of each caster pipeline: [`MAP_FORMAT`], the least depth kept (the
@@ -196,7 +197,7 @@ pub struct Filter {
     pub bias: f32,
     /// The normal offset, in texels of the cascade (`shadow_cascade_amount` of the shader).
     pub normal_offset: f32,
-    /// The kernel: 1 one compare, 3 the 3 x 3 compares.
+    /// The kernel: 1 one compare, 3 the tent of 3 x 3 texels, 5 the tent of 5 x 5 texels.
     pub kernel: f32,
 }
 
@@ -204,8 +205,8 @@ impl Default for Filter {
     fn default() -> Filter {
         Filter {
             bias: 1.0,
-            normal_offset: 1.0,
-            kernel: 3.0,
+            normal_offset: 2.0,
+            kernel: 5.0,
         }
     }
 }
@@ -279,11 +280,13 @@ pub const DEPTH_UNIT: f32 = 2.0 * ZRANGE;
 /// and in the last slice the shadow fades out. The shader has the same number
 /// (`shadow_cascade_of`; a test of core_files checks it).
 pub const BAND: f32 = 0.1;
-/// The far end of cascade 0 when the draw distance is 4000 units or more.
-const FIRST_END: f32 = 1000.0;
+/// The far end of cascade 0 when the reach of the receivers is 1600 units or more. Its texels
+/// are about 0.35 world units at a resolution of 2048 (W874: 1000 gave 0.87, and the owner saw
+/// the steps of the texels on the edges near the camera).
+const FIRST_END: f32 = 400.0;
 
 /// The far ends of the cascades' slices along the view axis: cascade 0 ends at
-/// F = min(1000, R / 4), and the ends go geometric from F to the reach R of the receivers
+/// F = min(400, R / 4), and the ends go geometric from F to the reach R of the receivers
 /// ([`receiver_reach`]).
 pub fn slice_ends(reach: f32) -> [f32; CASCADES] {
     let first = FIRST_END.min(reach / 4.0) as f64;
@@ -998,67 +1001,80 @@ mod tests {
     }
 
     /// The tent of the receivers' filter (`mod_tent_cdf` of `XE Mod Shadow.wgsl`): the part of
-    /// the tent of half width 1.5 texels and area 1 left of `x`.
-    pub(super) fn tent_cdf(x: f64) -> f64 {
-        let t = x.clamp(-1.5, 1.5);
+    /// the tent of half width `h` texels and area 1 left of `x`.
+    pub(super) fn tent_cdf(x: f64, h: f64) -> f64 {
+        let t = x.clamp(-h, h);
         if t <= 0.0 {
-            (t + 1.5) * (t + 1.5) / 4.5
+            (t + h) * (t + h) / (2.0 * h * h)
         } else {
-            1.0 - (1.5 - t) * (1.5 - t) / 4.5
+            1.0 - (h - t) * (h - t) / (2.0 * h * h)
         }
     }
 
-    /// The two bilinear taps of the tent at `u` on one axis (`mod_tent_taps`): their places
-    /// and their weights.
-    fn tent_taps(u: f64) -> [f64; 4] {
-        let k = (u - 1.5).floor();
-        let w: [f64; 4] = core::array::from_fn(|i| tent_cdf(k + i as f64 + 1.0 - u) - tent_cdf(k + i as f64 - u));
-        let (a, b) = (w[0] + w[1], w[2] + w[3]);
-        [k + 0.5 + w[1] / a.max(1e-6), k + 2.5 + w[3] / b.max(1e-6), a, b]
+    /// The three bilinear taps of the tent of half width `h` at `u` on one axis
+    /// (`mod_tent_taps`): their places and their weights.
+    fn tent_taps(u: f64, h: f64) -> ([f64; 3], [f64; 3]) {
+        let k = (u - h).floor();
+        let mut places = [0.0; 3];
+        let mut weights = [0.0; 3];
+        for m in 0..3 {
+            let first = k + 2.0 * m as f64;
+            let a = tent_cdf(first + 1.0 - u, h) - tent_cdf(first - u, h);
+            let b = tent_cdf(first + 2.0 - u, h) - tent_cdf(first + 1.0 - u, h);
+            places[m] = first + 0.5 + b / (a + b).max(1e-6);
+            weights[m] = a + b;
+        }
+        (places, weights)
     }
 
-    /// The 2 x 2 bilinear taps of the filter give the tent of 3 x 3 single compares of the texels
-    /// (A1): on a step edge on one axis and on a corner of two, at places across the edge in
-    /// steps of 1/8 texel. The weights sum to 1. A bilinear tap reads the texels on each side of
-    /// its place with the fraction between their middles, as the hardware does.
+    /// The bilinear taps of the filter give the tent of single compares of the texels (A1), for
+    /// the tent of 3 x 3 texels (half width 1.5, 2 x 2 taps) and of 5 x 5 texels (half width
+    /// 2.5, 3 x 3 taps): on a step edge on one axis and on a corner of two, at places across the
+    /// edge in steps of 1/8 texel. The weights sum to 1, and for the half width 1.5 the third tap
+    /// has the weight 0. A bilinear tap reads the texels on each side of its place with the
+    /// fraction between their middles, as the hardware does.
     #[test]
-    fn the_four_taps_give_the_tent_of_single_compares() {
+    fn the_bilinear_taps_give_the_tent_of_single_compares() {
         let lit = |k: i64, edge: i64| if k < edge { 0.0 } else { 1.0 };
         let bilinear = |p: f64, edge: i64| {
             let left = (p - 0.5).floor();
             let f = p - 0.5 - left;
             (1.0 - f) * lit(left as i64, edge) + f * lit(left as i64 + 1, edge)
         };
-        let direct = |u: f64, edge: i64| -> f64 {
-            let first = u.floor() as i64 - 3;
-            (first..first + 7)
-                .map(|k| (tent_cdf(k as f64 + 1.0 - u) - tent_cdf(k as f64 - u)) * lit(k, edge))
-                .sum()
-        };
-        let by_taps = |u: f64, edge: i64| {
-            let [a, b, wa, wb] = tent_taps(u);
-            wa * bilinear(a, edge) + wb * bilinear(b, edge)
-        };
         let edge = 10;
-        for step in 0..=48 {
-            let u = 7.0 + step as f64 / 8.0;
-            let [_, _, wa, wb] = tent_taps(u);
-            assert!((wa + wb - 1.0).abs() < 1e-9, "u {u}: the weights sum to {}", wa + wb);
-            let (one, taps) = (direct(u, edge), by_taps(u, edge));
-            assert!((one - taps).abs() < 1e-9, "u {u}: the tent {one}, the taps {taps}");
-            // A corner: lit only where both axes are lit; the 2 x 2 taps of the separable tent.
-            let v = 13.0 - step as f64 / 8.0;
-            let [ax, bx, wax, wbx] = tent_taps(u);
-            let [ay, by, way, wby] = tent_taps(v);
-            let corner = wax * way * bilinear(ax, edge) * bilinear(ay, edge)
-                + wbx * way * bilinear(bx, edge) * bilinear(ay, edge)
-                + wax * wby * bilinear(ax, edge) * bilinear(by, edge)
-                + wbx * wby * bilinear(bx, edge) * bilinear(by, edge);
-            let wanted = direct(u, edge) * direct(v, edge);
-            assert!(
-                (corner - wanted).abs() < 1e-9,
-                "u {u} v {v}: the tent {wanted}, the taps {corner}"
-            );
+        for h in [1.5, 2.5] {
+            let direct = |u: f64| -> f64 {
+                let first = u.floor() as i64 - 4;
+                (first..first + 9)
+                    .map(|k| (tent_cdf(k as f64 + 1.0 - u, h) - tent_cdf(k as f64 - u, h)) * lit(k, edge))
+                    .sum()
+            };
+            for step in 0..=64 {
+                let u = 6.0 + step as f64 / 8.0;
+                let (places, weights) = tent_taps(u, h);
+                let sum: f64 = weights.iter().sum();
+                assert!((sum - 1.0).abs() < 1e-9, "h {h} u {u}: the weights sum to {sum}");
+                if h == 1.5 {
+                    assert!(weights[2].abs() < 1e-9, "u {u}: the third tap of the 3 x 3 tent {weights:?}");
+                }
+                let taps: f64 = (0..3).map(|m| weights[m] * bilinear(places[m], edge)).sum();
+                let one = direct(u);
+                assert!((one - taps).abs() < 1e-9, "h {h} u {u}: the tent {one}, the taps {taps}");
+                // A corner: lit only where both axes are lit; the taps of the separable tent.
+                let v = 14.0 - step as f64 / 8.0;
+                let (places_y, weights_y) = tent_taps(v, h);
+                let mut corner = 0.0;
+                for j in 0..3 {
+                    for i in 0..3 {
+                        corner += weights[i] * weights_y[j] * bilinear(places[i], edge) * bilinear(places_y[j], edge);
+                    }
+                }
+                let wanted = direct(u) * direct(v);
+                assert!(
+                    (corner - wanted).abs() < 1e-9,
+                    "h {h} u {u} v {v}: the tent {wanted}, the taps {corner}"
+                );
+            }
         }
     }
 
@@ -1110,13 +1126,13 @@ mod tests {
         corners
     }
 
-    /// The splits of the default: F = 1000, the ends 1000, 3856, 14870 and 57344 within one
+    /// The splits of the default: F = 400, the ends 400, 2093, 10957 and 57344 within one
     /// unit, the last at the draw distance, and the three ratios equal. A draw distance of
-    /// 2000 gives F = 500.
+    /// 1200 gives F = 300.
     #[test]
     fn the_slices_are_geometric_from_the_first_end_to_the_draw_distance() {
         let ends = slice_ends(DRAW_DISTANCE);
-        for (end, expected) in ends.iter().zip([1000.0, 3856.0, 14870.0, 57344.0]) {
+        for (end, expected) in ends.iter().zip([400.0, 2093.0, 10957.0, 57344.0]) {
             assert!((end - expected).abs() < 1.0, "{ends:?}");
         }
         assert_eq!(ends[3], DRAW_DISTANCE);
@@ -1124,9 +1140,9 @@ mod tests {
         for ratio in ratios {
             assert!((ratio - ratios[0]).abs() < 1e-4, "{ratios:?}");
         }
-        let short = slice_ends(2000.0);
-        assert!((short[0] - 500.0).abs() < 1e-3, "{short:?}");
-        assert!((short[3] - 2000.0).abs() < 1e-2, "{short:?}");
+        let short = slice_ends(1200.0);
+        assert!((short[0] - 300.0).abs() < 1e-3, "{short:?}");
+        assert!((short[3] - 1200.0).abs() < 1e-2, "{short:?}");
     }
 
     /// The sphere of each slice has the radius of the design's table at the default, and holds
@@ -1146,7 +1162,7 @@ mod tests {
             [0.0, 0.0, -1.0],
             [0.7, 0.7, 0.3],
         ];
-        for (cascade, expected) in [888.0, 3395.0, 13092.0, 50485.0].into_iter().enumerate() {
+        for (cascade, expected) in [355.0, 1843.0, 9646.0, 50485.0].into_iter().enumerate() {
             // From the start of the band of the slice before (addendum 7): no change of the radius
             // at 75 degrees.
             let near = if cascade == 0 {
@@ -1171,17 +1187,19 @@ mod tests {
         }
     }
 
-    /// A fixed world point near Balmora while the sun turns as at the timescale 30 and 60 frames
-    /// a second (3.6e-5 radians in each frame), the eye still: with the anchor near the eye its
-    /// place in its texel of cascade 0 moves by less than 0.15 texel in each frame, smoothly. The
+    /// A fixed world point near Balmora while the sun turns as at the timescale 30 and 120 frames
+    /// a second (1.8e-5 radians in each frame), the eye still: with the anchor near the eye its
+    /// place in its texel of cascade 0 moves by less than 0.1 texel in each frame, smoothly. The
     /// null: from the world's origin it moves by more than 0.3 texel in some frame (the
-    /// flickering steps). A move of a whole texel is no change: the map moves with the point.
+    /// flickering steps). A move of a whole texel is no change: the map moves with the point. At
+    /// 60 frames a second the null's moves come near a whole texel in the texels of 0.35 units,
+    /// and the fold to the nearest whole texel hides them.
     #[test]
     fn a_point_moves_smoothly_in_its_texel_when_the_sun_turns() {
         let eye = [-22000.0f32, -12000.0, 2500.0];
         let point = [-21800.0f64, -11800.0, 2300.0];
         let sun = |step: usize| {
-            let angle = 0.8 + 3.6e-5 * step as f64;
+            let angle = 0.8 + 1.8e-5 * step as f64;
             light_vector(Some([(angle.cos() * 0.6) as f32, 0.3, (-angle.sin()) as f32])).unwrap()
         };
         let largest_move = |snap: Snap| {
@@ -1211,7 +1229,8 @@ mod tests {
         };
         let near = largest_move(Snap::Anchor);
         let origin = largest_move(Snap::Origin);
-        assert!(near < 0.15, "near the eye: {near}");
+        println!("the largest move in a frame: near the eye {near}, the world's origin {origin}");
+        assert!(near < 0.1, "near the eye: {near}");
         assert!(origin > 0.3, "the world's origin: {origin}");
     }
 
@@ -1267,7 +1286,7 @@ mod tests {
 
     /// The cascade of a distance and the weights of the cascades are continuous over each
     /// band: the weight of each cascade changes by a small amount for a small step, also at the
-    /// ends of the slices. The last band fades to no shadow at the draw distance, from 53097.
+    /// ends of the slices. The last band fades to no shadow at the draw distance, from 52705.
     #[test]
     fn the_choice_of_a_cascade_and_its_blend_are_continuous() {
         let ends = slice_ends(DRAW_DISTANCE);
@@ -1294,12 +1313,12 @@ mod tests {
             }
             before = now;
         }
-        assert_eq!(cascade_of(899.0, &ends), (0, 0.0));
-        assert_eq!(cascade_of(3569.0, &ends).1, 0.0);
-        assert!(cascade_of(3700.0, &ends).1 > 0.0);
+        assert_eq!(cascade_of(359.0, &ends), (0, 0.0));
+        assert_eq!(cascade_of(1923.0, &ends).1, 0.0);
+        assert!(cascade_of(2000.0, &ends).1 > 0.0);
         let last_band = ends[3] - 0.1 * (ends[3] - ends[2]);
-        assert!((last_band - 53097.0).abs() < 1.0, "{last_band}");
-        assert_eq!(cascade_of(53090.0, &ends), (3, 0.0));
+        assert!((last_band - 52705.0).abs() < 1.0, "{last_band}");
+        assert_eq!(cascade_of(52700.0, &ends), (3, 0.0));
         assert_eq!(cascade_of(DRAW_DISTANCE, &ends), (CASCADES, 1.0));
     }
 
@@ -1344,8 +1363,8 @@ mod tests {
     fn each_slice_is_inside_the_map_of_its_cascade() {
         let ends = slice_ends(DRAW_DISTANCE);
         let poses: [([f32; 3], [f32; 3]); 3] = [
-            // A camera 600 units above the ground looking down 40 degrees.
-            ([1000.0, 2000.0, 600.0], [0.0, 0.766, -0.643]),
+            // A camera 200 units above the ground looking down 40 degrees.
+            ([1000.0, 2000.0, 200.0], [0.0, 0.766, -0.643]),
             ([-50000.0, 30000.0, 2500.0], [0.6, 0.8, -0.1]),
             ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]),
         ];
@@ -1372,10 +1391,10 @@ mod tests {
                             assert!(inside, "{degrees} degrees, cascade {cascade}, sun {sun:?}: {p:?}");
                         }
                     }
-                    // The ground under the high camera: 600 units down and 500 ahead, in the view
+                    // The ground under the high camera: 200 units down and 200 ahead, in the view
                     // at 75 degrees.
-                    if eye[2] == 600.0 && degrees == 75.0 {
-                        let ground = [eye[0] as f64, eye[1] as f64 + 500.0, 0.0];
+                    if eye[2] == 200.0 && degrees == 75.0 {
+                        let ground = [eye[0] as f64, eye[1] as f64 + 200.0, 0.0];
                         let along = (0..3)
                             .map(|c| (ground[c] - eye[c] as f64) * unit(axis.map(f64::from))[c])
                             .sum::<f64>();
@@ -1407,7 +1426,7 @@ mod tests {
     }
 
     /// The cascades end where the receivers end: at the game's view range 7168 with the draw
-    /// distance of 7 cells, the ends 1000, 1928, 3718 and 7168; with no range from the game (0),
+    /// distance of 7 cells, the ends 400, 1047, 2739 and 7168; with no range from the game (0),
     /// the ends of the draw distance; with a draw distance below the range, the ends of the
     /// draw distance (W437 stage 1).
     #[test]
@@ -1427,7 +1446,7 @@ mod tests {
             .ends
         };
         let stage1 = ends(DRAW_DISTANCE, 7168.0);
-        for (end, wanted) in stage1.iter().zip([1000.0, 1928.0, 3718.0, 7168.0]) {
+        for (end, wanted) in stage1.iter().zip([400.0, 1047.0, 2739.0, 7168.0]) {
             assert!((end - wanted).abs() < 1.0, "{stage1:?}");
         }
         assert_eq!(ends(DRAW_DISTANCE, 0.0), slice_ends(DRAW_DISTANCE));
@@ -1656,6 +1675,8 @@ mod gpu_tests {
         caster: Caster,
         points: Vec<[f32; 3]>,
         compare: Option<wgpu::CompareFunction>,
+        /// `shadow_kernel()` of the receivers.
+        kernel: f32,
     }
 
     /// The caster of a test.
@@ -1904,7 +1925,7 @@ mod gpu_tests {
 
     /// The library of the shadow hooks for the test: the point is already in the place of the
     /// map, the range is 1, and no normal offset.
-    fn receiver_source(points: &[[f32; 3]], bias: f32) -> String {
+    fn receiver_source(points: &[[f32; 3]], bias: f32, kernel: f32) -> String {
         let points: Vec<String> = points.iter().map(|[x, y, z]| format!("vec3f({x:?}, {y:?}, {z:?})")).collect();
         format!(
             "
@@ -1914,7 +1935,7 @@ fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {{
     return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, depth);
 }}
 fn shadow_texel() -> f32 {{ return 1.0 / {SIZE}.0; }}
-fn shadow_kernel() -> f32 {{ return 3.0; }}
+fn shadow_kernel() -> f32 {{ return {kernel:?}; }}
 fn shadow_normal_offset() -> f32 {{ return 0.0; }}
 fn shadow_receiver_bias() -> f32 {{ return {bias:?}; }}
 fn shadow_texel_size(cascade: u32) -> f32 {{ return 1.0; }}
@@ -1986,7 +2007,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let source = receiver_source(&setup.points, Filter::default().bias / DEPTH_UNIT);
+        let source = receiver_source(&setup.points, Filter::default().bias / DEPTH_UNIT, setup.kernel);
         let receiver_module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("test receivers"),
             source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
@@ -2120,9 +2141,9 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
 
     /// The caster shadows the points behind it from 0.001 of the range on (the contact), the
     /// caster's own surface and the lit half get no shadow (C3). At the caster's edge the amount is
-    /// the tent of 3 x 3 single compares of the texels (A1), within the steps of the hardware's
-    /// bilinear weights. The null: the same with the compare reversed (`GreaterEqual`) fails, so
-    /// the test sees the direction. Needs a GPU:
+    /// the tent of 3 x 3 and of 5 x 5 single compares of the texels (A1), within the steps of the
+    /// hardware's bilinear weights. The null: the same with the compare reversed (`GreaterEqual`)
+    /// fails, so the test sees the direction. Needs a GPU:
     /// `cargo test -p mgeHost64 -- --ignored the_depth_compare --test-threads=1`.
     #[test]
     #[ignore = "needs a GPU"]
@@ -2132,14 +2153,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
         let edge_points = EDGE.map(|d| [(2.0 * (32.0 + d) / SIZE as f64 - 1.0) as f32, 0.0, 0.9]);
         let mut points: Vec<[f32; 3]> = DIRECTION.iter().map(|(p, _)| *p).collect();
         points.extend(edge_points);
-        let mut wanted: Vec<f32> = DIRECTION.iter().map(|(_, amount)| *amount).collect();
-        // The tent of single compares: the texels left of 32 are behind the caster.
-        wanted.extend(EDGE.map(|d| {
-            let u = 32.0 + d;
-            let shadowed: f64 = (20..32).map(|k| tent_cdf(k as f64 + 1.0 - u) - tent_cdf(k as f64 - u)).sum();
-            shadowed as f32
-        }));
-        let setup = |compare| Setup {
+        let setup = |compare, kernel| Setup {
             caster: Caster::Rectangle {
                 right: 0.0,
                 depth: 0.5,
@@ -2147,17 +2161,33 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
             },
             points: points.clone(),
             compare,
+            kernel,
         };
 
-        let got = amounts(&device, &queue, &setup(None));
-        println!("wanted: {wanted:?}");
-        println!("the helper's sampler: {got:?}");
-        for (index, (got, wanted)) in got.iter().zip(&wanted).enumerate() {
-            let tolerance = if index < DIRECTION.len() { 1e-3 } else { 0.02 };
-            assert!((got - wanted).abs() < tolerance, "point {index}: {got}, not {wanted}");
+        for kernel in [3.0, 5.0] {
+            let half_width = kernel as f64 / 2.0;
+            let mut wanted: Vec<f32> = DIRECTION.iter().map(|(_, amount)| *amount).collect();
+            // The tent of single compares: the texels left of 32 are behind the caster.
+            wanted.extend(EDGE.map(|d| {
+                let u = 32.0 + d;
+                let shadowed: f64 = (20..32)
+                    .map(|k| tent_cdf(k as f64 + 1.0 - u, half_width) - tent_cdf(k as f64 - u, half_width))
+                    .sum();
+                shadowed as f32
+            }));
+            let got = amounts(&device, &queue, &setup(None, kernel));
+            println!("kernel {kernel}: wanted: {wanted:?}");
+            println!("kernel {kernel}: the helper's sampler: {got:?}");
+            for (index, (got, wanted)) in got.iter().zip(&wanted).enumerate() {
+                let tolerance = if index < DIRECTION.len() { 1e-3 } else { 0.02 };
+                assert!(
+                    (got - wanted).abs() < tolerance,
+                    "kernel {kernel} point {index}: {got}, not {wanted}"
+                );
+            }
         }
 
-        let reversed = amounts(&device, &queue, &setup(Some(wgpu::CompareFunction::GreaterEqual)));
+        let reversed = amounts(&device, &queue, &setup(Some(wgpu::CompareFunction::GreaterEqual), 3.0));
         println!("the compare reversed (null): {reversed:?}");
         assert!(reversed[0] < 0.5 && reversed[3] > 0.5, "the null does not fail: {reversed:?}");
     }
@@ -2198,6 +2228,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
                 },
                 points: vec![receiver],
                 compare: None,
+                kernel: 3.0,
             };
             amounts(&device, &queue, &setup)[0]
         };
@@ -2238,6 +2269,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
             caster: Caster::Statics { alpha_test },
             points: points.clone(),
             compare: None,
+            kernel: 3.0,
         };
         let tested = amounts(&device, &queue, &setup(true));
         println!("the alpha test on: {tested:?}");
