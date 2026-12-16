@@ -27,7 +27,7 @@ bool ShaderValues::parseWgslHeader(const char* path, ShaderValues* out, std::str
         if (!mge_post_header_variable(header, index, name, sizeof(name), &letter, &valueCount, &setting)) {
             continue;
         }
-        ShaderVariable variable{ name, letter, std::vector<float>(valueCount, 0.0f), std::string(), false };
+        ShaderVariable variable{ name, letter, std::vector<float>(valueCount, 0.0f), false };
         mge_post_header_values(header, index, variable.values.data(), valueCount);
         variable.setting = setting != 0;
         result.variables.push_back(std::move(variable));
