@@ -35,8 +35,8 @@ This section gives the checks behind them.
   before `test/abi-fixes-23` b343305464) is too old in the same way: `mgeXE.log` says "MWSE
   has no native ABI of version 1 with the request of MGE XE's API". The plugin loads as an
   MWSE plugin (`Data Files/MWSE/lib/akulakhan.dll`, `Data Files/MWSE/mods/nirender/main.lua`).
-- The Morrowind Code Patch 2.5 beta 19. The plugin replaces 301 functions of the game's
-  renderer with its own code and follows the changes that the Code Patch 2.4 and 2.5 beta 19
+- The Morrowind Code Patch 2.5 beta 19. The plugin replaces the renderer functions of the
+  game with its own code and follows the changes that the Code Patch 2.4 and 2.5 beta 19
   make in them, with each option on or off. At the start it compares the code of each
   function with its database; a change that it does not know turns the renderer off. The
   plugin has changed the game's code by then, so a box says so and the game closes with the
@@ -76,12 +76,12 @@ This section gives the checks behind them.
   `MGE XE Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
   the log names it. Three shaders of this build are new: `Bloom S_A`, `SSAO S_A` and
   `Depth of Field S_A`; name them in the chain like the others.
-- Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo)
-  holds the `.wgsl` files that port a mod's shaders. The player's install of the packs is in
+- Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo,
+  and of `MGE XE docs/ports` in the archive) holds the `.wgsl` files that port a mod's
+  shaders. The player's install of the packs is in
   `nirender docs\docs\INSTALL.md`, "Shader packs":
   <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#shader-packs>.
-- The frame rate of the game thread goes up where the Direct3D 9 driver was the limit.
-- Multisampling as the Direct3D 9 path has it: the "Anti-aliasing" level of the MGE XE
+- Multisampling as MGE XE on Direct3D 9 had it: the "Anti-aliasing" level of the MGE XE
   settings (`graphics.anti_aliasing`) gives the samples of each pixel of the world, and
   "Transparency anti-aliasing" (`graphics.transparency_antialiasing`) gives the grass and the
   distant statics alpha to coverage. The post shaders read the resolved picture and the
@@ -148,11 +148,12 @@ This section gives the checks behind them.
   point light fades to zero before 1.75 times its radius (`per_pixel_light_fade_radius`).
   A `mgeXE.toml` that has the key keeps its value; a file without the key takes the default.
 - `clustered_lights = true` under `[distant_land]` (off by default): each pixel takes its
-  lights from the clusters of the view. The picture is the same; it can pay with many lights
-  for each object, and costs CPU time otherwise.
+  lights from the clusters of the view, with the mask of the lights of its draw, so it
+  takes the same lights. It can pay with many lights for each object, and costs CPU time
+  otherwise.
 - The GPU chooses the distant statics in view. The CPU of the renderer does less work for
-  them. A GPU without the features for this (`nirender-host.log`: `the places are chosen
-  on the CPU`) gets the same picture from the CPU.
+  them. With a GPU without the features for this (`nirender-host.log`: `the places are
+  chosen on the CPU`), the CPU chooses them.
 - The merged distant statics stay under a limit of GPU memory. The limit comes from the
   memory budget of the GPU on Vulkan. Without a budget (Direct3D 12, or a driver without
   the extension) the limit is `statics_fallback_cap_mb` under `[distant_land]`: 1024 MB at
@@ -187,7 +188,8 @@ This section gives the checks behind them.
   wait, as in MGE XE G7: its distant statics appear as they arrive (W648). In the main menu, the
   helper already puts the distant terrain on the GPU and starts to read the distant statics.
 - The three looks of the grass shader of Remiros' Groundcover are a core mod, the pack
-  `ports/Remiros Groundcover - wgpu shaders` (`shaders/core-mods/XE Mod Grass.wgsl`): the
+  `Remiros Groundcover - wgpu shaders` of the shader packs
+  (`shaders/core-mods/XE Mod Grass.wgsl`): the
   grass sinks into the ground near the end of its range, so it ends without a line; the
   red of the vertex colour of a grass mesh weights its sway; the sun light wraps past the
   side of a blade, and some comes through from the back. The core grass is MGE XE's. The
@@ -237,7 +239,7 @@ before you report one. This file does not repeat them, so that the two cannot di
 Differences from MGE XE on Direct3D 9 that are by design, not issues:
 
 - The shadow on an object that has a scale (a tree at two times its size) is lighter than
-  on Direct3D 9. The Direct3D 9 path makes that shadow deeper with the scale of the
+  on Direct3D 9. MGE XE on Direct3D 9 made that shadow deeper with the scale of the
   object, and the wgpu renderer does not.
 - An interior that behaves as an exterior (the Mournhold plazas and some mod cells) is
   drawn with its distant statics, shadows and sky. A plain interior cell that has distant
@@ -389,7 +391,8 @@ did work in the span.
 ## Switches for a developer's test
 
 Never for a game. Each is an environment variable of the game process or of a replay, read
-by MGE XE's part of `numidium.exe`. The helper's other switches are in `DEVELOPERS.md` of
+by `numidium.exe`: by MGE XE's part, and by the nirender host crate for the two land blend
+switches. The helper's other switches are in `DEVELOPERS.md` of
 the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/master/DEVELOPERS.md>.
 
 - `MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke`: the parts named are not

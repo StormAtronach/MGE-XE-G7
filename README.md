@@ -21,9 +21,7 @@ It does not work with OpenMW.
 
 ## What's different from MGE XE 0.19.1
 
-The primary expected difference is **performance**. Visuals have been largely
-untouched and everything should look about the same as prior MGE XE builds.
-Adding new visuals or features was not the initial goal, but some snuck in and
+The primary expected difference is **performance**. Adding new visuals or features was not the initial goal, but some snuck in and
 are detailed below.
 
 The majority of changes are oriented around one goal: **reducing draw calls**.
@@ -38,17 +36,6 @@ We do this by:
    steps' shared atlas makes possible.
 4. Computing visibility data and doing runtime *occlusion culling*, so cells
    obscured by landscape do not draw at all.
-
-The end result: Cells that used to cost hundreds or thousands of draw calls now
-cost one (or zero if occluded). We create the ideal conditions for the GPU:
-Fewer, large draw calls, where everything is rendered in one pass with all
-objects sharing the same state, same texture, same shader, same lighting, etc.
-
-On my (9-year-old) machine, with a vanilla install and a 16-cell draw distance,
-this results in **6x FPS improvement**. The better your GPU, the more detailed
-your mods are, and the larger your draw distance, the more you will benefit.
-Very large draw distances can see 15x or more FPS improvement. Even very small
-draw distances can see 2x improvements around dense modded cells.
 
 ## Other changes
 
@@ -154,10 +141,11 @@ screen.
   reducing generator settings below the defaults.
 - SSD and your game data installed on it. Technically not required, but the
   generation experience will be excruciating without it.
-- [Morrowind Code Patch](https://www.nexusmods.com/morrowind/mods/19510/),
-  needed if you want MWSE.
-- [MWSE 2.1](https://www.nexusmods.com/morrowind/mods/45468), optional, for Lua
-  mods and the in-game settings menu.
+- [Morrowind Code Patch](https://www.nexusmods.com/morrowind/mods/19510/) 2.4 or
+  2.5 beta 19, needed for MWSE.
+- [MWSE 2.1](https://www.nexusmods.com/morrowind/mods/45468) with the native ABI
+  for DLL modules. The archive has this `MWSE.dll`; without it the game runs
+  without MGE XE.
 
 ## Install
 
@@ -225,32 +213,3 @@ others I can't remember at the moment.
 
 GPL v2. Copyright remains with the original authors. This fork adds no further
 restrictions.
-
-### Third-party: DXVK
-
-This build does not include DXVK. The `d3d9.dll` of older MGE XE G7 releases is
-[DXVK](https://github.com/doitsujin/dxvk), a Direct3D 9 to Vulkan translation
-layer. It is not part of MGE XE and is not covered by MGE XE's license. It is a
-modified build, not an official DXVK release, so do not report problems with it
-to the DXVK project.
-
-DXVK is distributed under the zlib/libpng license:
-
-> Copyright (c) 2017 Philip Rebohle Copyright (c) 2019 Joshua Ashton Copyright
-> (c) 2019 Robin Kertels Copyright (c) 2023 Jeffrey Ellison
->
-> This software is provided 'as-is', without any express or implied warranty. In
-> no event will the authors be held liable for any damages arising from the use
-> of this software.
->
-> Permission is granted to anyone to use this software for any purpose,
-> including commercial applications, and to alter it and redistribute it freely,
-> subject to the following restrictions:
->
-> - The origin of this software must not be misrepresented; you must not claim
->   that you wrote the original software. If you use this software in a product,
->   an acknowledgment in the product documentation would be appreciated but is
->   not required.
-> - Altered source versions must be plainly marked as such, and must not be
->   misrepresented as being the original software.
-> - This notice may not be removed or altered from any source distribution.
