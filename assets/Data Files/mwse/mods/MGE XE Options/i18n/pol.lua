@@ -6,7 +6,7 @@ return {
 	["Reload"] = "Przeładuj",
 	["Switch"] = "Przełącz",
 	["HotReload"] = "Przeładuj shader, gdy zmieni się jego plik",
-	["BuiltinSuffix"] = "(renderer)",
+	["BuiltinSuffix"] = "(Numidium)",
 	["NotEditable"] = "nie można tu edytować",
 	["NoParameters"] = "Ten shader nie ma parametrów.",
 	["ShaderReloaded"] = "shader przeładowany.",
