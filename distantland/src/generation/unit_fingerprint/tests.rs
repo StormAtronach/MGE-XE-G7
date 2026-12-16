@@ -367,7 +367,6 @@ fn water_names_that_choose_another_shape_change_the_fingerprint_of_a_water_mesh(
     std::fs::write(root.join("meshes").join("pools.nif"), build_two_pool_nif()).unwrap();
     std::fs::write(root.join("textures").join("pool.dds"), b"dds").unwrap();
     let vfs = Vfs {
-        ini_path: root.join("Morrowind.ini"),
         data_dirs: vec![root.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],
@@ -443,7 +442,6 @@ fn the_dry_space_names_and_the_dry_space_key_change_the_fingerprint_of_a_mesh() 
     std::fs::write(root.join("meshes").join("pools.nif"), build_two_pool_nif()).unwrap();
     std::fs::write(root.join("textures").join("pool.dds"), b"dds").unwrap();
     let vfs = Vfs {
-        ini_path: root.join("Morrowind.ini"),
         data_dirs: vec![root.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],
@@ -521,7 +519,6 @@ fn lamp_mesh_fingerprint(distant_static: &crate::DistantStatic) -> [u8; 32] {
     distant_statics.insert("lamp.nif".to_owned(), distant_static.clone());
     let temp = tempfile::tempdir().unwrap();
     let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
         data_dirs: vec![temp.path().to_path_buf()],
         active_plugins: vec![],
         archives: vec![],

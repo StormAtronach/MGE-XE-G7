@@ -16,10 +16,6 @@ using MWPatches::VirtualMemWriteAccessor;
 using MWPatches::write_byte;
 using MWPatches::write_ptr;
 
-static bool bc7TextureSupported = false;
-// Nothing sets this or bc7TextureSupported any more, so both stay false.
-static bool loadTexturePatched = false;
-
 //-----------------------------------------------------------------------------
 
 struct DDSHeaderDX10 {
@@ -108,10 +104,9 @@ static bool __fastcall patchDDSReaderDecodeHeader(
         return false;
     }
 
-    // The wgpu renderer takes BC7 while it is in use. Without it, a BC7 texture is refused
-    // (nothing sets the two variables to true): else the engine would make a DXT5 texture of
-    // BC7 blocks.
-    if (!Session::wgpu() && !(loadTexturePatched && bc7TextureSupported)) {
+    // The wgpu renderer takes BC7 while it is in use. Without it, a BC7 texture is refused:
+    // else the engine would make a DXT5 texture of BC7 blocks.
+    if (!Session::wgpu()) {
         LOG::logline("BC7 DDS texture rejected: the wgpu renderer is not in use.");
         return false;
     }

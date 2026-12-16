@@ -151,7 +151,6 @@ fn grass_plugin_file(
 
 fn test_vfs(data_dir: &std::path::Path, active_plugins: Vec<std::path::PathBuf>) -> Vfs {
     Vfs {
-        ini_path: data_dir.join("Morrowind.ini"),
         data_dirs: vec![data_dir.to_path_buf()],
         active_plugins,
         archives: vec![],
@@ -1733,7 +1732,7 @@ fn static_mesh_and_usage_payloads_agree_on_static_count() {
     let mesh_count = crate::mge_xe::distant_statics::deserialize_static_meshes(&mesh_bytes)
         .unwrap()
         .len() as u32;
-    let ordinals = crate::StaticOrdinalView::from_packed(&statics);
+    let ordinals = crate::StaticOrdinalView::from_ordered_keys(statics.keys().cloned());
     let usage_bytes = crate::serialize_usage_data(
         &crate::UsageInfo::default(),
         &ordinals,

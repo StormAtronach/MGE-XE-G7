@@ -6,31 +6,20 @@
 //! with more bindings of a class than the limits give a stage. This module does the same
 //! with the smallest set the request can get, so that a shader which uses a feature the
 //! request lacks, or more bindings than the limits allow, fails a unit test here, or the
-//! load of a mod's water shader, and not a player's game. [`features`] and [`limits`] copy
-//! the request: a change there changes them.
+//! load of a mod's water shader, and not a player's game. The features and the limits are the
+//! request's own (`nirender_wgpu::required_features`, `nirender_wgpu::fixed_limits`): a change
+//! there changes this check.
 
 use nirender_wgpu::wgpu::{self, naga};
 
-/// The features the request requires of every adapter (`nirender_wgpu::required_features`).
-/// The optional ones of the request (the line mode, the timestamps, the indirect draws, the
-/// float depth) map to no capability of naga, so they play no part in a shader.
-fn features() -> wgpu::Features {
-    nirender_wgpu::required_features()
-}
-
-/// The limits that this check compares: the bind groups, and the bindings of each class in
-/// one stage, as the request fixes them (`nirender_wgpu::fixed_limits`: the sampled textures
-/// at 32, the default of wgpu for the rest). The elements of a binding array, the workgroup
-/// size and the varyings are not compared here.
-fn limits() -> wgpu::Limits {
-    nirender_wgpu::fixed_limits()
-}
-
-/// Reads and checks a shader as the device would: the capabilities of [`features`], every
-/// validation of naga, the bind groups within [`limits`], and for each entry point the
-/// bindings it uses within the limits of a stage. The error names the shader by `label`.
+/// Reads and checks a shader as the device would: the capabilities of the features that the
+/// request requires of every adapter, every validation of naga, the bind groups within the
+/// limits of the request, and for each entry point the bindings it uses within the limits of
+/// a stage. The error names the shader by `label`. The optional features of the request (the
+/// line mode, the timestamps, the indirect draws, the float depth) map to no capability of
+/// naga, so they play no part in a shader.
 pub(crate) fn check(label: &str, source: &str) -> Result<naga::Module, String> {
-    check_with(label, source, features())
+    check_with(label, source, nirender_wgpu::required_features())
 }
 
 /// [`check`] with the features of one texture tier of the request
@@ -45,7 +34,11 @@ pub(crate) fn check_with(label: &str, source: &str, features: wgpu::Features) ->
     let module = naga::front::wgsl::Frontend::new_with_options(options)
         .parse(source)
         .map_err(|error| format!("{label}: {}", error.emit_to_string(source)))?;
-    let limits = limits();
+    // The limits that this check compares: the bind groups, and the bindings of each class in
+    // one stage, as the request fixes them (the sampled textures at 32, the default of wgpu for
+    // the rest). The elements of a binding array, the workgroup size and the varyings are not
+    // compared here.
+    let limits = nirender_wgpu::fixed_limits();
     let over_the_groups = module
         .global_variables
         .iter()

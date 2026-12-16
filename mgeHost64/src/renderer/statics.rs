@@ -90,8 +90,9 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use distantland::mge_xe::distant_statics::{StaticTables, load_static_tables};
+use distantland::mge_xe::distant_statics::{STATIC_VERTEX_STRIDE, StaticTables, load_static_tables};
 use distantland::mge_xe::usage_data::load_usage_data;
+use distantland_foundation::output::{STATIC_MESH_SHARD_COUNT, STATIC_MESH_SHARD_ID_WIDTH, static_mesh_shard_file_name};
 use mge_config::{ConfigDocument, StaticsResidency};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
@@ -102,10 +103,8 @@ use super::{CELL, dds_texture};
 
 mod cull;
 
-/// `STATIC_MESH_SHARD_COUNT` of the generator.
-const SHARDS: usize = 128;
 /// The bytes of a vertex and of a triangle in a file.
-const VERTEX: usize = 20;
+const VERTEX: usize = STATIC_VERTEX_STRIDE;
 const TRIANGLE: usize = 6;
 /// `staticHandoff`, `staticHandoffBand` and `staticHandoffCull` of `XE Mod Statics.fx`.
 const HANDOFF: f32 = 1800.0;
@@ -817,12 +816,12 @@ fn read_tables(path: &Path) -> Result<StaticTables, CatalogError> {
 /// reject. It reads the tables only, not the geometry. A file that cannot be read is the problem
 /// of the loader of the statics, not of this check.
 pub(super) fn tables_problem_in(folder: &Path) -> Option<String> {
-    (0..SHARDS).find_map(
-        |shard| match read_tables(&folder.join("statics").join(format!("static_meshes_{shard:03}"))) {
+    (0..STATIC_MESH_SHARD_COUNT).find_map(|shard| {
+        match read_tables(&folder.join("statics").join(static_mesh_shard_file_name(shard))) {
             Err(CatalogError::Rejected(problem)) => Some(problem),
             _ => None,
-        },
-    )
+        }
+    })
 }
 
 /// Reads the tables of the 128 files and the places of `usage.data`.
@@ -836,8 +835,8 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let mut palettes: Vec<[f32; 4]> = vec![[0.0, 1.0, 0.0, 1.0]];
     let (mut ordinary_bytes, mut merged_bytes) = (0u64, 0u64);
 
-    for shard in 0..SHARDS {
-        let path = statics_folder.join(format!("static_meshes_{shard:03}"));
+    for shard in 0..STATIC_MESH_SHARD_COUNT {
+        let path = statics_folder.join(static_mesh_shard_file_name(shard));
         let tables = read_tables(&path)?;
         let subset_base = subsets.len() as u32;
 
@@ -1223,7 +1222,12 @@ fn read_subset(catalog: &Catalog, files: &mut HashMap<u16, Option<File>>, subset
     let s = &catalog.subsets[subset as usize];
     let file = files
         .entry(s.shard)
-        .or_insert_with(|| File::open(catalog.folder.join("statics").join(format!("static_meshes_{:03}", s.shard))).ok())
+        .or_insert_with(|| {
+            // The name as static_mesh_shard_file_name makes it, without its range check: a
+            // panic here would stop the helper.
+            let name = format!("static_meshes_{:0width$}", s.shard, width = STATIC_MESH_SHARD_ID_WIDTH);
+            File::open(catalog.folder.join("statics").join(name)).ok()
+        })
         .as_ref()?;
     let mut vertices = vec![0u8; s.vertex_count as usize * VERTEX];
     let mut source = vec![0u8; s.triangle_count as usize * TRIANGLE];

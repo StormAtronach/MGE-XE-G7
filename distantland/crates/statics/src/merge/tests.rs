@@ -1142,7 +1142,6 @@ fn max_shards_completed_per_batch_counts_the_shards_each_batch_closes() {
 
 fn test_vfs() -> crate::Vfs {
     crate::Vfs {
-        ini_path: std::path::PathBuf::from("Morrowind.ini"),
         data_dirs: vec![],
         active_plugins: vec![],
         archives: vec![],

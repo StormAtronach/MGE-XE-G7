@@ -111,17 +111,6 @@ impl Header {
     pub fn is_setting(&self, name: &str) -> bool {
         self.settings.iter().any(|setting| setting == name)
     }
-
-    /// The default of each setting, in the order of the settings.
-    pub fn setting_defaults(&self) -> Vec<f32> {
-        self.settings
-            .iter()
-            .map(|name| {
-                self.variable(name)
-                    .map_or(0.0, |variable| variable.default.first().copied().unwrap_or(0.0))
-            })
-            .collect()
-    }
 }
 
 /// The priority of a category; an empty or unknown category is `none`.
@@ -364,7 +353,6 @@ mod tests {
         );
         assert_eq!(header.settings, ["radius"]);
         assert!(header.is_setting("radius") && !header.is_setting("tint"));
-        assert_eq!(header.setting_defaults(), [0.5]);
     }
 
     /// A file with only the two needed lines: the defaults of the other keys.
@@ -495,6 +483,5 @@ mod tests {
         // The order of the lines does not matter.
         let header = parse(&file(&["//! settings: b, a", "//! variables: a f32 = 1, b f32"])).unwrap();
         assert_eq!(header.settings, ["b", "a"]);
-        assert_eq!(header.setting_defaults(), [0.0, 1.0]);
     }
 }

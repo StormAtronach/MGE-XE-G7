@@ -36,7 +36,6 @@ public:
     // table of the helper's codes in nirender src/stream_format.rs (EXIT_PLUGIN_REFUSED).
     static const unsigned ExitPluginRefused = 12;
 
-    static Path path();
     static bool wgpu();
     static bool plain();
 

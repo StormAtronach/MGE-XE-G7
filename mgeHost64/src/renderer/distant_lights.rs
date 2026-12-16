@@ -47,7 +47,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
 use super::lamp_grid::{FileLamps, SourceLamp};
-use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LightBlock, parse_lights};
+use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LIGHTS_FILE_NAME, LightBlock, parse_lights};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
 
@@ -991,7 +991,7 @@ impl DistantLights {
 
     /// Starts the read of `<folder>\lights.data`.
     pub fn start(folder: &Path) -> DistantLights {
-        let path: PathBuf = folder.join("lights.data");
+        let path: PathBuf = folder.join(LIGHTS_FILE_NAME);
         let (sender, receiver) = channel();
         thread::spawn(move || {
             let _ = sender.send(read(&path));

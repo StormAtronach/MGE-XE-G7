@@ -65,7 +65,7 @@ impl GpuTime {
     pub fn add(&mut self, device: &wgpu::Device, part: usize) {
         let slice = self.read.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        nirender_wgpu::gpu::poll(device, wgpu::PollType::wait_indefinitely());
         if let Ok(mapped) = slice.get_mapped_range() {
             let stamp = |i: usize| u64::from_le_bytes(mapped[i * 8..i * 8 + 8].try_into().unwrap());
             let (begin, end) = (stamp(0), stamp(1));

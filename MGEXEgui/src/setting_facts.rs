@@ -146,10 +146,6 @@ pub const FACTS: &[Fact] = &[
     fact("Morrowind.ini [General] Max FPS", GRAPHICS, "fps_limit", Both, Gui),
     // d3d8 mwinitpatch.cpp:84 (requestUIScale), mged3d8device.cpp:2250-2251.
     fact("render.ui_scale", GRAPHICS, "ui_scale", Both, GuiAndGameMenu),
-    // Only the old Direct3D 9 device read it. d3d8 still loads it with its settings
-    // (inidata.h), and no other code of d3d8 uses it. The host's own fog_mode is the game's
-    // draw state (nirender host/src/material.rs:182), not this setting.
-    fact("render.fog_mode", GRAPHICS, "fog_mode", Direct3D9, Direct3D9Only),
     // d3d8 macrofunctions.cpp:38-45, 108-170 (the screenshot path of the wgpu branch).
     fact("render.screenshot_name", GRAPHICS, "screenshot_name", Both, Gui),
     fact("render.screenshot_format", GRAPHICS, "screenshot_format", Both, Gui),
@@ -464,37 +460,15 @@ pub const FACTS: &[Fact] = &[
     setting("render.camera_relative", Direct3D9, Direct3D9Only),
     setting("distant_land.native_depth_capture", Direct3D9, Direct3D9Only),
     setting("distant_land.native_ppl_packets", Direct3D9, Direct3D9Only),
+    // d3d8 still loads it with its settings (inidata.h), and no other code of d3d8 uses it. The
+    // host's own fog_mode is the game's draw state (nirender host/src/material.rs:182), not this
+    // setting.
+    setting("render.fog_mode", Direct3D9, Direct3D9Only),
 ];
 
 /// The facts of a setting; `None` for a key with no row.
 pub fn of(key: &str) -> Option<&'static Fact> {
     FACTS.iter().find(|fact| fact.key == key)
-}
-
-/// The controls of one section: which are drawn, and how many are hidden. The
-/// controls of `Direct3D9` rows are always hidden: MGE XE has no Direct3D 9
-/// renderer (W327). No line names the count: the player cannot act on it.
-pub struct Shown {
-    #[cfg_attr(not(test), allow(dead_code))]
-    hidden: usize,
-}
-
-impl Shown {
-    pub fn new() -> Self {
-        Self { hidden: 0 }
-    }
-
-    /// True when the control of `key` is drawn; a hidden control is counted.
-    /// The value of a hidden control stays in its file as it is.
-    pub fn show(&mut self, key: &str) -> bool {
-        let renderer = of(key).map_or(Both, |fact| fact.renderer);
-        debug_assert!(of(key).is_some(), "no fact for the key {key}");
-        if renderer == Direct3D9 {
-            self.hidden += 1;
-            return false;
-        }
-        true
-    }
 }
 
 /// The last line of a tab.
@@ -510,7 +484,6 @@ mod tests {
     use regex::Regex;
 
     use super::*;
-    use crate::last_start::{LastRenderer, LastStart};
 
     const SOURCES: &[(&str, &str)] = &[
         (GRAPHICS, include_str!("ui/graphics.rs")),
@@ -651,36 +624,6 @@ mod tests {
         for fact in FACTS.iter().filter(|fact| is_ini(fact.key)) {
             assert_eq!(fact.place, Gui, "{}", fact.key);
         }
-    }
-
-    /// The Direct3D 9 controls are hidden in each case that could show them before W327's part C.
-    /// `Shown` takes no settings and no last start: the old values are read, and change nothing.
-    #[test]
-    fn hiding_follows_the_settings_the_build_and_the_last_start() {
-        let old_settings: mge_config::Settings =
-            toml::from_str("[runtime]\nproxy_only = true\nrenderer_wgpu = false\n").unwrap();
-        assert_eq!(old_settings, mge_config::Settings::default());
-        let last = |renderer: &str, build: &str| {
-            let start = LastStart::parse(&format!(
-                "renderer = \"{renderer}\"\nreason = \"\"\nbuild = \"{build}\"\ntime = \"2026-11-28 18:00:00\"\n"
-            ));
-            Some(start.expect("an old last-start file reads").renderer)
-        };
-        // Each case is with the old settings: no last-start file, and the old words of one.
-        for (last_start, expected) in [
-            (None, None),
-            (last("direct3d9", "developer"), Some(LastRenderer::Direct3D9)),
-            (last("plain", "developer"), Some(LastRenderer::Plain)),
-            (last("plain", "player"), Some(LastRenderer::Plain)),
-            (last("wgpu", "player"), Some(LastRenderer::Wgpu)),
-        ] {
-            assert_eq!(last_start, expected);
-            let mut shown = Shown::new();
-            assert!(!shown.show("render.fog_mode"), "{last_start:?}");
-            assert!(shown.show("render.fps_counter"), "{last_start:?}");
-            assert_eq!(shown.hidden, 1, "{last_start:?}");
-        }
-        assert!(of("runtime.proxy_only").is_none());
     }
 
     /// The rows of the game menu (the mod's `bindings.lua`), one text for each row: from its

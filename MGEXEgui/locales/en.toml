@@ -421,8 +421,6 @@ fps_limiter_tip = "Sets Morrowind's internal maximum frame rate through Morrowin
 fps_no_limit = "No limit"
 ui_scaling = "Menu UI scaling"
 ui_scaling_tip = "Scales Morrowind's menus and interface. The default is 1.0."
-fog_mode = "Fog mode"
-fog_mode_tip = "Selects how Morrowind calculates fog. Range vertex is the most accurate, while depth pixel favors speed and compatibility."
 
 [graphics.view]
 title = "View"
@@ -431,11 +429,6 @@ frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 g
 
 [graphics.post_shaders]
 title = "Post shaders"
-
-[graphics.fog_mode]
-depth_pixel = "Depth pixel (Fast)"
-depth_vertex = "Depth vertex"
-range_vertex = "Range vertex (Best)"
 
 [graphics.screenshots]
 title = "Screenshots"

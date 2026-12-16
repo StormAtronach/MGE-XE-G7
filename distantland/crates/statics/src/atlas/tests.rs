@@ -111,7 +111,6 @@ fn make_test_vfs(dir: &Path) -> Vfs {
     use crate::vfs::directory_map::build_directory_map;
     let maps = build_directory_map(&[dir.to_path_buf()]).unwrap();
     Vfs {
-        ini_path: dir.join("Morrowind.ini"),
         data_dirs: vec![dir.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],
