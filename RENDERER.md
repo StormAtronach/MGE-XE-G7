@@ -493,7 +493,7 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
 - `MGE_XE_GPU_BUDGET_MB=<n>`: the cap of the merged subsets and the room of the views of their
   own take n MiB as the GPU's memory budget, in place of the driver's Vulkan budget, for the
   check of a small card on a large one (W719). It does nothing without a Vulkan budget. The
-  plugin's `DEVELOPERS.md` has it, with `MGE_XE_MEMORY_HINTS`.
+  plugin's `DEVELOPERS.md` has it.
 - `MGE_XE_LIST_WORLDS=1`: the report lists every interior world space of the distant
   statics, not the first 12.
 - `MGE_XE_GRASS_HASH=1`: each grass call prints a line with the hash of its record list, in two
