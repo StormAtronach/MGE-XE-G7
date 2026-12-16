@@ -78,10 +78,13 @@ fn pass_at(t: vec2f) -> vec4f {
     if s.forward < 0.0 {
         let src = scale * in.tex;
         let rcp = rcpres();
-        depth = step(threshold, depth_at(src));
-        depth += step(threshold, depth_at(src + vec2f(rcp.x, 0.0)));
-        depth += step(threshold, depth_at(src + vec2f(0.0, rcp.y)));
-        depth += step(threshold, depth_at(src + rcp));
+        // The 2 x 2 texels of the picture under this pixel of the half-size picture, at their
+        // centres: `src` itself is on their common corner, where a point read takes either texel.
+        // The offsets hold for scale = 2 only.
+        depth = step(threshold, depth_at(src + rcp * vec2f(-0.5, -0.5)));
+        depth += step(threshold, depth_at(src + rcp * vec2f(0.5, -0.5)));
+        depth += step(threshold, depth_at(src + rcp * vec2f(-0.5, 0.5)));
+        depth += step(threshold, depth_at(src + rcp * vec2f(0.5, 0.5)));
         depth *= 0.25;
     }
     return vec4f(0.0, 0.0, 0.0, depth);
