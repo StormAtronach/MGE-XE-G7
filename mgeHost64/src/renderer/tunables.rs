@@ -72,6 +72,9 @@ pub const SHADOW_NORMAL_OFFSET: &str = "shadow.normal_offset";
 pub const SHADOW_KERNEL: &str = "shadow.kernel";
 /// The terrain casts a shadow: 1 yes (where the setting of the terrain's shadow is on), 0 no.
 pub const SHADOW_TERRAIN: &str = "shadow.terrain";
+/// The receiver plane of the draws of the game: 1 on (each tap of the filter compares at the
+/// depth of the receiver's surface there), 0 off.
+pub const SHADOW_RECEIVER_PLANE: &str = "shadow.receiver_plane";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -247,6 +250,7 @@ mod tests {
             SHADOW_NORMAL_OFFSET,
             SHADOW_KERNEL,
             SHADOW_TERRAIN,
+            SHADOW_RECEIVER_PLANE,
             PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,

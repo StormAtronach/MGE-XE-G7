@@ -3316,8 +3316,11 @@ var<private> pbr_lit: bool;
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame (the depth
 // array of the extension with its comparison sampler, LessEqual: 1 lit), and its values
 // (`Shadow::frame_values`).
+// With the receiver plane, the depth of the receiver's surface at the tap: the slope of the
+// cascades' part times the tap's distance from the receiver's uv (0 without the plane).
 fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
-    return textureSampleCompareLevel(extension_shadow_map, extension_shadow_sampler, uv, cascade, depth);
+    let plane = min(depth + dot(shadow_plane_slope, uv - shadow_plane_uv), 1.0);
+    return textureSampleCompareLevel(extension_shadow_map, extension_shadow_sampler, uv, cascade, plane);
 }
 fn shadow_texel() -> f32 {
     return frame.values[8].w;
@@ -3583,6 +3586,10 @@ fn extension_shade(in: VertexOut) -> vec4f {
         // surface faces away from the sun (`shadow_cascade_amount`).
         let view_position = draw.view * vec4f(in.world_position, 1.0);
         let offset = draw.view * vec4f(normal * (1.0 - facing), 0.0);
+        // The receiver plane (frame.values[10].z: 1 on, 0 off): the change of the point over a
+        // pixel, for the depth of each tap (the part `cascades`).
+        shadow_receiver_dx = dpdx(view_position.xyz) * frame.values[10].z;
+        shadow_receiver_dy = dpdy(view_position.xyz) * frame.values[10].z;
         let along = abs(view_position.z);
         if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
             let choice = shadow_cascade_of(along);
@@ -4187,6 +4194,7 @@ impl Extension for DistantLand {
                 bias: self.tunables.get(tunables::SHADOW_BIAS),
                 normal_offset: self.tunables.get(tunables::SHADOW_NORMAL_OFFSET),
                 kernel: self.tunables.get(tunables::SHADOW_KERNEL),
+                receiver_plane: self.tunables.get(tunables::SHADOW_RECEIVER_PLANE),
             };
             match (self.shadow.as_mut(), self.environment, light_vec) {
                 (Some(shadow), Some(e), Some(light_vec)) => {

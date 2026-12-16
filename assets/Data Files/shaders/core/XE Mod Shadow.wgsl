@@ -64,6 +64,39 @@ fn mod_tent_taps(u: f32, h: f32) -> array<vec2f, 3> {
 // receiver is lit where its depth is less than or equal to the map's depth: the comparison
 // sampler of each home has the compare LessEqual, and `shadow_map_compare` gives 1 there.
 
+// The receiver plane (the setting `shadow.receiver_plane`): the home gives the change of the
+// receiver's point over one pixel to the right (`shadow_receiver_dx`) and one pixel down
+// (`shadow_receiver_dy`), in the space of `p`; a home without them keeps 0, and so has no plane.
+// `shadow_cascade_amount` makes from them the change of the depth over the map
+// (`shadow_plane_slope`, depth per unit of uv) at the receiver's uv (`shadow_plane_uv`). The
+// `shadow_map_compare` of a home with the plane adds to the depth of each tap the slope times its
+// distance from that uv, so the taps of the tent far from the middle compare at the depth of the
+// receiver's surface there, not at the depth of its middle.
+var<private> shadow_receiver_dx: vec3f;
+var<private> shadow_receiver_dy: vec3f;
+var<private> shadow_plane_uv: vec2f;
+var<private> shadow_plane_slope: vec2f;
+
+// The change of the depth over the map in a cascade (depth per unit of uv) of the receiver's
+// point `q` at the place `s` (`shadow_place`), from the changes of `q` over a pixel. 0 where they
+// are 0 or the surface is seen edge-on from the sun. At most a depth of 4 texels of the cascade
+// in world units for each texel on each axis: a steeper surface faces the sun at under 14
+// degrees, and its pixel-to-pixel changes are not a plane.
+fn shadow_plane_slope_of(cascade: u32, q: vec4f, s: vec3f) -> vec2f {
+    let sx = shadow_place(cascade, q + vec4f(shadow_receiver_dx, 0.0)) - s;
+    let sy = shadow_place(cascade, q + vec4f(shadow_receiver_dy, 0.0)) - s;
+    // As the uv of `shadow_cascade_amount`: u = 0.5 + 0.5 x, v = 0.5 - 0.5 y.
+    let x = vec3f(0.5 * sx.x, -0.5 * sx.y, sx.z);
+    let y = vec3f(0.5 * sy.x, -0.5 * sy.y, sy.z);
+    let det = x.x * y.y - x.y * y.x;
+    if abs(det) < 1e-14 {
+        return vec2f(0.0);
+    }
+    let slope = vec2f(y.y * x.z - x.y * y.z, x.x * y.z - y.x * x.z) / det;
+    let most = 4.0 * shadow_texel_size(cascade) / (16384.0 * shadow_depth_range(cascade) * shadow_texel());
+    return clamp(slope, vec2f(-most), vec2f(most));
+}
+
 // The cascade of a pixel at the distance `z` along the view axis (4 past the last slice), and
 // the weight of the next cascade in it, 0 before the band at the end of the slice and 1 at
 // its end (`cascade_of` of shadow.rs).
@@ -87,16 +120,22 @@ fn shadow_cascade_of(z: f32) -> vec2f {
 // the cascade in world units (`shadow_texel_size`), and f = 1 - clamp(dot(N, L), 0, 1) for the
 // unit normal N and the unit vector L to the sun. The home gives `n` = N x f in the space of
 // `p` (w 0), or 0 where it has no normal. Then the receiver bias `shadow_receiver_bias()` (in
-// the unit of 16384 world units) moves the depth toward the sun.
+// the unit of 16384 world units) moves the depth toward the sun. With the receiver plane, the
+// depth also moves toward the sun by the slope over one texel on each axis: a bilinear compare
+// reads texels up to one texel away from its place, at the depth of the place.
 fn shadow_cascade_amount(cascade: u32, p: vec4f, n: vec4f) -> f32 {
     if cascade >= 4u {
         return 0.0;
     }
     let offset = shadow_normal_offset() * shadow_texel_size(cascade);
-    let s = shadow_place(cascade, p + offset * vec4f(n.xyz, 0.0));
+    let q = p + offset * vec4f(n.xyz, 0.0);
+    let s = shadow_place(cascade, q);
     let uv = vec2f(0.5 + 0.5 * s.x, 0.5 - 0.5 * s.y);
+    shadow_plane_uv = uv;
+    shadow_plane_slope = shadow_plane_slope_of(cascade, q, s);
+    let footprint = dot(abs(shadow_plane_slope), vec2f(shadow_texel()));
     // A point past the far end of the range compares as at the far end: lit where no caster is.
-    let depth = min(s.z - shadow_receiver_bias() / shadow_depth_range(cascade), 1.0);
+    let depth = min(s.z - shadow_receiver_bias() / shadow_depth_range(cascade) - footprint, 1.0);
     return shadow_filter(cascade, uv, depth);
 }
 

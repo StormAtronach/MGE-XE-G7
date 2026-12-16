@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(fnv(GRASS.text()), 0xfa76_de13_6287_538c);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
-        assert_eq!(fnv(SHADOW.part("cascades")), 0x2f78_4c5c_e084_c35e);
+        assert_eq!(fnv(SHADOW.part("cascades")), 0x0ecc_fa45_6d89_382b);
         assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x994a_96b9_cf31_269c);
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);

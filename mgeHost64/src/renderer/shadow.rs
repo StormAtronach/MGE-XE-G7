@@ -199,6 +199,9 @@ pub struct Filter {
     pub normal_offset: f32,
     /// The kernel: 1 one compare, 3 the tent of 3 x 3 texels, 5 the tent of 5 x 5 texels.
     pub kernel: f32,
+    /// The receiver plane of the draws of the game: 1 on, 0 off (the part `cascades` of the
+    /// shader).
+    pub receiver_plane: f32,
 }
 
 impl Default for Filter {
@@ -207,6 +210,7 @@ impl Default for Filter {
             bias: 1.0,
             normal_offset: 2.0,
             kernel: 5.0,
+            receiver_plane: 1.0,
         }
     }
 }
@@ -843,7 +847,8 @@ impl Shadow {
     /// matrices from the view space of the game to cascades 0 and 1 (rows 0 to 7, the rows of
     /// Direct3D), the values of the filter (row 8, [`Shadow::filter_values`]), the shade of
     /// `shadow_values` (the built-in one or that of a core mod; row 9), the visibility of the
-    /// sun and 1 when the camera is above the sea (row 10), the matrices of cascades 2 and 3
+    /// sun, 1 when the camera is above the sea and the switch of the receiver plane (row 10),
+    /// the matrices of cascades 2 and 3
     /// (rows 13 to 20), the far ends of the slices (row 21), the depth ranges / [`DEPTH_UNIT`]
     /// (row 22) and the sizes of the texels (row [`TEXEL_ROW`]). Rows 11, 12 and 23 (the tone
     /// curve) are the renderer's.
@@ -865,7 +870,7 @@ impl Shadow {
         }
         values[8] = self.filter_values();
         values[9] = shadow_values.shade();
-        values[10] = [sun_vis, if above_sea { 1.0 } else { 0.0 }, 0.0, 0.0];
+        values[10] = [sun_vis, if above_sea { 1.0 } else { 0.0 }, self.filter.receiver_plane, 0.0];
         values[21] = self.cascades.ends;
         values[22] = self.cascades.ranges.map(|range| range / DEPTH_UNIT);
         values[TEXEL_ROW] = self.cascades.texels;

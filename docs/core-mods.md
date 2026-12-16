@@ -182,6 +182,13 @@ normal by `shadow_normal_offset()` texels of the cascade, more where the surface
 the sun, and moves its depth toward the sun by `shadow_receiver_bias()`. Then it calls
 `shadow_filter`.
 
+The draws of the game also have the receiver plane (the setting `shadow.receiver_plane`). The
+renderer finds the slope of the receiver's depth over the map from the change of the point
+between pixels. Their `shadow_map_compare` then compares each tap at the depth of the receiver's
+surface at the tap. The renderer also moves the depth toward the sun by that slope over one
+texel on each axis. A copy of the built-in `shadow_filter` gets this without a change. The
+grass and the surfaces of the water volumes have no receiver plane.
+
 | Hook | Signature | What it gives | Direct3D 9 function |
 | --- | --- | --- | --- |
 | `shadow_filter` | `fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` | The shadow amount, 0 (lit) to 1 (in shadow), of a receiver at `uv` of the cascade (0 to 1) with the depth `depth` (0 at the sun side of the cascade, 1 at its far end). The renderer scales it by the sun's light, and the blend and the fade of the cascades act on it. | the filter of `shadowESM` |
