@@ -15,7 +15,6 @@ fn nif_identity_survives_parse_failure() {
     let bytes = b"not a nif";
     std::fs::write(mesh_dir.join("broken.nif"), bytes).unwrap();
     let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
         data_dirs: vec![temp.path().to_path_buf()],
         active_plugins: vec![],
         archives: vec![],

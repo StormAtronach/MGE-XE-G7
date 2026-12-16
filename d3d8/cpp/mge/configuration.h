@@ -115,7 +115,8 @@ struct ConfigurationStruct {
     // Restart-required. Standalone rather than an MGEFlags bit: that legacy
     // bitfield is full.
     bool EnableIndexedSkinning;
-    // Camera-relative rendering of the Morrowind near scene (see camerarelative.h).
+    // The setting render.camera_relative. No code reads it: the code of the Direct3D 9
+    // path that did is gone.
     bool EnableCameraRelativeRendering;
     // Per-pixel point lights fade to zero before this multiple of their radius.
     bool PerPixelLightFade;
@@ -189,10 +190,18 @@ struct ConfigurationStruct {
         bool Caustics;
     } WaterVolume;
 
+    // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the
+    // same layout reason as Horizon. Only the wgpu helper reads them, through the settings
+    // record (Deviceless::sendSettings). When all three are off, the helper makes no shadow map.
     struct {
-        float SunMult[10];
-        float AmbMult[10];
-    } Lighting;
+        // The characters and the loose objects: class 0 of the table.
+        bool Characters;
+        // The other objects of the game and the distant statics.
+        bool Objects;
+        // The distant terrain. Its meshes cover the loaded cells too; the game's own land
+        // shapes do not cast.
+        bool Terrain;
+    } ShadowCasters;
 
     struct {
         char Macros[4096];
@@ -209,6 +218,18 @@ struct ConfigurationStruct {
     // The setup program's switch of the automatic distances and its mode, as the loaded
     // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
     unsigned int ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const;
+
+    // The index of a weather in the per-weather tables: the game's id for 0 (clear) to 9
+    // (blizzard), and 0 for any other id. A custom weather (id 10 to 254) takes the values of
+    // clear, the weather with no rain, fog or wind effect of its own.
+    static int weatherTableIndex(int weatherID);
+    // For a setter of a per-weather table that got an id of 10 to 254: one line in mgeXE.log,
+    // the first time only, because the tables have no entry for the id and the value is not
+    // used. `logged` is the flag of the setter.
+    static void logUnusedWeatherValue(const char* setter, int weatherID, bool& logged);
+    // For a setter of the per-pixel light multipliers, which are removed (W814): one line in
+    // mgeXE.log, the first time only. `logged` is the flag of the setter.
+    static void logRemovedLightMultipliers(const char* setter, int weatherID, bool& logged);
 };
 
 extern ConfigurationStruct Configuration;

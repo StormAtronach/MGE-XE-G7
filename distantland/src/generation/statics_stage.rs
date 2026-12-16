@@ -1153,7 +1153,6 @@ mod tests {
 
     fn empty_vfs() -> crate::Vfs {
         crate::Vfs {
-            ini_path: std::path::PathBuf::from("Morrowind.ini"),
             data_dirs: vec![],
             active_plugins: vec![],
             archives: vec![],

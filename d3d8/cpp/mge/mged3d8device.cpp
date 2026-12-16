@@ -34,7 +34,7 @@ static float crosshairTimeout;
 // sensitivity, screen rotation and shake. The stream of the nirender plugin runs it
 // (Deviceless::present).
 static void updateFrameLogic(MWBridge* mwBridge) {
-    if (Configuration.Force3rdPerson && (DistantLand::canRenderDistantLand() || Deviceless::active())) {
+    if (Configuration.Force3rdPerson && Deviceless::active()) {
         // Set 3rd person camera
         D3DXVECTOR3* camera = mwBridge->PCam3Offset();
         if (camera) {
@@ -124,7 +124,7 @@ void sendToRenderer(UINT id, const void* data, UINT length);
 bool DistantLand::helperLandLoaded = false;
 
 bool DistantLand::isLoadedForSession() {
-    return Deviceless::active() ? helperLandLoaded : isDistantLandLoaded;
+    return Deviceless::active() && helperLandLoaded;
 }
 
 namespace Deviceless {
@@ -137,6 +137,9 @@ namespace Deviceless {
     // (waitInEngineBar) ends on it. An answer for an earlier place does not end it.
     static bool distantLandArrived = false;
     static UINT waitSerial = 0;
+    // The plugin started a new helper after a failure (W849; its message StreamRestartedId).
+    // The next Present sends the state of MGE XE again (restarted): the message only sets it.
+    static std::atomic<bool> restartPending{ false };
     // The frames that the game showed: a wait counts the frames of its loading bar.
     static unsigned presentCount = 0;
     // The views of the player: the scenes of a camera that follows MGE XE's field of view (CameraFov):
@@ -148,6 +151,8 @@ namespace Deviceless {
     // object at the world scene's Click.
     static float eye[3] = { 0, 0, 0 };
     static float look[3] = { 0, 1, 0 };
+    // True after the first world scene wrote look: lookDirection gives zeros before it.
+    static bool lookSet = false;
     // The environment of this frame went at the start of its world scene; Present sends it
     // only for a frame without one (a menu, a load).
     static bool environmentSent = false;
@@ -176,7 +181,7 @@ namespace Deviceless {
         float fogExpStart, fogExpDivisor;
         float fogNearStart, fogNearEnd;
         float niceWeather;
-        float lightSunMult, lightAmbMult;
+        // Version 12: the two per-pixel light multipliers that were here are removed (W814).
         float windScaling;
         float eye[3];
         // Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
@@ -237,13 +242,12 @@ namespace Deviceless {
     }
 
     // The fog distances and the weather values of a frame, as DistantLand::adjustFog makes
-    // them for the Direct3D 9 path, without its device calls.
+    // them for the Direct3D 9 path, without its device calls. A weather with an id of 10 or
+    // more (a custom weather) takes the values of clear (ConfigurationStruct::weatherTableIndex).
     static void sendEnvironment(MWBridge* mwBridge) {
         Environment e = {};
-        e.version = 11;
+        e.version = 12;
         e.nearViewRange = mwBridge->GetViewDistance();
-        e.lightSunMult = 1.0f;
-        e.lightAmbMult = 1.0f;
         std::memcpy(e.eye, eye, sizeof(eye));
 
         // The water volume of the camera, as DistantLand::setView selects it on Direct3D 9:
@@ -261,24 +265,21 @@ namespace Deviceless {
         // water in which the weather changed.
         float ff = 1.0f, fo = 0.0f;
         if (exterior) {
-            int wthr1 = mwBridge->GetCurrentWeather(), wthr2 = mwBridge->GetNextWeather();
+            const int wthr1 = ConfigurationStruct::weatherTableIndex(mwBridge->GetCurrentWeather());
+            const int wthr2 = ConfigurationStruct::weatherTableIndex(mwBridge->GetNextWeather());
             float ratio = mwBridge->GetWeatherRatio(), ws = 0.0f;
 
-            if (ratio != 0 && wthr1 >= 0 && wthr1 <= 9 && wthr2 >= 0 && wthr2 <= 9) {
+            if (ratio != 0) {
                 ff = mix(Configuration.DL.FogD[wthr1], Configuration.DL.FogD[wthr2], ratio);
                 fo = 0.01f * mix(Configuration.DL.FgOD[wthr1], Configuration.DL.FgOD[wthr2], ratio);
                 ws = mix(Configuration.DL.Wind[wthr1], Configuration.DL.Wind[wthr2], ratio);
                 e.niceWeather = mix((wthr1 <= 1) ? 1.0f : 0.0f, (wthr2 <= 1) ? 1.0f : 0.0f, ratio);
                 e.niceWeather *= e.niceWeather;
-                e.lightSunMult = mix(Configuration.Lighting.SunMult[wthr1], Configuration.Lighting.SunMult[wthr2], ratio);
-                e.lightAmbMult = mix(Configuration.Lighting.AmbMult[wthr1], Configuration.Lighting.AmbMult[wthr2], ratio);
-            } else if (wthr1 >= 0 && wthr1 <= 9) {
+            } else {
                 ff = Configuration.DL.FogD[wthr1];
                 fo = Configuration.DL.FgOD[wthr1] / 100.0f;
                 ws = Configuration.DL.Wind[wthr1];
                 e.niceWeather = (wthr1 <= 1) ? 1.0f : 0.0f;
-                e.lightSunMult = Configuration.Lighting.SunMult[wthr1];
-                e.lightAmbMult = Configuration.Lighting.AmbMult[wthr1];
             }
             e.windScaling = ws;
         }
@@ -463,7 +464,8 @@ namespace Deviceless {
         }
         if (exterior) {
             // As DistantLand::simulateDynamicWaves: rain = 4; thunderstorm = 5; snow = 8;
-            // blizzard = 9. A thunderstorm has 50% more drops.
+            // blizzard = 9. A thunderstorm has 50% more drops. A custom weather (id 10 to 254)
+            // has no rain, as clear.
             const int w0 = mwBridge->GetCurrentWeather(), w1 = mwBridge->GetNextWeather();
             float p0 = (w0 == 4 || w0 == 5 || w0 == 8 || w0 == 9) ? 1.0f : -1.5f;
             float p1 = (w1 == 4 || w1 == 5 || w1 == 8 || w1 == 9) ? 1.0f : -1.5f;
@@ -547,6 +549,22 @@ namespace Deviceless {
         return id != 0 && id == GetCurrentThreadId();
     }
 
+    // The times (GetTickCount64) of the last picture requests sent, for the line of a restart:
+    // the helper gives no answer that d3d8.dll sees, so a request to a helper that failed is
+    // lost with no trace. Main thread only.
+    static ULONGLONG pictureSendTimes[16] = {};
+    static unsigned pictureSends = 0;
+
+    // The picture requests sent in the last `milliseconds`, at most 16.
+    static unsigned picturesSentWithin(ULONGLONG milliseconds) {
+        const ULONGLONG now = GetTickCount64();
+        unsigned count = 0;
+        for (unsigned i = 0; i < pictureSends && i < 16; ++i) {
+            count += now - pictureSendTimes[i] <= milliseconds ? 1 : 0;
+        }
+        return count;
+    }
+
     static void sendPictureRequests() {
         static const UINT PictureId = 3;
         std::vector<std::pair<std::string, bool>> requests;
@@ -555,6 +573,8 @@ namespace Deviceless {
             requests.swap(pictureRequests);
         }
         for (const auto& request : requests) {
+            pictureSendTimes[pictureSends % 16] = GetTickCount64();
+            ++pictureSends;
             std::vector<unsigned char> record(8 + request.first.size() + 1, 0);
             const UINT head[2] = { 1, request.second ? 1u : 0u };
             std::memcpy(record.data(), head, sizeof(head));
@@ -613,17 +633,29 @@ namespace Deviceless {
         // Version 2: the debug views of a run; 1 the view of the light
         // (FixedFunctionShader::lightDebug). Never saved.
         UINT debug;
+        // Version 3: the classes that cast sun shadows (Configuration.ShadowCasters).
+        // 1 the characters and the loose objects, 2 the other objects and the distant
+        // statics, 4 the distant terrain.
+        UINT shadowCasters;
     };
+    static_assert(sizeof(Settings) == 60, "record 4 of version 3 has 15 words");
     static const UINT SettingsId = 4;
+    static const UINT SettingsVersion = 3;
     static const UINT SettingsDebugLight = 1;
+    static const UINT SettingsCastCharacters = 1;
+    static const UINT SettingsCastObjects = 2;
+    static const UINT SettingsCastTerrain = 4;
     static Settings lastSettings;
     static bool settingsSent = false;
 
     // Sends the settings when one of them changed since the last record.
     static void sendSettings() {
         Settings s = {};
-        s.version = 2;
+        s.version = SettingsVersion;
         s.debug = FixedFunctionShader::lightDebug ? SettingsDebugLight : 0;
+        s.shadowCasters = (Configuration.ShadowCasters.Characters ? SettingsCastCharacters : 0)
+            | (Configuration.ShadowCasters.Objects ? SettingsCastObjects : 0)
+            | (Configuration.ShadowCasters.Terrain ? SettingsCastTerrain : 0);
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;
@@ -872,6 +904,10 @@ namespace Deviceless {
     // there, and says when the distant statics around the player are there (its arrival, the
     // event distantLandReady "arrived"; Deviceless::message). The interior name is empty for
     // the exterior.
+    // The last record 10, for a restart of the helper before its answer (restarted).
+    static Prefetch lastPrefetch = {};
+    static bool prefetchSent = false;
+
     static void sendPrefetch(const float position[3], const char* interiorName) {
         Prefetch prefetch = {};
         prefetch.version = 1;
@@ -879,6 +915,8 @@ namespace Deviceless {
         std::memcpy(prefetch.position, position, sizeof(prefetch.position));
         std::strncpy(prefetch.interiorName, interiorName, sizeof(prefetch.interiorName) - 1);
         distantLandArrived = false;
+        lastPrefetch = prefetch;
+        prefetchSent = true;
         sendToRenderer(PrefetchId, &prefetch, sizeof(prefetch));
     }
 
@@ -1104,6 +1142,14 @@ namespace Deviceless {
 
     void message(unsigned id, const void* data, unsigned length) {
         static const unsigned DistantLandId = 1;
+        // The plugin's own message, no bytes: a new helper took over the stream after a failure
+        // (W849; nirender src/stream_format.rs, MESSAGE_STREAM_RESTARTED). The plugin's own
+        // messages start at 0x100.
+        static const unsigned StreamRestartedId = 0x100;
+        if (id == StreamRestartedId) {
+            restartPending.store(true);
+            return;
+        }
         if (id == DistantLandId && length >= 8) {
             UINT words[3] = {};
             std::memcpy(words, data, length >= 12 ? 12 : 8);
@@ -1155,11 +1201,32 @@ namespace Deviceless {
         sendToRenderer(VisGroupsId, record.data(), static_cast<UINT>(record.size()));
     }
 
+    // A new helper took over after a failure (W849, verdict 1273 C1): it has the records that
+    // the stream keeps, and not the ones that MGE XE sends on a change. The settings and the
+    // shader states go again at this Present, the helper loads its distant land again, and the
+    // place of a load whose answer did not come goes again with a new number. A picture request
+    // that the helper before did not answer is lost: the line counts the ones of the last 15 s,
+    // the most time that the failure path takes before a restart.
+    static void restarted() {
+        settingsSent = false;
+        const unsigned shaders = PostShaders::markAllChanged();
+        DistantLand::helperLandLoaded = false;
+        const bool placeAgain = prefetchSent && !distantLandArrived;
+        if (placeAgain) {
+            sendPrefetch(lastPrefetch.position, lastPrefetch.interiorName);
+        }
+        LOG::logline("-- wgpu renderer: a new helper took over after a failure: the settings and %u shader states go again, and it loads the distant land again; the place of a load: %s (number %u); picture requests sent in the last 15 s, lost if the helper before did not answer them: %u",
+                     shaders, placeAgain ? "sent again" : "none open", placeAgain ? waitSerial : 0u, picturesSentWithin(15000));
+    }
+
     // The game showed a frame. The size is that of its back buffer.
     void present(unsigned width, unsigned height) {
         ++presentCount;
         mainThreadId.store(GetCurrentThreadId(), std::memory_order_relaxed);
         prepare();
+        if (restartPending.exchange(false)) {
+            restarted();
+        }
         MGEhud::setScreenSize(width, height);
 
         auto mwBridge = MWBridge::get();
@@ -1277,6 +1344,7 @@ namespace Deviceless {
                 eye[i] = float(scene->cameraOrigin[i]);
                 look[i] = direction[i];
             }
+            lookSet = true;
             // The environment of this frame, before its world draws: from Present it reached
             // the helper one frame late.
             if (mwBridge->IsLoaded()) {
@@ -1293,6 +1361,12 @@ namespace Deviceless {
         if (sceneFogColour) {
             scene->mgeFogColor = scatterFogColour;
             scene->mgeFlags |= MGE_LINK_SCENE_MGE_FOG_COLOR;
+        }
+    }
+
+    void lookDirection(float out[3]) {
+        for (int i = 0; i < 3; ++i) {
+            out[i] = lookSet ? look[i] : 0.0f;
         }
     }
 }

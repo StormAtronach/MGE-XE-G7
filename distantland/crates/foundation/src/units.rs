@@ -14,7 +14,7 @@ pub const STATICS_RECIPE_VERSION: u32 = 6;
 /// Invalidation knob for every terrain-domain fingerprint recipe.
 ///
 /// See [`STATICS_RECIPE_VERSION`] for why this is one knob and not one per recipe.
-pub const TERRAIN_RECIPE_VERSION: u32 = 3;
+pub const TERRAIN_RECIPE_VERSION: u32 = 4;
 
 /// The knob of what the generator puts into the lights file: the lamps, their places and their
 /// values.

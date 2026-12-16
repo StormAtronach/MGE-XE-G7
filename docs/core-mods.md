@@ -82,7 +82,12 @@ At its start the renderer writes one line for each event:
   is dropped, and why. A caustics file without a hook is listed as `(no hook)` and changes
   nothing;
 - `core mod: XE Mod <name>.fx is for Direct3D 9; the wgpu renderer reads XE Mod <name>.wgsl,
-  and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it;
+  and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it (Shadow, Shadow
+  Data, Water, Caustics, Grass, Sky);
+- `core mod: XE Mod <name>.<fx or wgsl> is not read; on wgpu, the core file shaders/core/XE Mod
+  <name>.wgsl draws this part`: a core mod file of a part that a core file draws on wgpu (Water
+  Standard, Water Volume, Landscape, Statics). No core mod replaces these parts: edit the core
+  file;
 - `core mods: off (MGE_XE_CORE_MODS=0)`: the switch is set;
 - `core mods: read <path>`: a core mod file was read from that place;
 - `core mods: only the folder <folder> (MGE_XE_CORE_MODS_DIR)`, or `core mods:
@@ -323,10 +328,9 @@ it stands for:
 | `water_wave_height() -> f32` | `waveHeight` | The height of the dynamic waves; 0 without them. |
 | `water_is_interior() -> bool` | none | True in a plain interior. False in an exterior and in an interior that behaves as an exterior. |
 
-The light multipliers of the weather. `water_sun_color()` and `water_ambient_color()` have the
-weather's light multipliers in them only while per-pixel lighting is on in this cell. It is on
-by default. The multipliers are 1 when per-pixel lighting is off, and in an exterior when it is
-set to interiors only, as on Direct3D 9. They are also 1 in a plain interior.
+`water_sun_color()` and `water_ambient_color()` are the game's sun and ambient light of the
+weather, in each mode of per-pixel lighting. (Before W814, MGE XE's per-weather light
+multipliers scaled them while per-pixel lighting was on; W814 removed the multipliers.)
 
 A value that the built-in derives from these values (the sunlight factor, the wind factor) is
 not in the library. Tell an interior by `water_is_interior()`, not by a test of the sun colour
@@ -391,8 +395,7 @@ The library of the clouds hook. Each value is the Direct3D 9 variable that it st
 | `sky_color_value() -> vec3f` | The sky colour. | `skyCol` |
 | `sky_fog_far_color() -> vec3f` | The far fog colour. | `fogColFar` |
 
-The sun colour and the ambient light have the light multipliers of the weather in them by the
-same rule as those of the water.
+The sun colour and the ambient light are the game's, as those of the water are.
 
 An example: a file that gives the clouds of Direct3D 9's built-in `CloudsPS`, the colour of
 the vertex times the texture. `cloud_texture` reads the texture's largest level, and
@@ -561,7 +564,7 @@ The library of the caustics hooks:
 | `caustics_eye() -> vec3f` | The place of the eye in the world. |
 | `caustics_level() -> f32` | The level of the sea. |
 | `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water at `coords`: x and y repeat, z is the time (the built-in caustics read `vec3f(xy / 1104.0, 0.4 * caustics_time())`). |
-| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it, before the multipliers of MGE XE. Under water it holds the colour of the water. |
+| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it. Under water it holds the colour of the water. |
 | `caustics_underwater_color() -> vec3f` | The colour of the water: Underwater Color of the `[Weather]` section of Morrowind.ini. |
 | `caustics_underwater_weight() -> f32` | The weight of that colour in the game's sun in this frame: Underwater Color Weight of Morrowind.ini while the camera is under water, else 0. It is also 0 in a scene with no sun. |
 

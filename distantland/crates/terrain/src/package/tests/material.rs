@@ -118,6 +118,7 @@ fn assert_patch_matches_planner<'a>(
         (material.flags & FLAG_USES_DEFAULT_TEXTURE) != 0,
         base_path == default_key || (has_decal && decal_path == default_key)
     );
+    assert_eq!(material.flags & FLAG_NO_LAND, 0, "a square of a LAND cell is land");
     assert_eq!(
         material_plan.patterns[material.pattern_id as usize],
         expected.texturing.alpha_grid
@@ -814,7 +815,7 @@ fn pattern_ids_survive_slot_remap_across_cells_and_holes() {
                     base_id: 0,
                     decal_id: 0,
                     pattern_id: empty_pattern_id,
-                    flags: FLAG_USES_DEFAULT_TEXTURE,
+                    flags: FLAG_USES_DEFAULT_TEXTURE | FLAG_NO_LAND,
                 }
             );
         }

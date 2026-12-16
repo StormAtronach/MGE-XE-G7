@@ -21,40 +21,6 @@ local debugviews = require("MGE XE Options.debugviews")
 
 local i18n = mwse.loadTranslations("MGE XE Options")
 
--- Terrain horizon culling of the Direct3D 9 renderer. d3d8.dll gives its values through
--- LuaJIT's FFI, because MWSE's mge API does not have them. An older d3d8.dll without the
--- exports gives no horizon rows. The wgpu renderer does not read them: there they are hidden.
-local ffi = require("ffi")
-
--- cdef is global to the LuaJIT state; a second definition after a reload is ignored.
-pcall(ffi.cdef, [[
-	float MGE_HorizonGetParam(int id);
-	void MGE_HorizonSetParam(int id, float value);
-]])
-
-local horizonFfi = nil
-do
-	local ok, lib = pcall(ffi.load, "d3d8")
-	if ok and pcall(function() lib.MGE_HorizonGetParam(0) end) then
-		horizonFfi = lib
-	end
-end
-
--- The horizon parameter ids, shared with apiffi.cpp and mgeHost64. See
--- docs/architecture/horizon-culling.md section 10.2.
-local horizonId = {
-	culling = 0,
-	heightBias = 1,
-	objectBias = 2,
-	nearExclude = 3,
-	ringStep = 4,
-	maxRange = 5,
-	bins = 6,
-	sampleSpacing = 7,
-	adaptiveGate = 8,
-	hierarchicalMarch = 9,
-}
-
 -- The pages, in their order. A page with `wgpu` shows only on the wgpu renderer.
 local pages = {
 	{ id = "common", label = "PageCommon", help = "PageCommonHelp" },
@@ -124,26 +90,6 @@ local function setValue(name, value)
 	return true
 end
 
--- Updates the horizon of the Direct3D 9 renderer for a new draw distance (the values that the
--- old menu set with its own automatic distances).
-local function updateHorizon(drawDistance)
-	if not horizonFfi or debugviews.available() then
-		return
-	end
-	local maxRange = math.min(drawDistance * 0.75, 30.0) * 8192.0
-	local ringStep = maxRange > 12.0 * 8192.0 and 8192.0 or 4096.0
-	local bins = 512.0
-	local queryBudget = 48000.0
-	local sampleSpacing = (maxRange * bins) / queryBudget
-	if horizonFfi.MGE_HorizonGetParam(horizonId.hierarchicalMarch) ~= 0 then
-		sampleSpacing = math.min(1024.0, sampleSpacing)
-	end
-	horizonFfi.MGE_HorizonSetParam(horizonId.maxRange, maxRange)
-	horizonFfi.MGE_HorizonSetParam(horizonId.ringStep, ringStep)
-	horizonFfi.MGE_HorizonSetParam(horizonId.bins, bins)
-	horizonFfi.MGE_HorizonSetParam(horizonId.sampleSpacing, sampleSpacing)
-end
-
 -- Sets the distances that the rule derives from the player's inputs.
 local function applyAutoDistances()
 	local values = autodistances.derive(autoState)
@@ -156,7 +102,6 @@ local function applyAutoDistances()
 			showValue(row.key)
 		end
 	end
-	updateHorizon(mge.distantLandRenderConfig.drawDistance)
 end
 
 -- Applies a value that a control gave: the setter, then the rule when the value is one of its
@@ -406,63 +351,6 @@ local function addShaderList(page)
 	}
 end
 
--- The horizon culling of the Direct3D 9 renderer, as the old menu had it. Its values are not
--- counted by Keep and Undo; Keep writes them with the rest.
-local function addHorizon(page)
-	page:createCategory{
-		label = i18n("horizonCulling"),
-		postCreate = function(self)
-			local parent = self.elements.subcomponentsContainer
-			local function addToggle(id, labelKey)
-				local row = createRow(parent)
-				row:createLabel{ text = i18n(labelKey) }.widthProportional = 1.0
-				local b = createThinButton(row, "")
-				local function show()
-					b.text = horizonFfi.MGE_HorizonGetParam(id) ~= 0 and i18n("On") or i18n("Off")
-				end
-				show()
-				b:register(tes3.uiEvent.mouseClick, function()
-					local on = horizonFfi.MGE_HorizonGetParam(id) ~= 0
-					horizonFfi.MGE_HorizonSetParam(id, on and 0 or 1)
-					show()
-				end)
-			end
-			local function addEdit(id, labelKey, smallDelta, largeDelta)
-				local row = createRow(parent)
-				row:createLabel{ text = i18n(labelKey) }.widthProportional = 1.0
-				local value = row:createLabel{}
-				value.minWidth = 60
-				value.borderRight = 10
-				local function show()
-					value.text = string.format("%.0f", horizonFfi.MGE_HorizonGetParam(id))
-				end
-				show()
-				for _, delta in ipairs({ -largeDelta, -smallDelta, smallDelta, largeDelta }) do
-					local text = delta > 0 and "+" or "-"
-					if math.abs(delta) == largeDelta then
-						text = text .. "1"
-					end
-					local b = createThinButton(row, text)
-					b:register(tes3.uiEvent.mouseClick, function()
-						horizonFfi.MGE_HorizonSetParam(id, horizonFfi.MGE_HorizonGetParam(id) + delta)
-						show()
-						row:getTopLevelMenu():updateLayout()
-					end)
-				end
-			end
-			addToggle(horizonId.culling, "horizonCulling")
-			addToggle(horizonId.adaptiveGate, "horizonAdaptiveGate")
-			addEdit(horizonId.heightBias, "horizonHeightBias", 64, 256)
-			addEdit(horizonId.objectBias, "horizonObjectBias", 32, 128)
-			addEdit(horizonId.nearExclude, "horizonNearExclude", 128, 8192)
-			addEdit(horizonId.ringStep, "horizonRingStep", 128, 8192)
-			addEdit(horizonId.maxRange, "horizonMaxRange", 128, 8192)
-			addEdit(horizonId.bins, "horizonBins", 64, 256)
-			addEdit(horizonId.sampleSpacing, "horizonSampleSpacing", 64, 256)
-		end,
-	}
-end
-
 -- The renderer's debug views and lines (debugviews.lua). Nothing on this page is saved.
 local function addDebugViews(page)
 	page:createCategory{
@@ -630,9 +518,6 @@ function this.register()
 				if row.page == pageInfo.id or (pageInfo.id == "common" and row.common) then
 					addRow(page, row)
 				end
-			end
-			if pageInfo.id == "distantLand" and horizonFfi and not wgpu then
-				addHorizon(page)
 			end
 			if pageInfo.id == "developer" then
 				addDebugViews(page)

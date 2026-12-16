@@ -90,8 +90,9 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use distantland::mge_xe::distant_statics::{StaticTables, load_static_tables};
+use distantland::mge_xe::distant_statics::{STATIC_VERTEX_STRIDE, StaticTables, load_static_tables};
 use distantland::mge_xe::usage_data::load_usage_data;
+use distantland_foundation::output::{STATIC_MESH_SHARD_COUNT, STATIC_MESH_SHARD_ID_WIDTH, static_mesh_shard_file_name};
 use mge_config::{ConfigDocument, StaticsResidency};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
@@ -102,10 +103,8 @@ use super::{CELL, dds_texture};
 
 mod cull;
 
-/// `STATIC_MESH_SHARD_COUNT` of the generator.
-const SHARDS: usize = 128;
 /// The bytes of a vertex and of a triangle in a file.
-const VERTEX: usize = 20;
+const VERTEX: usize = STATIC_VERTEX_STRIDE;
 const TRIANGLE: usize = 6;
 /// `staticHandoff`, `staticHandoffBand` and `staticHandoffCull` of `XE Mod Statics.fx`.
 const HANDOFF: f32 = 1800.0;
@@ -817,12 +816,12 @@ fn read_tables(path: &Path) -> Result<StaticTables, CatalogError> {
 /// reject. It reads the tables only, not the geometry. A file that cannot be read is the problem
 /// of the loader of the statics, not of this check.
 pub(super) fn tables_problem_in(folder: &Path) -> Option<String> {
-    (0..SHARDS).find_map(
-        |shard| match read_tables(&folder.join("statics").join(format!("static_meshes_{shard:03}"))) {
+    (0..STATIC_MESH_SHARD_COUNT).find_map(|shard| {
+        match read_tables(&folder.join("statics").join(static_mesh_shard_file_name(shard))) {
             Err(CatalogError::Rejected(problem)) => Some(problem),
             _ => None,
-        },
-    )
+        }
+    })
 }
 
 /// Reads the tables of the 128 files and the places of `usage.data`.
@@ -836,8 +835,8 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let mut palettes: Vec<[f32; 4]> = vec![[0.0, 1.0, 0.0, 1.0]];
     let (mut ordinary_bytes, mut merged_bytes) = (0u64, 0u64);
 
-    for shard in 0..SHARDS {
-        let path = statics_folder.join(format!("static_meshes_{shard:03}"));
+    for shard in 0..STATIC_MESH_SHARD_COUNT {
+        let path = statics_folder.join(static_mesh_shard_file_name(shard));
         let tables = read_tables(&path)?;
         let subset_base = subsets.len() as u32;
 
@@ -1085,6 +1084,13 @@ struct SetStats {
     /// Runs of draws of one subset after the sort: the draws that one draw for a range of
     /// places would make.
     runs: u64,
+    /// Of the places that draw, those in the loaded cells, and their triangles ([`LoadedCells`];
+    /// with the skip they do not draw). A place that the marked cells skip is not among them.
+    loaded: u64,
+    loaded_triangles: u64,
+    /// The places that the marked cells skip, and their triangles ([`LoadedCells::marked`]).
+    marked: u64,
+    marked_triangles: u64,
 }
 
 /// The work of a wait on the loading screen (a teleport or a game load), from its first
@@ -1223,7 +1229,12 @@ fn read_subset(catalog: &Catalog, files: &mut HashMap<u16, Option<File>>, subset
     let s = &catalog.subsets[subset as usize];
     let file = files
         .entry(s.shard)
-        .or_insert_with(|| File::open(catalog.folder.join("statics").join(format!("static_meshes_{:03}", s.shard))).ok())
+        .or_insert_with(|| {
+            // The name as static_mesh_shard_file_name makes it, without its range check: a
+            // panic here would stop the helper.
+            let name = format!("static_meshes_{:0width$}", s.shard, width = STATIC_MESH_SHARD_ID_WIDTH);
+            File::open(catalog.folder.join("statics").join(name)).ok()
+        })
         .as_ref()?;
     let mut vertices = vec![0u8; s.vertex_count as usize * VERTEX];
     let mut source = vec![0u8; s.triangle_count as usize * TRIANGLE];
@@ -1508,10 +1519,6 @@ struct BufferSet {
 }
 
 struct Gpu {
-    /// The shader and the pipeline layout of the statics: a change of the alpha to coverage
-    /// makes `pipeline` and `pipeline_lines` again in them ([`Statics::set_alpha_to_coverage`]).
-    statics_module: wgpu::ShaderModule,
-    statics_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
     /// The same with the other side culled: for the reflection, where the mirror turns the
     /// winding of each triangle.
@@ -1621,13 +1628,6 @@ pub enum GrassTarget {
     View(usize),
 }
 
-/// What a call of the grass of a view of its own did.
-#[derive(Default, Clone, Copy)]
-pub struct GrassView {
-    /// The places drawn.
-    pub drawn: usize,
-}
-
 /// The values of a frame for the grass.
 #[derive(Clone)]
 pub struct GrassFrame {
@@ -1719,6 +1719,129 @@ fn grass_record(world: &[f32; 16]) -> [f32; 12] {
     ]
 }
 
+/// The cells that the game has loaded, for the sets of the shadow map (W437 8.1): the helper's
+/// table casts the game's own shapes of these cells into the shadow map, so the distant statics
+/// of these cells cast a second time. The shadow sets count the places that draw there and their
+/// triangles. With the test switch `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1` they also skip those
+/// places, for an A/B of the GPU time. A place is in the cells by its centre.
+///
+/// The marked cells (W437 (e')) are cells whose map tile recorded every shape that casts in them:
+/// the table casts those shapes, so the shadow sets skip a place whose footprint lies inside one
+/// marked cell ([`Self::marked`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoadedCells {
+    /// `[min x, min y, max x, max y]` of the cells (`Environment::loaded_cells` of renderer.rs);
+    /// all 0 for none.
+    area: [f32; 4],
+    /// 0: no rule. [`Self::COUNT`] or [`Self::SKIP`]: the shader's `c.counts.z`.
+    rule: u32,
+    /// The marked cells: the origin cell of the grid, the mask of its 3 x 3 cells (bit 3 * y + x
+    /// from the origin), and 0; all 0 for none. The shader's `c.marks`.
+    marks: [i32; 4],
+}
+
+/// The side of a cell of the game.
+const CELL_SIDE: f32 = 8192.0;
+/// The map camera is this high above the ground, and its view at the ground is one cell: a
+/// thing at height `h` is in the view of its cell's tile only within `CELL_SIDE / 2 * h /
+/// MAP_CAMERA_HEIGHT` less of the cell's edge (`MapController`, Morrowind.exe 0x417880).
+const MAP_CAMERA_HEIGHT: f32 = 1.0e6;
+
+impl LoadedCells {
+    const COUNT: u32 = 1;
+    const SKIP: u32 = 2;
+
+    /// The cells of `area`; with `skip` the shadow sets skip their places. An empty area (an
+    /// interior) gives no rule.
+    pub fn new(area: [f32; 4], skip: bool) -> LoadedCells {
+        if area[2] <= area[0] || area[3] <= area[1] {
+            return LoadedCells::default();
+        }
+        let rule = if skip { Self::SKIP } else { Self::COUNT };
+        LoadedCells {
+            area,
+            rule,
+            marks: [0; 4],
+        }
+    }
+
+    /// The same cells with the marked cells `marks` (`Replay::marked_cells`): the origin cell of
+    /// the grid and the mask of its 3 x 3 cells. [`None`] or a mask of 0: no marked cell.
+    pub fn with_marks(self, marks: Option<([i32; 2], u32)>) -> LoadedCells {
+        let marks = match marks {
+            Some((origin, mask)) if mask & 0x1FF != 0 => [origin[0], origin[1], (mask & 0x1FF) as i32, 0],
+            _ => [0; 4],
+        };
+        LoadedCells { marks, ..self }
+    }
+
+    /// The place with this centre and radius is inside one marked cell, with the margin of the
+    /// map camera's view at its top: its tile recorded the game's shapes of the place. A place
+    /// across an edge of a cell is not: a strip along each edge is in no tile's view above the
+    /// ground. The same test as `in_marked_cell` of the cull shader.
+    pub fn marked(&self, center: [f32; 3], radius: f32) -> bool {
+        let [origin_x, origin_y, mask, _] = self.marks;
+        if mask == 0 {
+            return false;
+        }
+        let top = (center[2] + radius).max(0.0);
+        let margin = radius + CELL_SIDE / 2.0 * top / MAP_CAMERA_HEIGHT;
+        let cell = |v: f32| (v / CELL_SIDE).floor() as i32;
+        let (x, y) = (cell(center[0] - margin), cell(center[1] - margin));
+        if x != cell(center[0] + margin) || y != cell(center[1] + margin) {
+            return false;
+        }
+        let (dx, dy) = (x - origin_x, y - origin_y);
+        (0..3).contains(&dx) && (0..3).contains(&dy) && mask >> (3 * dy + dx) & 1 != 0
+    }
+
+    /// The place with this centre is in the cells.
+    fn has(&self, center: [f32; 3]) -> bool {
+        let [x0, y0, x1, y1] = self.area;
+        self.rule != 0 && (x0..x1).contains(&center[0]) && (y0..y1).contains(&center[1])
+    }
+
+    fn skips(&self) -> bool {
+        self.rule == Self::SKIP
+    }
+
+    /// The rule of `set`: this one for a set of the shadow map, none for every other set.
+    fn for_set(self, set: usize) -> LoadedCells {
+        if SHADOW_SETS.contains(&set) {
+            self
+        } else {
+            LoadedCells::default()
+        }
+    }
+}
+
+/// The test switch `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1` ([`LoadedCells`]), read once.
+pub fn skip_loaded_statics() -> bool {
+    static SKIP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SKIP.get_or_init(|| {
+        let skip = nirender_wgpu::switches::on("MGE_XE_SHADOW_SKIP_LOADED_STATICS") == Some(true);
+        if skip {
+            println!(
+                "distant statics: the shadow sets skip the places in the loaded cells (MGE_XE_SHADOW_SKIP_LOADED_STATICS)"
+            );
+        }
+        skip
+    })
+}
+
+/// The switch `MGE_XE_SHADOW_MAP_MARKS` (W437 (e')): off (0) keeps the distant statics of the
+/// marked cells in the shadow sets ([`LoadedCells::marked`]). On by default. Read once.
+pub fn use_map_marks() -> bool {
+    static USE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *USE.get_or_init(|| {
+        let on = nirender_wgpu::switches::on("MGE_XE_SHADOW_MAP_MARKS") != Some(false);
+        if !on {
+            println!("distant statics: the shadow sets keep the places in the marked cells (MGE_XE_SHADOW_MAP_MARKS=0)");
+        }
+        on
+    })
+}
+
 /// The values of a set of the statics in a frame for its draws and its choice of places. Those
 /// of its view (the matrix, the fog, the sun) are in its view group (`view::View`).
 #[derive(Clone, Copy)]
@@ -1778,17 +1901,13 @@ pub struct Statics {
     /// The alpha of a static with an alpha test and of a blade of grass becomes the coverage
     /// of the samples of its pixel (`graphics.transparency_antialiasing`, with more than one
     /// sample): the `beginAlphaToCoverage` of the Direct3D 9 path around the statics and the
-    /// grass. A test changes it while the game runs ([`Statics::set_alpha_to_coverage`]).
+    /// grass.
     alpha_to_coverage: bool,
-    /// The same as the user's setting: the value that the test's reset gives back.
-    alpha_to_coverage_setting: bool,
-    /// The tests of the cull that the main view's set leaves out, for a test (the tune `nocull`,
-    /// [`super::live_parts`]): [`super::live_parts::NOCULL_BANDS`] and
-    /// [`super::live_parts::NOCULL_VIEW`]. The handoff goes with the eye of the set. 0 runs all.
-    no_cull: u32,
     /// The least level of detail of the casters of the last cascade of the shadow map (0, 1 or 2;
     /// the tunable `shadow.far_level`, [`Statics::set_far_level`]).
     far_level: u32,
+    /// The loaded cells of the frame, for the shadow sets ([`Statics::set_loaded_cells`]).
+    loaded: LoadedCells,
     /// The core mods of the session: the shadow hooks of the grass shader at its first build
     /// (`core_mods.rs`).
     core_mods: super::core_mods::Shared,
@@ -1930,8 +2049,6 @@ pub struct Statics {
     waited: ArrivalCounts,
     /// A wait for the statics is open (`set_waiting`).
     waiting: bool,
-    /// While the window of the load watch is open: the frame of its lines (`set_watch_frame`).
-    watch_frame: Option<u64>,
     /// The planes of the last main view.
     view_planes: Option<[[f32; 4]; 6]>,
     /// The merged subsets that arrived in play and were on the GPU before in the session.
@@ -1964,44 +2081,6 @@ impl Statics {
         gpu.grass_pipeline = pipelines.fill;
         gpu.grass_pipeline_lines = pipelines.lines;
         gpu.grass_picture_pipeline = pipelines.picture;
-    }
-
-    /// The alpha to coverage of the statics and the grass in the pass of the game, for a test
-    /// (the tune `a2c`, [`super::live_parts`]): `None` is the user's setting. A change makes the
-    /// pipelines of that pass again, with the samples of `scene`, the main view's; the pipelines
-    /// of the mirror and of a view of its own have one sample and stay. Before the GPU objects
-    /// are there, their build takes the value.
-    pub fn set_alpha_to_coverage(&mut self, scene: &SceneView, coverage: Option<bool>) {
-        let on = coverage.unwrap_or(self.alpha_to_coverage_setting);
-        if on == self.alpha_to_coverage {
-            return;
-        }
-        self.alpha_to_coverage = on;
-        let Some(gpu) = self.gpu.as_mut() else {
-            return;
-        };
-        let make = |polygon_mode| {
-            statics_pipeline(
-                scene,
-                &gpu.statics_module,
-                &gpu.statics_layout,
-                wgpu::Face::Back,
-                polygon_mode,
-                scene.multisample(on),
-                wgpu::ColorWrites::COLOR,
-            )
-        };
-        let pipeline = make(wgpu::PolygonMode::Fill);
-        let pipeline_lines = gpu.pipeline_lines.is_some().then(|| make(wgpu::PolygonMode::Line));
-        gpu.pipeline = pipeline;
-        gpu.pipeline_lines = pipeline_lines;
-        self.reload_grass(scene);
-    }
-
-    /// The tests of the cull that the main view's set leaves out from now on (the tune `nocull`,
-    /// [`super::live_parts`]); the bits of the bands and of the view only.
-    pub fn set_no_cull(&mut self, tests: u32) {
-        self.no_cull = tests & (super::live_parts::NOCULL_BANDS | super::live_parts::NOCULL_VIEW);
     }
 
     /// Reads the settings and starts the load of the catalog and of the textures.
@@ -2045,9 +2124,8 @@ impl Statics {
         let statics = Statics {
             settings,
             alpha_to_coverage: document.settings().graphics.transparency_antialiasing,
-            alpha_to_coverage_setting: document.settings().graphics.transparency_antialiasing,
-            no_cull: 0,
             far_level: 0,
+            loaded: LoadedCells::default(),
             core_mods: super::core_mods::Shared::built_in(),
             loading: Some(receiver),
             catalog: None,
@@ -2129,7 +2207,6 @@ impl Statics {
             play: ArrivalCounts::default(),
             waited: ArrivalCounts::default(),
             waiting: false,
-            watch_frame: None,
             view_planes: None,
             play_again: 0,
             ever_arrived: HashSet::new(),
@@ -2191,66 +2268,6 @@ impl Statics {
         (statics, LateCatalog { sender, loaded })
     }
 
-    /// Prints the grass places of the world space of the frame within `radius` of (x, y),
-    /// by model: the number of places, their vis groups and how many of them are hidden, and
-    /// each subset of the model with its texture, its size, and whether it is on the GPU.
-    /// The command `grass report <x> <y> <radius>` of `nirender.tune`, for a test.
-    pub fn grass_report(&self, x: f32, y: f32, radius: f32) {
-        let Some(catalog) = self.catalog.as_ref() else {
-            println!("grass report: no catalog");
-            return;
-        };
-        let Some(world) = catalog.worlds.get(&self.world) else {
-            println!("grass report: no world space {}", String::from_utf8_lossy(&self.world));
-            return;
-        };
-        // (first subset, subset count) -> (places, hidden places, groups)
-        let mut models: std::collections::BTreeMap<(u32, u32), (u32, u32, std::collections::BTreeSet<u16>)> =
-            Default::default();
-        let cells = (radius / CELL).ceil() as i32 + 1;
-        let (cx, cy) = ((x / CELL).floor() as i32, (y / CELL).floor() as i32);
-        for gy in cy - cells..=cy + cells {
-            for gx in cx - cells..=cx + cells {
-                for index in world.grass_cells.get(&(gx, gy)).into_iter().flat_map(|cell| &cell.places) {
-                    let place = &catalog.grass[*index as usize];
-                    let (dx, dy) = (place.position[0] - x, place.position[1] - y);
-                    if dx * dx + dy * dy > radius * radius {
-                        continue;
-                    }
-                    let entry = models.entry((place.first_subset, place.subset_count)).or_default();
-                    entry.0 += 1;
-                    entry.1 += hidden(&self.shown, place.group) as u32;
-                    entry.2.insert(place.group);
-                }
-            }
-        }
-        println!(
-            "grass report ({x}, {y}) within {radius}: {} models, grass on: {}",
-            models.len(),
-            self.settings.grass
-        );
-        for ((first, count), (places, hidden_places, groups)) in &models {
-            println!(
-                "  model at subset {first} ({count} subsets): {places} places, {hidden_places} hidden, groups {groups:?}"
-            );
-            for subset in *first..first + count {
-                let Some(s) = catalog.subsets.get(subset as usize) else {
-                    continue;
-                };
-                let texture = catalog.textures.get(s.texture as usize).map_or("?", |name| name.as_str());
-                println!(
-                    "    subset {subset}: texture {} '{texture}', {} vertices, {} triangles, alpha {}, grass {}, on the GPU {}",
-                    s.texture,
-                    s.vertex_count,
-                    s.triangle_count,
-                    s.has_alpha,
-                    s.grass,
-                    self.resident.contains_key(&subset)
-                );
-            }
-        }
-    }
-
     /// Prints the work of the draws for each call of each set since the last report, and
     /// starts again: the command `statics report <label>` of `nirender.tune`.
     pub fn report(&mut self, label: &str) {
@@ -2266,7 +2283,7 @@ impl Statics {
             }
             let per = |n: u64| n as f64 / stats.calls as f64;
             println!(
-                "statics report {label}: {name}: {} calls, {:.3} ms a call; places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn ({:.0} runs of one subset), {:.0} triangles",
+                "statics report {label}: {name}: {} calls, {:.3} ms a call; places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn ({:.0} runs of one subset), {:.0} triangles; in the loaded cells {:.0} places, {:.0} triangles; skipped in the marked cells {:.0} places, {:.0} triangles",
                 stats.calls,
                 stats.seconds * 1000.0 / stats.calls as f64,
                 per(stats.visited),
@@ -2275,7 +2292,11 @@ impl Statics {
                 per(stats.waiting),
                 per(stats.drawn),
                 per(stats.runs),
-                per(stats.triangles)
+                per(stats.triangles),
+                per(stats.loaded),
+                per(stats.loaded_triangles),
+                per(stats.marked),
+                per(stats.marked_triangles)
             );
         }
         let parts = &self.grass_parts;
@@ -2328,7 +2349,7 @@ impl Statics {
                     }
                     let per = |n: u32| n as f64 / stats.calls as f64;
                     println!(
-                        "statics report {label}: {name} (GPU): places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn, {:.0} triangles, {:.0} of hidden groups; pools {:.0} MB",
+                        "statics report {label}: {name} (GPU): places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn, {:.0} triangles, {:.0} of hidden groups; in the loaded cells {:.0} places, {:.0} triangles; skipped in the marked cells {:.0} places, {:.0} triangles; pools {:.0} MB",
                         per(counts[0]),
                         per(counts[1]),
                         per(counts[2]),
@@ -2336,6 +2357,10 @@ impl Statics {
                         per(counts[4]),
                         (counts[5] as u64 | (counts[7] as u64) << 32) as f64 / stats.calls as f64,
                         per(counts[6]),
+                        per(counts[8]),
+                        (counts[9] as u64 | (counts[10] as u64) << 32) as f64 / stats.calls as f64,
+                        per(counts[11]),
+                        (counts[12] as u64 | (counts[13] as u64) << 32) as f64 / stats.calls as f64,
                         gpu.pools.bytes as f64 / 1e6
                     );
                 }
@@ -2865,8 +2890,7 @@ impl Statics {
             catalog.ordinary_bytes as f64 / 1e6,
             catalog.merged_bytes as f64 / 1e6
         );
-        // The interior cells with a world space, for a test that needs one: the first few,
-        // or all of them with MGE_XE_LIST_WORLDS=1.
+        // The interior cells with a world space, for a test that needs one: the first 12.
         let mut interiors: Vec<&[u8]> = catalog
             .worlds
             .keys()
@@ -2875,11 +2899,7 @@ impl Statics {
             .collect();
         interiors.sort();
         if !interiors.is_empty() {
-            let shown = if nirender_wgpu::switches::on("MGE_XE_LIST_WORLDS") == Some(true) {
-                interiors.len()
-            } else {
-                12
-            };
+            let shown = 12;
             let names: Vec<String> = interiors
                 .iter()
                 .take(shown)
@@ -2925,8 +2945,6 @@ impl Statics {
         // The places of the merged subsets that arrived in play, counted after the loop.
         let mut in_play = Vec::new();
         let mut reader_ended = false;
-        // The arrivals of this part of the frame, for the load watch.
-        let mut watched = super::load_watch::StaticsArrivals::default();
         while self.synchronous || (count < ARRIVALS_IN_FRAME && bytes < ARRIVAL_BYTES_IN_FRAME) {
             // Synchronous: all that was asked for comes now; every request is answered, so
             // the limit of time covers a dead reader thread only.
@@ -3023,10 +3041,7 @@ impl Statics {
             if s.grass {
                 self.grass_arrived += 1;
                 self.grass_bent += arrival.bent as u64;
-                watched.grass += 1;
             }
-            watched.subsets += 1;
-            watched.bytes += size;
             let wanted_at = self.clock.elapsed().as_secs_f32();
             self.resident.insert(
                 arrival.subset,
@@ -3063,9 +3078,6 @@ impl Statics {
         }
         for index in in_play {
             self.count_arrival(index, eye);
-        }
-        if let Some(line) = self.watch_frame.and_then(|frame| watched.line(frame, self.requested.len())) {
-            println!("{line}");
         }
         if reader_ended {
             self.reader_ended();
@@ -3120,19 +3132,17 @@ impl Statics {
         pass: &mut wgpu::RenderPass<'static>,
         frame: &GrassFrame,
         k: usize,
-    ) -> GrassView {
+    ) {
         if self.failed {
             nirender_wgpu::pass_report::note_skipped(super::part::GRASS, FAILED);
-            return GrassView::default();
+            return;
         }
         if !self.settings.grass {
             nirender_wgpu::pass_report::note_skipped(super::part::GRASS, "the grass is off");
-            return GrassView::default();
+            return;
         }
         let drawn = self.draw_grass_timed(scene, pass, frame, GrassTarget::View(k));
-        GrassView {
-            drawn: nirender_wgpu::pass_report::note_result(super::part::GRASS, drawn).unwrap_or(0),
-        }
+        nirender_wgpu::pass_report::note_result(super::part::GRASS, drawn);
     }
 
     /// Makes the grass set `k` of the views of their own when it is not made; returns the bytes
@@ -3362,16 +3372,15 @@ impl Statics {
         self.far_level = level.min(2);
     }
 
+    /// The loaded cells of the frame ([`LoadedCells`]), before the cull of its sets.
+    pub fn set_loaded_cells(&mut self, loaded: LoadedCells) {
+        self.loaded = loaded;
+    }
+
     /// A wait for the statics is open: the merged subsets that arrive in it are counted apart
     /// from the arrivals in play.
     pub fn set_waiting(&mut self, waiting: bool) {
         self.waiting = waiting;
-    }
-
-    /// The frame of the load watch while its window is open, else None: the arrivals of a part of
-    /// a frame then give a line ([`super::load_watch::StaticsArrivals`]).
-    pub fn set_watch_frame(&mut self, frame: Option<u64>) {
-        self.watch_frame = frame;
     }
 
     /// The margin of the requested ring, in whole cells beyond the draw distance (the tunable
@@ -3683,7 +3692,7 @@ impl Statics {
                             let at = scene.commands.stamps().begin(
                                 &mut encoder,
                                 "distant statics: the GPU cull of all sets",
-                                nirender_wgpu::stamps::StampKind::Detail,
+                                nirender_wgpu::stamps::StampKind::Before,
                             );
                             for cull_set in sets {
                                 let values = cull_values(
@@ -3691,8 +3700,8 @@ impl Statics {
                                     cull_set.planes,
                                     cull_set.eye,
                                     cull_set.fog_end,
-                                    tests_off(cull_set.set, self.no_cull),
                                     least_level(cull_set.set, self.far_level),
+                                    self.loaded.for_set(cull_set.set),
                                 );
                                 culling.encode(scene.queue, &mut encoder, cull_set.set, &values);
                                 mark_prepared(&mut self.prepared, cull_set.set);
@@ -3746,7 +3755,7 @@ impl Statics {
         let at = scene.commands.stamps().begin(
             &mut encoder,
             "distant statics: the GPU cull of a view of its own",
-            nirender_wgpu::stamps::StampKind::Detail,
+            nirender_wgpu::stamps::StampKind::Before,
         );
         culling.encode(
             scene.queue,
@@ -3757,8 +3766,8 @@ impl Statics {
                 cull_set.planes,
                 cull_set.eye,
                 cull_set.fog_end,
-                tests_off(cull_set.set, self.no_cull),
                 least_level(cull_set.set, self.far_level),
+                self.loaded.for_set(cull_set.set),
             ),
         );
         scene.commands.stamps().end(&mut encoder, at);
@@ -4201,8 +4210,8 @@ impl Statics {
                         frame.planes,
                         frame.eye,
                         frame.fog_end,
-                        tests_off(set, self.no_cull),
                         least_level(set, self.far_level),
+                        self.loaded.for_set(set),
                     ),
                 );
                 return Ok(Self::draw_chosen(
@@ -4217,10 +4226,8 @@ impl Statics {
         }
 
         // The places chosen on the CPU.
-        let off = tests_off(set, self.no_cull);
         let least = least_level(set, self.far_level) as usize;
-        let bands_off = off & super::live_parts::NOCULL_BANDS != 0;
-        let view_off = off & super::live_parts::NOCULL_VIEW != 0;
+        let loaded = self.loaded.for_set(set);
         let gone_before = frame.eye[3] - HANDOFF - HANDOFF_BAND - HANDOFF_CULL;
         let admit = settings.draw_distance + CELL;
         self.draws.clear();
@@ -4251,22 +4258,19 @@ impl Statics {
                     };
                     // The band of the tier of the place, and the end of the fog.
                     let band_end = settings.band_ends[instance.tier as usize].min(frame.fog_end);
-                    if (!bands_off && range > band_end + instance.radius) || range + instance.radius < gone_before {
+                    if range > band_end + instance.radius || range + instance.radius < gone_before {
                         stats.distance += 1;
                         continue;
                     }
-                    if !view_off
-                        && !frame.planes.iter().all(|p| {
-                            p[0] * instance.center[0] + p[1] * instance.center[1] + p[2] * instance.center[2] + p[3]
-                                >= -instance.radius
-                        })
-                    {
+                    if !frame.planes.iter().all(|p| {
+                        p[0] * instance.center[0] + p[1] * instance.center[1] + p[2] * instance.center[2] + p[3]
+                            >= -instance.radius
+                    }) {
                         stats.frustum += 1;
                         continue;
                     }
                     // The level of detail by the distance, raised to the set's least level
-                    // ([`raised_faces`]); past its tier with the bands' test off, the finest when
-                    // that level has no triangles.
+                    // ([`raised_faces`]).
                     let level = if range <= settings.band_ends[0] + instance.radius {
                         0
                     } else if range <= settings.band_ends[1] + instance.radius {
@@ -4274,10 +4278,19 @@ impl Statics {
                     } else {
                         2
                     };
-                    let faces = match resident.faces[level] {
-                        0 if bands_off => resident.faces[0],
-                        _ => raised_faces(resident.faces, level, least),
-                    };
+                    let faces = raised_faces(resident.faces, level, least);
+                    if faces != 0 && loaded.marked(instance.center, instance.radius) {
+                        stats.marked += 1;
+                        stats.marked_triangles += faces as u64;
+                        continue;
+                    }
+                    if faces != 0 && loaded.has(instance.center) {
+                        stats.loaded += 1;
+                        stats.loaded_triangles += faces as u64;
+                        if loaded.skips() {
+                            continue;
+                        }
+                    }
                     if faces != 0 {
                         self.draws.push((subset.texture, instance.subset, *index, faces));
                         stats.triangles += faces as u64;
@@ -4303,6 +4316,10 @@ impl Statics {
                 (&mut total.drawn, stats.drawn),
                 (&mut total.triangles, stats.triangles),
                 (&mut total.runs, stats.runs),
+                (&mut total.loaded, stats.loaded),
+                (&mut total.loaded_triangles, stats.loaded_triangles),
+                (&mut total.marked, stats.marked),
+                (&mut total.marked_triangles, stats.marked_triangles),
             ] {
                 *sum += add;
             }
@@ -4360,36 +4377,26 @@ fn world_places(catalog: &Catalog, world: &World) -> Vec<(u32, u32)> {
 }
 
 /// The values of the culling of a set: the planes, the eye with the view range of the game in
-/// w, the ends of the tiers and of the fog, the handoff, and the tests that a test leaves out
-/// (`tests_off`, [`tests_off`]; in `limits.y`, 0 for none), and the least level of detail of the
-/// set's places (`least_level`, [`least_level`]; in `limits.z`).
+/// w, the ends of the tiers and of the fog, the handoff, and the least level of detail of the
+/// set's places (`least_level`, [`least_level`]; in `limits.z`), and the rule of the loaded
+/// cells (the area in `loaded`, the rule in `counts.z`), and the marked cells (`marks`).
 fn cull_values(
     settings: &Settings,
     planes: [[f32; 4]; 6],
     eye: [f32; 4],
     fog_end: f32,
-    tests_off: u32,
     least_level: u32,
+    loaded: LoadedCells,
 ) -> cull::CullUniforms {
     cull::CullUniforms {
         planes,
         eye: [eye[0], eye[1], eye[2], 0.0],
         bands: [settings.band_ends[0], settings.band_ends[1], settings.band_ends[2], fog_end],
-        limits: [
-            eye[3] - HANDOFF - HANDOFF_BAND - HANDOFF_CULL,
-            tests_off as f32,
-            least_level as f32,
-            0.0,
-        ],
-        counts: [0; 4],
+        limits: [eye[3] - HANDOFF - HANDOFF_BAND - HANDOFF_CULL, 0.0, least_level as f32, 0.0],
+        counts: [0, 0, loaded.rule, 0],
+        loaded: loaded.area,
+        marks: loaded.marks,
     }
-}
-
-/// The tests of the cull that `set` leaves out: those of the tune `nocull` (`no_cull`,
-/// [`super::live_parts::NOCULL_BANDS`] and [`super::live_parts::NOCULL_VIEW`]) for the main
-/// view's set 0, none for the other sets.
-fn tests_off(set: usize, no_cull: u32) -> u32 {
-    if set == 0 { no_cull } else { 0 }
 }
 
 /// The least level of detail of the places of `set`: `far_level` for the casters of the last
@@ -4958,8 +4965,6 @@ fn make_gpu(
         mapped_at_creation: false,
     });
     Gpu {
-        statics_module: module,
-        statics_layout: pipeline_layout,
         pipeline,
         mirror_pipeline,
         pipeline_lines,
@@ -4992,8 +4997,7 @@ fn make_gpu(
     }
 }
 
-/// A pipeline of the distant statics in `module` and `layout` ([`make_gpu`];
-/// [`Statics::set_alpha_to_coverage`] makes those of the pass of the game again). The statics of
+/// A pipeline of the distant statics in `module` and `layout` ([`make_gpu`]). The statics of
 /// the frame go into the pass of the game (its samples, the alpha as the coverage with the alpha
 /// to coverage of `multisample`; the alpha of the back buffer stays 1, as a target of the game
 /// without alpha gives). The mirror of the water is a texture of this program, with one sample.
@@ -5096,7 +5100,6 @@ impl GrassPipelines {
     ) -> GrassPipelines {
         let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
         let source = grass_source(shadow_hooks, grass_hooks);
-        let fragment_entry = super::core_mods::fragment_entry(&source, super::core_files::STORED_FS);
         let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -5106,7 +5109,6 @@ impl GrassPipelines {
                 scene,
                 layout,
                 &module,
-                fragment_entry,
                 &STATICS_VERTEX,
                 &GRASS_PLACE,
                 polygon_mode,
@@ -5121,14 +5123,12 @@ impl GrassPipelines {
     }
 }
 
-/// A pipeline of the grass: `module` with its fragment entry point `fragment_entry`, the
-/// vertices and the places of the blades, and `polygon_mode` and `multisample`.
-#[allow(clippy::too_many_arguments)]
+/// A pipeline of the grass: `module`, the vertices and the places of the blades, and
+/// `polygon_mode` and `multisample`.
 fn grass_pipeline_of(
     scene: &SceneView,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
-    fragment_entry: &str,
     vertex: &[wgpu::VertexAttribute],
     grass_place: &[wgpu::VertexAttribute],
     polygon_mode: wgpu::PolygonMode,
@@ -5172,7 +5172,7 @@ fn grass_pipeline_of(
         multisample,
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some(fragment_entry),
+            entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[
                     ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
@@ -5270,9 +5270,8 @@ mod shader_tests {
 
 #[cfg(test)]
 mod cull_value_tests {
-    use super::super::live_parts::{NOCULL_BANDS, NOCULL_VIEW};
     use super::{
-        HANDOFF, HANDOFF_BAND, HANDOFF_CULL, SHADOW_SETS, Settings, cull_values, least_level, raised_faces, tests_off,
+        HANDOFF, HANDOFF_BAND, HANDOFF_CULL, LoadedCells, SHADOW_SETS, Settings, cull_values, least_level, raised_faces,
     };
 
     fn settings() -> Settings {
@@ -5286,45 +5285,19 @@ mod cull_value_tests {
         }
     }
 
-    /// Without the tune the cull runs every test: limits.y is 0 and limits.x is the handoff of the
-    /// eye, as before.
+    /// limits.x is the handoff of the eye, and limits.y is 0.
     #[test]
-    fn without_the_tune_every_test_runs() {
+    fn the_limits_hold_the_handoff() {
         let values = cull_values(
             &settings(),
             [[0.0; 4]; 6],
             [1.0, 2.0, 3.0, 7168.0],
             50000.0,
-            tests_off(0, 0),
             0,
+            LoadedCells::default(),
         );
         assert_eq!(values.limits, [7168.0 - HANDOFF - HANDOFF_BAND - HANDOFF_CULL, 0.0, 0.0, 0.0]);
         assert_eq!(values.eye, [1.0, 2.0, 3.0, 0.0]);
-    }
-
-    /// The tune's tests go into limits.y for the main view's set only; the handoff stays.
-    #[test]
-    fn the_tests_go_to_the_main_views_set_only() {
-        let off = NOCULL_BANDS | NOCULL_VIEW;
-        assert_eq!(tests_off(0, off), off);
-        for set in [1, 2, 3, 4, 9] {
-            assert_eq!(tests_off(set, off), 0, "set {set}");
-        }
-        let values = cull_values(
-            &settings(),
-            [[0.0; 4]; 6],
-            [0.0, 0.0, 0.0, 7168.0],
-            50000.0,
-            tests_off(0, off),
-            0,
-        );
-        assert_eq!(values.limits[1], 3.0);
-        assert_eq!(values.limits[0], 7168.0 - HANDOFF - HANDOFF_BAND - HANDOFF_CULL);
-        // The null: a set of the shadow map with the tune's bits would draw out of its view.
-        assert_ne!(
-            cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, off, 0).limits[1],
-            0.0
-        );
     }
 
     /// W437 step 2: the least level goes into limits.z for the last cascade's set only; the
@@ -5336,10 +5309,72 @@ mod cull_value_tests {
         for set in [0, 1, SHADOW_SETS[0], SHADOW_SETS[1], SHADOW_SETS[2], 9] {
             assert_eq!(least_level(set, 2), 0, "set {set}");
         }
-        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, least_level(last, 2));
+        let none = LoadedCells::default();
+        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, least_level(last, 2), none);
         assert_eq!(values.limits[2], 2.0);
-        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, least_level(0, 2));
+        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, least_level(0, 2), none);
         assert_eq!(main.limits[2], 0.0);
+    }
+
+    /// W437 8.1: the loaded cells are for the shadow sets only. A place is in them by its centre,
+    /// from the low edge on and up to the high edge. The rule goes to the GPU in `counts.z`, the
+    /// area in `loaded`; an interior (an empty area) has no rule.
+    #[test]
+    fn the_loaded_cells_are_for_the_shadow_sets_only() {
+        let area = [-8192.0, 0.0, 16384.0, 24576.0];
+        let count = LoadedCells::new(area, false);
+        assert!(count.has([-8192.0, 0.0, 50.0]) && count.has([16383.0, 24575.0, 0.0]));
+        assert!(!count.has([16384.0, 100.0, 0.0]) && !count.has([0.0, -1.0, 0.0]));
+        assert!(!count.skips() && LoadedCells::new(area, true).skips());
+        assert_eq!(LoadedCells::new([0.0; 4], true), LoadedCells::default());
+        assert!(!LoadedCells::default().has([0.0; 3]));
+
+        for set in SHADOW_SETS {
+            assert_eq!(count.for_set(set), count, "set {set}");
+        }
+        // The main view and the mirror.
+        assert_eq!(count.for_set(0), LoadedCells::default());
+        assert_eq!(count.for_set(1), LoadedCells::default());
+
+        let skip = LoadedCells::new(area, true);
+        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, skip.for_set(SHADOW_SETS[0]));
+        assert_eq!((values.counts[2], values.loaded), (2, area));
+        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, skip.for_set(0));
+        assert_eq!((main.counts[2], main.loaded), (0, [0.0; 4]));
+    }
+
+    /// W437 (e'): a place is marked only inside one marked cell, with the margin of the map
+    /// camera's view at its top; the uniforms carry the marks.
+    #[test]
+    fn a_place_is_marked_only_inside_one_marked_cell() {
+        let area = [-8192.0, 0.0, 16384.0, 24576.0];
+        // The grid from cell (-1, 0); only cell (0, 0) is marked: bit 3 * 0 + 1.
+        let cells = LoadedCells::new(area, false).with_marks(Some(([-1, 0], 0b10)));
+        assert!(cells.marked([4096.0, 4096.0, 0.0], 100.0));
+        // Across the edge x = 0, in a cell with no mark, and out of the grid.
+        assert!(!cells.marked([100.0, 4096.0, 0.0], 200.0));
+        assert!(!cells.marked([-4096.0, 4096.0, 0.0], 100.0));
+        assert!(!cells.marked([4096.0 + 3.0 * 8192.0, 4096.0, 0.0], 100.0));
+        assert!(!cells.marked([4096.0, -4096.0, 0.0], 100.0));
+        // Near the edge: inside at the ground, across it high up (the view is narrower there).
+        assert!(cells.marked([1000.0, 4096.0, 200_000.0], 100.0));
+        assert!(!cells.marked([1000.0, 4096.0, 300_000.0], 100.0));
+        // Below the ground the margin is the radius alone.
+        assert!(cells.marked([150.0, 4096.0, -5000.0], 100.0));
+
+        assert!(
+            !LoadedCells::new(area, false)
+                .with_marks(None)
+                .marked([4096.0, 4096.0, 0.0], 100.0)
+        );
+        assert_eq!(
+            LoadedCells::new(area, false).with_marks(Some(([-1, 0], 0))),
+            LoadedCells::new(area, false)
+        );
+        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, cells.for_set(SHADOW_SETS[0]));
+        assert_eq!(values.marks, [-1, 0, 2, 0]);
+        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, cells.for_set(0));
+        assert_eq!(main.marks, [0; 4]);
     }
 
     /// The rule of the CPU walk, as the shader's: raised to the least level, a level with no

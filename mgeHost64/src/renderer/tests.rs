@@ -132,8 +132,8 @@ mod scene_light_tests {
     const SUN_COLOR: [f32; 3] = [0.75, 0.625, 0.5];
     const SUN_AMBIENT: [f32; 3] = [0.25, 0.375, 0.5];
 
-    /// A draw with the sun on: the sun colour times its multiplier, and the scene's ambient sum
-    /// plus the sun's ambient, times the ambient multiplier.
+    /// A draw with the sun on: the sun colour, and the scene's ambient sum plus the sun's
+    /// ambient.
     #[test]
     fn with_a_sun_the_land_has_the_sun_and_both_ambient_parts() {
         let light = SceneLight {
@@ -142,9 +142,9 @@ mod scene_light_tests {
             sun_ambient: SUN_AMBIENT,
             ambient: [0.125; 3],
         };
-        let (sun_color, ambient) = light.land(2.0, 0.5);
-        assert_eq!(sun_color, [1.5, 1.25, 1.0]);
-        assert_eq!(ambient, [0.1875, 0.25, 0.3125]);
+        let (sun_color, ambient) = light.land();
+        assert_eq!(sun_color, SUN_COLOR);
+        assert_eq!(ambient, [0.375, 0.5, 0.625]);
     }
 
     /// A draw with the sun off and no ambient light (W23, the set s2 outdoors): the land is
@@ -157,11 +157,11 @@ mod scene_light_tests {
             sun_ambient: [0.0; 3],
             ambient: [0.0; 3],
         };
-        assert_eq!(light.land(1.0, 1.0), ([0.0; 3], [0.0; 3]));
+        assert_eq!(light.land(), ([0.0; 3], [0.0; 3]));
     }
 
-    /// A draw with the sun off and an ambient light: the land has that ambient light times the
-    /// multiplier, and no sun colour, also when the scene still has a sun colour.
+    /// A draw with the sun off and an ambient light: the land has that ambient light, and no sun
+    /// colour, also when the scene still has a sun colour.
     #[test]
     fn without_a_sun_the_land_has_the_ambient_light_of_the_scene_only() {
         let light = SceneLight {
@@ -170,7 +170,7 @@ mod scene_light_tests {
             sun_ambient: [0.0; 3],
             ambient: [0.25, 0.5, 0.75],
         };
-        assert_eq!(light.land(1.0, 2.0), ([0.0; 3], [0.5, 1.0, 1.5]));
+        assert_eq!(light.land(), ([0.0; 3], [0.25, 0.5, 0.75]));
     }
 
     /// The grass and the post shaders take the same ambient light as the land.
@@ -182,8 +182,8 @@ mod scene_light_tests {
             sun_ambient: SUN_AMBIENT,
             ambient: [0.125, 0.25, 0.375],
         };
-        assert_eq!(light.land(1.0, 0.75).1, light.ambient(0.75));
-        assert_eq!(light.ambient(1.0), [0.375, 0.625, 0.875]);
+        assert_eq!(light.land().1, light.ambient());
+        assert_eq!(light.ambient(), [0.375, 0.625, 0.875]);
     }
 }
 
@@ -823,8 +823,6 @@ mod per_pixel_tests {
     fn a_spot_light_keeps_its_cone() {
         for original in [false, true] {
             let per_pixel = PerPixel {
-                sun: 1.0,
-                ambient: 1.0,
                 fade: 2.0,
                 original,
                 bright: false,
@@ -845,31 +843,6 @@ mod per_pixel_tests {
             assert_eq!(point.position[3], 1.0, "original {original}");
             assert_eq!(point.cone[3], 1.0 / 600.0, "original {original}");
         }
-    }
-}
-
-#[cfg(test)]
-mod slow_step_tests {
-    use super::super::*;
-
-    /// The slow step waits for frames without a load, and a load starts the count again.
-    #[test]
-    fn the_slow_step_comes_after_quiet_frames_only() {
-        let mut slow = SlowStep {
-            seconds: 12,
-            quiet_frames: 0,
-        };
-        for _ in 0..1000 {
-            assert_eq!(slow.due(true), None);
-        }
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(true), None);
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(false), Some(12));
     }
 }
 
@@ -1128,19 +1101,19 @@ mod environment_tests {
         e.water_level = 0.0;
         e.water_plane = -1.0;
         e.has_water = 1;
-        assert_eq!((e.surface_level(), e.mirror_level()), (-1.0, -1.0));
+        assert_eq!(e.surface_level(), -1.0);
         // In a water volume: its top. The sea stays at the engine's plane: the sea caustics
         // take that level, so the ground below the volume's top gets none (W69).
         e.flags = 16;
         e.water_level = 300.0;
-        assert_eq!((e.surface_level(), e.mirror_level()), (300.0, 300.0));
+        assert_eq!(e.surface_level(), 300.0);
         assert_eq!(e.sea_plane(), -1.0);
         // A cell without water: the record's level, never the plane's lowest float.
         e.flags = 0;
         e.has_water = 0;
         e.water_level = 0.0;
         e.water_plane = f32::MIN;
-        assert_eq!((e.surface_level(), e.mirror_level()), (0.0, 0.0));
+        assert_eq!(e.surface_level(), 0.0);
     }
 
     /// Of the record's flags, the sky needs the scattering (the flag 8) only. Since version 10 the
@@ -1237,7 +1210,9 @@ mod settings_tests {
             bytes.extend(number.to_le_bytes());
         }
         bytes.extend(SETTINGS_DEBUG_LIGHT.to_le_bytes());
+        bytes.extend((SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN).to_le_bytes());
         assert_eq!(bytes.len(), size_of::<Settings>());
+        assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(size_of::<Settings>()));
         let settings = Settings::read(&bytes).unwrap();
         assert_eq!(settings.flags, USE_DISTANT_LAND | USE_SHADOWS);
         assert_eq!(settings.per_pixel_mode, 1);
@@ -1245,12 +1220,83 @@ mod settings_tests {
         assert_eq!(settings.draw_distance, 5.0);
         assert_eq!(settings.interior_fog_end, 0.8);
         assert_eq!(settings.debug, SETTINGS_DEBUG_LIGHT);
-        // A record without its last word, and a record of another version, are not read.
+        assert_eq!(settings.shadow_casters, SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN);
+        // A record without its last word is not read.
         assert!(Settings::read(&bytes[..size_of::<Settings>() - 4]).is_none());
-        for version in [0, 1, Settings::VERSION + 1] {
+
+        // A record of another version is not read.
+        for version in [0, 1, 2, Settings::VERSION + 1] {
             bytes[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Settings::read(&bytes).is_none(), "version {version}");
+            assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(4), "version {version}");
         }
+    }
+
+    /// The three cast keys of mgeXE.toml give the cast mask at the start. A record takes it
+    /// over them, and a mask of 0 leaves the frame with no shadow map, with its own reason.
+    #[test]
+    fn the_shadow_casters_come_from_the_file_and_the_record() {
+        let root = std::env::temp_dir().join(format!("mge-shadow-casters-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        assert_eq!(DistantLand::start(&root, false).shadow_casters, SHADOW_CASTS_ALL);
+        std::fs::write(
+            root.join(FILE_NAME),
+            "[distant_land]\nenabled = false\n[distant_land.shadows]\ncast_characters = false\ncast_terrain = false\n",
+        )
+        .unwrap();
+        let mut land = DistantLand::start(&root, false);
+        assert_eq!(land.shadow_casters, SHADOW_CASTS_OBJECTS);
+
+        land.facts.like_exterior = true;
+        land.shadow_day = 1.0;
+        assert_eq!(land.shadow_skip(true), None);
+        land.settings = Some(Settings {
+            version: Settings::VERSION,
+            flags: USE_SHADOWS,
+            ..bytemuck::Zeroable::zeroed()
+        });
+        land.apply_settings();
+        assert_eq!(land.shadow_casters, 0);
+        assert_eq!(land.shadow_skip(true), Some("no class casts shadows"));
+        land.settings = Some(Settings {
+            version: Settings::VERSION,
+            flags: USE_SHADOWS,
+            shadow_casters: SHADOW_CASTS_TERRAIN,
+            ..bytemuck::Zeroable::zeroed()
+        });
+        land.apply_settings();
+        assert_eq!(land.shadow_skip(true), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The characters are the table's class 0, the objects its class 12; the terrain casts no
+    /// class of the table.
+    #[test]
+    fn the_table_casts_the_classes_of_the_switches() {
+        assert_eq!(table_cast_classes(SHADOW_CASTS_ALL), 1 | 1 << 12);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_CHARACTERS), 1);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_OBJECTS), 1 << 12);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_TERRAIN), 0);
+        assert_eq!(table_cast_classes(0), 0);
+    }
+
+    /// The line of the first map after a change names each switch's casters in each cascade.
+    #[test]
+    fn the_casters_line_has_each_cascade() {
+        let mut casters = CastersLine::default();
+        casters.terrain[0] = 12;
+        casters.statics[1] = 30;
+        casters.characters[2] = 4;
+        casters.objects[3] = 7;
+        assert_eq!(
+            casters.line(),
+            "shadow casters, the first map after the change: \
+             cascade 0: 12 terrain meshes, 0 distant static draws, 0 characters, 0 objects; \
+             cascade 1: 0 terrain meshes, 30 distant static draws, 0 characters, 0 objects; \
+             cascade 2: 0 terrain meshes, 0 distant static draws, 4 characters, 0 objects; \
+             cascade 3: 0 terrain meshes, 0 distant static draws, 0 characters, 7 objects"
+        );
     }
 
     /// A picture without the interface gives its frame the post call, even with no chain.
@@ -1660,7 +1706,7 @@ mod extension_record_tests {
             }
             SETTINGS_ID => {
                 let mut record = vec![0u8; size_of::<Settings>()];
-                record[..4].copy_from_slice(&2u32.to_le_bytes());
+                record[..4].copy_from_slice(&Settings::VERSION.to_le_bytes());
                 record
             }
             WATER_LOOKS_ID => {
@@ -1778,8 +1824,8 @@ mod extension_record_tests {
         assert_eq!(extension_needed(ENVIRONMENT_ID, &words(&[3])), Some(4));
         assert_eq!(extension_needed(SETTINGS_ID, &words(&[0])), Some(4));
         // The newest versions need the whole structs, which the C++ senders fill: the
-        // settings of version 2 are 14 words (`Deviceless::Settings`).
-        assert_eq!(size_of::<Settings>(), 14 * 4);
+        // settings of version 3 are 15 words (`Deviceless::Settings`).
+        assert_eq!(size_of::<Settings>(), 15 * 4);
         assert_eq!(extension_needed(TUNE_ID, b"set x 1"), None);
         assert_eq!(extension_needed(HELLO_ID, &[1, 0, 0, 0]), None);
         assert_eq!(extension_needed(99, &[]), None);
@@ -1819,7 +1865,7 @@ mod extension_record_tests {
         assert!(refused > 0);
         // The whole records were taken.
         assert_eq!(land.environment.map(|e| e.version), Some(Environment::VERSION));
-        assert_eq!(land.settings.map(|s| s.version), Some(2));
+        assert_eq!(land.settings.map(|s| s.version), Some(Settings::VERSION));
         assert_eq!(land.vis_groups, vec![1, 0]);
         assert_eq!(land.water_masks.as_ref().map(Vec::len), Some(3));
         assert_eq!(land.water_looks.len(), 2);
@@ -1882,6 +1928,29 @@ mod extension_record_tests {
         assert!(!land.lose_device && !land.lose_device_now);
         drop(land);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The test words of a crash and of a stall (W849) take the path of `gpu lose device`.
+    #[test]
+    fn the_test_words_of_a_crash_and_a_stall_set_their_flags() {
+        let root = std::env::temp_dir().join(format!("mge-ext-test-words-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        let mut land = DistantLand::start(&root, false);
+        land.data(TUNE_ID, b" test panic ");
+        assert!(std::mem::take(&mut land.test_panic));
+        land.data(TUNE_ID, b"test stall 8");
+        assert_eq!(land.test_stall.take(), Some(8));
+        // Outside 1 to 60, or no number: no stall.
+        for word in [&b"test stall 0"[..], b"test stall 61", b"test stall", b"test stall x"] {
+            land.data(TUNE_ID, word);
+            assert_eq!(land.test_stall, None, "{}", String::from_utf8_lossy(word));
+        }
+        assert!(!land.test_panic && !land.lose_device && !land.lose_device_now);
+        drop(land);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(test_stall_seconds("test stall 60"), Some(60));
+        assert_eq!(test_stall_seconds("test stalls 5"), None);
     }
 
     #[test]
@@ -2645,14 +2714,14 @@ mod frame_value_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// W319: the weather's multipliers (sun 2, ambient 1/2) reach the land and the view's
-    /// ambient light (`frame_view`), the clouds values of the sky (`sky`), the sun of the water
-    /// (`water_frame_of`) and the grass only while the light for each pixel is on in the cell, as
-    /// `isPPLActive` of Direct3D 9 gates them. With it off, and with "interiors only" in an
-    /// exterior, they are 1 and 1. Binary fractions: exact in f32.
+    /// W814: the land and the view's ambient light (`frame_view`), the clouds values of the sky
+    /// (`sky`), the sun of the water (`water_frame_of`) and the grass take the game's sun and
+    /// ambient light in each mode of the light for each pixel. Before W814, the weather's
+    /// multipliers of MGE XE scaled them while that light was on (W319). Binary fractions: exact
+    /// in f32.
     #[test]
     #[ignore = "needs a GPU"]
-    fn the_weather_multipliers_need_the_light_for_each_pixel() {
+    fn the_parts_take_the_games_light_in_each_mode_of_the_light_for_each_pixel() {
         let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
         let gpu = TestDevice::new();
         let mut scene = gpu.scene();
@@ -2668,8 +2737,6 @@ mod frame_value_tests {
         let mut environment: Environment = bytemuck::Zeroable::zeroed();
         environment.version = Environment::VERSION;
         environment.flags = 8;
-        environment.light_sun_mult = 2.0;
-        environment.light_amb_mult = 0.5;
         land.environment = Some(environment);
         land.interior = false;
         land.facts = DistantFacts {
@@ -2694,14 +2761,13 @@ mod frame_value_tests {
                 ("grass", rgb(grass.sun_color), Some(rgb(grass.ambient))),
             ]
         };
-        let without = ([0.75, 0.625, 0.5], [0.5, 0.5, 0.5]);
-        let with = ([1.5, 1.25, 1.0], [0.25, 0.25, 0.25]);
+        let (sun, ambient) = ([0.75, 0.625, 0.5], [0.5, 0.5, 0.5]);
         let cases = [
-            ("per-pixel light off", (false, false), without),
-            ("per-pixel light in interiors only, in an exterior", (true, true), without),
-            ("per-pixel light on", (true, false), with),
+            ("per-pixel light off", (false, false)),
+            ("per-pixel light in interiors only, in an exterior", (true, true)),
+            ("per-pixel light on", (true, false)),
         ];
-        for (case, (on, interiors_only), (sun, ambient)) in cases {
+        for (case, (on, interiors_only)) in cases {
             land.per_pixel = (on, interiors_only, 0.0, false);
             for (part, part_sun, part_ambient) in parts(&mut land) {
                 assert_eq!(part_sun, sun, "{case}: the sun of the {part}");
@@ -2980,8 +3046,8 @@ mod frame_value_tests {
     }
 
     /// Two calls of the post chain with the same record: each takes the eye, the light, the fog
-    /// colour, the size and the kind of place of its own scene, and the sun of the scene without
-    /// the multipliers of the weather. After a scene with a sun direction, one without it takes
+    /// colour, the size and the kind of place of its own scene, and the sun of the scene. After a
+    /// scene with a sun direction, one without it takes
     /// the direction from the record. The depth terms are those of the scene's own projection.
     #[test]
     #[ignore = "needs a GPU"]
@@ -3017,10 +3083,8 @@ mod frame_value_tests {
         };
         land.per_pixel = (true, false, 0.0, false);
         let mut record = day_record();
-        // The record's eye and multipliers: the post chain takes none of them.
+        // The record's eye: the post chain does not take it.
         record.eye = [7.0, 8.0, 9.0];
-        record.light_sun_mult = 2.0;
-        record.light_amb_mult = 0.5;
         feed(&mut land, &record);
 
         let xyz = |v: [f32; 4]| [v[0], v[1], v[2]];
@@ -3641,24 +3705,11 @@ mod frame_value_tests {
     // the game's scenes have no sun colour, and both give 0. So only these tests, with a scene
     // that the game does not make, show that the two rules differ.
 
-    /// The sun and the ambient light of [`lit_scene`] without the multipliers of the weather.
+    /// The sun and the ambient light of [`lit_scene`].
     const RAW_SUN: [f32; 3] = [0.75, 0.625, 0.5];
     const RAW_AMBIENT: [f32; 3] = [0.5, 0.625, 1.0];
 
-    /// The same light times the multipliers of [`lit_land`]: 2 for the sun, 1/2 for the ambient.
-    const LIT_SUN: [f32; 3] = [1.5, 1.25, 1.0];
-    const LIT_AMBIENT: [f32; 3] = [0.25, 0.3125, 0.5];
-
     const SUN_DIRECTION: [f32; 3] = [0.0, 0.6, -0.8];
-
-    /// Another light for each pixel than that of [`lit_land`], in both numbers.
-    const OTHER_LIGHT: PerPixel = PerPixel {
-        sun: 4.0,
-        ambient: 0.25,
-        fade: 0.0,
-        original: false,
-        bright: false,
-    };
 
     /// A scene like an exterior with a sun colour and both parts of the ambient light. It has no
     /// sun direction.
@@ -3673,7 +3724,7 @@ mod frame_value_tests {
     }
 
     /// Distant land in a frame like an exterior, with the light for each pixel on. Its record has
-    /// the scattering, which the sky needs, and two multipliers that are not 1 and not equal.
+    /// the scattering, which the sky needs.
     fn lit_land(tag: &str) -> (DistantLand, PathBuf) {
         let (mut land, root) = super::set_free_tests::land_with_no_data(tag);
         land.facts = DistantFacts {
@@ -3687,8 +3738,6 @@ mod frame_value_tests {
             &mut land,
             &Environment {
                 flags: 8,
-                light_sun_mult: 2.0,
-                light_amb_mult: 0.5,
                 ..day_record()
             },
         );
@@ -3739,9 +3788,8 @@ mod frame_value_tests {
     }
 
     /// Without a sun direction, the view and the sky have no sun, and the water in a scene like an
-    /// exterior and the grass keep the sun colour. Each has the multiplier of the sun on its sun
-    /// and the other one on its ambient light, with and without a direction. With a direction, all
-    /// four have the same sun. Without the light for each pixel, both multipliers are 1.
+    /// exterior and the grass keep the sun colour. With a direction, all four have the same sun.
+    /// The light for each pixel, on or off, does not change the light.
     #[test]
     #[ignore = "needs a GPU"]
     fn each_reader_keeps_its_rule_for_a_scene_without_a_sun_direction() {
@@ -3750,7 +3798,7 @@ mod frame_value_tests {
         let mut scene = lit_scene(&gpu);
         let (mut land, root) = lit_land("w341-sun-rules");
         let mut failures = Vec::new();
-        for (on, sun, ambient) in [(true, LIT_SUN, LIT_AMBIENT), (false, RAW_SUN, RAW_AMBIENT)] {
+        for (on, sun, ambient) in [(true, RAW_SUN, RAW_AMBIENT), (false, RAW_SUN, RAW_AMBIENT)] {
             land.per_pixel.0 = on;
             for (direction, land_sun) in [(None, [0.0; 3]), (Some(SUN_DIRECTION), sun)] {
                 scene.sun_direction = direction;
@@ -3832,17 +3880,11 @@ mod frame_value_tests {
         (land, root)
     }
 
-    /// The light of a frame: the light for each pixel with its fade on, and two multipliers of the
-    /// weather that are not 1. `particles` is the tune, and `flags` those of the environment.
+    /// The light of a frame: the light for each pixel with its fade on. `particles` is the tune,
+    /// and `flags` those of the environment.
     fn choose_light(land: &mut DistantLand, original: bool, particles: f32, flags: u32) {
         land.per_pixel = (true, false, 1.75, original);
-        let multipliers = Environment {
-            flags,
-            light_sun_mult: 4.0,
-            light_amb_mult: 0.25,
-            ..day_record()
-        };
-        feed(land, &multipliers);
+        feed(land, &Environment { flags, ..day_record() });
         land.tunables.start_at(tunables::PARTICLES, particles);
         land.choose_light();
     }
@@ -4116,23 +4158,17 @@ mod frame_value_tests {
         assert_ne!(engine.record.extension[5], [0.0; 4]);
     }
 
-    /// The water in a plain interior has the sun colour of its scene without a multiplier, also
-    /// without a sun direction and with the light for each pixel on.
+    /// The water in a plain interior has the sun colour of its scene, also without a sun direction
+    /// and with the light for each pixel on.
     #[test]
     #[ignore = "needs a GPU"]
-    fn the_water_in_a_plain_interior_takes_the_sun_without_a_multiplier() {
+    fn the_water_in_a_plain_interior_takes_the_sun_of_its_scene() {
         let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
         let gpu = TestDevice::new();
         let mut scene = lit_scene(&gpu);
         scene.like_exterior = false;
         scene.interior = true;
-        let (mut land, root) = lit_land("w341-interior-water");
-        land.shade = Some(OTHER_LIGHT);
-        assert_eq!(
-            land.per_pixel().map(|p| (p.sun, p.ambient)),
-            Some((2.0, 0.5)),
-            "the multipliers are in force"
-        );
+        let (land, root) = lit_land("w341-interior-water");
         for direction in [None, Some(SUN_DIRECTION)] {
             scene.sun_direction = direction;
             let water = land.water_frame_of(&scene, None).expect("a water frame");
@@ -4142,8 +4178,8 @@ mod frame_value_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// Without a record, the view and the grass have the light of their scene with both
-    /// multipliers at 1, also with the light for each pixel on. Each keeps its rule for a scene
+    /// Without a record, the view and the grass have the light of their scene, also with the
+    /// light for each pixel on. Each keeps its rule for a scene
     /// without a sun direction. The sky and the water need a record.
     #[test]
     #[ignore = "needs a GPU"]
@@ -4179,33 +4215,6 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
         assert!(failures.is_empty(), "wrong light without a record:\n{}", failures.join("\n"));
-    }
-
-    /// Each reader takes the light for each pixel as it is at its call, and never the `shade` that
-    /// `frame` stored: a newer record can come after `frame`, and a view can come before it. The
-    /// two differ in both numbers, or only one of them is there.
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn each_reader_takes_the_per_pixel_light_of_its_call() {
-        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
-        let gpu = TestDevice::new();
-        let mut scene = lit_scene(&gpu);
-        scene.sun_direction = Some(SUN_DIRECTION);
-        let (mut land, root) = lit_land("w341-live-light");
-        let mut failures = Vec::new();
-        for (case, on, shade, sun, ambient) in [
-            ("another light stored", true, Some(OTHER_LIGHT), LIT_SUN, LIT_AMBIENT),
-            ("no light stored", true, None, LIT_SUN, LIT_AMBIENT),
-            ("only a stored light", false, Some(OTHER_LIGHT), RAW_SUN, RAW_AMBIENT),
-        ] {
-            land.per_pixel.0 = on;
-            land.shade = shade;
-            let taken = taken_light(&mut land, &scene);
-            failures.extend(wrong_readers(case, taken, expected_light(sun, sun, ambient)));
-        }
-        drop(land);
-        std::fs::remove_dir_all(&root).ok();
-        assert!(failures.is_empty(), "wrong light:\n{}", failures.join("\n"));
     }
 }
 

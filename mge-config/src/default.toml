@@ -184,6 +184,10 @@ per_pixel_particles = false
 # the mask of the lights of its draw. The picture is the same either way; they
 # can pay with many lights for each object, and cost CPU time otherwise.
 clustered_lights = false
+# The wgpu renderer blends 4 land textures for each pixel of the distant land, with
+# soft edges between the squares of the land. Off: the land's own texture and one
+# neighbour, as the original engine does. Read once when the renderer starts.
+land_blend = false
 
 # Water reflections, ripples, and underwater effects.
 [distant_land.water]
@@ -239,6 +243,13 @@ interior_wind = 0.075
 enabled = true
 # Shadow map width and height in pixels, from 1024 to 2048.
 map_resolution = 2048
+# The characters and the loose objects cast shadows. When the three cast switches
+# are off, the sun shadow map is not drawn.
+cast_characters = true
+# The other objects and the distant statics cast shadows.
+cast_objects = true
+# The distant terrain casts shadows, also in the loaded cells.
+cast_terrain = true
 
 # Terrain horizon culling. Distances in this section are in game units.
 [distant_land.horizon]
@@ -295,38 +306,6 @@ fog_offset = 40.0
 wind = 0.9
 fog_ratio = 0.16
 fog_offset = 100.0
-
-# Sun and ambient brightness multipliers for per-pixel lighting, by weather.
-[lighting.weather.clear]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.cloudy]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.foggy]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.overcast]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.rain]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.thunderstorm]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.ashstorm]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.blight]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.snow]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.blizzard]
-sun = 1.0
-ambient = 1.0
 
 # The wgpu renderer: views that a mod draws itself (a mirror, a second camera).
 [views]

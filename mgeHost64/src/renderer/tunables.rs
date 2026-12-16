@@ -38,11 +38,9 @@ pub const POINT_GLASS: &str = "lights.point.glass";
 /// The light of the distant lamps on the land and the distant statics: a factor on the strength
 /// of the darkness gate; 0 has none.
 pub const LAMP_STRENGTH: &str = "lights.lamps.strength";
-/// The haze of the distant lamps in the fog (D498): its strength k; 0 has none. The switch
-/// `MGE_XE_LAMP_HAZE` sets its start for a replay ([`super::lamp_grid::haze_switch`]).
+/// The haze of the distant lamps in the fog (D498): its strength k; 0 has none.
 pub const LAMP_HAZE: &str = "lights.lamps.haze";
-/// The flicker and pulse of the distant lamps' light: its depth; 0 has none. The switch
-/// `MGE_XE_LAMP_FLICKER` sets its start for a replay ([`super::lamp_grid::flicker_switch`]).
+/// The flicker and pulse of the distant lamps' light: its depth; 0 has none.
 pub const LAMP_FLICKER: &str = "lights.lamps.flicker";
 /// The smoke over the distant fires and smoke effects: the largest opacity of a puff; 0 has no
 /// smoke.

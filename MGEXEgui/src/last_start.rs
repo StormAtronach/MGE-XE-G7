@@ -11,7 +11,6 @@ const FILE_NAME: &str = "mgeXE-last-start.toml";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LastRenderer {
     Wgpu,
-    Direct3D9,
     /// The game without MGE XE's renderer.
     Plain,
 }
@@ -50,12 +49,11 @@ impl LastStart {
         let string = |key: &str| document.get(key)?.as_str().map(str::to_owned);
         let renderer = match string("renderer")?.as_str() {
             "wgpu" => LastRenderer::Wgpu,
-            "direct3d9" => LastRenderer::Direct3D9,
             "plain" => LastRenderer::Plain,
             _ => return None,
         };
-        // d3d8.dll writes "player". An older developer build wrote "developer".
-        if !matches!(string("build")?.as_str(), "player" | "developer") {
+        // d3d8.dll writes "player".
+        if string("build")? != "player" {
             return None;
         }
         Some(Self {
@@ -110,7 +108,6 @@ impl LastStart {
         let time = last.short_time();
         match last.renderer {
             LastRenderer::Wgpu => t!("graphics.renderer.last_start_wgpu", time = time).into_owned(),
-            LastRenderer::Direct3D9 => t!("graphics.renderer.last_start_direct3d9", time = time).into_owned(),
             LastRenderer::Plain => t!("graphics.renderer.last_start_plain", reason = last.reason, time = time).into_owned(),
         }
     }
@@ -135,18 +132,18 @@ mod tests {
     }
 
     #[test]
-    fn the_three_renderers_read() {
+    fn the_two_renderers_read() {
         let wgpu = LastStart::parse(&file("wgpu", "", "player")).unwrap();
         assert_eq!(wgpu.renderer, LastRenderer::Wgpu);
         assert_eq!(wgpu.time, "2026-11-28 18:00:00");
 
-        let direct3d9 = LastStart::parse(&file("direct3d9", "", "developer")).unwrap();
-        assert_eq!(direct3d9.renderer, LastRenderer::Direct3D9);
-
-        let plain = LastStart::parse(&file("plain", "MGE XE is turned off (runtime.disabled)", "developer")).unwrap();
+        let plain = LastStart::parse(&file("plain", "MGE XE is turned off (runtime.disabled)", "player")).unwrap();
         assert_eq!(plain.renderer, LastRenderer::Plain);
         assert_eq!(plain.reason, "MGE XE is turned off (runtime.disabled)");
-        assert!(LastStart::parse(&file("plain", "x", "player")).is_some());
+
+        // The values of the files from before 2026-11-30 read as no start.
+        assert!(LastStart::parse(&file("direct3d9", "", "player")).is_none());
+        assert!(LastStart::parse(&file("wgpu", "", "developer")).is_none());
     }
 
     #[test]

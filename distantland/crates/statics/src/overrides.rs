@@ -101,7 +101,7 @@ impl OverridesBuilder {
     }
 
     /// [`OverridesBuilder::finish`], with the report of the sources and of the source that won
-    /// for each mesh key, for the log of the run ([`OverrideReport::log`]).
+    /// for each mesh key, for the log of the run ([`OverrideReport::write_log`]).
     pub fn finish_with_report(mut self) -> (StaticOverrides, OverrideReport) {
         for (i, group) in self.result.dynamic_vis.groups.iter_mut().enumerate() {
             group.index = (i + 1) as u16;

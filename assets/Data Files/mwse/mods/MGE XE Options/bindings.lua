@@ -37,9 +37,20 @@ end
 -- The ids of mge-config's ffi.rs, MENU_SETTING_*.
 local customCamera = 0
 local interiorWind = 1
+local shadowCastCharacters = 2
+local shadowCastObjects = 3
+local shadowCastTerrain = 4
 
 local function hasD3d8()
 	return d3d8 ~= nil
+end
+
+-- An on/off switch of d3d8.dll's MGE_MenuSettingGet and MGE_MenuSettingSet.
+local function menuSwitch(id)
+	return {
+		get = function() return d3d8.MGE_MenuSettingGet(id) ~= 0 end,
+		set = function(value) d3d8.MGE_MenuSettingSet(id, value and 1 or 0) end,
+	}
 end
 
 -- Some changes show only from the next frame while the world does not draw in menus. Draw one
@@ -82,7 +93,7 @@ local function cameraAxis(axis)
 	}
 end
 
--- A field of a weather's table of the mge API (getDistantFog, getWind, getPerPixelLighting).
+-- A field of a weather's table of the mge API (getDistantFog, getWind).
 local function weather(getName, setName, field)
 	return {
 		get = function(id) return mge.weather[getName](id)[field] end,
@@ -246,6 +257,15 @@ local rows = {
 	-- Light and shadow
 	{ key = "distant_land.shadows.enabled", page = "light", common = true, control = "onoff",
 		label = "shadows", help = "shadowsHelp", binding = feature("shadows") },
+	{ key = "distant_land.shadows.cast_characters", page = "light", control = "onoff",
+		label = "shadowCastCharacters", help = "shadowCastCharactersHelp", available = hasD3d8,
+		binding = menuSwitch(shadowCastCharacters) },
+	{ key = "distant_land.shadows.cast_objects", page = "light", control = "onoff",
+		label = "shadowCastObjects", help = "shadowCastObjectsHelp", available = hasD3d8,
+		binding = menuSwitch(shadowCastObjects) },
+	{ key = "distant_land.shadows.cast_terrain", page = "light", control = "onoff",
+		label = "shadowCastTerrain", help = "shadowCastTerrainHelp", available = hasD3d8,
+		binding = menuSwitch(shadowCastTerrain) },
 	-- One control sets both keys: per-pixel lighting on or off, and where it acts.
 	{ key = "distant_land.per_pixel_mode", also = "distant_land.per_pixel_lighting", page = "light",
 		common = true, control = "dropdown",
@@ -262,14 +282,6 @@ local rows = {
 				drawNextFrame()
 			end,
 		} },
-	{ key = "lighting.weather.*.sun", page = "light", control = "slider",
-		min = 0.0, max = 10.0, step = 0.05, decimals = 2,
-		label = "WeatherSun", help = "WeatherLightHelp",
-		binding = weather("getPerPixelLighting", "setPerPixelLighting", "sun") },
-	{ key = "lighting.weather.*.ambient", page = "light", control = "slider",
-		min = 0.0, max = 10.0, step = 0.05, decimals = 2,
-		label = "WeatherAmbient", help = "WeatherLightHelp",
-		binding = weather("getPerPixelLighting", "setPerPixelLighting", "ambient") },
 
 	-- Effects
 	{ key = "render.enable_shaders", page = "effects", common = true, control = "onoff",

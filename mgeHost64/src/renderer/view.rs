@@ -157,10 +157,6 @@ pub struct TierViews {
     /// The frame of the last call of any kind on each spare set (index: the set less the number
     /// of places); `None` for a spare that has no sets, or whose sets were listed as idle.
     spare_used: Vec<Option<u64>>,
-    /// The calls (of all three kinds) that took a spare set, and the most spare sets that one
-    /// kind used in a frame.
-    pub spare_calls: u64,
-    pub spare_peak: usize,
     /// The calls of the post chain that were served, the ones refused (no place, or a place above
     /// the cap), the ones refused because their place had a call in the same frame already, and
     /// the ones that could not run (no environment record).
@@ -172,29 +168,8 @@ pub struct TierViews {
     /// changes of it (a place that a view keeps does not change).
     holder: Vec<Option<u32>>,
     pub holder_changes: u64,
-    /// The calls at the end of the world (the grass) that were served, the ones refused (no
-    /// place, or a place above the cap) and the ones refused because their place had a call in
-    /// the same frame already, the ones among the served that drew grass, and the places they
-    /// drew.
-    pub calls_after: u64,
-    pub refused_after: u64,
-    pub repeated_after: u64,
-    pub grass_calls: u64,
-    pub grass_places: u64,
-    /// The calls at the start of the world that drew glows.
-    pub glow_calls: u64,
-    /// The calls at the start of the world that were served, the ones refused (no place, or a
-    /// place above the cap), the ones refused because their place had a call in the same frame
-    /// already, and the ones that could not draw (the land or the statics were not loaded).
+    /// The calls at the start of the world that were served.
     pub calls: u64,
-    pub refused: u64,
-    pub repeated: u64,
-    pub unserved: u64,
-    /// The calls of a view with an orthographic projection, which gets no parts.
-    pub orthographic: u64,
-    /// The draws of the land meshes and the draw calls of the statics, in all calls.
-    pub land_draws: u64,
-    pub static_calls: u64,
     /// The bytes of GPU memory that the sets of the views of their own made, in all (what
     /// exists now is counted from the sets, not from this: [`TierViews::note_live`]).
     pub bytes: u64,
@@ -202,13 +177,6 @@ pub struct TierViews {
     pub peak_live: u64,
     /// After an out-of-memory error at a creation, no new set is made until one is freed.
     held: bool,
-    /// The sets (or growths) that the size rule refused, the ones refused while the views were
-    /// held, and the creations whose scope caught an out-of-memory error.
-    pub refused_budget: u64,
-    pub refused_held: u64,
-    pub creation_errors: u64,
-    /// The sets of spares and places that were freed (all their parts).
-    pub sets_freed: u64,
     /// The near plane of the last call that was logged, and how many lines were logged.
     last_near: f32,
     near_lines: u32,
@@ -373,7 +341,7 @@ impl OomScope for DeviceScope<'_> {
 }
 
 /// Runs `make` inside an out-of-memory scope. Gives what it made, or `None` when the scope caught
-/// an error: what was made is dropped, and the caller counts the refusal
+/// an error: what was made is dropped, and the caller tells the failure
 /// ([`TierViews::creation_failed`]) and frees the other parts of the set.
 pub fn within_scope<T>(scope: &mut impl OomScope, make: impl FnOnce() -> T) -> Option<T> {
     scope.push();
@@ -410,34 +378,16 @@ impl TierViews {
             posted: Calls::new(places),
             spares: SpareTable::default(),
             spare_used: Vec::new(),
-            spare_calls: 0,
-            spare_peak: 0,
             post_calls: 0,
             post_refused: 0,
             post_repeated: 0,
             post_unserved: 0,
             holder: Vec::new(),
             holder_changes: 0,
-            calls_after: 0,
-            refused_after: 0,
-            repeated_after: 0,
-            grass_calls: 0,
-            grass_places: 0,
-            glow_calls: 0,
             calls: 0,
-            refused: 0,
-            repeated: 0,
-            unserved: 0,
-            orthographic: 0,
-            land_draws: 0,
-            static_calls: 0,
             bytes: 0,
             peak_live: 0,
             held: false,
-            refused_budget: 0,
-            refused_held: 0,
-            creation_errors: 0,
-            sets_freed: 0,
             last_near: 0.0,
             near_lines: 0,
         }
@@ -462,14 +412,8 @@ impl TierViews {
                 self.note_spare(set, frame);
                 Ok(set)
             }
-            Claim::Repeated => {
-                self.repeated += 1;
-                Err(REPEATED)
-            }
-            Claim::Refused => {
-                self.refused += 1;
-                Err(REFUSED)
-            }
+            Claim::Repeated => Err(REPEATED),
+            Claim::Refused => Err(REFUSED),
         }
     }
 
@@ -477,23 +421,13 @@ impl TierViews {
     /// does for the calls at the start.
     pub fn claim_after(&mut self, frame: u64, place: Option<u8>, repeat: u8) -> Result<usize, Skip> {
         match Self::take(self.places, &mut self.ended, &mut self.spares, frame, place, repeat) {
-            Claim::Served(place) => {
-                self.calls_after += 1;
-                Ok(place)
-            }
+            Claim::Served(place) => Ok(place),
             Claim::Spare(set) => {
-                self.calls_after += 1;
                 self.note_spare(set, frame);
                 Ok(set)
             }
-            Claim::Repeated => {
-                self.repeated_after += 1;
-                Err(REPEATED)
-            }
-            Claim::Refused => {
-                self.refused_after += 1;
-                Err(REFUSED)
-            }
+            Claim::Repeated => Err(REPEATED),
+            Claim::Refused => Err(REFUSED),
         }
     }
 
@@ -570,12 +504,9 @@ impl TierViews {
         idle
     }
 
-    /// Counts a call on a spare set `set` (a number from the number of places on), marks it used
-    /// in `frame` and keeps the peak of the spares of a frame.
+    /// Marks the spare set `set` (a number from the number of places on) used in `frame`.
     fn note_spare(&mut self, set: usize, frame: u64) {
         let index = set - self.places;
-        self.spare_calls += 1;
-        self.spare_peak = self.spare_peak.max(index + 1);
         if self.spare_used.len() <= index {
             self.spare_used.resize(index + 1, None);
         }
@@ -583,27 +514,18 @@ impl TierViews {
     }
 
     /// Asks to make something of `wanted` bytes when `live` bytes exist and `budget` is the most.
-    /// False (and counted) while the views are held after a creation error, or when the size
-    /// rule refuses: the call then draws without that part. The caller makes it inside an
-    /// out-of-memory scope ([`within_scope`]) and tells a failure ([`creation_failed`]).
+    /// False while the views are held after a creation error, or when the size rule refuses:
+    /// the call then draws without that part. The caller makes it inside an out-of-memory
+    /// scope ([`within_scope`]) and tells a failure ([`creation_failed`]).
     ///
     /// [`creation_failed`]: Self::creation_failed
-    pub fn admit(&mut self, live: u64, wanted: u64, budget: u64) -> bool {
-        if self.held {
-            self.refused_held += 1;
-            return false;
-        }
-        if !admits(live, wanted, budget) {
-            self.refused_budget += 1;
-            return false;
-        }
-        true
+    pub fn admit(&self, live: u64, wanted: u64, budget: u64) -> bool {
+        !self.held && admits(live, wanted, budget)
     }
 
     /// The scope of a creation caught an out-of-memory error: the caller dropped the set. No new
     /// set is made until one is freed ([`freed`](Self::freed)).
     pub fn creation_failed(&mut self) {
-        self.creation_errors += 1;
         self.held = true;
     }
 
@@ -645,103 +567,6 @@ impl TierViews {
         self.last_near = near;
         self.near_lines += 1;
         true
-    }
-
-    /// The report line, for the end of the session.
-    pub fn line(&self) -> String {
-        format!(
-            "views of their own: {} calls at the start of the world (land, statics, glows), {} refused (no place, or a place at or above {}), {} refused for a second call of a place in a frame, {} could not draw, {} had an orthographic projection; {} land mesh draws, {} statics draw calls, {} calls drew glows; {} calls at the end of the world (grass), {} refused, {} refused for a second call of a place in a frame, {} drew {} grass places (the bound views.full_tier_max is the host's, in its full tier line); {} changes of the view that holds a place; {} calls took a spare set (at most {} spares in a frame, for all places and kinds of call together); {:.1} MB made for their sets, {:.1} MB at most at one time; {} sets or growths refused by the size rule, {} refused while held after an out-of-memory error, {} creations caught an out-of-memory error, {} sets freed",
-            self.calls,
-            self.refused,
-            self.places,
-            self.repeated,
-            self.unserved,
-            self.orthographic,
-            self.land_draws,
-            self.static_calls,
-            self.glow_calls,
-            self.calls_after,
-            self.refused_after,
-            self.repeated_after,
-            self.grass_calls,
-            self.grass_places,
-            self.holder_changes,
-            self.spare_calls,
-            self.spare_peak,
-            self.bytes as f64 / 1e6,
-            self.peak_live as f64 / 1e6,
-            self.refused_budget,
-            self.refused_held,
-            self.creation_errors,
-            self.sets_freed
-        )
-    }
-}
-
-/// The inputs of the grass that the game's environment record carries: the smoothed wind and the
-/// time of the simulation. The watch keeps what the records had, so that a report can say whether
-/// two runs had the same wind and time (a picture of the grass moves with both).
-#[derive(Default)]
-pub struct EnvironmentWatch {
-    records: u64,
-    time_first: f32,
-    time_last: f32,
-    wind_first: [f32; 2],
-    wind_last: [f32; 2],
-    wind_min: [f32; 2],
-    wind_max: [f32; 2],
-    /// The wind at the last logged change.
-    logged: [f32; 2],
-    lines: u32,
-}
-
-/// The change of the wind in one component, from the last logged one, that is logged.
-const WIND_LOGGED_STEP: f32 = 0.25;
-/// The logged changes of the wind in a session.
-const WIND_LINES: u32 = 12;
-
-impl EnvironmentWatch {
-    /// Notes one record of the environment. True for the first record and for a change of the
-    /// wind by more than [`WIND_LOGGED_STEP`] in a component, for the first [`WIND_LINES`]
-    /// times: the caller logs those.
-    pub fn note(&mut self, time: f32, wind: [f32; 2]) -> bool {
-        if self.records == 0 {
-            self.time_first = time;
-            self.wind_first = wind;
-            self.wind_min = wind;
-            self.wind_max = wind;
-        }
-        self.records += 1;
-        self.time_last = time;
-        self.wind_last = wind;
-        self.wind_min = core::array::from_fn(|i| self.wind_min[i].min(wind[i]));
-        self.wind_max = core::array::from_fn(|i| self.wind_max[i].max(wind[i]));
-        let first = self.records == 1;
-        let moved = (0..2).any(|i| (wind[i] - self.logged[i]).abs() > WIND_LOGGED_STEP);
-        if !(first || moved) || self.lines >= WIND_LINES {
-            return false;
-        }
-        self.logged = wind;
-        self.lines += 1;
-        true
-    }
-
-    /// The report line, for the end of the session.
-    pub fn line(&self) -> String {
-        format!(
-            "environment records: {}; simulation time {:.1} to {:.1} s; wind first ({:.2}, {:.2}), last ({:.2}, {:.2}), x from {:.2} to {:.2}, y from {:.2} to {:.2}",
-            self.records,
-            self.time_first,
-            self.time_last,
-            self.wind_first[0],
-            self.wind_first[1],
-            self.wind_last[0],
-            self.wind_last[1],
-            self.wind_min[0],
-            self.wind_max[0],
-            self.wind_min[1],
-            self.wind_max[1]
-        )
     }
 }
 

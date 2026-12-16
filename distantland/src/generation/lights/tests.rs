@@ -381,7 +381,6 @@ fn vfs_with(temp: &std::path::Path, models: &[(&str, Vec<u8>)]) -> Vfs {
         std::fs::write(temp.join("meshes").join("l").join(name), bytes).unwrap();
     }
     Vfs {
-        ini_path: temp.join("Morrowind.ini"),
         data_dirs: vec![temp.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],
@@ -446,7 +445,6 @@ fn the_glow_radius_of_a_record_is_read_from_its_model() {
     std::fs::create_dir_all(temp.path().join("meshes").join("l")).unwrap();
     std::fs::write(temp.path().join("meshes").join("l").join("lamp.nif"), glowing_model(10.0)).unwrap();
     let vfs = Vfs {
-        ini_path: temp.path().join("Morrowind.ini"),
         data_dirs: vec![temp.path().to_path_buf()],
         active_plugins: vec![],
         archives: vec![],

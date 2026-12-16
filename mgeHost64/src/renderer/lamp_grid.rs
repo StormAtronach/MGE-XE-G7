@@ -26,17 +26,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
-use std::time::Instant;
 
 use nirender_wgpu::objects::Create;
 use nirender_wgpu::wgpu;
 
 use super::lamp_values::{LightRecord, LightRecords, LightSettings};
-use super::{ORIGINAL_SHARED_CONSTANT, original_light};
+use super::{CELL, ORIGINAL_SHARED_CONSTANT, original_light};
 use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, key};
 
-/// The side of an exterior cell of the game.
-const CELL: f32 = 8192.0;
 /// The sizes of a small cell that the grid tries, the largest first. Each divides [`CELL`].
 const SIZES: [f32; 3] = [1024.0, 512.0, 256.0];
 /// An exterior cell without lamps in the first level.
@@ -45,9 +42,9 @@ const NO_CELL: u32 = u32::MAX;
 /// [`MOST_RADII`] times its radius: the end of the Worldspaces fork.
 const LEAST_FALLOFF: f32 = 0.04;
 const MOST_RADII: f32 = 4.0;
-/// The end of a light, at most: as the near lights of `PerPixel::shade_lights`.
+/// The end of a light with the light fade, at most.
 const MOST_END: f32 = 8192.0;
-/// The radius of a light that the end takes at least: as `PerPixel::shade_lights`.
+/// The radius of a light that the end with the light fade takes at least.
 const LEAST_RADIUS: f32 = 16.0;
 /// The brightness of the sun and the ambient light of a frame at which the lamps no longer
 /// light, and the band below it where their light comes in: the darkness rule of the
@@ -78,72 +75,6 @@ pub struct FileLamps {
     pub record_ids: Vec<Key>,
 }
 
-/// The counts of the rebuilds of the lamps' list and grid in a session, for the line of the log
-/// at its end: how long the frame thread and the worker worked in them, and how long a change of
-/// their inputs (a new record 13, a new lights file) waited for its grid.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RebuildCounts {
-    pub rebuilds: u32,
-    frame_ms: f64,
-    frame_ms_longest: f64,
-    worker_ms: f64,
-    worker_ms_longest: f64,
-    /// The rebuilds that a change of the inputs waited for.
-    changes: u32,
-    delay_ms: f64,
-    delay_ms_longest: f64,
-    delay_frames: u64,
-    delay_frames_longest: u64,
-    /// The changes of the inputs that a newer change followed before their grid was in use.
-    pub taken_over: u32,
-    /// The rebuilds of another block than the cell's, dropped.
-    pub other_block: u32,
-}
-
-impl RebuildCounts {
-    /// One rebuild: the frame thread's time in it, the worker's, and the time and the frames
-    /// since the change of the inputs that it was made for (none for a rebuild without such a
-    /// change: a new block, a new setting, or a grid that a newer change waits after).
-    pub fn note(&mut self, frame_ms: f64, worker_ms: f64, delay: Option<(f64, u64)>) {
-        self.rebuilds += 1;
-        self.frame_ms += frame_ms;
-        self.frame_ms_longest = self.frame_ms_longest.max(frame_ms);
-        self.worker_ms += worker_ms;
-        self.worker_ms_longest = self.worker_ms_longest.max(worker_ms);
-        if let Some((delay_ms, delay_frames)) = delay {
-            self.changes += 1;
-            self.delay_ms += delay_ms;
-            self.delay_ms_longest = self.delay_ms_longest.max(delay_ms);
-            self.delay_frames += delay_frames;
-            self.delay_frames_longest = self.delay_frames_longest.max(delay_frames);
-        }
-    }
-
-    /// The line of the log.
-    pub fn line(&self) -> String {
-        let mean = |sum: f64, count: u32| if count == 0 { 0.0 } else { sum / f64::from(count) };
-        format!(
-            "distant lamps: {} rebuilds of the list and the grid; the frame thread's time in them: mean {:.3} ms, longest {:.3} ms; \
-             the worker's: mean {:.3} ms, longest {:.3} ms; from a change of their inputs to the grid in use ({} changes; \
-             at the start with the wait for the light settings and a cell with lamps): \
-             mean {:.3} ms and {:.1} frames, longest {:.3} ms and {} frames; {} changes followed by a newer one before their grid; \
-             {} rebuilds of another block dropped",
-            self.rebuilds,
-            mean(self.frame_ms, self.rebuilds),
-            self.frame_ms_longest,
-            mean(self.worker_ms, self.rebuilds),
-            self.worker_ms_longest,
-            self.changes,
-            mean(self.delay_ms, self.changes),
-            mean(self.delay_frames as f64, self.changes),
-            self.delay_ms_longest,
-            self.delay_frames_longest,
-            self.taken_over,
-            self.other_block
-        )
-    }
-}
-
 /// What a list and a grid of lamps are made for: the light settings, the near lights of the
 /// cell, the block of the lights file, and the number of the change of their inputs (a new
 /// record 13, a new lights file).
@@ -155,45 +86,21 @@ pub struct LampKey {
     pub inputs: u64,
 }
 
-/// A list and a grid of lamps, with the game's values that they took and the time of each part
-/// on the worker.
+/// A list and a grid of lamps, and the number of the file's lamps whose record the game does
+/// not have ([`FileLamps::with_game_values`]).
 pub struct MadeLamps {
     pub grid: LampGrid,
-    pub values: GameValues,
-    pub values_ms: f64,
-    pub lamps_ms: f64,
-    pub grid_ms: f64,
+    pub not_found: usize,
 }
 
 impl MadeLamps {
     /// The list and the grid of the file's lamps `lamps` of a block, with the game's values of
     /// `records`, as the near lights `near` of the cell and the settings of record 12.
     pub fn make(lamps: &FileLamps, records: Option<&LightRecords>, settings: &LightSettings, near: NearLights) -> MadeLamps {
-        let mut clock = Instant::now();
-        let mut lap = || {
-            let now = Instant::now();
-            let ms = (now - clock).as_secs_f64() * 1000.0;
-            clock = now;
-            ms
-        };
-        let (lamps, values) = lamps.with_game_values(records);
-        let values_ms = lap();
+        let (lamps, not_found) = lamps.with_game_values(records);
         let gpu = gpu_lamps(&lamps, settings, near);
-        let lamps_ms = lap();
         let grid = build_original(gpu, settings.light_limit as usize, near.original);
-        let grid_ms = lap();
-        MadeLamps {
-            grid,
-            values,
-            values_ms,
-            lamps_ms,
-            grid_ms,
-        }
-    }
-
-    /// The time of the worker.
-    pub fn worker_ms(&self) -> f64 {
-        self.values_ms + self.lamps_ms + self.grid_ms
+        MadeLamps { grid, not_found }
     }
 }
 
@@ -245,18 +152,10 @@ impl LampBuilder {
     }
 }
 
-/// A finished rebuild for the frame thread to hand over: the list and the grid, and the time and
-/// the frames since the change of the inputs that it was made for. None for a grid of older
-/// inputs, and for a rebuild without such a change (a new block, a new setting).
-pub struct HandOver {
-    pub made: MadeLamps,
-    pub delay: Option<(f64, u64)>,
-}
-
 /// What a finished rebuild gives the frame thread.
 pub enum Finished {
     /// The list and the grid to put into the buffers.
-    HandOver(HandOver),
+    HandOver(MadeLamps),
     /// A list and a grid of another block than the cell's: the lamps of another world space,
     /// which must not light this one. Dropped.
     OtherBlock(LampKey),
@@ -264,8 +163,8 @@ pub enum Finished {
     Failed(LampKey),
 }
 
-/// The rebuilds of the lamps' list and grid: the worker, what the grid in use was made for, the
-/// changes of the inputs, and the counts. One rebuild runs at a time. A change that comes while
+/// The rebuilds of the lamps' list and grid: the worker, what the grid in use was made for, and
+/// the changes of the inputs. One rebuild runs at a time. A change that comes while
 /// one runs waits for it, then the newest inputs start: none waits in a queue. The rebuild of
 /// older inputs is handed over all the same, so that a stream of changes faster than the worker
 /// still gives a grid at each rebuild; the newest is never more than one rebuild away. A rebuild
@@ -280,20 +179,12 @@ pub struct LampRebuilds {
     /// again until its inputs change. The grid in use stays.
     failed: Option<LampKey>,
     inputs: u64,
-    /// When the newest change of the inputs came and its frame, until its grid is in use.
-    changed: Option<(Instant, u64)>,
-    pub counts: RebuildCounts,
 }
 
 impl LampRebuilds {
-    /// The inputs of the lamps changed at the frame `frame`: a new lights file, other light
-    /// records. A change whose grid is not in use yet is followed by this one.
-    pub fn inputs_changed(&mut self, frame: u64) {
-        if self.changed.is_some() {
-            self.counts.taken_over += 1;
-        }
+    /// The inputs of the lamps changed: a new lights file, other light records.
+    pub fn inputs_changed(&mut self) {
         self.inputs += 1;
-        self.changed = Some((Instant::now(), frame));
     }
 
     /// Starts the rebuild of the cell's lamps when none runs and the grid in use was made for
@@ -325,37 +216,27 @@ impl LampRebuilds {
     }
 
     /// The rebuild that the worker finished; with `wait` (a replay, whose loads are synchronous),
-    /// it waits for the one that runs. `frame` is the frame of now and `block` the cell's block
+    /// it waits for the one that runs. `block` is the cell's block
     /// ([`None`] in an interior without distant lamps, where a rebuild is handed over: it does
     /// not light there).
-    pub fn finished(&mut self, wait: bool, frame: u64, block: Option<&Key>) -> Option<Finished> {
+    pub fn finished(&mut self, wait: bool, block: Option<&Key>) -> Option<Finished> {
         let rebuild = self.builder.finished(wait)?;
-        Some(self.take(rebuild, frame, block))
+        Some(self.take(rebuild, block))
     }
 
-    /// What a finished rebuild gives at the frame `frame` with the cell's block `block`: a
+    /// What a finished rebuild gives with the cell's block `block`: a
     /// rebuild that failed leaves the grid in use as it was, and the lamps light only where they
     /// lit before ([`LampRebuilds::lit`]).
-    fn take(&mut self, rebuild: Rebuild, frame: u64, block: Option<&Key>) -> Finished {
+    fn take(&mut self, rebuild: Rebuild, block: Option<&Key>) -> Finished {
         match rebuild {
             Err(key) => {
                 self.failed = Some(key.clone());
                 Finished::Failed(key)
             }
-            Ok((key, _)) if block.is_some_and(|block| *block != key.block) => {
-                self.counts.other_block += 1;
-                Finished::OtherBlock(key)
-            }
+            Ok((key, _)) if block.is_some_and(|block| *block != key.block) => Finished::OtherBlock(key),
             Ok((key, made)) => {
-                let delay = if key.inputs == self.inputs {
-                    self.changed
-                        .take()
-                        .map(|(at, from)| (at.elapsed().as_secs_f64() * 1000.0, frame - from))
-                } else {
-                    None
-                };
                 self.made_for = Some(key);
-                Finished::HandOver(HandOver { made, delay })
+                Finished::HandOver(made)
             }
         }
     }
@@ -400,87 +281,30 @@ pub fn block_name(block: &Key) -> String {
 const NEGATIVE: u32 = 0x4;
 const OFF_BY_DEFAULT: u32 = 0x20;
 
-/// What the game's light records changed in the file's lamps.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct GameValues {
-    /// The lamps of the file.
-    pub lamps: usize,
-    /// False before the game's records come, or while they are none (a record 13 with a count
-    /// of 0, which d3d8.dll sends before the game has its records): the file's values stay.
-    pub applied: bool,
-    /// The lamps that take another radius or colour from the game.
-    pub changed: usize,
-    /// One of them: its id, and its radius and colour in the file and in the game.
-    pub example: Option<String>,
-    /// The lamps that the game's record gives no light: negative, off by default, black or
-    /// without a radius.
-    pub dropped: usize,
-    /// The lamps whose record the game does not have: they keep the file's values.
-    pub not_found: usize,
-}
-
-impl GameValues {
-    /// The line of the log.
-    pub fn describe(&self) -> String {
-        if !self.applied {
-            return format!(
-                "distant lamps: {} lamps with the values of the lights file (no light records of the game yet)",
-                self.lamps
-            );
-        }
-        let mut line = format!(
-            "distant lamps: {} lamps with the game's light records: {} changed",
-            self.lamps, self.changed
-        );
-        if let Some(example) = &self.example {
-            line += &format!(" (as {example})");
-        }
-        line += &format!(", {} dropped, {} not found", self.dropped, self.not_found);
-        if self.not_found != 0 {
-            line += " (warning: they keep the values of the file)";
-        }
-        line
-    }
-}
-
 impl FileLamps {
     /// The lamps with the radius, the colour and the flags of the game's light records (the
     /// page, section 2.3). A record that is negative, off by default, black or without a radius
-    /// drops its lamps. A record that the game does not have keeps the file's values. Without
-    /// records, or with none, every lamp keeps the file's values.
-    pub fn with_game_values(&self, records: Option<&LightRecords>) -> (Vec<SourceLamp>, GameValues) {
-        let mut values = GameValues {
-            lamps: self.lamps.len(),
-            ..GameValues::default()
-        };
+    /// drops its lamps. A record that the game does not have keeps the file's values: the second
+    /// value is the number of those lamps. Without records, or with none, every lamp keeps the
+    /// file's values, and none counts as not found.
+    pub fn with_game_values(&self, records: Option<&LightRecords>) -> (Vec<SourceLamp>, usize) {
         let Some(records) = records.filter(|records| records.count() > 0) else {
-            return (self.lamps.clone(), values);
+            return (self.lamps.clone(), 0);
         };
-        values.applied = true;
+        let mut not_found = 0;
         let mut lamps = Vec::with_capacity(self.lamps.len());
         for lamp in &self.lamps {
-            let id = self.record_ids.get(lamp.record as usize);
-            let Some((id, game)) = id.and_then(|id| Some((id, records.get(id)?))) else {
-                values.not_found += 1;
+            let Some(game) = self.record_ids.get(lamp.record as usize).and_then(|id| records.get(id)) else {
+                not_found += 1;
                 lamps.push(*lamp);
                 continue;
             };
             let Some(placed) = game_lamp(lamp, game) else {
-                values.dropped += 1;
                 continue;
             };
-            if placed.radius != lamp.radius || placed.color != lamp.color {
-                values.changed += 1;
-                values.example.get_or_insert_with(|| {
-                    format!(
-                        "{id}: radius {} to {}, colour {:?} to {:?}",
-                        lamp.radius, placed.radius, lamp.color, placed.color
-                    )
-                });
-            }
             lamps.push(placed);
         }
-        (lamps, values)
+        (lamps, not_found)
     }
 }
 
@@ -619,7 +443,7 @@ pub struct LampGrid {
 /// [`LEAST_FALLOFF`], at most [`MOST_RADII`] radii.
 pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
     if fade > 0.0 {
-        return (fade * radius.max(LEAST_RADIUS)).min(MOST_END);
+        return fade_end(radius, fade);
     }
     let most = MOST_RADII * radius.max(0.0);
     let [constant, linear, quadratic] = terms.map(f64::from);
@@ -636,6 +460,13 @@ pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
         f64::INFINITY
     };
     (distance as f32).min(most)
+}
+
+/// The distance where the light fade ends a light of `radius`: `fade` radii, with the radius
+/// at least [`LEAST_RADIUS`], at most [`MOST_END`]. The near lights (`PerPixel::shade_lights`)
+/// and the lamps ([`end_of`]) end there.
+pub fn fade_end(radius: f32, fade: f32) -> f32 {
+    (fade * radius.max(LEAST_RADIUS)).min(MOST_END)
 }
 
 /// How the near lights of a cell are made and drawn, which its distant lamps take too.
@@ -766,20 +597,16 @@ fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
     lists
 }
 
-/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
-pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
-    build_lists(lamps, bound)
-}
-
 /// [`build`] for lamps packed for the original lights ([`gpu_lamps`] with `original`): the
 /// shaders take the original light function.
 pub fn build_original(lamps: Vec<GpuLamp>, bound: usize, original: bool) -> LampGrid {
-    let mut grid = build_lists(lamps, bound);
+    let mut grid = build(lamps, bound);
     grid.values.values[2] = if original { 1.0 } else { 0.0 };
     grid
 }
 
-fn build_lists(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
+/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
+pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
     let mut report = GridReport {
         lamps: lamps.len(),
         bound,
@@ -918,8 +745,7 @@ struct LampValues {
     // lists, and the number of lamps.
     counts: vec4u,
     // x: the size of a small cell. y: the strength of the lamps' light in the frame. z: 1 for
-    // the original lights. w: the view of MGE_XE_LAMP_VIEW: 1 the lamps' light alone, 2 times
-    // the colour of the surface.
+    // the original lights. w: not used.
     values: vec4f,
     // The z axis of the camera, for the bias of the original lights.
     camera_z: vec4f,
@@ -1058,15 +884,6 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
 }
 ";
 
-/// `MGE_XE_LAMP_VIEW=1`: the land and the distant statics show the light of the distant lamps
-/// alone, without their colour, their texture, the sun and the fog; `2`: the light times the
-/// colour and the texture, without the sun and the fog. For the test of the lamps' light. 0
-/// without the switch. Read once.
-pub fn lamp_view() -> u32 {
-    static VIEW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *VIEW.get_or_init(|| nirender_wgpu::switches::number("MGE_XE_LAMP_VIEW", 0u32).min(2))
-}
-
 /// The reach of the lamps' haze (D534): the haze fades with the fog to the power 1 / reach.
 /// Section 12.2 of the design page of the distant lights.
 pub const HAZE_REACH: f32 = 4.0;
@@ -1100,9 +917,8 @@ pub struct HazeRoute {
 }
 
 impl HazeRoute {
-    /// The line for the haze of this frame, when it is the first or a value changed. `source`
-    /// names where k comes from.
-    pub fn line(&mut self, haze: &HazeFrame, source: &str) -> Option<String> {
+    /// The line for the haze of this frame, when it is the first or a value changed.
+    pub fn line(&mut self, haze: &HazeFrame) -> Option<String> {
         let key = (haze.k.to_bits(), haze.water_plane.to_bits());
         if self.last == Some(key) {
             return None;
@@ -1114,22 +930,10 @@ impl HazeRoute {
             format!("the air takes the lights at or above the water plane {}", haze.water_plane)
         };
         Some(format!(
-            "lamps' haze: k {} ({source}), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
+            "lamps' haze: k {} (the tunable), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
             haze.k
         ))
     }
-}
-
-/// `MGE_XE_LAMP_HAZE=<k>`: the start of the tunable `lights.lamps.haze`, the strength of the
-/// lamps' haze in the fog, for a replay (0 turns the haze off). None without the switch, or
-/// with a value that is not a number of 0 or more, which the log names. Read once.
-pub fn haze_switch() -> Option<f32> {
-    static HAZE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *HAZE.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_HAZE", "a number of 0 or more", |text| {
-            text.trim().parse::<f32>().ok().filter(|k| *k >= 0.0)
-        })
-    })
 }
 
 /// The values of the lamps' flicker and pulse in a frame (the page, section 2.4).
@@ -1150,26 +954,13 @@ pub struct FlickerRoute {
 
 impl FlickerRoute {
     /// The line for the flicker of this frame, when it is the first or the depth changed.
-    /// `source` names where the depth comes from.
-    pub fn line(&mut self, depth: f32, source: &str) -> Option<String> {
+    pub fn line(&mut self, depth: f32) -> Option<String> {
         if self.last == Some(depth.to_bits()) {
             return None;
         }
         self.last = Some(depth.to_bits());
-        Some(format!("lamps' flicker: depth {depth} ({source})"))
+        Some(format!("lamps' flicker: depth {depth} (the tunable)"))
     }
-}
-
-/// `MGE_XE_LAMP_FLICKER=<depth>`: the start of the tunable `lights.lamps.flicker`, the depth of the
-/// flicker and pulse of the lamps' light, for a replay (0 turns them off). None without the switch,
-/// or with a value that is not a number from 0 to 1, which the log names. Read once.
-pub fn flicker_switch() -> Option<f32> {
-    static FLICKER: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *FLICKER.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_FLICKER", "a number from 0 to 1", |text| {
-            text.trim().parse::<f32>().ok().filter(|depth| (0.0..=1.0).contains(depth))
-        })
-    })
 }
 
 /// The brightness of the sun (its colour times its visibility) and the ambient light that
@@ -1332,12 +1123,10 @@ impl LampValues {
     /// Takes the values of a frame ([`LampBinding::set_frame`]); true when one changed.
     fn take_frame(&mut self, strength: f32, camera_z: [f32; 3], haze: HazeFrame, motion: MotionFrame) -> bool {
         let camera_z = [camera_z[0], camera_z[1], camera_z[2], 0.0];
-        let view = lamp_view() as f32;
         let haze_values = [haze.k, 1.0 / HAZE_REACH, HAZE_NEAR_WIDTH, HAZE_FAR_WIDTH];
         let haze_end = [haze.draw_distance, haze.water_plane, 0.0, 0.0];
         let motion = [motion.time, motion.depth, 0.0, 0.0];
         if self.values[1] == strength
-            && self.values[3] == view
             && self.camera_z == camera_z
             && self.haze == haze_values
             && self.haze_end == haze_end
@@ -1346,7 +1135,6 @@ impl LampValues {
             return false;
         }
         self.values[1] = strength;
-        self.values[3] = view;
         self.camera_z = camera_z;
         self.haze = haze_values;
         self.haze_end = haze_end;

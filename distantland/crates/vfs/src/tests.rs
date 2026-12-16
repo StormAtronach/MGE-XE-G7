@@ -41,7 +41,6 @@ fn make_vfs(dir: &Path) -> Vfs {
     fs::create_dir_all(&meshes_dir).unwrap();
     let maps = build_directory_map(&[dir.to_path_buf()]).unwrap();
     Vfs {
-        ini_path: dir.join("Morrowind.ini"),
         data_dirs: vec![dir.to_path_buf()],
         active_plugins: vec![],
         archives: vec![],
@@ -53,7 +52,6 @@ fn make_vfs_with_archives(dir: &Path, archives: &[PathBuf]) -> Vfs {
     let archives = load_bsa_archives(archives);
     let maps = build_vfs_maps(&[dir.to_path_buf()], &archives).unwrap();
     Vfs {
-        ini_path: dir.join("Morrowind.ini"),
         data_dirs: vec![dir.to_path_buf()],
         active_plugins: vec![],
         archives,
@@ -540,6 +538,7 @@ fn default_morrowind_ini() {
     let ini_path = ini_path.unwrap();
     dbg!(&ini_path);
 
-    let game_files = config_parsers::parse_morrowind_game_files(&ini_path).unwrap();
+    let data_files = ini_path.with_file_name("Data Files");
+    let game_files = config_parsers::parse_morrowind_game_files_with_data_dirs(&ini_path, &[data_files]).unwrap();
     dbg!(game_files);
 }

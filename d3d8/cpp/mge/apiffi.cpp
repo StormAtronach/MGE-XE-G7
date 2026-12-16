@@ -108,7 +108,6 @@ extern "C" {
     // under the surface it is. Called on the main thread when that changes.
     void MGE_WaterDrySet(int dry) {
         MWBridge::get()->setCameraDry(dry != 0);
-        DistantLand::cameraInDrySpace = dry != 0;
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua
@@ -124,13 +123,17 @@ extern "C" {
         return Configuration.ReadAutoDistanceState(enabled, mode);
     }
 
-    // Two settings of the game menu that MWSE's mge API does not have. The ids are mge-config's
+    // The settings of the game menu that MWSE's mge API does not have. The ids are mge-config's
     // MENU_SETTING_* (ffi.rs): 0 runtime.custom_camera (0 or 1), 1
-    // distant_land.grass.interior_wind. Unknown ids: the get gives 0.
+    // distant_land.grass.interior_wind, 2 to 4 distant_land.shadows.cast_characters,
+    // cast_objects and cast_terrain (0 or 1). Unknown ids: the get gives 0.
     float MGE_MenuSettingGet(int id) {
         switch (id) {
         case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
         case 1: return Configuration.Grass.InteriorWind;
+        case 2: return Configuration.ShadowCasters.Characters ? 1.0f : 0.0f;
+        case 3: return Configuration.ShadowCasters.Objects ? 1.0f : 0.0f;
+        case 4: return Configuration.ShadowCasters.Terrain ? 1.0f : 0.0f;
         default: return 0.0f;
         }
     }
@@ -146,6 +149,9 @@ extern "C" {
         switch (id) {
         case 0: Configuration.Force3rdPerson = allowed != 0.0f; break;
         case 1: Configuration.Grass.InteriorWind = allowed; break;
+        case 2: Configuration.ShadowCasters.Characters = allowed != 0.0f; break;
+        case 3: Configuration.ShadowCasters.Objects = allowed != 0.0f; break;
+        case 4: Configuration.ShadowCasters.Terrain = allowed != 0.0f; break;
         default: return;
         }
     }

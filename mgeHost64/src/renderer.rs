@@ -46,11 +46,9 @@ use debug_view::DebugView;
 mod distant_lights;
 mod facts;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
-mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
 mod live_parts;
-mod load_watch;
 mod lua_shapes;
 mod menu_keep;
 mod post;
@@ -78,6 +76,8 @@ use nirender_wgpu::wgpu;
 /// The skips of the post chain and of the views of their own that more than one place gives.
 const NO_POST: Skip = "no post state";
 const NO_STATICS: Skip = "no distant statics";
+const NO_OBJECT_CASTS: Skip = "cast_objects is off";
+const NO_TABLE_CASTS: Skip = "cast_characters and cast_objects are off";
 const SIZE_RULE: Skip = "refused by the size rule of the views of their own";
 const OUT_OF_MEMORY: Skip = "out of memory";
 const NOT_IN_OPTIONS: Skip = "not in the options of the view";
@@ -106,6 +106,8 @@ mod part {
     pub const DYNAMIC_WAVES: &str = "dynamic waves";
     pub const STATICS: &str = "distant statics";
     pub const SHADOW_STATICS: &str = "distant statics: the shadow layers";
+    /// The game's objects and characters of the helper's table in the shadow layers (W437).
+    pub const SHADOW_TABLE: &str = "the game's casters: the shadow layers";
     pub const MIRROR_STATICS: &str = "distant statics: the reflection";
     pub const MIRROR_LAND: &str = "distant land: the reflection";
     /// The game's draws of the glare of the sun (class 8), which go when a post shader draws its
@@ -126,6 +128,7 @@ mod part {
     pub const POST: &str = "the post chain (extension)";
 }
 use nirender_wgpu::debug_lines::{LineGroup, LineList, LineSources};
+use nirender_wgpu::stamps::StampKind;
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
     ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
@@ -138,6 +141,9 @@ use water::{Water, WaterFrame};
 const CELL: f32 = 8192.0;
 /// The near plane of the projection of the distant land.
 const NEAR: f32 = 64.0;
+/// The view range of the game when no environment record gave it: the top of the game's
+/// "Render Distance" (2500 to 7168, default 4834), which the Direct3D 9 path set at the load.
+const DEFAULT_NEAR_VIEW_RANGE: f32 = 7168.0;
 /// A test mask (`MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke` at the start, the tune `skip` while the
 /// game runs: [`live_parts`]): the parts named are not drawn, for a test of one suspect at a time.
 fn skipped(part: &str) -> bool {
@@ -178,6 +184,13 @@ const SETTINGS_ID: u32 = 4;
 /// A command for a parameter of the renderer, from `nirender.tune` of the plugin: see
 /// [`tunables::Tunables::command`].
 const TUNE_ID: u32 = 5;
+
+/// The seconds of the tune word `test stall <s>`, 1 to 60; `None` for another text.
+fn test_stall_seconds(text: &str) -> Option<u32> {
+    let seconds = text.strip_prefix("test stall")?.trim().parse::<u32>().ok()?;
+    (1..=60).contains(&seconds).then_some(seconds)
+}
+
 /// The looks of the slots of water volumes (`WaterLooks::sendToRenderer`): a state that the
 /// stream keeps, so a capture file has it.
 const WATER_LOOKS_ID: u32 = 6;
@@ -190,9 +203,9 @@ const VIS_GROUPS_ID: u32 = 8;
 
 /// The settings record of MGE XE (`Deviceless::sendSettings`): the feature flags
 /// (`Configuration.MGEFlags`), the lighting mode, the HDR reaction speed, the distances of
-/// the distant land, the water numbers and the interior fog end, as a mod can change them
-/// while the game runs. The renderer starts with the values of mgeXE.toml and takes the
-/// record over them. 4 bytes for each member, as in mged3d8device.cpp.
+/// the distant land, the water numbers, the interior fog end and the shadow casters, as a mod
+/// can change them while the game runs. The renderer starts with the values of mgeXE.toml and
+/// takes the record over them. 4 bytes for each member, as in mged3d8device.cpp.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Settings {
@@ -215,12 +228,70 @@ pub struct Settings {
     pub interior_fog_end: f32,
     /// The debug views of a run ([`debug_view::SETTINGS_DEBUG_LIGHT`]).
     pub debug: u32,
+    /// Version 3: the classes that cast sun shadows, [`SHADOW_CASTS_CHARACTERS`],
+    /// [`SHADOW_CASTS_OBJECTS`] and [`SHADOW_CASTS_TERRAIN`]
+    /// (`distant_land.shadows.cast_*`).
+    pub shadow_casters: u32,
+}
+
+/// [`Settings::shadow_casters`]: the table's class 0, the characters and the loose objects.
+pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
+/// [`Settings::shadow_casters`]: the other objects of the game and the distant statics.
+pub const SHADOW_CASTS_OBJECTS: u32 = 2;
+/// [`Settings::shadow_casters`]: the distant terrain. Its meshes cover the loaded cells too;
+/// the table's land shapes do not cast.
+pub const SHADOW_CASTS_TERRAIN: u32 = 4;
+/// [`Settings::shadow_casters`]: each class casts.
+pub const SHADOW_CASTS_ALL: u32 = SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS | SHADOW_CASTS_TERRAIN;
+
+/// The classes of the helper's table that cast for a mask of [`Settings::shadow_casters`]:
+/// MGE_LINK_CLASS_UNKNOWN (0) for the characters and the loose objects, MGE_LINK_CLASS_OBJECT
+/// (12) for the objects. The table's land (MGE_LINK_CLASS_LANDSCAPE, 11) does not cast: the
+/// distant terrain meshes cover the loaded cells.
+fn table_cast_classes(mask: u32) -> u32 {
+    let class = |bit: u32, class: u32| if mask & bit != 0 { 1 << class } else { 0 };
+    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12)
+}
+
+/// The casters of one shadow map by cascade, for the line of the first map after a change of
+/// the cast switches: each switch shows in its counts.
+#[derive(Default)]
+struct CastersLine {
+    /// The distant terrain meshes (`cast_terrain`).
+    terrain: [u32; shadow::CASCADES],
+    /// The draws of the distant statics (`cast_objects`).
+    statics: [u32; shadow::CASCADES],
+    /// The table's slots of class 0 (`cast_characters`) and of class 12 (`cast_objects`).
+    characters: [u32; shadow::CASCADES],
+    objects: [u32; shadow::CASCADES],
+}
+
+impl CastersLine {
+    fn line(&self) -> String {
+        let cascades: Vec<String> = (0..shadow::CASCADES)
+            .map(|c| {
+                format!(
+                    "cascade {c}: {} terrain meshes, {} distant static draws, {} characters, {} objects",
+                    self.terrain[c], self.statics[c], self.characters[c], self.objects[c]
+                )
+            })
+            .collect();
+        format!("shadow casters, the first map after the change: {}", cascades.join("; "))
+    }
+}
+
+/// The cast mask of the three `distant_land.shadows.cast_*` keys of mgeXE.toml.
+fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
+    let bit = |on: bool, mask: u32| if on { mask } else { 0 };
+    bit(shadows.cast_characters, SHADOW_CASTS_CHARACTERS)
+        | bit(shadows.cast_objects, SHADOW_CASTS_OBJECTS)
+        | bit(shadows.cast_terrain, SHADOW_CASTS_TERRAIN)
 }
 
 impl Settings {
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -346,7 +417,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 5;
+const EXTENSION_FORMAT: u32 = 7;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -519,7 +590,7 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
         }
         // The version, the ui flag; the path to the end.
         PICTURE_ID => 8,
-        // The 14 words of its version; another version needs its version word only.
+        // The 15 words of its version; another version needs its version word only.
         SETTINGS_ID => {
             if word(0) == Settings::VERSION as usize {
                 size_of::<Settings>()
@@ -630,9 +701,6 @@ pub fn run(mut arguments: Vec<String>) {
             core_files::with_candidate(file, text, check_core_files)
         });
         let mut land = DistantLand::start(Path::new("."), live);
-        if let Some(line) = debug_view::retired_switches_line(|name| nirender_wgpu::switches::text(name).is_some()) {
-            println!("{line}");
-        }
         land.debug_view = debug_view;
         Some(Box::new(land))
     });
@@ -659,20 +727,20 @@ impl SceneLight {
         }
     }
 
-    /// The ambient light: the ambient sum of the scene and the ambient colour of the sun,
-    /// times `multiplier`. A draw without a sun has a sun ambient of 0.
-    fn ambient(&self, multiplier: f32) -> [f32; 3] {
-        core::array::from_fn(|i| (self.ambient[i] + self.sun_ambient[i]) * multiplier)
+    /// The ambient light: the ambient sum of the scene and the ambient colour of the sun. A
+    /// draw without a sun has a sun ambient of 0.
+    fn ambient(&self) -> [f32; 3] {
+        core::array::from_fn(|i| self.ambient[i] + self.sun_ambient[i])
     }
 
     /// The sun colour and the ambient light of the land and the statics. Without a sun in the
     /// draw, the sun colour is 0 and the ambient light is that of the scene only.
-    fn land(&self, sun_mult: f32, ambient_mult: f32) -> ([f32; 3], [f32; 3]) {
+    fn land(&self) -> ([f32; 3], [f32; 3]) {
         let sun_color = match self.sun_direction {
-            Some(_) => self.sun_color.map(|c| c * sun_mult),
+            Some(_) => self.sun_color,
             None => [0.0; 3],
         };
-        (sun_color, self.ambient(ambient_mult))
+        (sun_color, self.ambient())
     }
 }
 
@@ -791,8 +859,7 @@ struct Environment {
     fog_near_start: f32,
     fog_near_end: f32,
     nice_weather: f32,
-    light_sun_mult: f32,
-    light_amb_mult: f32,
+    /// Version 12: the two per-pixel light multipliers that were here are removed (W814).
     wind_scaling: f32,
     /// The eye of the game when it wrote this record. Nothing reads it: the eye of a call is that
     /// of its scene.
@@ -848,7 +915,7 @@ struct Environment {
 impl Environment {
     /// The version of the record that this build reads, the one `Deviceless::sendEnvironment`
     /// writes.
-    const VERSION: u32 = 11;
+    const VERSION: u32 = 12;
 
     /// The range of x and y of the cells that the game has loaded, `[min x, min y, max x, max
     /// y]`: the player's cell and the eight around it, as `loadedCells` of the Direct3D 9
@@ -891,15 +958,9 @@ impl Environment {
         }
     }
 
-    /// The height of the mirror of the reflection and of the split of the blends at the water:
-    /// the surface.
-    fn mirror_level(&self) -> f32 {
-        self.surface_level()
-    }
-
     /// The values of the sky of MGE XE ([`sky_shader`] has their places). The caller checks
     /// [`sky_scattering`] first. The clouds hook has the sun colour and the ambient light of the
-    /// land from `light`, which has the multipliers of the weather already. `eye` is the eye of
+    /// land from `light`. `eye` is the eye of
     /// the scene: the dome has the scattering only with the eye above the sea.
     fn sky(&self, light: &LightFacts, eye: [f32; 3]) -> [[f32; 4]; 8] {
         let ScatteringNumbers { sky, altitude } = ScatteringNumbers::of(self);
@@ -1096,8 +1157,7 @@ pub struct DistantLand {
     /// section 5).
     water_on: bool,
     /// `views.full_tier_max`: how many views of a frame get the parts that a mod asks for with
-    /// `mge.camera.setViewOptions`. `MGE_XE_FULL_TIER_MAX` (0 to 32, the view slots) overrides
-    /// the file for a test. The number is the helper's places for the session
+    /// `mge.camera.setViewOptions`. The number is the helper's places for the session
     /// ([`view::TierViews::new`]).
     full_tier_max: usize,
     /// The distances of the settings of MGE XE, in the units of the game.
@@ -1124,6 +1184,8 @@ pub struct DistantLand {
     pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
     clustered_lights: bool,
+    /// `distant_land.land_blend` with its test switches: [`nirender_wgpu::LandBlendMode::of`].
+    land_blend: nirender_wgpu::LandBlendMode,
     /// The tune `lights world` or `lights engine`: [`FrameParameters::world_lights`].
     world_lights: bool,
     /// The debug view of the frame. Its lights view: a draw lit for each pixel shows only the
@@ -1208,9 +1270,6 @@ pub struct DistantLand {
     light_settings: Option<lamp_values::LightSettings>,
     /// The game's light records from record 13 ([`LIGHT_RECORDS_ID`]), once they came.
     light_records: Option<Arc<lamp_values::LightRecords>>,
-    /// The line that compares the game's light records with the lights file is still to
-    /// write: it waits for the file.
-    light_records_line_due: bool,
     /// The extension ids without a reader in this build that came: each is in the log once.
     unknown_ids: Vec<u32>,
     /// The ids whose first refused record is in the log, and the refused records counted.
@@ -1224,7 +1283,7 @@ pub struct DistantLand {
     changed: Option<&'static str>,
     /// The parameters that a person can change while the game runs (tunables.rs).
     tunables: tunables::Tunables,
-    /// The parts left out for a test and the alpha to coverage, changed by a tune (live_parts.rs).
+    /// The parts left out for a test, changed by a tune (live_parts.rs).
     live_parts: live_parts::LiveParts,
     /// The last settings record of MGE XE, and the one that the renderer follows.
     settings: Option<Settings>,
@@ -1269,6 +1328,14 @@ pub struct DistantLand {
     shadow: Option<Shadow>,
     shadow_in_frame: bool,
     shadows_enabled: bool,
+    /// The classes that cast sun shadows ([`Settings::shadow_casters`]). With none, the frame
+    /// has no shadow map.
+    shadow_casters: u32,
+    /// The table's casts into the cascades in the session (W437), for the line at the end.
+    table_casts: shadow::TableCasts,
+    /// The cast switches changed: the next shadow map writes its casters in a line
+    /// ([`CastersLine`]).
+    casters_to_report: bool,
     shadow_resolution: u32,
     /// The anisotropic filter of the settings (`graphics.anisotropy`): 1 is none.
     anisotropy: u16,
@@ -1337,10 +1404,6 @@ pub struct DistantLand {
     reflect_sky: bool,
     reflect_interior: bool,
     near_static_end: f32,
-    /// The GPU time of the shadow map and of the reflection, in a replay with
-    /// `MGE_XE_GPU_TIME=1` (`gpu_time`); made at the first frame of a replay.
-    gpu_time: Option<gpu_time::GpuTime>,
-    gpu_time_made: bool,
     /// `gpu lose device` of `nirender.tune`: the next frame destroys the device, the test of a
     /// lost device.
     lose_device: bool,
@@ -1348,24 +1411,17 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
-    /// `MGE_XE_SLOW_STEP=<seconds>`: one slow step, the test of the long limits.
-    slow_step: Option<SlowStep>,
-    /// `MGE_XE_LOAD_WATCH=1`, the host's switch: the `load watch:` lines of a wait
-    /// ([`load_watch`]).
-    load_watch: bool,
-    /// The conditions of the wait that runs, with the switch; and the end of the window after the
-    /// last ARRIVED.
-    arrival_watch: Option<load_watch::ArrivalWatch>,
-    watch_until: Option<Instant>,
+    /// `test panic` of `nirender.tune`: the end of the next frame panics, the test of a crash of
+    /// the helper and of the plugin's restart (W849; the exit code 0xc0000409).
+    test_panic: bool,
+    /// `test stall <s>` of `nirender.tune`: the end of the next frame sleeps that many seconds,
+    /// 1 to 60, the test of a stall (W849): 8 s passes the watchdog's 5 s, and it ends the
+    /// helper with the code 30.
+    test_stall: Option<u32>,
     /// What the host still makes, from its last `host_readiness`: ARRIVED waits for it (W640 part 3).
     readiness: HostReadiness,
     /// The times of the conditions of the wait that runs, for the line of its ARRIVED.
     arrival_times: arrival::Times,
-    /// The last frame that ended: the `frame` of the scene of the last `after_frame`.
-    ended_frame: u64,
-    /// While the window of the load watch is open: the frame of the lines now (the host's
-    /// `load watch: frame N`). [`Extension::frame`] and [`Extension::after_frame`] set it.
-    watch_now: Option<u64>,
     /// How far from the camera the surfaces of water volumes reflect what is in the picture,
     /// in cells (`distant_land.water.volume_reflection_cells`); 0 for the sky only.
     volume_reflect_cells: f32,
@@ -1418,8 +1474,6 @@ pub struct DistantLand {
     meshes_drawn: u64,
     /// The views of their own with the land and the statics of the full tier.
     tier_views: view::TierViews,
-    /// The wind and the time that the environment records carried, for the report.
-    environment_watch: view::EnvironmentWatch,
     /// The state of the post chain for the main view (with the HDR measure), and for each place of
     /// the full tier (without it). A place's state lives as long as the view that holds the place
     /// (`note_place_holder`).
@@ -1454,7 +1508,8 @@ struct LandUniforms {
     atlas_more: [f32; 4],
     /// Of the patterns: the tile size, the gutter, the physical size, the patterns in a row.
     patterns: [f32; 4],
-    /// x: the view range of the game; y, z and w are 0.
+    /// x: the view range of the game; y: the ground blend
+    /// ([`nirender_wgpu::LandBlendMode::uniform`]); z and w are 0.
     range: [f32; 4],
 }
 
@@ -1900,13 +1955,14 @@ fn water_homes() -> [core_mods::Home; 1] {
     }]
 }
 
-/// The shader of the distant land: the view group, the light of the distant lamps, the land
-/// (`XE Mod Landscape.fx`) and the fog with its scattering.
+/// The shader of the distant land: the view group, the light of the distant lamps, the ground
+/// blend of the crate, the land (`XE Mod Landscape.fx`) and the fog with its scattering.
 fn land_source() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         view::wgsl(),
         lamp_grid::light_wgsl(),
+        nirender_wgpu::LAND_BLEND_WGSL,
         core_files::LANDSCAPE.stored(Some("landscape")),
         scattering_function(),
         fog_function()
@@ -2020,16 +2076,9 @@ impl DistantLand {
         if live {
             mods.record_last_start(root);
         }
-        let core_mods = core_mods::Shared::new(mods, markers, core_mods::Plant::of_env());
+        let core_mods = core_mods::Shared::new(mods, markers);
         let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
-        // The places of the full tier: the player's setting, or the environment variable for a
-        // test, which may go up to the code's bound (one place for each view slot).
-        let full_tier_max = std::env::var("MGE_XE_FULL_TIER_MAX")
-            .ok()
-            .and_then(|text| text.trim().parse::<usize>().ok())
-            .map_or(document.settings().views.full_tier_max as usize, |value| {
-                value.min(view::MAX_PLACES)
-            });
+        let full_tier_max = document.settings().views.full_tier_max as usize;
         let mut land = DistantLand {
             enabled: settings.enabled,
             water_on: settings.enabled || settings.water_without_land,
@@ -2055,6 +2104,7 @@ impl DistantLand {
             ),
             pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
+            land_blend: nirender_wgpu::LandBlendMode::of(settings.land_blend),
             world_lights: false,
             debug_view: DebugView::default(),
             lua_shapes: lua_shapes::LuaShapes::default(),
@@ -2092,7 +2142,6 @@ impl DistantLand {
             hello: None,
             light_settings: None,
             light_records: None,
-            light_records_line_due: false,
             unknown_ids: Vec::new(),
             refused_ids: Vec::new(),
             extension_refused: 0,
@@ -2102,12 +2151,6 @@ impl DistantLand {
                 // The light of a particle starts from the user's setting; the tune changes it in play.
                 let mut tunables = tunables::Tunables::new();
                 tunables.start_at(tunables::PARTICLES, if settings.per_pixel_particles { 1.0 } else { 0.0 });
-                if let Some(k) = lamp_grid::haze_switch() {
-                    tunables.start_at(tunables::LAMP_HAZE, k);
-                }
-                if let Some(depth) = lamp_grid::flicker_switch() {
-                    tunables.start_at(tunables::LAMP_FLICKER, depth);
-                }
                 tunables
             },
             live_parts: live_parts::LiveParts::new(skip_switch()),
@@ -2130,6 +2173,9 @@ impl DistantLand {
             shadow: None,
             shadow_in_frame: false,
             shadows_enabled: settings.shadows.enabled,
+            shadow_casters: shadow_casters_of(&settings.shadows),
+            table_casts: shadow::TableCasts::default(),
+            casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
             anisotropy: document.settings().graphics.anisotropy.runtime_value() as u16,
             sky_map_filter: match document.settings().graphics.sky_map_filter {
@@ -2168,24 +2214,12 @@ impl DistantLand {
             reflect_sky: settings.water.reflect_sky,
             reflect_interior: settings.water.reflect_interiors,
             near_static_end: settings.near_static_end * CELL,
-            gpu_time: None,
-            gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
-            slow_step: nirender_wgpu::switches::parsed("MGE_XE_SLOW_STEP", "a number of seconds", |seconds| {
-                seconds.parse().ok()
-            })
-            .map(|seconds| SlowStep {
-                seconds,
-                quiet_frames: 0,
-            }),
-            load_watch: nirender_wgpu::switches::on("MGE_XE_LOAD_WATCH") == Some(true),
-            arrival_watch: None,
-            watch_until: None,
+            test_panic: false,
+            test_stall: None,
             readiness: HostReadiness::default(),
             arrival_times: arrival::Times::default(),
-            ended_frame: 0,
-            watch_now: None,
             volume_reflect_cells: settings.water.volume_reflection_cells,
             volume_shadows: settings.water.volume_shadows,
             volume_point_lights: settings.water.volume_point_lights,
@@ -2208,7 +2242,6 @@ impl DistantLand {
             started: Instant::now(),
             meshes_drawn: 0,
             tier_views: view::TierViews::new(full_tier_max),
-            environment_watch: view::EnvironmentWatch::default(),
             post_main: None,
             post_places: Vec::new(),
             views_budget_sample: None,
@@ -2329,7 +2362,7 @@ impl DistantLand {
         if let Some(lights) = self.lights.as_mut()
             && lights.poll(scene, &views.layout, self.synchronous)
         {
-            self.lamp_rebuilds.inputs_changed(self.frames_seen);
+            self.lamp_rebuilds.inputs_changed();
         }
         let blocks = self.lights.as_ref().and_then(distant_lights::DistantLights::file_lamps);
         if let (Some(blocks), Some(block)) = (blocks, block.clone()) {
@@ -2361,10 +2394,7 @@ impl DistantLand {
         }
         // A finished rebuild: its list and grid go into the buffers, the frame thread's only part.
         // The old ones draw until then. A replay waits for it, as for its loads.
-        match self
-            .lamp_rebuilds
-            .finished(self.synchronous, self.frames_seen, block.as_ref())
-        {
+        match self.lamp_rebuilds.finished(self.synchronous, block.as_ref()) {
             None => {}
             Some(lamp_grid::Finished::Failed(key)) => println!(
                 "distant lamps: the worker ended without the list and the grid ({})",
@@ -2374,45 +2404,26 @@ impl DistantLand {
                 "distant lamps: the list and the grid of {} are dropped: the cell's block is another",
                 lamp_grid::block_name(&key.block)
             ),
-            Some(lamp_grid::Finished::HandOver(lamp_grid::HandOver { made, delay })) => {
-                let start = Instant::now();
+            Some(lamp_grid::Finished::HandOver(made)) => {
                 let new_buffers = binding.set(scene.device, scene.queue, &made.grid);
-                let frame_ms = start.elapsed().as_secs_f64() * 1000.0;
-                let waited = match delay {
-                    Some((ms, frames)) => format!("; {ms:.3} ms and {frames} frames after the change of its inputs"),
-                    None => String::new(),
-                };
-                println!("{}", made.values.describe());
+                if made.not_found != 0 {
+                    println!(
+                        "distant lamps: warning: {} lamps have no light record in the game; they keep the values of the lights file",
+                        made.not_found
+                    );
+                }
                 println!(
-                    "{}; made on a worker in {:.3} ms: the game's values {:.3}, the lamps {:.3}, the list and the grid {:.3}; the frame thread {frame_ms:.3} ms for the buffers ({}){waited}",
+                    "{}; the buffers: {}",
                     made.grid.report.describe(),
-                    made.worker_ms(),
-                    made.values_ms,
-                    made.lamps_ms,
-                    made.grid_ms,
                     if new_buffers {
                         "new buffers"
                     } else {
                         "written into the buffers"
                     }
                 );
-                if let (Some(frame), Some(block)) = (self.watch_now, block.as_ref()) {
-                    println!(
-                        "load watch: the lamp grid of {} at frame {frame}{waited}",
-                        lamp_grid::block_name(block)
-                    );
-                }
-                self.lamp_rebuilds.counts.note(frame_ms, made.worker_ms(), delay);
             }
         }
         self.lit_block = self.lamp_rebuilds.lit_block(block);
-        if self.light_records_line_due {
-            let file = self.lights.as_ref().and_then(distant_lights::DistantLights::file_records);
-            if let (Some(records), Some(file)) = (self.light_records.as_deref(), file) {
-                println!("{}", records.describe_against_file(file));
-                self.light_records_line_due = false;
-            }
-        }
         views.refresh(scene.device, binding);
         if let Some(statics) = self.statics.as_mut() {
             statics.set_views(views);
@@ -2477,7 +2488,7 @@ impl DistantLand {
 
 impl Drop for DistantLand {
     fn drop(&mut self) {
-        println!("{}", self.lamp_rebuilds.counts.line());
+        println!("{}", self.table_casts.line());
         println!(
             "distant land: {} terrain mesh draws, fog distances {}",
             self.meshes_drawn,
@@ -2487,8 +2498,6 @@ impl Drop for DistantLand {
                 "from mgeXE.toml"
             }
         );
-        println!("distant land: {}", self.tier_views.line());
-        println!("distant land: {}", self.environment_watch.line());
         println!("distant land: {}", self.tier_views.post_line());
         let places = self.tier_views.places().min(self.post_places.len());
         let (own, spares) = self.post_places.split_at(places);
@@ -2512,17 +2521,11 @@ impl Drop for DistantLand {
             self.water.as_ref().map_or(0, |w| w.volumes_drawn()),
             self.water.as_ref().map_or(0, |w| w.far_drawn())
         );
-        if let Some(ripples) = self.ripples.as_ref() {
-            println!("dynamic waves: {} steps, {} drops", ripples.steps, ripples.drops_made);
-        }
         println!(
             "post: {} shaders run, the depth frame in {} frames",
             self.post.as_ref().map_or(0, |p| p.shaders_run),
             self.post.as_ref().map_or(0, |p| p.depth_frames)
         );
-        if let Some(timer) = self.gpu_time.as_ref() {
-            println!("{}", timer.report());
-        }
         println!(
             "extension: {} records of any id shorter than their id needs, refused (the first of each id is in the log)",
             self.extension_refused
@@ -2749,29 +2752,6 @@ fn image_texture(scene: &SceneView, name: &str, bytes: &[u8]) -> Result<wgpu::Te
         &pixels,
     );
     Ok(texture.counted_view(&Default::default()))
-}
-
-/// The frames without a load before the slow step of [`SlowStep`]: the watchdog's flag of the
-/// load, which follows at a frame's end, is off by then, so the test shows the guard alone.
-const SLOW_STEP_QUIET_FRAMES: u32 = 300;
-/// The rest of the slow step's step, after its guard: over two looks of the watchdog (250 ms
-/// apart), so that the watchdog looks at the step after the guard's drop. Without the restart
-/// of the step's clock at the drop, that look is a stall.
-const SLOW_STEP_REST: Duration = Duration::from_millis(600);
-
-/// `MGE_XE_SLOW_STEP=<seconds>`: one long step of that many seconds, inside the guard of [`timed`],
-/// after the loads ended: the test of the long limits of the watchdog and the plugin.
-struct SlowStep {
-    seconds: u64,
-    quiet_frames: u32,
-}
-
-impl SlowStep {
-    /// One frame's end: the seconds when the step is due. A load starts the count again.
-    fn due(&mut self, loading: bool) -> Option<u64> {
-        self.quiet_frames = if loading { 0 } else { self.quiet_frames + 1 };
-        (self.quiet_frames >= SLOW_STEP_QUIET_FRAMES).then_some(self.seconds)
-    }
 }
 
 /// Does `work`, the GPU objects of a load or the pipelines of a part, as a long step: a slow PC
@@ -3165,10 +3145,6 @@ fn planes(m: &[f32; 16]) -> [[f32; 4]; 6] {
 /// The light for each pixel of MGE XE, for the draws of the world of a frame.
 #[derive(Clone, Copy)]
 struct PerPixel {
-    /// The numbers that the light of the sun and the ambient light are multiplied with: the
-    /// settings of MGE XE for the weather.
-    sun: f32,
-    ambient: f32,
     /// A point light ends at this number times its radius. 0: a light has no end.
     fade: f32,
     /// The lights as MGE XE on Direct3D 9 decodes them
@@ -3238,9 +3214,19 @@ impl PerPixel {
                 let length = (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2])
                     .sqrt()
                     .max(1e-12);
-                let (sun, amb) = if sky { (0.0, 0.0) } else { (self.sun, self.ambient) };
-                light.diffuse = [light.diffuse[0] * sun, light.diffuse[1] * sun, light.diffuse[2] * sun, 0.0];
-                light.ambient = [light.ambient[0] * amb, light.ambient[1] * amb, light.ambient[2] * amb, 0.0];
+                let scale = if sky { 0.0 } else { 1.0 };
+                light.diffuse = [
+                    light.diffuse[0] * scale,
+                    light.diffuse[1] * scale,
+                    light.diffuse[2] * scale,
+                    0.0,
+                ];
+                light.ambient = [
+                    light.ambient[0] * scale,
+                    light.ambient[1] * scale,
+                    light.ambient[2] * scale,
+                    0.0,
+                ];
                 light.position = [0.0, 0.0, 0.0, 3.0];
                 light.direction = [direction[0] / length, direction[1] / length, direction[2] / length, 0.0];
             } else if !self.original {
@@ -3249,7 +3235,7 @@ impl PerPixel {
                 // light keeps its type and its cone.
                 let radius = light.cone[2];
                 let cutoff = if self.fade > 0.0 && radius > 0.0 {
-                    (self.fade * radius.max(16.0)).min(8192.0)
+                    lamp_grid::fade_end(radius, self.fade)
                 } else {
                     0.0
                 };
@@ -3271,7 +3257,7 @@ impl PerPixel {
                 );
                 let radius = light.cone[2];
                 let cutoff = if self.fade > 0.0 && radius > 0.0 {
-                    (self.fade * radius.max(16.0)).min(8192.0)
+                    lamp_grid::fade_end(radius, self.fade)
                 } else {
                     0.0
                 };
@@ -3970,6 +3956,10 @@ impl Extension for DistantLand {
         self.frame_latency
     }
 
+    fn land_blend(&self) -> nirender_wgpu::LandBlendMode {
+        self.land_blend
+    }
+
     fn table_order(&self) -> Option<nirender_wgpu::TableOrder> {
         Some(self.table_order)
     }
@@ -4006,8 +3996,6 @@ impl Extension for DistantLand {
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
-        // A scene in the frame has the count of the frames that ended before it.
-        self.set_watch_frame(scene.frame + 1);
         self.stop_without_hello();
         if std::mem::take(&mut self.reload_wanted) {
             self.reload_core_mods(scene);
@@ -4021,19 +4009,6 @@ impl Extension for DistantLand {
         self.poll_lights(scene);
         if let Some(statics) = self.statics.as_mut() {
             statics.finish_load(scene);
-        }
-        // A tune's alpha to coverage, due since the end of the last frame: the pipelines of the pass of the game, with
-        // the main view's samples, before the first draw that uses them.
-        if let Some(coverage) = self.live_parts.take_coverage() {
-            if let Some(statics) = self.statics.as_mut() {
-                statics.set_alpha_to_coverage(scene, coverage);
-            }
-            self.changed = self.changed.or(Some(live_parts::CHANGE));
-        }
-        // The tests of the cull that the main view's statics leave out (the tune `nocull`); they
-        // change only at the end of a frame.
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_no_cull(self.live_parts.nocull());
         }
         self.apply_settings();
         self.reject_unknown_statics();
@@ -4201,14 +4176,14 @@ impl Extension for DistantLand {
         let mut texture = None;
         self.shadow_in_frame = false;
         if let Some(shadow) = self.shadow.as_mut() {
-            shadow.set_debug(&self.debug_view);
+            shadow.set_debug(scene, &self.debug_view);
         }
         if let Some(reason) = self.shadow_skip(distant) {
             Self::note_shadow_skipped(reason);
         } else {
             if self.shadow.is_none() {
                 let mut shadow = timed("the shadow map's pipelines", || Shadow::new(scene, self.shadow_resolution));
-                shadow.set_debug(&self.debug_view);
+                shadow.set_debug(scene, &self.debug_view);
                 self.shadow = Some(shadow);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
@@ -4268,7 +4243,7 @@ impl Extension for DistantLand {
             // side goes into the picture before the water, so the water shows it, and what
             // blends on the side of the camera goes over the water.
             class_plane: (water && !in_volume).then(|| {
-                let level = self.environment.map_or(-1.0, |e| e.mirror_level()) as f64;
+                let level = self.environment.map_or(-1.0, |e| e.surface_level()) as f64;
                 (
                     10,
                     if self.under_water() {
@@ -4333,16 +4308,9 @@ impl Extension for DistantLand {
         // the ambient is no test: a cell can have a white ambient light.
         let sky = sky_class(facts.class);
         p.shade_lights(lights, camera_z, sky);
-        draw.scene_ambient = if sky {
-            [1.25, 1.25, 1.25, 1.0]
-        } else {
-            [
-                draw.scene_ambient[0] * p.ambient,
-                draw.scene_ambient[1] * p.ambient,
-                draw.scene_ambient[2] * p.ambient,
-                draw.scene_ambient[3],
-            ]
-        };
+        if sky {
+            draw.scene_ambient = [1.25, 1.25, 1.25, 1.0];
+        }
         DrawLights::WithWorld
     }
 
@@ -4368,7 +4336,6 @@ impl Extension for DistantLand {
         }
         if let Some(p) = self.shade {
             p.shade_lights(lights, [view[2], view[6], view[10]], false);
-            table.ambient_scale = [p.ambient; 3];
             table.radial_fog = true;
         }
         table
@@ -4379,15 +4346,9 @@ impl Extension for DistantLand {
     }
 
     /// The list of W317: the text without each unit of the world shader alone, then without all
-    /// of them. None under the plant's `:keep` (the null test), or when the list is done.
+    /// of them. None when the list is done.
     fn shader_fallback(&mut self, attempt: u32, error: &str) -> Option<ShaderText> {
         if attempt == 1 {
-            if self.core_mods.plant_keeps(core_mods::WORLD_HOME) {
-                println!("core mods: the world shader failed ({error}); MGE_XE_CORE_MOD_FAULT keeps it");
-                // The helper goes on with the failed text: the marker of the world goes.
-                self.core_mods.world_held(&[], error);
-                return None;
-            }
             self.world_error = error.to_string();
             let units = self.core_mods.world_files();
             self.world_trials = units.iter().map(|unit| vec![*unit]).collect();
@@ -4405,8 +4366,7 @@ impl Extension for DistantLand {
     }
 
     /// The marker of the world shader goes up around the first build of the text of `attempt`,
-    /// for the units in it: the build that a fault of the driver can end. The plant's `:exit`
-    /// ends the helper here.
+    /// for the units in it: the build that a fault of the driver can end.
     fn world_shader_building(&mut self, attempt: u32) {
         let dropped = match attempt {
             0 => &[][..],
@@ -4475,14 +4435,6 @@ impl Extension for DistantLand {
     /// list of stage pipelines ([`arrival`]). A wait needs two world frames: the
     /// first one asks for the statics of the new place.
     fn messages(&mut self) -> Vec<(u32, Vec<u8>)> {
-        let loading = self.loading();
-        if let Some(seconds) = self.slow_step.as_mut().and_then(|slow| slow.due(loading)) {
-            self.slow_step = None;
-            timed("the slow step of MGE_XE_SLOW_STEP", || {
-                thread::sleep(Duration::from_secs(seconds))
-            });
-            thread::sleep(SLOW_STEP_REST);
-        }
         let statics_loaded = self.statics.as_ref().is_none_or(|statics| statics.load_ended());
         let say = |reason: u32, serial: u32| {
             (
@@ -4505,9 +4457,6 @@ impl Extension for DistantLand {
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
             ready: self.readiness,
         });
-        if let (Some(facts), Some(watch)) = (facts, self.arrival_watch.as_mut()) {
-            watch.note(Instant::now(), self.ended_frame, &facts);
-        }
         if let (Some((since, frames)), Some(facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
@@ -4525,11 +4474,6 @@ impl Extension for DistantLand {
                 if let Some(wait) = self.statics.as_mut().and_then(|statics| statics.take_wait()) {
                     println!("distant land: the wait: {wait}");
                 }
-                if let Some(watch) = self.arrival_watch.take() {
-                    let now = Instant::now();
-                    println!("{}", watch.line(now, self.ended_frame, self.arrival_serial));
-                    self.watch_until = Some(now + load_watch::WINDOW_AFTER);
-                }
                 self.messages_out.push(say(ARRIVED, std::mem::take(&mut self.arrival_serial)));
             }
         }
@@ -4543,8 +4487,6 @@ impl Extension for DistantLand {
     /// objects. Each of the two does its work one time. The statics' catalog is taken in the
     /// wait, after [`DistantLand::poll_lights`] gave the statics their view layout (W648 (b)).
     fn after_frame(&mut self, scene: &SceneView) {
-        self.ended_frame = scene.frame;
-        self.set_watch_frame(scene.frame);
         // The host calls this in every frame, also under a menu and in the loading bar, where
         // `before_world` returns before its own test of a lost device.
         if std::mem::take(&mut self.lose_device_now) {
@@ -4553,6 +4495,16 @@ impl Extension for DistantLand {
                 scene.frame
             );
             nirender_wgpu::gpu::test_loss(scene.device);
+        }
+        if let Some(seconds) = self.test_stall.take() {
+            println!(
+                "test: the end of frame {} sleeps {seconds} s for the test of a stall",
+                scene.frame
+            );
+            std::thread::sleep(std::time::Duration::from_secs(u64::from(seconds)));
+        }
+        if std::mem::take(&mut self.test_panic) {
+            panic!("test: a panic at the end of frame {} for the test of a crash", scene.frame);
         }
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
@@ -4585,10 +4537,6 @@ impl Extension for DistantLand {
         // draws with it. That frame is a changed one: a part that comes back can make its pipeline.
         if let Some(set) = self.live_parts.end_frame() {
             SKIP_NOW.store(set, std::sync::atomic::Ordering::Relaxed);
-            self.changed = Some(live_parts::CHANGE);
-        }
-        // New tests of the cull: the next frame can draw places that need buffers.
-        if self.live_parts.take_nocull_change() {
             self.changed = Some(live_parts::CHANGE);
         }
         // The Lua shapes of this frame only go, and those whose seconds have passed.
@@ -4689,14 +4637,10 @@ impl Extension for DistantLand {
                 // records are in the log once.
                 Some(records) => {
                     if self.light_records.as_deref() != Some(&records) {
-                        println!(
-                            "{}",
-                            records.describe(self.light_records.as_deref(), bytes.len(), start.elapsed())
-                        );
+                        println!("{}", records.describe(bytes.len(), start.elapsed()));
                         self.light_records = Some(Arc::new(records));
-                        self.light_records_line_due = true;
                         // The lamps take the new values.
-                        self.lamp_rebuilds.inputs_changed(self.frames_seen);
+                        self.lamp_rebuilds.inputs_changed();
                     }
                 }
                 None => println!(
@@ -4716,32 +4660,18 @@ impl Extension for DistantLand {
                     self.lose_device_now = true;
                     return;
                 }
-                _ => {}
-            }
-            // `crash panic` and `crash fault`: a panic, or an access violation, of this program
-            // on purpose, for a test of its crash data (the backtrace, the minidump, the logs
-            // kept). `crash stall` holds the frame thread for 60 s: the test of the watchdog,
-            // or of the plugin's own limit with `MGE_XE_WATCHDOG=0`. `crash panic hold` is the
-            // panic with its dump held for good (`nirender_wgpu::hold_next_dump`): the test of
-            // the plugin's limit on a dump that hangs. The plugin takes `crash panic plugin`
-            // the same way.
-            if let Some(kind) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("crash "))
-            {
-                match kind.trim() {
-                    "panic" => panic!("a panic asked by nirender.tune"),
-                    "panic hold" => {
-                        nirender_wgpu::hold_next_dump();
-                        panic!("a panic asked by nirender.tune, its dump held");
-                    }
-                    // SAFETY: the write goes to an address that no page holds: the access
-                    // violation that the command asks for, and nothing else.
-                    "fault" => unsafe { core::ptr::write_volatile(0x10 as *mut u32, 0) },
-                    "stall" => std::thread::sleep(Duration::from_secs(60)),
-                    other => println!("tune: crash {other}: not panic, panic hold, fault or stall"),
+                Ok("test panic") => {
+                    self.test_panic = true;
+                    return;
                 }
-                return;
+                Ok(text) if text.starts_with("test stall") => {
+                    match test_stall_seconds(text) {
+                        Some(seconds) => self.test_stall = Some(seconds),
+                        None => println!("tune: {text}: not test stall <seconds>, 1 to 60"),
+                    }
+                    return;
+                }
+                _ => {}
             }
             // `lights world` or `lights engine`: the lights of a lit draw of the world, for an
             // A/B inside one run (`FrameParameters::world_lights`).
@@ -4766,7 +4696,8 @@ impl Extension for DistantLand {
                 println!("{}", self.debug_view.tune(text.trim()));
                 return;
             }
-            // `statics report <label>`: the work of the distant statics since the last report.
+            // `statics report <label>`: the work of the distant statics since the last report, and
+            // the table's casts since then (W437 8.1: the casts and the slots left out at a spot).
             if let Some(label) = core::str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| text.trim().strip_prefix("statics report"))
@@ -4774,27 +4705,14 @@ impl Extension for DistantLand {
                 if let Some(statics) = self.statics.as_mut() {
                     statics.report(label.trim());
                 }
+                println!("statics report {}: {}", label.trim(), self.table_casts.report_line());
                 return;
             }
-            // `grass report <x> <y> <radius>`: the grass places near a point, by model.
-            if let Some(rest) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("grass report"))
-            {
-                let numbers: Vec<f32> = rest.split_whitespace().filter_map(|word| word.parse().ok()).collect();
-                if let (Some(statics), [x, y, radius]) = (self.statics.as_ref(), numbers.as_slice()) {
-                    statics.grass_report(*x, *y, *radius);
-                }
-                return;
-            }
-            // `skip ...`, `a2c ...` and their resets: the parts left out for a test, from the end of this frame
-            // (live_parts.rs). `reset all` goes on to the parameters too.
+            // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
             let text = core::str::from_utf8(bytes).unwrap_or_default();
             if let Some(line) = self.live_parts.command(text) {
                 println!("tune: {line}");
-                if text.trim() != "reset all" {
-                    return;
-                }
+                return;
             }
             // A command for a parameter, as a text. It changes a value of this run only.
             if let Some(line) = core::str::from_utf8(bytes).ok().and_then(|text| self.tunables.command(text)) {
@@ -4892,12 +4810,6 @@ impl Extension for DistantLand {
             if environment.flags & 256 != 0 && self.prefetch.is_none() {
                 self.start_arrival(0);
             }
-            if self.environment_watch.note(environment.time, environment.wind) {
-                println!(
-                    "environment: simulation time {:.1} s, wind ({:.2}, {:.2})",
-                    environment.time, environment.wind[0], environment.wind[1]
-                );
-            }
             self.environment = Some(environment);
         } else if id == ENVIRONMENT_ID && !self.environment_version_logged {
             // A record of another version: the frame keeps the last environment of this
@@ -4928,10 +4840,6 @@ impl Extension for DistantLand {
             println!("gpu: the device is destroyed for the test of a lost device");
             nirender_wgpu::gpu::test_loss(scene.device);
         }
-        if self.synchronous && !self.gpu_time_made {
-            self.gpu_time_made = true;
-            self.gpu_time = gpu_time::GpuTime::new(scene.device, scene.queue);
-        }
         if let Some(reason) = self.plan.world {
             Self::note_world_skipped(self.shadow_in_frame, reason, false);
             self.fill_flat_reflection(scene);
@@ -4955,14 +4863,7 @@ impl Extension for DistantLand {
         };
         // The eye with the view range of the game, as the statics and the glows take it.
         let eye_range = [eye[0], eye[1], eye[2], view_range];
-        // The same for the main view's distant statics; 0 in w, as a set without the handoff has
-        // it, leaves out their handoff to the near scene (the tune `nocull handoff`).
-        let statics_eye = if self.live_parts.nocull() & live_parts::NOCULL_HANDOFF != 0 {
-            [eye[0], eye[1], eye[2], 0.0]
-        } else {
-            eye_range
-        };
-        let range = [view_range, 0.0, 0.0, 0.0];
+        let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
         let land = LandUniforms {
             terrain: gpu.terrain,
             atlas: gpu.atlas,
@@ -5013,20 +4914,10 @@ impl Extension for DistantLand {
             haze,
             motion,
         );
-        let source = if lamp_grid::haze_switch().is_some() {
-            "MGE_XE_LAMP_HAZE at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.haze_route.line(&haze, source) {
+        if let Some(line) = self.haze_route.line(&haze) {
             println!("{line}");
         }
-        let source = if lamp_grid::flicker_switch().is_some() {
-            "MGE_XE_LAMP_FLICKER at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.flicker_route.line(motion.depth, source) {
+        if let Some(line) = self.flicker_route.line(motion.depth) {
             println!("{line}");
         }
         let Some(views) = self.view_binding.as_ref() else {
@@ -5065,10 +4956,12 @@ impl Extension for DistantLand {
             let mut sets = vec![statics::CullSet {
                 set: 0,
                 planes,
-                eye: statics_eye,
+                eye: eye_range,
                 fog_end,
             }];
-            if let Some(shadow) = self.shadow.as_ref().filter(|_| self.shadow_in_frame) {
+            // The shadow sets: the distant statics cast with the game's objects.
+            let statics_cast = self.shadow_in_frame && self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
+            if let Some(shadow) = self.shadow.as_ref().filter(|_| statics_cast) {
                 for (cascade, viewproj) in shadow.viewproj.iter().enumerate() {
                     sets.push(statics::CullSet {
                         set: statics::SHADOW_SETS[cascade],
@@ -5092,6 +4985,13 @@ impl Extension for DistantLand {
             }
             statics.set_waiting(self.arrival.is_some());
             statics.set_far_level(self.tunables.get(tunables::SHADOW_FAR_LEVEL).round().max(0.0) as u32);
+            // The cells whose shapes the helper's table casts (W437 8.1): the shadow sets count
+            // their distant statics, and skip them with the test switch. They skip those of the
+            // marked cells (W437 (e')) when the table casts both of its classes.
+            let loaded = self.environment.map_or([0.0; 4], |e| e.loaded_cells());
+            let table_casts_all = table_cast_classes(self.shadow_casters) == table_cast_classes(SHADOW_CASTS_ALL);
+            let marks = replay.marked_cells().filter(|_| table_casts_all && statics::use_map_marks());
+            statics.set_loaded_cells(statics::LoadedCells::new(loaded, statics::skip_loaded_statics()).with_marks(marks));
             pass_report::note_result(part::STATICS_CULL, statics.prepare(scene, &sets));
         } else {
             pass_report::note_skipped(part::STATICS_CULL, "no distant statics");
@@ -5161,11 +5061,13 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shadow map"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
-            // square of the atlas.
+            // square of the atlas. The switches of `distant_land.shadows` choose the casters.
+            let terrain_casts = self.shadow_casters & SHADOW_CASTS_TERRAIN != 0;
+            let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
+            let table_classes = table_cast_classes(self.shadow_casters);
+            let mut casters = CastersLine::default();
             for cascade in 0..shadow::CASCADES {
                 let mut pass = shadow.begin(&mut encoder);
                 let viewproj = shadow.viewproj[cascade];
@@ -5178,7 +5080,7 @@ impl Extension for DistantLand {
                 let layer_planes = crate::renderer::planes(&viewproj);
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
-                if !scene.interior {
+                if !scene.interior && terrain_casts {
                     pass.set_pipeline(&gpu.shadow_pipeline);
                     pass.set_bind_group(0, views.group(view::SHADOW[cascade]), &[]);
                     for mesh in &gpu.meshes {
@@ -5188,37 +5090,58 @@ impl Extension for DistantLand {
                         if !inside {
                             continue;
                         }
+                        casters.terrain[cascade] += 1;
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indexes.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                     }
                 }
-                if let Some(statics) = self.statics.as_mut() {
-                    let layer_frame = statics::Frame {
-                        eye: [eye[0], eye[1], eye[2], 0.0],
-                        planes: layer_planes,
-                        fog_end: 1.0e9,
-                        time: game_time(self.environment, self.started),
-                    };
-                    let drawn = statics.draw(scene, &mut pass, &layer_frame, statics::SHADOW_SETS[cascade]);
-                    pass_report::note_result(part::SHADOW_STATICS, drawn);
+                match self.statics.as_mut() {
+                    Some(_) if !objects_cast => pass_report::note_skipped(part::SHADOW_STATICS, NO_OBJECT_CASTS),
+                    Some(statics) => {
+                        let layer_frame = statics::Frame {
+                            eye: [eye[0], eye[1], eye[2], 0.0],
+                            planes: layer_planes,
+                            fog_end: 1.0e9,
+                            time: game_time(self.environment, self.started),
+                        };
+                        let drawn = statics.draw(scene, &mut pass, &layer_frame, statics::SHADOW_SETS[cascade]);
+                        casters.statics[cascade] = drawn.unwrap_or(0);
+                        pass_report::note_result(part::SHADOW_STATICS, drawn);
+                    }
+                    None => pass_report::note_skipped(part::SHADOW_STATICS, NO_STATICS),
+                }
+                // The game's objects and characters from the helper's table (W437), into the same
+                // pass. A skinned shape has the pose of this frame only within the reach of the
+                // plugin's animation policy `shadows`: it casts only in the cascades inside it.
+                if table_classes == 0 {
+                    pass_report::note_skipped(part::SHADOW_TABLE, NO_TABLE_CASTS);
                 } else {
-                    pass_report::note_skipped(part::SHADOW_STATICS, NO_STATICS);
+                    let cast = nirender_wgpu::TableCast {
+                        view_projection: shadow.cascades.world[cascade],
+                        scale: shadow::ESM_SCALE,
+                        color_format: shadow::CAST_FORMAT,
+                        depth_format: Shadow::depth_format(scene.depth_format),
+                        classes: table_classes,
+                        skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
+                        eye: scene.eye,
+                        reach: shadow::ANIMATION_REACH,
+                        cascade: cascade as u32,
+                    };
+                    let count = replay.cast_table(&mut pass, &cast);
+                    self.table_casts.note(cascade, &count);
+                    casters.characters[cascade] = count.characters;
+                    casters.objects[cascade] = count.objects;
+                    pass_report::note_ran(part::SHADOW_TABLE);
                 }
                 drop(pass);
                 shadow.blur(&mut encoder, cascade);
             }
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
+            if std::mem::take(&mut self.casters_to_report) {
+                println!("{}", casters.line());
             }
-            // With the time stamps, the GPU does the part now and the time is read.
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::SHADOW);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
 
         // The reflection of the picture (the plan). An interior without `reflect_interiors` has
@@ -5244,9 +5167,7 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("water reflection"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "reflection", StampKind::Before);
             let (mut mirror_pass, mirrored_view, far_projection) = water.begin_reflection(scene, &mut encoder, frame);
             let mirror_projection = nirender_wgpu::depth::gpu_projection(&far_projection);
             let mut mirror_view = view::View {
@@ -5316,23 +5237,15 @@ impl Extension for DistantLand {
             }
             drop(mirror_pass);
             water.finish_reflection(&mut encoder);
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
-            }
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::REFLECTION);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
         let far_water_wanted = self.volumes_ready && !scene.interior && !self.under_water();
         if skipped("statics") {
             pass_report::note_skipped(part::STATICS, "left out by MGE_XE_SKIP");
         } else if let Some(statics) = self.statics.as_mut() {
             let frame = statics::Frame {
-                eye: statics_eye,
+                eye: eye_range,
                 planes,
                 fog_end: self.environment.map_or(self.settings_fog.1, |e| e.fog_end),
                 time: game_time(self.environment, self.started),
@@ -5404,7 +5317,6 @@ impl Extension for DistantLand {
             return false;
         }
         if plan.orthographic {
-            self.tier_views.orthographic += 1;
             Self::note_view_skipped(parts, ORTHOGRAPHIC);
             return false;
         }
@@ -5420,14 +5332,12 @@ impl Extension for DistantLand {
         let k = match claimed {
             Ok(k) => k,
             Err(reason) => {
-                self.tier_views.unserved += u64::from(not_ready.is_some());
                 Self::note_view_skipped(parts, reason);
                 return false;
             }
         };
         self.note_place_holder(k, scene.view_key.slot);
         if let Err(reason) = self.ensure_view_groups(scene, k) {
-            self.tier_views.unserved += 1;
             Self::note_view_skipped(parts, reason);
             return false;
         }
@@ -5489,7 +5399,6 @@ impl Extension for DistantLand {
                 pass.push_debug_group("distant land (view of its own)");
                 let drawn = gpu.draw_meshes(scene, pass, view_group, &planes);
                 pass.pop_debug_group();
-                self.tier_views.land_draws += drawn;
                 drew |= drawn > 0;
                 pass_report::note_ran(part::TERRAIN);
             }
@@ -5524,12 +5433,10 @@ impl Extension for DistantLand {
                         );
                         pass.pop_debug_group();
                         let calls = pass_report::note_result(part::STATICS, drawn).unwrap_or(0);
-                        self.tier_views.static_calls += u64::from(calls);
                         drew |= calls > 0;
                     }
                     Err(reason) => {
                         pass_report::note_skipped(part::STATICS, reason);
-                        self.tier_views.unserved += 1;
                     }
                 }
             } else {
@@ -5547,7 +5454,6 @@ impl Extension for DistantLand {
                 let glowed = lights.draw(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
                 pass.pop_debug_group();
                 pass_report::note_result(part::GLOWS, glowed);
-                self.tier_views.glow_calls += 1;
                 drew = true;
             } else {
                 pass_report::note_skipped(part::GLOW_CULL, part::NO_LIGHTS);
@@ -5626,10 +5532,8 @@ impl Extension for DistantLand {
             return;
         };
         pass.push_debug_group("grass (view of its own)");
-        let did = statics.draw_grass_view(scene, pass, &frame, k);
+        statics.draw_grass_view(scene, pass, &frame, k);
         pass.pop_debug_group();
-        self.tier_views.grass_calls += u64::from(did.drawn > 0);
-        self.tier_views.grass_places += did.drawn as u64;
     }
 
     /// The post chain on the picture of a place of the full tier that has the option `shaders`
@@ -5697,7 +5601,7 @@ impl Extension for DistantLand {
         } else {
             statics.draw_grass(scene, pass, &frame);
         }
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }
@@ -5849,7 +5753,7 @@ impl Extension for DistantLand {
                 time: w.time,
                 sun_vis: w.sun_vis,
                 fog_color_far: w.fog_color_far,
-                near_view_range: self.environment.map_or(7168.0, |e| e.near_view_range),
+                near_view_range: self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
                 sun_color: scene.sun_color,
                 underwater: caustics::underwater_values(
                     self.environment.map_or([0.0; 3], |e| e.underwater_col),
@@ -5974,7 +5878,7 @@ impl Extension for DistantLand {
             }
         }
         // The debug view of the shadow map again: the water is drawn over that corner.
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }
@@ -5990,9 +5894,7 @@ impl Extension for DistantLand {
         if skipped("blend") || self.debug_view.fog() {
             return;
         }
-        // Without the view range from the game, 7168: the top of the game's "Render Distance",
-        // as for the grass.
-        let near_view_range = self.environment.map_or(7168.0, |e| e.near_view_range);
+        let near_view_range = self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range);
         self.blend
             .get_or_insert_with(|| timed("the blend's pipeline", || blend::Blend::new(scene)))
             .draw(scene, pass, before, depth, near_view_range);
@@ -6042,27 +5944,12 @@ impl DistantLand {
         !self.loaded_said && self.loading.is_none() && on_gpu && statics_loaded
     }
 
-    /// The start of a wait for the statics (a game load or a teleport): with the load watch, its
-    /// conditions are noted from now. The record of the wait comes before the frame ends.
+    /// The start of a wait for the statics (a game load or a teleport). The record of the wait
+    /// comes before the frame ends.
     fn start_arrival(&mut self, serial: u32) {
-        let now = Instant::now();
-        self.arrival = Some((now, 0));
+        self.arrival = Some((Instant::now(), 0));
         self.arrival_serial = serial;
         self.arrival_times = arrival::Times::default();
-        if self.load_watch {
-            self.arrival_watch = Some(load_watch::ArrivalWatch::new(now, self.ended_frame + 1));
-        }
-    }
-
-    /// The frame `frame` of the load watch starts or ends: while the window is open, the lines
-    /// now name it, and the statics name it in their lines.
-    fn set_watch_frame(&mut self, frame: u64) {
-        let open = self.load_watch
-            && (self.arrival_watch.is_some() || self.watch_until.is_some_and(|until| Instant::now() <= until));
-        self.watch_now = open.then_some(frame);
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_watch_frame(self.watch_now);
-        }
     }
 
     /// A reload record with `count` calls (W426): a count above the last one asks for a reload of
@@ -6186,6 +6073,9 @@ impl DistantLand {
         }
         if !self.shadows_enabled {
             return Some("the shadows are off");
+        }
+        if self.shadow_casters & SHADOW_CASTS_ALL == 0 {
+            return Some("no class casts shadows");
         }
         if self.shadow_day > 0.0 {
             None
@@ -6322,6 +6212,7 @@ impl DistantLand {
     fn note_shadow_skipped(reason: Skip) {
         pass_report::note_skipped(part::SHADOW_MAP, reason);
         pass_report::note_skipped(part::SHADOW_STATICS, reason);
+        pass_report::note_skipped(part::SHADOW_TABLE, reason);
     }
 
     /// No reflection of the water in the frame, for `reason`.
@@ -6793,7 +6684,7 @@ impl DistantLand {
             None => [0.0, 1.0, self.settings_fog.0, self.settings_fog.1],
         };
         let sun = scene.sun_direction.unwrap_or([0.0, 0.0, -1.0]);
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         let (sun_color, ambient) = (light.land_sun, light.lit_ambient);
         let mut scattering = [[0.0f32; 4]; 5];
         if let Some(e) = self.environment.filter(|e| view_scattering(e, scene.like_exterior)) {
@@ -6861,7 +6752,7 @@ impl DistantLand {
             let [red, green, blue, _] = view.near_fog;
             return Ok(WaterFrame {
                 water_level: e.surface_level(),
-                mirror_level: e.mirror_level(),
+                mirror_level: e.surface_level(),
                 underwater,
                 like_exterior: false,
                 time: e.time,
@@ -6885,13 +6776,13 @@ impl DistantLand {
         let sun_pos = e.sun_pos;
         Ok(WaterFrame {
             water_level: e.surface_level(),
-            mirror_level: e.mirror_level(),
+            mirror_level: e.surface_level(),
             underwater,
             like_exterior: true,
             time: e.time,
             sun_pos,
             sun_vis: e.sun_vis,
-            sun_color: LightFacts::of(&SceneLight::of(scene), self.per_pixel()).grass_sun,
+            sun_color: LightFacts::of(&SceneLight::of(scene)).grass_sun,
             sky_color: e.sky_col,
             fog_color_far,
             nice_weather: e.nice_weather,
@@ -6915,7 +6806,7 @@ impl DistantLand {
     /// The values of the sky of MGE XE, in a frame that has it ([`sky_scattering`]).
     fn sky(&mut self, scene: &SceneView) -> Option<[[f32; 4]; 8]> {
         let environment = self.environment.filter(|e| sky_scattering(e, self.facts))?;
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         Some(environment.sky(&light, scene.eye.map(|v| v as f32)))
     }
 
@@ -6926,8 +6817,8 @@ impl DistantLand {
     /// ends of the static tiers. The distant land stays off when its data was not loaded
     /// at the start. The sizes of the static tiers are for the load only, as on Direct3D 9
     /// (`classifyStaticComponent` runs when the statics load). The dynamic waves, their
-    /// wave height, the strength of the caustics and the interior fog end (where the water
-    /// plane ends in an interior and under the water) are followed too.
+    /// wave height, the strength of the caustics, the interior fog end (where the water
+    /// plane ends in an interior and under the water) and the shadow casters are followed too.
     fn apply_settings(&mut self) {
         let Some(settings) = self.settings else { return };
         if self.settings_applied == Some(settings) {
@@ -6942,6 +6833,7 @@ impl DistantLand {
         self.enabled = on(USE_DISTANT_LAND) && loaded;
         self.water_on = on(USE_DISTANT_LAND) || on(USE_DISTANT_WATER);
         self.shadows_enabled = on(USE_SHADOWS);
+        self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
         self.post_enabled = on(USE_HW_SHADER);
         self.per_pixel.0 = on(USE_FFESHADER);
         self.per_pixel.1 = settings.per_pixel_mode == 1;
@@ -7002,6 +6894,16 @@ impl DistantLand {
         }
         if before.map_or(true, |b| b.hdr_reaction_speed != settings.hdr_reaction_speed) {
             changes.push(format!("HDR reaction {} s", settings.hdr_reaction_speed));
+        }
+        if before.is_none_or(|b| b.shadow_casters != settings.shadow_casters) {
+            self.casters_to_report = true;
+            let state = |bit: u32| if settings.shadow_casters & bit != 0 { "on" } else { "off" };
+            changes.push(format!(
+                "shadow casters: characters {}, objects {}, terrain {}",
+                state(SHADOW_CASTS_CHARACTERS),
+                state(SHADOW_CASTS_OBJECTS),
+                state(SHADOW_CASTS_TERRAIN)
+            ));
         }
         if before.is_some_and(|b| {
             (b.water_caustics, b.water_wave_height) != (settings.water_caustics, settings.water_wave_height)
@@ -7085,7 +6987,6 @@ impl DistantLand {
     fn free_sets(&mut self, set: usize) {
         self.release_parts(set);
         self.views_budget_sample = None;
-        self.tier_views.sets_freed += 1;
         self.tier_views.freed();
     }
 
@@ -7385,13 +7286,16 @@ impl DistantLand {
         let eye = scene.eye.map(|v| v as f32);
         let environment = self.environment;
         // The shadow of the ground (`shadow_sun`) takes the same sun.
-        let light = LightFacts::of(&SceneLight::of(scene), self.per_pixel());
+        let light = LightFacts::of(&SceneLight::of(scene));
         let (sun_color, ambient) = (light.grass_sun, light.lit_ambient);
         statics::GrassFrame {
-            // The view range of the game is the end of the grass. Without it from the game,
-            // 7168 units: the top of the game's "Render Distance" (2500 to 7168, default 4834),
-            // which the Direct3D 9 path sets at the load. This mode does not set it.
-            eye: [eye[0], eye[1], eye[2], environment.map_or(7168.0, |e| e.near_view_range)],
+            // The view range of the game is the end of the grass.
+            eye: [
+                eye[0],
+                eye[1],
+                eye[2],
+                environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
+            ],
             // The grass has the linear fog of the near cells (in the game view), with their
             // fog colour.
             fog_color: ViewFacts::of(scene, environment.as_ref(), self.facts).near_fog,
@@ -7481,8 +7385,7 @@ impl DistantLand {
     }
 
     /// [`DrawData::extension`] 5 and 7 of a draw with these facts: the sun for its shadow, its
-    /// direction and the light it gives, as shadowSunEstimate takes it (with the multiplier
-    /// of the per-pixel light). The sun is the scene's (the weather's sky light), so the
+    /// direction and the light it gives, as shadowSunEstimate takes it. The sun is the scene's (the weather's sky light), so the
     /// lights of a draw do not change the shadow. A scene without a sun gives no shadow.
     fn shadow_sun(&self, facts: &DrawFacts) -> Option<([f32; 4], [f32; 4])> {
         let shadows = self.shadow.is_some() && self.shadow_in_frame;
@@ -7491,9 +7394,8 @@ impl DistantLand {
         }
         let (d, diffuse) = self.scene_sun?;
         let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-12);
-        let mult = self.shade.map_or(1.0, |p| p.sun);
         let sun_vis = self.environment.map_or(0.0, |e| e.sun_vis);
-        let light = shadow::sun_light([diffuse[0], diffuse[1], diffuse[2]], sun_vis, self.shadow_day) * mult;
+        let light = shadow::sun_light([diffuse[0], diffuse[1], diffuse[2]], sun_vis, self.shadow_day);
         Some(([d[0] / length, d[1] / length, d[2] / length, 0.0], [light, 0.0, 0.0, 0.0]))
     }
 
@@ -7571,13 +7473,7 @@ impl DistantLand {
         if !on || (interiors_only && !self.interior) {
             return None;
         }
-        // The numbers of the environment packet: those of the weather in an exterior and in
-        // an interior that is like one, and 1 in each other interior, as `adjustFog` of the
-        // Direct3D 9 path has them.
-        let (sun, ambient) = self.environment.map_or((1.0, 1.0), |e| (e.light_sun_mult, e.light_amb_mult));
         Some(PerPixel {
-            sun,
-            ambient,
             fade,
             original,
             bright: self.pbr_bright,

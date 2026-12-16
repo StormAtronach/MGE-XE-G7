@@ -154,7 +154,7 @@ fn each_set_of_the_statics_has_a_group_of_its_own() {
 }
 
 /// A call is keyed to the place of its view: the number it gets is the place, in any order of
-/// the calls, and the calls at the start and at the end of the world are counted apart.
+/// the calls, and the calls at the start and at the end of the world are kept apart.
 #[test]
 fn a_call_gets_the_number_of_its_place_in_any_order() {
     let mut tier = TierViews::new(PLACES);
@@ -165,11 +165,7 @@ fn a_call_gets_the_number_of_its_place_in_any_order() {
     // The next frame gives the same places the same numbers.
     assert_eq!(tier.claim(4, Some(0), 0).ok(), Some(0));
     assert_eq!(tier.claim(4, Some(2), 0).ok(), Some(2));
-    assert_eq!((tier.calls, tier.calls_after), (4, 2));
-    assert_eq!(
-        (tier.refused, tier.repeated, tier.refused_after, tier.repeated_after),
-        (0, 0, 0, 0)
-    );
+    assert_eq!(tier.calls, 4);
 }
 
 /// A view with no place, or a place above the cap, gets no call. A repeat of a place in one
@@ -196,29 +192,21 @@ fn a_call_without_a_place_is_refused_and_a_repeat_of_a_place_takes_a_spare() {
         later,
         vec![Some(PLACES + 4), Some(PLACES + 5), Some(PLACES + 6), Some(PLACES + 7)]
     );
-    // The calls at the end of the world count apart and take the same spares.
+    // The calls at the end of the world are kept apart and take the same spares.
     assert_eq!(tier.claim_after(7, Some(1), 0).ok(), Some(1));
     assert_eq!(tier.claim_after(7, Some(1), 1).ok(), Some(PLACES));
     assert_eq!(tier.claim_after(7, Some(1), 6).ok(), Some(PLACES + 7));
     assert_eq!(tier.claim_after(7, None, 0).ok(), None);
-    assert_eq!((tier.calls, tier.refused, tier.repeated), (10, 2, 0));
-    assert_eq!((tier.calls_after, tier.refused_after, tier.repeated_after), (3, 1, 0));
-    assert_eq!((tier.spare_calls, tier.spare_peak), (10, 8));
+    assert_eq!(tier.calls, 10);
     // The next frame serves the place again, with its own set, and the spares start again.
     assert_eq!(
         (tier.claim(8, Some(1), 0).ok(), tier.claim_after(8, Some(1), 0).ok()),
         (Some(1), Some(1))
     );
     assert_eq!(tier.claim(8, Some(1), 1).ok(), Some(PLACES));
-    // A second call of the same kind on the place's own set is a repeat that was not counted by
-    // the host: refused apart.
-    assert_eq!(tier.claim(8, Some(1), 0).ok(), None);
-    assert_eq!(tier.repeated, 1);
-    let line = tier.line();
-    assert!(
-        line.contains("refused") && line.contains("11 calls took a spare set"),
-        "{line}"
-    );
+    // A second call of the same kind on the place's own set is a repeat that the host did not
+    // number: it is refused as a repeat.
+    assert_eq!(tier.claim(8, Some(1), 0).err(), Some(REPEATED));
 }
 
 /// A place at or above the number of places that the player allows is refused, and the number
@@ -248,7 +236,6 @@ fn a_change_of_the_view_that_holds_a_place_is_noted() {
     assert!(tier.note_holder(1, 5));
     assert!(tier.note_holder(0, 6));
     assert_eq!(tier.holder_changes, 3);
-    assert!(tier.line().contains("3 changes of the view that holds a place"));
 }
 
 /// The post chain of a place goes once in a frame on the place's own state: a second call of
@@ -389,8 +376,8 @@ fn a_creation_in_a_scope_that_caught_an_error_is_dropped() {
 }
 
 /// The whole path of a creation: the size rule, the scope, and the hold. An error in the
-/// scope drops the set, counts it, and holds the views: no new set is made, whatever the
-/// bytes, until a set is freed. A set that the rule refuses is counted apart.
+/// scope drops the set and holds the views: no new set is made, whatever the bytes, until a
+/// set is freed.
 #[test]
 fn an_error_in_the_scope_holds_the_views_until_a_set_is_freed() {
     let mut tier = TierViews::new(PLACES);
@@ -420,19 +407,16 @@ fn an_error_in_the_scope_holds_the_views_until_a_set_is_freed() {
     assert!(make(&mut tier, false, 0, 10, 100));
     // The size rule: 91 more bytes do not fit with 10 that exist.
     assert!(!make(&mut tier, false, 10, 91, 100));
-    assert_eq!(tier.refused_budget, 1);
-    // The error: the set is dropped and counted, and the views are held.
+    // The error: the set is dropped, and the views are held.
     assert!(!make(&mut tier, true, 10, 10, 100));
-    assert_eq!((tier.creation_errors, tier.held(), drops.get()), (1, true, 2));
+    assert_eq!((tier.held(), drops.get()), (true, 2));
     // Held: a tiny set that fits is refused.
     assert!(!make(&mut tier, false, 10, 1, 100));
-    assert_eq!(tier.refused_held, 1);
     // A free lets the next set through.
     tier.freed();
     assert!(!tier.held());
     assert!(make(&mut tier, false, 10, 1, 100));
     assert_eq!(made, 2);
-    assert!(tier.line().contains("1 sets or growths refused by the size rule, 1 refused while held after an out-of-memory error, 1 creations caught an out-of-memory error"), "{}", tier.line());
 }
 
 /// The size rule: what exists plus what is wanted stays within the budget; no overflow.
@@ -530,27 +514,6 @@ fn the_groups_of_a_set_are_made_on_demand_and_freed_whole() {
     // The set is made again with the same numbers.
     assert!(views.ensure_set(&device, &light, 40));
     assert!(views.group(tier(40)).is_some());
-}
-
-/// The first record of the environment and a step of the wind above a quarter are logged; a
-/// small change is not; the line keeps the first and last time and the range of the wind.
-#[test]
-fn the_wind_and_the_time_of_the_environment_are_watched() {
-    let mut watch = EnvironmentWatch::default();
-    assert!(watch.note(10.0, [0.0, 0.0]));
-    assert!(!watch.note(11.0, [0.1, -0.1]));
-    assert!(watch.note(12.0, [0.5, 0.0]));
-    assert!(!watch.note(13.0, [0.5, 0.1]));
-    let line = watch.line();
-    assert!(line.contains("environment records: 4"), "{line}");
-    assert!(line.contains("simulation time 10.0 to 13.0 s"), "{line}");
-    assert!(line.contains("x from 0.00 to 0.50, y from -0.10 to 0.10"), "{line}");
-    // The lines of a session are few.
-    let logged = (0..40)
-        .filter(|step| watch.note(20.0 + *step as f32, [*step as f32, 0.0]))
-        .count();
-    assert_eq!(logged as u32 + 2, WIND_LINES);
-    assert!(!watch.note(99.0, [100.0, 0.0]));
 }
 
 /// A change of the near plane of more than 1 % is logged; the same value again is not, and the

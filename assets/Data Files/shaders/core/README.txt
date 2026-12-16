@@ -8,5 +8,4 @@ The wgpu renderer (numidium.exe) uses the .wgsl files here. The first line of ea
 names the build that it belongs to ("//! core: <build id>"). A file of another build,
 or a file that is not here, gives the copy that is built into numidium.exe. An edited
 file of this build is used only when every shader that it is part of passes the check;
-the log of the helper says which. The next release overwrites the files, and
-MGE_XE_CORE_FILES=0 uses the built-in copies only.
+the log of the helper says which. The next release overwrites the files.

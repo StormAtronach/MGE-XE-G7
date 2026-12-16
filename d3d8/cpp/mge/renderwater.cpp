@@ -16,7 +16,6 @@
 
 // The dry spaces: three corners for each triangle of the closed meshes, in the world.
 static std::vector<D3DXVECTOR3> waterMaskCorners;
-bool DistantLand::cameraInDrySpace = false;
 
 // In main.cpp: sends data to the wgpu renderer in the helper.
 void sendToRenderer(unsigned int id, const void* data, unsigned int length);

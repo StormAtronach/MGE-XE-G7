@@ -43,6 +43,17 @@ mod tests {
         assert!(on.distant_land.per_pixel_particles);
     }
 
+    /// W811: the default document has `land_blend = false`, a file without the key reads false
+    /// (the engine's base and decal), and a file that says true keeps the 4-texture blend.
+    #[test]
+    fn a_file_without_land_blend_keeps_the_engines_land_textures() {
+        assert!(DEFAULT_DOCUMENT.contains("land_blend = false"));
+        let settings: Settings = toml_edit::de::from_str("[distant_land]\nenabled = true\n").unwrap();
+        assert!(!settings.distant_land.land_blend);
+        let on: Settings = toml_edit::de::from_str("[distant_land]\nland_blend = true\n").unwrap();
+        assert!(on.distant_land.land_blend);
+    }
+
     #[test]
     fn template_covers_every_typed_default_entry() {
         let template: toml_edit::DocumentMut = DEFAULT_DOCUMENT.parse().unwrap();
@@ -418,6 +429,37 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The three shadow cast switches are on by default. Each one goes through the bindings
+    /// and the file alone.
+    #[test]
+    fn shadow_cast_switches_round_trip_through_toml_and_bindings() {
+        const KEYS: [&str; 3] = [
+            "distant_land.shadows.cast_characters",
+            "distant_land.shadows.cast_objects",
+            "distant_land.shadows.cast_terrain",
+        ];
+        let root = test_root("shadow-cast-switches");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, DEFAULT_DOCUMENT).unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        for key in KEYS {
+            assert_eq!(document.get_number(key), Some(1.0), "{key}");
+        }
+
+        document.set_number("distant_land.shadows.cast_objects", 0.0).unwrap();
+        document.save().unwrap();
+        let reloaded = ConfigDocument::open(&path);
+        let shadows = &reloaded.settings().distant_land.shadows;
+        assert!(shadows.cast_characters);
+        assert!(!shadows.cast_objects);
+        assert!(shadows.cast_terrain);
+        assert!(shadows.enabled);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// W563: the default document has `render.table_order = "grouped"`; "engine" reads as
     /// Engine; a value that is not known reads as the default, with a warning of its path.
     #[test]
@@ -533,8 +575,7 @@ mod tests {
     }
 
     /// W755: the default document has `distant_land.pbr_lights = "game"`; "bright" reads as
-    /// Bright; a value that is not known reads as the default, with a warning of its path. The
-    /// binding gives the runtime number and takes it back.
+    /// Bright; a value that is not known reads as the default, with a warning of its path.
     #[test]
     fn pbr_lights_reads_its_two_values_and_defaults_one_not_known() {
         assert!(DEFAULT_DOCUMENT.contains("pbr_lights = \"game\""));
@@ -551,7 +592,7 @@ mod tests {
                 DEFAULT_DOCUMENT.replace("pbr_lights = \"game\"", &format!("pbr_lights = \"{written}\"")),
             )
             .unwrap();
-            let mut document = ConfigDocument::open(&path);
+            let document = ConfigDocument::open(&path);
             assert_eq!(
                 document.settings().distant_land.pbr_lights,
                 read,
@@ -567,13 +608,6 @@ mod tests {
                 "written {written}: {:?}",
                 document.warnings()
             );
-            assert_eq!(
-                document.get_number("distant_land.pbr_lights"),
-                Some(f64::from(read.runtime_value()))
-            );
-            document.set_number("distant_land.pbr_lights", 1.0).unwrap();
-            assert_eq!(document.settings().distant_land.pbr_lights, PbrLights::Bright);
-            assert!(document.set_number("distant_land.pbr_lights", 2.0).is_err());
             fs::remove_dir_all(root).unwrap();
         }
     }
@@ -685,16 +719,6 @@ mod tests {
             ["distant_land.weather.blight.fog_offset"]
         );
 
-        document.set_number("lighting.weather.snow.ambient", 50.0).unwrap();
-        assert_eq!(
-            document
-                .warnings()
-                .iter()
-                .map(|warning| warning.path.as_str())
-                .collect::<Vec<_>>(),
-            ["lighting.weather.snow.ambient"]
-        );
-
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -706,8 +730,6 @@ mod tests {
             ("distant_land.weather", "wind"),
             ("distant_land.weather", "fog_ratio"),
             ("distant_land.weather", "fog_offset"),
-            ("lighting.weather", "sun"),
-            ("lighting.weather", "ambient"),
         ];
         for (slot, name) in WEATHER_NAMES.iter().enumerate() {
             for (offset, (prefix, field)) in fields.iter().enumerate() {
@@ -723,8 +745,6 @@ mod tests {
             ("distant_land.weather", "wind"),
             ("distant_land.weather", "fog_ratio"),
             ("distant_land.weather", "fog_offset"),
-            ("lighting.weather", "sun"),
-            ("lighting.weather", "ambient"),
         ];
 
         let mut expected = Vec::new();
@@ -737,14 +757,14 @@ mod tests {
                 expected.push((path, value));
             }
         }
-        assert_eq!(expected.len(), 50);
+        assert_eq!(expected.len(), 30);
         for (path, value) in &expected {
             assert_eq!(settings.get_number(path), Some(*value), "{path}");
         }
 
         for path in [
             "distant_land.weather.clear.sun",
-            "lighting.weather.clear.wind",
+            "lighting.weather.clear.sun",
             "distant_land.weather.sunny.wind",
             "distant_land.weather.clear",
             "distant_land.weather.clear.wind.extra",
@@ -838,6 +858,51 @@ mod tests {
         assert!(written.contains("value = \"keep\""));
         assert!(written.contains("# FOV comment"));
         assert!(written.contains("fov = 90.0"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// W814: the 10 tables of the removed per-pixel light multipliers are retired. A load warns
+    /// once about `lighting`, and the next save writes the file without it. Every other value,
+    /// also one that is not the default, stays as it was.
+    #[test]
+    fn the_retired_lighting_tables_go_at_the_next_save_and_nothing_else_changes() {
+        let root = test_root("retired-lighting");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        let defaults = DEFAULT_DOCUMENT.replace("\r\n", "\n");
+        let others = defaults.replace("fov = 75.0", "fov = 90.0").replace(
+            "[distant_land.weather.rain]\nwind = 0.3",
+            "[distant_land.weather.rain]\nwind = 0.25",
+        );
+        assert_eq!(
+            others.len(),
+            defaults.len() + 1,
+            "the test changes two values of the defaults"
+        );
+        let mut lighting = String::new();
+        for name in WEATHER_NAMES {
+            lighting.push_str(&format!("\n[lighting.weather.{name}]\nsun = 2.0\nambient = 0.5\n"));
+        }
+        fs::write(&path, format!("{others}{lighting}")).unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        let retired = document
+            .warnings()
+            .iter()
+            .filter(|warning| warning.path.starts_with("lighting"))
+            .map(|warning| (warning.path.as_str(), warning.message.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(retired, [("lighting", "retired, removed at the next save")]);
+        let loaded = document.settings().clone();
+        assert_eq!(loaded.render.fov, 90.0);
+        assert_eq!(loaded.distant_land.weather.rain.wind, 0.25);
+
+        document.save().unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("lighting.weather"), "{written}");
+        let reopened = ConfigDocument::open(&path);
+        assert!(reopened.warnings().is_empty(), "{:?}", reopened.warnings());
+        assert_eq!(reopened.settings(), &loaded);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1513,10 +1578,22 @@ function = 3
         assert_eq!(menu_setting_value(WIND, f32::NEG_INFINITY), Some(min));
         assert_eq!(menu_setting_value(WIND, f32::INFINITY), Some(max));
 
+        // Each shadow cast switch is on for any value but 0.
+        for id in [
+            ffi::MENU_SETTING_SHADOW_CAST_CHARACTERS,
+            ffi::MENU_SETTING_SHADOW_CAST_OBJECTS,
+            ffi::MENU_SETTING_SHADOW_CAST_TERRAIN,
+        ] {
+            assert_eq!(menu_setting_value(id, 0.0), Some(0.0), "id {id}");
+            assert_eq!(menu_setting_value(id, 1.0), Some(1.0), "id {id}");
+            assert_eq!(menu_setting_value(id, 0.25), Some(1.0), "id {id}");
+            assert_eq!(menu_setting_value(id, f32::NAN), None, "id {id}");
+        }
+
         // A value that is not a number and an unknown id change nothing.
         assert_eq!(menu_setting_value(CAMERA, f32::NAN), None);
         assert_eq!(menu_setting_value(WIND, f32::NAN), None);
-        assert_eq!(menu_setting_value(2, 0.5), None);
+        assert_eq!(menu_setting_value(5, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 

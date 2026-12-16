@@ -41,17 +41,13 @@ use super::storage::authority::WriterSession;
 use super::storage::durable::SyncClass;
 use super::storage::state::{self, ArtifactKind, CommittedState, RequiredArtifact};
 use super::{GenerationSettings, OutputPaths, PublicationWrites};
-use crate::mge_xe::lights::{EXTERIOR_KEY, Key, Lamp, LampRecord, LightBlock, Lights, SmokeSource, key};
-use crate::statics::{LampGlow, LampModel};
-use crate::{UsageInfo, Vfs};
+use crate::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHTS_FILE_NAME, Lamp, LampRecord, LightBlock, Lights, SmokeSource, key};
+use crate::statics::LampModel;
+use crate::{EXTERIOR_CELL, UsageInfo, Vfs};
 
-/// The key of the exterior's references in [`UsageInfo::cells`].
-const EXTERIOR_CELL: &str = "\0";
 /// The strength of the smoke of a smoke effect, and of a fire.
 const EFFECT_SMOKE: f32 = 1.0;
 const FIRE_SMOKE: f32 = 0.5;
-/// The file's path in the inventory, relative to `distantland`.
-const RELATIVE_PATH: &str = "lights.data";
 
 /// The bytes of the file, and what they hold.
 pub(crate) struct LightsOutput {
@@ -162,47 +158,6 @@ fn is_smoke_model(mesh: &str) -> bool {
     mesh.contains("smoke") && !mesh.contains("nosmoke")
 }
 
-/// The scales of the placed lamps with a model. The glow radius is of the model, so a lamp at
-/// another scale than 1 has a glow radius of another size than its glowing parts.
-#[derive(Default)]
-struct LampScales {
-    lamps: usize,
-    scaled: usize,
-    least: f32,
-    most: f32,
-}
-
-impl LampScales {
-    fn count(&mut self, scale: f32) {
-        self.lamps += 1;
-        if scale != 1.0 {
-            if self.scaled == 0 {
-                (self.least, self.most) = (scale, scale);
-            }
-            self.scaled += 1;
-            self.least = self.least.min(scale);
-            self.most = self.most.max(scale);
-        }
-    }
-
-    fn log(&self) {
-        if self.scaled == 0 {
-            crate::logging::info!(
-                "Distant lights: all {} lamps with a model are placed at the scale 1",
-                self.lamps
-            );
-        } else {
-            crate::logging::info!(
-                "Distant lights: {} of {} lamps with a model are placed at another scale than 1, from {} to {}; their glow radius is that of the model",
-                self.scaled,
-                self.lamps,
-                self.least,
-                self.most
-            );
-        }
-    }
-}
-
 /// The lamps and the smoke of the blocks, and the model of each light record that a lamp is.
 #[derive(Default)]
 pub(crate) struct LightParts {
@@ -227,7 +182,6 @@ pub(crate) fn light_blocks(
     let encoder = bytes_io::Writer::default();
     let mut parts: BTreeMap<Key, BlockParts> = BTreeMap::new();
     let mut models: BTreeMap<Key, String> = BTreeMap::new();
-    let mut scales = LampScales::default();
     let mut lamps_without_key = 0usize;
     for (cell, references) in &usage.cells {
         let key = if cell == EXTERIOR_CELL {
@@ -278,7 +232,6 @@ pub(crate) fn light_blocks(
                 && let Some(object) = object
             {
                 models.entry(id.clone()).or_insert_with(|| object.mesh.to_owned());
-                scales.count(reference.scale);
             }
             block.lamps.push(PlacedLamp {
                 id,
@@ -295,7 +248,6 @@ pub(crate) fn light_blocks(
         }
     }
 
-    scales.log();
     if lamps_without_key != 0 {
         crate::logging::warn!(
             "Distant lights: {lamps_without_key} lamps have a record id that the game cannot have; they are left out"
@@ -347,37 +299,12 @@ pub(crate) fn read_lamp_models(parts: &mut LightParts, vfs: &Vfs) -> usize {
         }
         block.lamps.sort_by(lamp_order);
     }
-    let glows: BTreeMap<&str, LampGlow> = models.iter().map(|(model, read)| (*model, read.glow)).collect();
-    log_glow_causes(&glows);
     let with_node = models.values().filter(|read| read.light_offset.is_some()).count();
     crate::logging::info!(
         "Distant lights: {with_node} of {} lamp models have a light node; {moved} lamps are at their light node",
         models.len()
     );
     models.len()
-}
-
-/// The models by what their read found, so that a point of light over a lamp that shows as
-/// itself can be explained. The models that were not read are named.
-fn log_glow_causes(glows: &BTreeMap<&str, LampGlow>) {
-    let count = |cause: fn(&LampGlow) -> bool| glows.values().filter(|glow| cause(glow)).count();
-    let not_read: Vec<&str> = glows
-        .iter()
-        .filter(|(_, glow)| **glow == LampGlow::NotRead)
-        .map(|(model, _)| *model)
-        .collect();
-    crate::logging::info!(
-        "Distant lights: of {} lamp models, {} have a drawn glowing part, {} have no glowing part and {} are not found or cannot be read{}",
-        glows.len(),
-        count(|glow| matches!(glow, LampGlow::Drawn(_))),
-        count(|glow| *glow == LampGlow::NoGlowingPart),
-        not_read.len(),
-        if not_read.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", not_read.join(", "))
-        }
-    );
 }
 
 /// The bytes of `lights.data` for `lights` (from [`light_blocks`]), or `None` when the distant
@@ -428,7 +355,7 @@ pub(crate) fn entry(
         .with_context(|| format!("Failed to write {}", paths.lights_path.display()))?;
     Ok(Some(state::artifact_from_written(
         ArtifactKind::Lights,
-        RELATIVE_PATH,
+        LIGHTS_FILE_NAME,
         written.byte_length,
         written.content_blake3,
     )))

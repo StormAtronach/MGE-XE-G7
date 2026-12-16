@@ -11,16 +11,6 @@ use bstr::{ByteSlice, io::BufReadExt};
 use hashbrown::HashMap;
 use str_utils::*;
 
-/// Parse the game files section of a "Morrowind.ini" file.
-///
-/// # Errors
-///
-/// Returns any I/O error encountered while reading the INI file.
-pub fn parse_morrowind_game_files(ini_path: &Path) -> io::Result<Vec<PathBuf>> {
-    let data_files = ini_path.with_file_name("Data Files");
-    parse_morrowind_game_files_with_data_dirs(ini_path, &[data_files])
-}
-
 /// Parse the game files section of a "Morrowind.ini" file using an explicit data-dir search path.
 ///
 /// # Errors

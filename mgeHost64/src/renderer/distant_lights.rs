@@ -47,7 +47,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
 use super::lamp_grid::{FileLamps, SourceLamp};
-use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LightBlock, parse_lights};
+use distantland::mge_xe::lights::{Key, LIGHT_LAMP_SIZE, LIGHTS_FILE_NAME, LightBlock, parse_lights};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
 
@@ -83,43 +83,6 @@ struct LightsFile {
     smoke_ranges: BTreeMap<Key, SourceRange>,
     /// The lamps of each block, for their light on the distant land and statics.
     lamps: BTreeMap<Key, Arc<FileLamps>>,
-    /// The light records of the exterior's lamps, with the values that the file has for them.
-    records: Vec<FileLampRecord>,
-}
-
-/// What the lights file has for one light record of its exterior lamps: the values of the
-/// plugins at the time of the generation.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FileLampRecord {
-    /// The key of the id.
-    pub id: Key,
-    pub radius: f32,
-    pub color: [u8; 3],
-    /// The number of the exterior's lamps of this record.
-    pub lamps: u32,
-}
-
-/// The records of a block's lamps with the radius and the colour of the first lamp of each,
-/// and the count of its lamps. A record without a lamp is left out.
-fn file_records(block: &distantland::mge_xe::lights::LightBlock) -> Vec<FileLampRecord> {
-    let mut records: Vec<Option<FileLampRecord>> = vec![None; block.records.len()];
-    for lamp in &block.lamps {
-        let Some(slot) = records.get_mut(lamp.record as usize) else {
-            continue;
-        };
-        match slot {
-            Some(record) => record.lamps += 1,
-            None => {
-                *slot = Some(FileLampRecord {
-                    id: block.records[lamp.record as usize].id.clone(),
-                    radius: lamp.radius,
-                    color: lamp.color,
-                    lamps: 1,
-                });
-            }
-        }
-    }
-    records.into_iter().flatten().collect()
 }
 
 /// The sources of one block in the buffer of every block's sources: the first and their number.
@@ -175,12 +138,10 @@ fn point_sources(block: &LightBlock) -> Vec<u8> {
 /// Reads `lights.data` through the formats crate, which checks each count and length against
 /// the file's end and gives the reason of a refusal. The glows, the smoke and the lamps are those
 /// of every block, each in the coordinates of its world space: the exterior's, and those of each
-/// interior that behaves like an exterior (W630). The records of the log are those of the
-/// exterior's block.
+/// interior that behaves like an exterior (W630).
 fn read(path: &Path) -> Result<LightsFile, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let lights = parse_lights(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    let exterior = lights.block(&EXTERIOR_KEY);
     let (sources, ranges) = join_sources(
         lights
             .blocks
@@ -212,7 +173,6 @@ fn read(path: &Path) -> Result<LightsFile, String> {
                 (block.key.clone(), Arc::new(lamps))
             })
             .collect(),
-        records: exterior.map_or_else(Vec::new, file_records),
     })
 }
 
@@ -926,7 +886,7 @@ impl Sprites {
         let at = scene
             .commands
             .stamps()
-            .begin(&mut encoder, labels.stamp, nirender_wgpu::stamps::StampKind::Detail);
+            .begin(&mut encoder, labels.stamp, nirender_wgpu::stamps::StampKind::Before);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(labels.cull),
@@ -970,8 +930,6 @@ pub struct DistantLights {
     glows: Option<Sprites>,
     /// The smoke, when the file has smoke sources.
     smoke: Option<Sprites>,
-    /// The light records of the file's exterior lamps, once the file is read.
-    file_records: Option<Vec<FileLampRecord>>,
     /// The lamps of the file's blocks, once the file is read.
     file_lamps: Option<BTreeMap<Key, Arc<FileLamps>>>,
 }
@@ -982,7 +940,7 @@ impl DistantLights {
     #[cfg(test)]
     pub fn with_glows(scene: &SceneView, view_layout: &wgpu::BindGroupLayout, sources: u32) -> DistantLights {
         let ranges = BTreeMap::from([(
-            EXTERIOR_KEY,
+            distantland::mge_xe::lights::EXTERIOR_KEY,
             SourceRange {
                 first: 0,
                 count: sources,
@@ -993,14 +951,13 @@ impl DistantLights {
             loading: None,
             glows: Some(make_sprites(scene, Kind::Points, &bytes, &ranges, view_layout)),
             smoke: None,
-            file_records: None,
             file_lamps: None,
         }
     }
 
     /// Starts the read of `<folder>\lights.data`.
     pub fn start(folder: &Path) -> DistantLights {
-        let path: PathBuf = folder.join("lights.data");
+        let path: PathBuf = folder.join(LIGHTS_FILE_NAME);
         let (sender, receiver) = channel();
         thread::spawn(move || {
             let _ = sender.send(read(&path));
@@ -1009,7 +966,6 @@ impl DistantLights {
             loading: Some(receiver),
             glows: None,
             smoke: None,
-            file_records: None,
             file_lamps: None,
         }
     }
@@ -1070,7 +1026,6 @@ impl DistantLights {
                 make_sprites(scene, Kind::Smoke, &file.smoke, &file.smoke_ranges, view_layout)
             }));
         }
-        self.file_records = Some(file.records);
         self.file_lamps = Some(file.lamps);
         true
     }
@@ -1078,11 +1033,6 @@ impl DistantLights {
     /// The lamps of the file's blocks, by the key of the block; [`None`] until the file is read.
     pub fn file_lamps(&self) -> Option<&BTreeMap<Key, Arc<FileLamps>>> {
         self.file_lamps.as_ref()
-    }
-
-    /// The light records of the file's exterior lamps; [`None`] until the file is read.
-    pub fn file_records(&self) -> Option<&[FileLampRecord]> {
-        self.file_records.as_deref()
     }
 
     /// The kinds that the file has: the points, the smoke, or both.
@@ -1373,6 +1323,7 @@ pub fn night_of(sun_color: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use distantland::mge_xe::lights::EXTERIOR_KEY;
 
     /// A thread that ends without an answer is a failed read, once; one that has not answered
     /// yet is still to come.
@@ -1383,7 +1334,6 @@ mod tests {
             loading: Some(receiver),
             glows: None,
             smoke: None,
-            file_records: None,
             file_lamps: None,
         };
         assert!(lights.take_file(false).is_none());

@@ -944,18 +944,8 @@ impl Volumes {
             self.multisample,
         );
         let keeps = (nirender_wgpu::KEEPS_ABOVE_1, f64::from(u8::from(self.tone_at_end)));
-        let make = |module: &wgpu::ShaderModule, source: &str| {
-            Self::make_pipeline(
-                device,
-                key,
-                module,
-                source,
-                &layout,
-                target_format,
-                depth_format,
-                multisample,
-                keeps,
-            )
+        let make = |module: &wgpu::ShaderModule| {
+            Self::make_pipeline(device, key, module, &layout, target_format, depth_format, multisample, keeps)
         };
         // The first pipeline of the standard shader is the first build of its home (W317), under
         // the guard of the core mods, with the shadow hooks of the session now. The module of the
@@ -980,7 +970,7 @@ impl Volumes {
                         });
                         (module, source)
                     };
-                    let pipeline = make(&module, &source);
+                    let pipeline = make(&module);
                     (module, source, pipeline)
                 },
             );
@@ -1006,24 +996,20 @@ impl Volumes {
             .then(|| self.debug_modules.get(&key.shader).and_then(Option::as_ref))
             .flatten();
         let module = debug_module.unwrap_or(&self.modules[key.shader as usize]);
-        let source = &self.sources[key.shader as usize];
-        self.pipelines.entry(key).or_insert_with(|| make(module, source))
+        self.pipelines.entry(key).or_insert_with(|| make(module))
     }
 
-    /// The pipeline of `key` with `module`, whose text is `source`.
-    #[allow(clippy::too_many_arguments)]
+    /// The pipeline of `key` with `module`.
     fn make_pipeline(
         device: &wgpu::Device,
         key: Key,
         module: &wgpu::ShaderModule,
-        source: &str,
         layout: &wgpu::PipelineLayout,
         target_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         multisample: wgpu::MultisampleState,
         keeps: (&'static str, f64),
     ) -> wgpu::RenderPipeline {
-        let fragment_entry = |entry: &'static str| crate::renderer::core_mods::fragment_entry(source, entry);
         {
             let _long = nirender_wgpu::LongStep::begin();
             if key.far {
@@ -1062,7 +1048,7 @@ impl Volumes {
                     multisample,
                     fragment: Some(wgpu::FragmentState {
                         module,
-                        entry_point: Some(fragment_entry(crate::renderer::core_files::STORED_FS)),
+                        entry_point: Some(crate::renderer::core_files::STORED_FS),
                         // The tone mode of the session for the store (W766 commit 6).
                         compilation_options: wgpu::PipelineCompilationOptions {
                             constants: &[keeps],
@@ -1190,11 +1176,11 @@ impl Volumes {
                 multisample,
                 fragment: Some(wgpu::FragmentState {
                     module,
-                    entry_point: Some(fragment_entry(if key.depth_only {
+                    entry_point: Some(if key.depth_only {
                         "fs_depth"
                     } else {
                         crate::renderer::core_files::STORED_FS
-                    })),
+                    }),
                     // The tone mode of the session for the store (W766 commit 6).
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &[keeps],

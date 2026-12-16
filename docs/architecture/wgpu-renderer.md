@@ -162,11 +162,11 @@ every buffer of the frame: a buffer that two deferred encoders read must not get
 in one frame.
 
 Other submits happen only on demand: a game read of pixels or a copy into a render texture
-mid-frame (a flush), picture files, the growth of the statics pools, a statics report, and
-`submit_now` for the encoders of the shadow map and the reflection that mgeHost64's own timer
-measures with `MGE_XE_GPU_TIME=1` (`renderer/gpu_time.rs`). That timer waits for the GPU, so it
-runs in a replay only. The helper's time stamps of the frame (nirender's `host/src/stamps.rs`)
-run live too, with no wait and no submit of their own.
+mid-frame (a flush), picture files, the growth of the statics pools and a statics report. The
+encoders of the shadow map and the reflection wait for the frame's submit, with
+`MGE_XE_GPU_TIME=1` too: their time is a pair of the frame's stamps (nirender's
+`host/src/stamps.rs`, the kind `Before`), live and in a replay, with no wait and no submit of
+their own.
 
 ### 3.2 Order
 
@@ -376,8 +376,8 @@ The light of a lamp flickers or pulses by its light flags, as the fork's `dlAnim
 slow pulse, pulse, slow flicker, flicker; a fire flag alone gives no motion. The phase of a
 lamp comes from its place (`lamp_phase`, stored in `GpuLamp.phase`). The time is the game's
 simulation time (`MotionFrame`), so the light is still while the game's time is stopped. The
-depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's) or the switch
-`MGE_XE_LAMP_FLICKER`. The light on the surfaces and the haze take the same motion.
+depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's). The light on the
+surfaces and the haze take the same motion.
 The same walk gives the light of the lamps in the air, without the facing and only from
 the lights at or above the water plane; the fog (the part `fog` of `core/XE Common.wgsl`) adds it
 as the lamps' haze (D498), with k from the tunable `lights.lamps.haze`. With the camera at or under the water
@@ -456,8 +456,8 @@ smoke has no darkness rule: it is chosen at day and at night, not under water.
 **"shadow blur"** and **"shadow debug"** (`renderer/shadow.rs`) share one layout: 0
 uniform (VF), 1 texture, 2 sampler (F). Blur: 2 groups, one per pass (along x into the blur
 texture, along y into the cascade's square of the atlas), 2 passes for each cascade, R16Float.
-Debug: with
-the debug view `shadow-map`.
+Debug: 1 group and its pipeline, made only while
+the debug view `shadow-map` is on (`Shadow::set_debug`).
 
 ### 4.4 Helper: water
 
@@ -547,8 +547,8 @@ Alpha blending, colour only.
 - **Features**: ask only for what the adapter has, and keep a fallback.
 - **Switches**: an environment switch `MGE_XE_<NAME>` for an A/B and a fallback; GPU times
   with `MGE_XE_GPU_TIME=1`. The helper's stamps of the frame run live and in a replay
-  (nirender's `DEVELOPERS.md`); mgeHost64's timer of the work before the frame runs in a replay
-  only (section 3.1).
+  (nirender's `DEVELOPERS.md`). The work in an encoder of its own before the frame has stamps
+  of the kind `Before` (section 3.1).
 
 ## 6. Review of the bind group layouts (2026-10-15, closed)
 

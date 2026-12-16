@@ -226,6 +226,7 @@ still installed.
 | (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false` since 2026-11-15; `true` from 2026-10-16) |
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
 | (new, no INI key) | `distant_land.wait_on_load` (default `true` since 2026-11-17, the owner's D581; `false` before) |
+| (new, no INI key) | `distant_land.land_blend` (default `false`, W811) |
 | (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of MGE XE that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
 
 `src/default.toml` describes each of these new keys, and `render.camera_relative` too.
@@ -247,9 +248,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   that is still sharper than the pixel: steady. The stars and the clouds come
   from NIF files whose maps filter between levels already, and they do not change. The draws
   of the sky are known by the object of the draw (the weather's sky nodes), not by the
-  texture's name. Read by numidium.exe when it starts; a replay takes
-  `--sky-map-filter engine|trilinear|bias|area|area-tent` (and `--sky-lod-bias <b>` for
-  `bias`) over it: the arms other than `engine` and `area` are for the tests only.
+  texture's name. Read by numidium.exe when it starts, and by a replay from the mgeXE.toml of
+  its `--config-root`.
 
 - `runtime.renderer_frame_latency` (default `2`, the range `1` to `3`): the frames of the wgpu
   renderer that may wait for the graphics card before the window shows them. With `1` the
@@ -297,8 +297,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
     four corners, and its colour there is kept between 0 and 1. So is the result of each
     texture stage, and there is no tone curve. A particle that takes no light has the same
     limit of its stages and no tone curve. A lit particle takes only the lights that the game
-    gives its draw: none of the world's other lights, and without `per_pixel_light_fade` and
-    the weather's light multipliers. The particle systems of the sky do not change.
+    gives its draw: none of the world's other lights, and without `per_pixel_light_fade`. The
+    particle systems of the sky do not change.
   - `true` lights each pixel of a particle as MGE XE does, with the tone curve. This can make
     fire brighter, but a light very close to a particle can leave a hard edge across it and a
     white centre.
@@ -311,6 +311,13 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   lights of its draw. The picture is the same either way; `false` lights each pixel from
   the list of its draw. The environment variable `MGE_XE_CLUSTERS` (`0` or `1`) overrides
   it, for tests.
+- `distant_land.land_blend` (default `false`): the wgpu renderer blends 4 land textures for
+  each pixel of the distant land: the texture of the pixel's own square of 512 units and of
+  the 3 squares toward the pixel, with soft edges (the blend of the prototype
+  grass_expirements, W811), added in linear light. `false` draws the land's own texture and one neighbour, as the
+  original engine does. A file without the key reads `false`. Read by numidium.exe when it
+  starts. For tests, the environment variable `MGE_XE_LAND_BLEND` (`0` or `1`) overrides it,
+  and `MGE_XE_LAND_BLEND_LINEAR=0` adds the values of the scene, not linear light.
 - `distant_land.water.blur_contact_hardening` (default `true`): with
   `distant_land.water.blur_reflections`, a reflection is sharp where the thing meets the
   water and its blur grows with distance from the water. `false` gives the even blur of
@@ -384,6 +391,18 @@ off costs nothing. A change takes effect when the game starts.
   weather, on surfaces that face up. As for the water of the cell, the pattern fades with
   the distance of the camera.
 
+Three settings choose what casts sun shadows. They have no obsolete INI predecessor. Each is
+`true` by default. Only the wgpu renderer reads them. The Direct3D 9 renderer ignores them.
+The setup program and the in-game menu set them. A change in the in-game menu takes effect
+in the next frame. When all three are `false`, the renderer makes no sun shadow map, as with
+`distant_land.shadows.enabled = false`.
+
+- `distant_land.shadows.cast_characters`: the characters and the loose objects cast shadows.
+- `distant_land.shadows.cast_objects`: the other objects of the game and the distant statics
+  cast shadows.
+- `distant_land.shadows.cast_terrain`: the distant terrain casts shadows. Its meshes cover the
+  loaded cells too; the game's own land shapes do not cast.
+
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
 weather to drive the per-weather wind factors. It uses the same units as those
@@ -407,8 +426,13 @@ For each weather name in `clear`, `cloudy`, `foggy`, `overcast`, `rain`,
 | `[Distant Land Weather] <Weather> Wind Ratio` | `distant_land.weather.<weather>.wind` |
 | `[Distant Land Weather] <Weather> Fog Ratio` | `distant_land.weather.<weather>.fog_ratio` |
 | `[Distant Land Weather] <Weather> Fog Offset` | `distant_land.weather.<weather>.fog_offset` |
-| `[Per Pixel Lighting] <Weather> Sun Brightness` | `lighting.weather.<weather>.sun` |
-| `[Per Pixel Lighting] <Weather> Ambient Brightness` | `lighting.weather.<weather>.ambient` |
+| `[Per Pixel Lighting] <Weather> Sun Brightness` | none: removed (W814) |
+| `[Per Pixel Lighting] <Weather> Ambient Brightness` | none: removed (W814) |
+
+The `[lighting.weather.<weather>]` tables held the per-pixel sun and ambient multipliers of each
+weather. W814 removed them: the sun and ambient colours of each weather (Morrowind.ini, or
+`tes3weather` from a mod) set the light. A file that still has the `lighting` table loads with
+the warning "retired, removed at the next save", and the next save writes the file without it.
 
 ### Structured and GUI-owned data
 

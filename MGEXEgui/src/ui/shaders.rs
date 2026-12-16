@@ -9,16 +9,17 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{
     Align, Button, CentralPanel, Context, DragValue, Frame, Grid, Id, Label, Layout, Margin, Modal, Panel, Response,
-    RichText, ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    RichText, ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WidgetText, vec2,
 };
+use mge_config::Settings;
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
     last_start::LastStart,
     shaders::{
-        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderProblem, chain_problems, effect_selections, matching_preset,
-        preset_labels,
+        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderInfo, ShaderProblem, SwapBlock, chain_problems, chain_shaders,
+        effect_selections, matching_preset, preset_labels,
     },
     style,
 };
@@ -85,6 +86,9 @@ pub struct ShaderSetupState {
     pub active: Vec<String>,
     /// The problems of the chain's shaders when the window opened, by name.
     pub problems: BTreeMap<String, ShaderProblem>,
+    /// The chain's shaders when the window opened, by name ([`chain_shaders`]): the sort reads
+    /// the names that the catalog does not list from here.
+    pub others: BTreeMap<String, ShaderInfo>,
     /// Draft exposure time, committed to the settings by `Save` only, so
     /// `Cancel` discards it along with the chain.
     pub hdr_time: f32,
@@ -97,6 +101,47 @@ pub struct ShaderSetupState {
     pub viewport_ready: bool,
     /// The preset that waits for the player's answer: it replaces a chain of the player's own.
     pub pending_preset: Option<usize>,
+}
+
+impl ShaderSetupState {
+    /// The state of the window for the saved `chain`. The list shows the chain in the order that
+    /// the game uses (W805). This changes only the list: only Done writes it into the settings,
+    /// so a window closed with Cancel leaves the saved chain as it was.
+    fn new(
+        catalog: &ShaderCatalog,
+        chain: &[String],
+        problems: BTreeMap<String, ShaderProblem>,
+        others: BTreeMap<String, ShaderInfo>,
+        hdr_time: f32,
+    ) -> Self {
+        let mut state = Self {
+            active: chain.to_vec(),
+            problems,
+            others,
+            hdr_time,
+            selected_available: None,
+            selected_active: None,
+            expanded: false,
+            viewport_ready: false,
+            pending_preset: None,
+        };
+        state.sort_active(catalog);
+        state
+    }
+
+    /// Puts the list in the order that the game uses. The selected entry stays selected.
+    fn sort_active(&mut self, catalog: &ShaderCatalog) {
+        let selected = self.selected_active.and_then(|index| self.active.get(index)).cloned();
+        catalog.sort_chain(&mut self.active, &self.others);
+        self.selected_active = selected.and_then(|name| self.active.iter().position(|entry| *entry == name));
+    }
+
+    /// Done: the list and the exposure time go into the settings.
+    fn commit(self, mge: &mut Settings) {
+        mge.render.hdr_reaction_time = self.hdr_time;
+        mge.shaders.chain = self.active;
+        mge.render.enable_shaders = !mge.shaders.chain.is_empty();
+    }
 }
 
 /// The width of the preset question, the width of the About modal.
@@ -124,18 +169,15 @@ impl GuiApp {
     /// files and their problems of this moment.
     pub(crate) fn open_shader_setup(&mut self) {
         let root = self.store.root();
-        let active = self.settings.mge.shaders.chain.clone();
+        let chain = &self.settings.mge.shaders.chain;
         self.ui.shaders.catalog = ShaderCatalog::scan(root);
-        self.ui.shaders.setup = Some(ShaderSetupState {
-            problems: chain_problems(root, &active),
-            active,
-            hdr_time: self.settings.mge.render.hdr_reaction_time,
-            selected_available: None,
-            selected_active: None,
-            expanded: false,
-            viewport_ready: false,
-            pending_preset: None,
-        });
+        self.ui.shaders.setup = Some(ShaderSetupState::new(
+            &self.ui.shaders.catalog,
+            chain,
+            chain_problems(root, chain),
+            chain_shaders(root, chain),
+            self.settings.mge.render.hdr_reaction_time,
+        ));
     }
 
     /// Called every frame from `show_dialogs`; renders the child window while
@@ -243,9 +285,7 @@ impl GuiApp {
 
         match act {
             Some(Act::Done) => {
-                self.settings.mge.render.hdr_reaction_time = state.hdr_time;
-                self.settings.mge.shaders.chain = state.active;
-                self.settings.mge.render.enable_shaders = !self.settings.mge.shaders.chain.is_empty();
+                state.commit(&mut self.settings.mge);
                 self.set_success(t!("shaders.messages.chain_applied").into_owned());
             }
             Some(Act::Close) => {}
@@ -385,6 +425,9 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             if selected != shown {
                 catalog.set_effect(&mut state.active, index, selected);
                 state.selected_active = None;
+                // The place of the new shader comes from the chain of the dropdowns, which can
+                // differ from the game's order of this list.
+                state.sort_active(catalog);
             }
         }
     });
@@ -426,6 +469,8 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
                 if response.double_clicked() {
                     state.selected_available = Some(index);
                     catalog.insert_sorted(&mut state.active, &shader.name);
+                    // insert_sorted does not know the names outside the catalog.
+                    state.sort_active(catalog);
                 }
             }
         });
@@ -462,28 +507,21 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             }
 
             ui.vertical(|ui| {
+                // Each button swaps a pair: the index is the pair's upper entry.
                 let selected = state.selected_active;
-                if ui
-                    .add_enabled(
-                        selected.is_some_and(|index| index > 0),
-                        Button::new(t!("common.actions.move_up")).min_size(vec2(BTN_W, row_h)),
-                    )
-                    .clicked()
-                    && let Some(index) = selected
+                let up = selected.and_then(|index| index.checked_sub(1));
+                let down = selected.filter(|index| index + 1 < state.active.len());
+                if move_button(ui, catalog, state, up, t!("common.actions.move_up"))
+                    && let Some(upper) = up
                 {
-                    state.active.swap(index, index - 1);
-                    state.selected_active = Some(index - 1);
+                    state.active.swap(upper, upper + 1);
+                    state.selected_active = Some(upper);
                 }
-                if ui
-                    .add_enabled(
-                        selected.is_some_and(|index| index + 1 < state.active.len()),
-                        Button::new(t!("common.actions.move_down")).min_size(vec2(BTN_W, row_h)),
-                    )
-                    .clicked()
-                    && let Some(index) = selected
+                if move_button(ui, catalog, state, down, t!("common.actions.move_down"))
+                    && let Some(upper) = down
                 {
-                    state.active.swap(index, index + 1);
-                    state.selected_active = Some(index + 1);
+                    state.active.swap(upper, upper + 1);
+                    state.selected_active = Some(upper + 1);
                 }
                 ui.add_space(row_h);
                 if ui
@@ -501,6 +539,41 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
     });
 
     style::hint(ui, t!("shaders.setup.double_click_hint"));
+}
+
+/// Move up or Move down: true when it was clicked. It swaps the entries `upper` and `upper + 1`
+/// of the list. It is off when there is no such pair, and when the game would sort the pair
+/// back (W805); then its tooltip says why.
+fn move_button(
+    ui: &mut Ui,
+    catalog: &ShaderCatalog,
+    state: &ShaderSetupState,
+    upper: Option<usize>,
+    label: impl Into<WidgetText>,
+) -> bool {
+    let row_h = ui.spacing().interact_size.y;
+    let blocker = upper.and_then(|upper| {
+        let block = catalog.swap_blocker(&state.active, upper, &state.others)?;
+        Some((upper, block))
+    });
+    let response = ui.add_enabled(
+        upper.is_some() && blocker.is_none(),
+        Button::new(label).min_size(vec2(BTN_W, row_h)),
+    );
+    let Some((upper, block)) = blocker else {
+        return response.clicked();
+    };
+
+    let reason = match block {
+        SwapBlock::Categories(first, second) => t!("shaders.setup.move_blocked", first = first, second = second),
+        SwapBlock::Adjust => t!(
+            "shaders.setup.move_blocked_adjust",
+            first = state.active[upper],
+            second = state.active[upper + 1]
+        ),
+    };
+    response.on_disabled_hover_text(reason);
+    false
 }
 
 /// A row with the name of a shader and a warning beside it. The tooltip gives
@@ -596,5 +669,37 @@ mod tests {
         assert!(preset_needs_question(CUSTOM_PRESET, &chain));
         assert!(!preset_needs_question(CUSTOM_PRESET, &[]));
         assert!(!preset_needs_question(0, &chain));
+    }
+
+    /// W805 (verdict 1244 C1): the window shows a saved chain in the game's order, but only Done
+    /// writes that order into the settings. Cancel drops the state, so the settings, and with
+    /// them mgeXE.toml, keep the chain as it was.
+    #[test]
+    fn the_sort_at_open_changes_only_the_list() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
+        let catalog = ShaderCatalog::scan(&root);
+        let mut settings = Settings::default();
+        settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom Fine", "SSAO Fast"]
+            .map(str::to_owned)
+            .to_vec();
+        let saved = settings.clone();
+
+        let chain = &settings.shaders.chain;
+        let state = ShaderSetupState::new(
+            &catalog,
+            chain,
+            chain_problems(&root, chain),
+            chain_shaders(&root, chain),
+            1.0,
+        );
+        assert_eq!(state.active, ["SSAO Fast", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        // Cancel: the window drops its state.
+        drop(state);
+        assert_eq!(settings, saved);
+
+        let chain = &settings.shaders.chain;
+        let state = ShaderSetupState::new(&catalog, chain, BTreeMap::new(), BTreeMap::new(), 1.0);
+        state.commit(&mut settings);
+        assert_eq!(settings.shaders.chain, ["SSAO Fast", "Bloom Fine", "Eye Adaptation (HDR)"]);
     }
 }

@@ -57,16 +57,6 @@ return {
 	["interiorFogStart"] = "Odległa mgła wnętrz start",
 	["interiorFogEnd"] = "Odległa mgła wnętrz koniec",
 
-	["horizonCulling"] = "Usuwanie za horyzontem terenu",
-	["horizonHeightBias"] = "Przesunięcie wysokości horyzontu",
-	["horizonObjectBias"] = "Przesunięcie obiektów horyzontu",
-	["horizonNearExclude"] = "Bliskie wykluczenie horyzontu",
-	["horizonRingStep"] = "Krok pierścienia horyzontu",
-	["horizonMaxRange"] = "Maks. zasięg horyzontu",
-	["horizonBins"] = "Przedziały azymutu horyzontu",
-	["horizonSampleSpacing"] = "Odstęp próbkowania horyzontu",
-	["horizonAdaptiveGate"] = "Adaptacyjne usuwanie",
-
 	["WaveHeight"] = "Wysokość fal",
 	["CausticsStrength"] = "Jasność caustics",
 	["WeatherSectionTitle"] = "Mnożniki odległości rysowania",
@@ -75,7 +65,6 @@ return {
 	["WindSectionTitle"] = "Mnożnik szybkości wiatru dla animacji trawy",
 
 	["LightingPerPixelMode"] = "Tryb Per-pixel lighting*",
-	["LightingSectionTitle"] = "Mnożniki świateł",
 	["LightingSun"] = "Słońce",
 	["LightingAmbient"] = "Atmosfera",
 	["LightingCaveat"] = "* Ta opcja nie działa bez wcześniejszego włączenia per-pixel lighting w MGE XE Config.",

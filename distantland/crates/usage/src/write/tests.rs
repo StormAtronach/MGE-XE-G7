@@ -4,8 +4,8 @@ use glam::Vec3;
 use smallvec::smallvec;
 
 use super::*;
-use crate::StableRefKey;
 use crate::info::DistantReference;
+use crate::{PackedDistantStatics, StableRefKey};
 
 fn usage_info_with_references() -> UsageInfo<'static> {
     let mut usage: UsageInfo<'static> = UsageInfo::default();
@@ -73,7 +73,7 @@ fn writes_dynamic_vis_headers_and_reference_indices() {
         ..Default::default()
     };
 
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let bytes = serialize_usage_data(&usage, &ordinals, &dynamic_vis, 256.0).unwrap();
 
     assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 2);
@@ -150,7 +150,7 @@ fn interior_cell_name_is_written_as_windows_1252() {
     let name: String = cp1251.iter().map(|&byte| byte as char).collect();
 
     let usage = usage_info_with_interior(&name);
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
 
     let field = interior_name_field(&bytes);
@@ -168,7 +168,7 @@ fn interior_cell_name_may_fill_the_whole_field() {
     let name = "a".repeat(64);
 
     let usage = usage_info_with_interior(&name);
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
 
     assert_eq!(interior_name_field(&bytes), name.as_bytes());
@@ -179,7 +179,7 @@ fn oversized_interior_cell_name_fails_naming_the_cell() {
     let name = "a".repeat(65);
 
     let usage = usage_info_with_interior(&name);
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let error = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0)
         .expect_err("a 65-byte name does not fit the 64-byte field");
 
@@ -202,7 +202,7 @@ fn dynamic_vis_id_may_fill_the_whole_field() {
         ..Default::default()
     };
 
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let bytes = serialize_usage_data(&UsageInfo::default(), &ordinals, &dynamic_vis, 256.0).unwrap();
 
     assert_eq!(&bytes[9..73], id.as_bytes());
@@ -223,7 +223,7 @@ fn oversized_dynamic_vis_id_fails_naming_the_kind_and_id() {
         ..Default::default()
     };
 
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let error = serialize_usage_data(&UsageInfo::default(), &ordinals, &dynamic_vis, 256.0)
         .expect_err("a 65-byte id does not fit the 64-byte field");
 
@@ -247,7 +247,7 @@ fn dynamic_vis_id_containing_a_nul_is_rejected_rather_than_truncated() {
         ..Default::default()
     };
 
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let error = serialize_usage_data(&UsageInfo::default(), &ordinals, &dynamic_vis, 256.0)
         .expect_err("an embedded NUL must not be silently truncated");
 
@@ -259,7 +259,7 @@ fn dynamic_vis_id_containing_a_nul_is_rejected_rather_than_truncated() {
 #[test]
 fn interior_cell_name_containing_a_nul_is_rejected_rather_than_truncated() {
     let usage = usage_info_with_interior("foo\0bar");
-    let ordinals = StaticOrdinalView::from_packed(&distant_statics());
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
     let error = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0)
         .expect_err("an embedded NUL must not be silently truncated");
 

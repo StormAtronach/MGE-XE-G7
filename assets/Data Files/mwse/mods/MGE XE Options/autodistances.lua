@@ -5,7 +5,7 @@
 	gui.auto_distance_mode in mgeXE.toml. The menu shows them and does not change them. While
 	the switch is on, a change of the mode's input (the draw distance, or the above-water fog
 	range) sets the other distances by the setup program's own rule. d3d8.dll gives both
-	through LuaJIT's FFI, as it gives the horizon parameters:
+	through LuaJIT's FFI:
 
 	- MGE_AutoDistanceState: the switch and the mode, as the loaded mgeXE.toml holds them.
 	- MGE_AutoDistances: the derived distances of a mode for the player's inputs. It returns

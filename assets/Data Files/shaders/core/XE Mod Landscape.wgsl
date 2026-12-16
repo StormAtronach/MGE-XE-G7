@@ -70,6 +70,39 @@ fn pattern_uv(id: f32, patch_uv: vec2f) -> vec2f {
     return (origin + land.patterns.y + patch_uv * land.patterns.x) * inverse_size;
 }
 
+fn material_id(square: vec2i) -> f32 {
+    let texel = textureLoad(material, square, 0);
+    return byte_of(texel.r) + 256.0 * byte_of(texel.g);
+}
+
+// The 4-texture ground blend of W811 (`land_blend` of the crate nirender_wgpu): the own square
+// and its 3 neighbours toward the pixel. A neighbour outside the material map, or outside every
+// LAND cell (bit 2 of the flags), takes the id of the own square, so that a coast does not blend
+// in the default texture from the sea. A neighbour with the own id takes the own sample, with no
+// second read (`land_blend_mix` then makes no sum where all 4 are the own sample).
+// land.range.y: 1 the scene's values, 2 linear light.
+fn blended_albedo(square: vec2i, patch_uv: vec2f, ddx_atlas: vec2f, ddy_atlas: vec2f) -> vec3f {
+    let size = vec2i(textureDimensions(material));
+    let blend = land_blend(patch_uv);
+    var squares = blend.squares;
+    let own_id = material_id(square);
+    let own = textureSampleGrad(atlas, smooth_sampler, atlas_uv(own_id, patch_uv), ddx_atlas, ddy_atlas);
+    var samples = array<vec4f, 4>(own, own, own, own);
+    for (var at = 1; at < 4; at++) {
+        let neighbour = square + squares[at];
+        if all(neighbour >= vec2i(0)) && all(neighbour < size) {
+            let flags = u32(byte_of(textureLoad(material_flags, neighbour, 0).g));
+            if (flags & 4u) == 0u {
+                let id = material_id(neighbour);
+                if id != own_id {
+                    samples[at] = textureSampleGrad(atlas, smooth_sampler, atlas_uv(id, patch_uv), ddx_atlas, ddy_atlas);
+                }
+            }
+        }
+    }
+    return land_blend_mix(samples, blend.weights, land.range.y > 1.5).rgb;
+}
+
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     // A patch has 512 units.
     let patch_coord = in.local / 512.0;
@@ -82,16 +115,21 @@ fn pattern_uv(id: f32, patch_uv: vec2f) -> vec2f {
 
     let size = vec2i(textureDimensions(material));
     let cell = clamp(vec2i(floor(patch_coord)), vec2i(0), size - vec2i(1));
-    let material_sample = textureLoad(material, cell, 0);
-    let flags_sample = textureLoad(material_flags, cell, 0);
-    let base_id = byte_of(material_sample.r) + 256.0 * byte_of(material_sample.g);
-    let decal_id = byte_of(material_sample.b) + 256.0 * byte_of(material_sample.a);
-    let pattern_id = min(byte_of(flags_sample.r), max(land.atlas_more.z - 1.0, 0.0));
-    let has_decal = byte_of(flags_sample.g) % 2.0;
-    let base = textureSampleGrad(atlas, smooth_sampler, atlas_uv(base_id, patch_uv), ddx_atlas, ddy_atlas).rgb;
-    let decal = textureSampleGrad(atlas, smooth_sampler, atlas_uv(decal_id, patch_uv), ddx_atlas, ddy_atlas).rgb;
-    let alpha = textureSampleLevel(blend_patterns, smooth_sampler, pattern_uv(pattern_id, patch_uv), 0.0).r * has_decal;
-    let near_albedo = mix(base, decal, alpha);
+    var near_albedo: vec3f;
+    if land.range.y > 0.5 {
+        near_albedo = blended_albedo(cell, patch_uv, ddx_atlas, ddy_atlas);
+    } else {
+        let material_sample = textureLoad(material, cell, 0);
+        let flags_sample = textureLoad(material_flags, cell, 0);
+        let base_id = byte_of(material_sample.r) + 256.0 * byte_of(material_sample.g);
+        let decal_id = byte_of(material_sample.b) + 256.0 * byte_of(material_sample.a);
+        let pattern_id = min(byte_of(flags_sample.r), max(land.atlas_more.z - 1.0, 0.0));
+        let has_decal = byte_of(flags_sample.g) % 2.0;
+        let base = textureSampleGrad(atlas, smooth_sampler, atlas_uv(base_id, patch_uv), ddx_atlas, ddy_atlas).rgb;
+        let decal = textureSampleGrad(atlas, smooth_sampler, atlas_uv(decal_id, patch_uv), ddx_atlas, ddy_atlas).rgb;
+        let alpha = textureSampleLevel(blend_patterns, smooth_sampler, pattern_uv(pattern_id, patch_uv), 0.0).r * has_decal;
+        near_albedo = mix(base, decal, alpha);
+    }
 
     let footprint = max(length(ddx_patch), length(ddy_patch));
     let albedo = mix(near_albedo, far_albedo, smoothstep(0.5, 1.5, footprint));
@@ -99,12 +137,6 @@ fn pattern_uv(id: f32, patch_uv: vec2f) -> vec2f {
     let lamps = lamp_sums(in.world, normal);
     let light = u.ambient.rgb + u.sun_color.rgb * clamp(dot(normal, -u.sun_direction.xyz), 0.0, 1.0) + lamps.surface;
     let lit = albedo * in.color * light;
-    if lamp_values.values.w > 1.5 {
-        return vec4f(albedo * in.color * lamp_light(in.world, normal), 1.0);
-    }
-    if lamp_values.values.w > 0.5 {
-        return vec4f(lamp_light(in.world, normal), 1.0);
-    }
 
     // In a reflection, only one side of the water plane: flags.y is the side, flags.z the plane.
     if u.flags.y != 0.0 && (in.world.z - u.flags.z) * u.flags.y < 0.0 {

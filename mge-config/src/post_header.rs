@@ -111,17 +111,6 @@ impl Header {
     pub fn is_setting(&self, name: &str) -> bool {
         self.settings.iter().any(|setting| setting == name)
     }
-
-    /// The default of each setting, in the order of the settings.
-    pub fn setting_defaults(&self) -> Vec<f32> {
-        self.settings
-            .iter()
-            .map(|name| {
-                self.variable(name)
-                    .map_or(0.0, |variable| variable.default.first().copied().unwrap_or(0.0))
-            })
-            .collect()
-    }
 }
 
 /// The priority of a category; an empty or unknown category is `none`.
@@ -133,8 +122,35 @@ fn category_priority(category: &str) -> i64 {
         "sensor" => 4_000_000,
         "tone" => 5_000_000,
         "final" => 9_000_000,
-        _ => 6_000_000,
+        _ => NO_CATEGORY,
     }
+}
+
+/// The priority of a shader without a category (`none`, or no key) and without a
+/// `priority_adjust`. Such a shader is not sorted by itself: see [`chain_priorities`].
+pub const NO_CATEGORY: i64 = 6_000_000;
+
+/// The place of each shader of a chain, as MGE XE orders its post shaders
+/// (`PostShaders::orderShaders`). `own` holds the priorities of the shaders ([`Header::priority`],
+/// or what a mod set), in the order that the shaders came in.
+///
+/// A shader with [`NO_CATEGORY`] gets the priority of the shader before it that is not
+/// [`NO_CATEGORY`], or of the first such shader of the chain. A stable sort of the chain by the
+/// result gives the order that the renderer uses.
+pub fn chain_priorities(own: &[i64]) -> Vec<i64> {
+    let first = own
+        .iter()
+        .copied()
+        .find(|&priority| priority != NO_CATEGORY)
+        .unwrap_or(NO_CATEGORY);
+    own.iter()
+        .scan(first, |last, &priority| {
+            if priority != NO_CATEGORY {
+                *last = priority;
+            }
+            Some(*last)
+        })
+        .collect()
 }
 
 /// Reads the `//!` lines at the start of `text`. An error names the first line or value that
@@ -364,7 +380,6 @@ mod tests {
         );
         assert_eq!(header.settings, ["radius"]);
         assert!(header.is_setting("radius") && !header.is_setting("tint"));
-        assert_eq!(header.setting_defaults(), [0.5]);
     }
 
     /// A file with only the two needed lines: the defaults of the other keys.
@@ -495,6 +510,24 @@ mod tests {
         // The order of the lines does not matter.
         let header = parse(&file(&["//! settings: b, a", "//! variables: a f32 = 1, b f32"])).unwrap();
         assert_eq!(header.settings, ["b", "a"]);
-        assert_eq!(header.setting_defaults(), [0.0, 1.0]);
+    }
+
+    /// W805: a shader without a category takes the priority of the shader with a category before
+    /// it; the ones before the first such shader take its priority.
+    #[test]
+    fn a_shader_without_a_category_takes_the_place_before_it() {
+        const SCENE: i64 = 1_000_000;
+        const LENS: i64 = 3_000_000;
+        const TONE: i64 = 5_000_000;
+        const NONE: i64 = NO_CATEGORY;
+        assert_eq!(NONE, Header::default().priority());
+
+        assert_eq!(
+            chain_priorities(&[NONE, LENS, NONE, SCENE, NONE, TONE - 1, NONE]),
+            [LENS, LENS, LENS, SCENE, SCENE, TONE - 1, TONE - 1]
+        );
+        assert_eq!(chain_priorities(&[NONE, NONE]), [NONE, NONE]);
+        assert_eq!(chain_priorities(&[TONE, SCENE]), [TONE, SCENE]);
+        assert_eq!(chain_priorities(&[]), Vec::<i64>::new());
     }
 }

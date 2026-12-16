@@ -3385,6 +3385,7 @@ dependencies = [
  "bytemuck",
  "ddsfile 0.6.0",
  "distantland",
+ "distantland_foundation",
  "distantland_test_support",
  "glam",
  "half",

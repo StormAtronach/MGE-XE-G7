@@ -1,6 +1,5 @@
-//! Layout vocabulary shared by the weather and per-pixel lighting dialog
-//! windows: designer geometry constants, row tints, and the WinForms-style
-//! controls egui lacks.
+//! Layout vocabulary of the weather dialog window: designer geometry
+//! constants, row tints, and the WinForms-style controls egui lacks.
 
 use eframe::egui::{Align2, Color32, DragValue, FontId, Rect, Stroke, Ui, UiBuilder, pos2};
 
@@ -8,11 +7,10 @@ use crate::style;
 
 // Legacy client geometry, in 96-DPI logical pixels.
 //
-// The two forms are the same design at two widths: ten colour-coded weather
-// rows on a 32 px pitch, one or more group-box columns of spinners over them,
-// and a Reset/Save/Cancel bar. The form-specific columns live beside their
-// windows; the constants here are shared because both forms used the same
-// values.
+// The form has ten colour-coded weather rows on a 32 px pitch, group-box
+// columns of spinners over them, and a Reset/Save/Cancel bar. Its columns live
+// beside its window. A second form, the per-pixel lighting window, used the
+// same values until W814 removed it.
 pub(super) const ROW_X0: f32 = 2.0;
 pub(super) const ROW_Y0: f32 = 41.0;
 pub(super) const ROW_STEP: f32 = 32.0;

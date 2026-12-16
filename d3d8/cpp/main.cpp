@@ -108,13 +108,8 @@ static void startWgpu() {
 
 
 
-bool g_isProcessExiting = false;
-
 extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved) {
     if (reason == DLL_PROCESS_DETACH) {
-        if (lpvReserved != NULL) {
-            g_isProcessExiting = true;
-        }
         return true;
     }
 
@@ -185,19 +180,15 @@ static UINT (__cdecl * viewOptionsExport)(UINT kind, void* key, UINT parts, UINT
 static UINT (__cdecl * viewOptionsGetExport)(UINT kind, void* key, UINT* parts) = nullptr;
 
 // Asks the plugin for the options of a view: 1 and the parts, 0 when the key has none (also when its
-// object was freed), -1 when there is no function of the plugin to ask.
+// object was freed, and before the plugin is loaded).
 int queryViewOptions(UINT kind, void* key, UINT* parts) {
-    return viewOptionsGetExport ? static_cast<int>(viewOptionsGetExport(kind, key, parts)) : -1;
+    return viewOptionsGetExport ? static_cast<int>(viewOptionsGetExport(kind, key, parts)) : 0;
 }
 
-// Gives the plugin the options of a view: the parts, or null to clear them. False only when the
-// plugin refuses the key (a key kind that it does not take). Without the plugin's function the
-// call does nothing and gives true.
+// Gives the plugin the options of a view: the parts, or null to clear them. False when the
+// plugin refuses the key (a key kind that it does not take), and before the plugin is loaded.
 bool sendViewOptions(UINT kind, void* key, const UINT* parts) {
-    if (!viewOptionsExport) {
-        return true;
-    }
-    return viewOptionsExport(kind, key, parts ? *parts : 0, parts ? 0 : 1) != 0;
+    return viewOptionsExport && viewOptionsExport(kind, key, parts ? *parts : 0, parts ? 0 : 1) != 0;
 }
 
 // The function of the nirender plugin that puts the borderless window on the monitor of the
@@ -221,8 +212,11 @@ static void* createStreamedD3D(UINT version) {
     // The plugin starts the program that this variable names as its renderer.
     SetEnvironmentVariableA("NIRENDER_HOST_EXE", (folder + "numidium.exe").c_str());
 
-    // Nothing of the plugin ran when it is missing, does not load, or has no create: the
-    // plain game (case d1).
+    // Nothing of the plugin ran when it is missing or does not load: the plain game (case d1).
+    // When MWSE loaded the plugin before, its install already ran and can have changed the
+    // game's code. The test is by the base name: under Mod Organizer the plugin's real path
+    // can be in the folder of its mod.
+    const bool loadedBefore = GetModuleHandleA("akulakhan.dll") != NULL;
     HMODULE plugin = LoadLibraryA((folder + "Data Files\\MWSE\\lib\\akulakhan.dll").c_str());
     if (!plugin) {
         Session::toPlainGame(Session::Why::PluginFailed, "Data Files\\MWSE\\lib\\akulakhan.dll did not load");
@@ -231,6 +225,9 @@ static void* createStreamedD3D(UINT version) {
     typedef void* (__cdecl * CreateProc) (UINT);
     CreateProc create = (CreateProc)GetProcAddress(plugin, "nirender_direct3d_create8");
     if (!create) {
+        if (loadedBefore) {
+            Session::closeAfterPluginRefusal("akulakhan.dll has no nirender_direct3d_create8, and MWSE loaded it before: its install may have changed the game's code");
+        }
         Session::toPlainGame(Session::Why::PluginFailed, "akulakhan.dll has no nirender_direct3d_create8");
         return nullptr;
     }
@@ -248,7 +245,7 @@ static void* createStreamedD3D(UINT version) {
     if (!buildId) {
         LOG::logline("!! wgpu renderer: akulakhan.dll is from before the version handshake (no nirender_build_id); this d3d8.dll is " MGE_BUILD_ID "; the helper refuses its stream");
     }
-    LOG::logline("-- wgpu renderer: akulakhan.dll (%s) gives the game its Direct3D 8", buildId ? buildId() : "a build from before the handshake");
+    LOG::logline("-- wgpu renderer: akulakhan.dll (%s, loaded by MWSE before: %s) gives the game its Direct3D 8", buildId ? buildId() : "a build from before the handshake", loadedBefore ? "yes" : "no");
     // Before the stream starts: the plugin keeps the record and writes it after the header.
     // Once per process: the game asks for its Direct3D 8 again when it makes its renderer
     // again (a change of its resolution), and the stream of the first device goes on.

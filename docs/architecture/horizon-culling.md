@@ -31,7 +31,7 @@ The current implementation:
 - consumes generator-emitted static footprints when their instance transform is safe, otherwise
   derives conservative bounds from the runtime oriented box;
 - suspends itself in low-benefit and sustained-fast-motion regimes; and
-- exposes live tuning through the existing 32-bit runtime and MWSE options menu.
+- exposes live tuning through the FFI exports of the 32-bit runtime (section 10.2).
 
 The implementation does not use GPU occlusion queries, DXVK-specific behavior, same-frame GPU
 readback, or general building-to-building occlusion. Terrain is the only occluder.
@@ -522,10 +522,11 @@ All keys live under `[distant_land.horizon]` in game-root `mgeXE.toml`.
 The live `SetHorizonConfig` payload contains fields through Adaptive Gate. The rebuild eye
 threshold and hierarchical selection remain load-time host controls.
 
-### 10.2 MWSE options integration
+### 10.2 FFI exports
 
-The MGE XE Options Lua module binds plain exports from `d3d8.dll` through LuaJIT FFI. Older DLLs that
-do not expose them simply hide the controls.
+`d3d8.dll` gives the parameters through two plain exports for LuaJIT FFI, `MGE_HorizonGetParam`
+and `MGE_HorizonSetParam` (`apiffi.cpp`). The MGE XE Options mod does not read them: the wgpu
+renderer, the only path (D425), does not use these values, so the menu has no horizon rows (W834).
 
 Parameter IDs are:
 
@@ -547,7 +548,8 @@ values to the host.
 
 ### 10.3 Draw-distance adaptive policy
 
-When the menu updates automatic render distances, it derives horizon defaults from draw distance:
+This policy derives the horizon defaults from the draw distance. The MGE XE Options menu applied it
+with the automatic render distances until W834; no code applies it now:
 
 ```text
 maxRange = min(drawDistanceCells * 0.75, 30.0) * 8192
@@ -699,7 +701,6 @@ also require generator serialization tests and end-to-end regeneration validatio
 | C++ shared ABI | `d3d8/cpp/ipc/bridge.h`, `d3d8/cpp/mge/dlformat.h` |
 | live C++ FFI | `d3d8/cpp/mge/apiffi.cpp` |
 | per-frame client integration | `d3d8/cpp/mge/distantland.cpp`, `renderwater.cpp`, and `d3d8/cpp/ipc/client.*` |
-| MWSE options and adaptive defaults | `assets/Data Files/mwse/mods/MGE XE Options/gui.lua` |
 | terrain byte format | [`terrain-bin.md`](terrain-bin.md) |
 | serialized terrain occluder | [`horizon-occlusion-asset.md`](horizon-occlusion-asset.md) |
 
@@ -718,7 +719,7 @@ too large, and additional release telemetry around asset load time.
 The automated contracts are extensive, but these integration scenarios remain useful release QA:
 
 - dense-to-open-to-dense transitions, including resume latency and hitching;
-- a live GUI parameter change while the gate is enabled; and
+- a live parameter change through the FFI exports while the gate is enabled; and
 - pure-rotation recovery from a long low-benefit probe backoff.
 
 ### 15.3 Partial-azimuth construction
@@ -749,7 +750,7 @@ insufficient and MGE XE supplies the missing metadata.
 
 - Treat this file as the single current horizon-culling design document.
 - Update it when defaults, state-machine thresholds, ABI fields, or correctness invariants change.
-- Keep the Rust configuration ranges authoritative and mirror them in C++ and Lua.
+- Keep the Rust configuration ranges authoritative and mirror them in C++.
 - Keep the linear builder and bit-equivalence tests while hierarchical marching ships.
 - Do not remove fail-open behavior to gain culling without a new proof and regression tests.
 - Do not infer a production default from one benchmark scene or from mesh counts alone.

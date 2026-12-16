@@ -57,16 +57,6 @@ return {
 	["interiorFogStart"] = "В помещениях Начало",
 	["interiorFogEnd"] = "В помещениях Граница",
 
-	["horizonCulling"] = "Отсечение по горизонту рельефа",
-	["horizonHeightBias"] = "Смещение высоты горизонта",
-	["horizonObjectBias"] = "Смещение объектов горизонта",
-	["horizonNearExclude"] = "Ближнее исключение горизонта",
-	["horizonRingStep"] = "Шаг колец горизонта",
-	["horizonMaxRange"] = "Макс. дальность горизонта",
-	["horizonBins"] = "Азимутальные секторы горизонта",
-	["horizonSampleSpacing"] = "Шаг выборки горизонта",
-	["horizonAdaptiveGate"] = "Адаптивное отсечение",
-
 	["WaveHeight"] = "Высота волн",
 	["CausticsStrength"] = "Каустика яркости",
 	["WeatherSectionTitle"] = "Множитель Дистанция обзора",
@@ -75,7 +65,6 @@ return {
 	["WindSectionTitle"] = "К. скорости ветра",
 
 	["LightingPerPixelMode"] = "На пиксель режим освещения *",
-	["LightingSectionTitle"] = "Множители яркости",
 	["LightingSun"] = "Солнце",
 	["LightingAmbient"] = "Окружающий",
 	["LightingCaveat"] = "* Это не будет работать правильно, если сначала в MGE XE Config не будет настроено попиксельное освещение.",

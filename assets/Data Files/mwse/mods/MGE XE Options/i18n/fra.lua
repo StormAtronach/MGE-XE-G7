@@ -57,16 +57,6 @@ return {
 	["interiorFogStart"] = "Brouillard en intérieur débute à",
 	["interiorFogEnd"] = "Brouillard en intérieur finit à",
 
-	["horizonCulling"] = "Élimination par l'horizon du terrain",
-	["horizonHeightBias"] = "Biais de hauteur de l'horizon",
-	["horizonObjectBias"] = "Biais d'objet de l'horizon",
-	["horizonNearExclude"] = "Exclusion proche de l'horizon",
-	["horizonRingStep"] = "Pas des anneaux de l'horizon",
-	["horizonMaxRange"] = "Portée maximale de l'horizon",
-	["horizonBins"] = "Secteurs azimutaux de l'horizon",
-	["horizonSampleSpacing"] = "Espacement d'échantillonnage de l'horizon",
-	["horizonAdaptiveGate"] = "Élimination adaptative",
-
 	["WaveHeight"] = "Hauteur des vagues",
 	["CausticsStrength"] = "Intensité caustique",
 	["WeatherSectionTitle"] = "Multiplicateurs de la distance d'affichage",
@@ -75,7 +65,6 @@ return {
 	["WindSectionTitle"] = "Facteur vitesse vent pour animation de l'herbe",
 
 	["LightingPerPixelMode"] = "Shader d'éclairage par pixel *",
-	["LightingSectionTitle"] = "Multiplicateurs de la luminosité",
 	["LightingSun"] = "Soleil",
 	["LightingAmbient"] = "Ambiante",
 	["LightingCaveat"] = "* Ne fonctionnera pas correctement si l'éclairage par pixel n'est pas d'abord configuré dans MGEXEgui.exe.",

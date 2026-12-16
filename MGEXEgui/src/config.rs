@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mge_config::{
-    Anisotropy, AntiAliasing, AutoDistanceMode, AutoDistances, ConfigDocument, FogMode, PerPixelMode, ReflectionResolution,
+    Anisotropy, AntiAliasing, AutoDistanceMode, AutoDistances, ConfigDocument, PerPixelMode, ReflectionResolution,
     STATIC_MIN_SIZE_RANGE, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve, VSync,
 };
 use rust_i18n::t;
@@ -303,11 +303,6 @@ pub const ANISO_VALUES: [(Anisotropy, &str); 5] = [
     (Anisotropy::X4, "graphics.choices.4x"),
     (Anisotropy::X8, "graphics.choices.8x"),
     (Anisotropy::X16, "graphics.choices.16x"),
-];
-pub const FOG_VALUES: [(FogMode, &str); 3] = [
-    (FogMode::DepthPixel, "graphics.fog_mode.depth_pixel"),
-    (FogMode::DepthVertex, "graphics.fog_mode.depth_vertex"),
-    (FogMode::RangeVertex, "graphics.fog_mode.range_vertex"),
 ];
 pub const SS_FORMAT_VALUES: [(ScreenshotFormat, &str); 5] = [
     (ScreenshotFormat::Bmp, "BMP"),

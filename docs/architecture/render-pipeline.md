@@ -426,8 +426,9 @@ fog mode, and the colour/alpha ops of each active texture stage (incl. bump-env 
 texgen). It caches keys; `generateMWShader` compiles
 `XE FixedFuncEmu.fx` permutations on miss; a one-entry LRU avoids re-Begin on repeat keys;
 a magenta fallback shader marks failures. The shader implements per-pixel sun + point
-lights (`LightState` capture from `SetLight`/`LightEnable`) with the configured
-sun/ambient weather multipliers. It replaces Morrowind's vertex lighting.
+lights (`LightState` capture from `SetLight`/`LightEnable`) with the game's sun and ambient
+colours. It replaces Morrowind's vertex lighting. (The per-weather sun and ambient multipliers
+of MGE XE that scaled them are removed, W814.)
 
 No device readback. `renderMorrowind` uses the shadowed state in §2 for the effect's
 texture bindings, texgen matrix, and ambient-white check, not
@@ -447,8 +448,8 @@ exercise the texgen path because mods removed enchanted-item effects from the te
 - Fog ranges come from MGE config (`Configuration.DL.*FogStart/End`). The function modulates
   them by weather (`FogD`/`FgOD` distance/offset tables, with interpolation across weather
   transitions) and environment (underwater, interior density), then clamps the end so it
-  never falls inside vanilla range. It also interpolates wind scaling and per-weather
-  sun/ambient multipliers.
+  never falls inside vanilla range. It also interpolates wind scaling. (It interpolated the
+  per-weather sun and ambient multipliers too, until W814 removed them.)
 - **Exponential fog.** With `EXP_FOG`, shaders use `fogExpStart/Divisor`; MGE linearly
   approximates the exp curve for Morrowind's near range at 1280 units and the view range,
   so near (Morrowind-rendered) and far (MGE-rendered) fog match.

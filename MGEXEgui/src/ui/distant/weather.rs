@@ -17,8 +17,8 @@ use super::dialog_layout::{
     spinner, spinner_enabled,
 };
 
-/// Draft state for the **Distant Land Weather Settings** window, with the same
-/// drop-to-cancel contract as `LightingEditorState`.
+/// Draft state for the **Distant Land Weather Settings** window. Dropping it
+/// cancels the edit.
 pub(crate) struct WeatherEditorState {
     draft: [WeatherSettings; 10],
     /// The interior row. Interiors have no weather, so grass there gets this
