@@ -169,9 +169,6 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.wait_on_load", Wgpu, Gui),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
     setting("render.tone_curve", Wgpu, Gui),
-    // The lighting dialog: d3d8 sendEnvironment mged3d8device.cpp:1335-1343.
-    setting("lighting.weather.*.sun", Both, GuiAndGameMenu),
-    setting("lighting.weather.*.ambient", Both, GuiAndGameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
     setting("distant_land.grass.interior_wind", Both, GuiAndGameMenu),
     setting("distant_land.weather.*.wind", Both, GuiAndGameMenu),
@@ -314,7 +311,7 @@ mod tests {
     #[test]
     fn each_key_of_the_schema_has_exactly_one_row() {
         let keys = schema_keys();
-        assert!(keys.len() > 150, "default.toml gave only {} keys", keys.len());
+        assert!(keys.len() > 130, "default.toml gave only {} keys", keys.len());
         for key in &keys {
             let rows: Vec<&str> = FACTS
                 .iter()

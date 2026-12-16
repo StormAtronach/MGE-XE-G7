@@ -298,38 +298,6 @@ wind = 0.9
 fog_ratio = 0.16
 fog_offset = 100.0
 
-# Sun and ambient brightness multipliers for per-pixel lighting, by weather.
-[lighting.weather.clear]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.cloudy]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.foggy]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.overcast]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.rain]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.thunderstorm]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.ashstorm]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.blight]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.snow]
-sun = 1.0
-ambient = 1.0
-[lighting.weather.blizzard]
-sun = 1.0
-ambient = 1.0
-
 # The wgpu renderer: views that a mod draws itself (a mirror, a second camera).
 [views]
 # How many views of a frame may get the parts of MGE XE that a mod asks for with

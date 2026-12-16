@@ -639,32 +639,33 @@ namespace api {
         memcpy(&DistantLand::atmOutscatter.r, outscatter, 3 * sizeof(float));
     }
 
+    // Each id gets the values in use: those of clear for an id outside 0 to 9.
     void MGEAPIv1::weatherDistantFogGet(int weatherID, float* fogDistMult, float* fogOffset) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *fogDistMult = Configuration.DL.FogD[weatherID];
-            *fogOffset = Configuration.DL.FgOD[weatherID];
-        }
+        const int index = ConfigurationStruct::weatherTableIndex(weatherID);
+        *fogDistMult = Configuration.DL.FogD[index];
+        *fogOffset = Configuration.DL.FgOD[index];
     }
 
     void MGEAPIv1::weatherDistantFogSet(int weatherID, float fogDistMult, float fogOffset) {
         if (weatherID >= 0 && weatherID <= 9) {
             Configuration.DL.FogD[weatherID] = fogDistMult;
             Configuration.DL.FgOD[weatherID] = fogOffset;
+        } else {
+            static bool logged = false;
+            ConfigurationStruct::logUnusedWeatherValue("mge.weather.setDistantFog", weatherID, logged);
         }
     }
 
+    // The per-pixel light multipliers are removed (W814). MWSE still calls these two through the
+    // vtable of the API: the getter gives 1 and 1 for each id, and the setter changes nothing.
     void MGEAPIv1::weatherPerPixelLightGet(int weatherID, float* sunMult, float* ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *sunMult = Configuration.Lighting.SunMult[weatherID];
-            *ambMult = Configuration.Lighting.AmbMult[weatherID];
-        }
+        *sunMult = 1.0f;
+        *ambMult = 1.0f;
     }
 
     void MGEAPIv1::weatherPerPixelLightSet(int weatherID, float sunMult, float ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            Configuration.Lighting.SunMult[weatherID] = sunMult;
-            Configuration.Lighting.AmbMult[weatherID] = ambMult;
-        }
+        static bool logged = false;
+        ConfigurationStruct::logRemovedLightMultipliers("mge.weather.setPerPixelLighting", weatherID, logged);
     }
 
     //

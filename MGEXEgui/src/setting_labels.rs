@@ -157,12 +157,6 @@ pub(crate) const LABELS: &[SettingLabel] = &[
         LightAndShadow,
     ),
     row("render.tone_curve", "distant.lighting.tone_curve", LightAndShadow),
-    row("lighting.weather.*.sun", "distant.lighting.sun_multiplier", LightAndShadow),
-    row(
-        "lighting.weather.*.ambient",
-        "distant.lighting.ambient_multiplier",
-        LightAndShadow,
-    ),
     row(
         "Morrowind.ini [LightAttenuation] ConstantValue",
         "setting.light_constant",
@@ -257,7 +251,7 @@ fn row_of(key: &str) -> Option<&'static SettingLabel> {
 /// The label of a changed setting, for the save bar:
 /// - the label of the key's row;
 /// - for a path of one weather, the label of the `*` row and the weather's name
-///   (`lighting.weather.rain.sun`: "Sun brightness multiplier (Rain)");
+///   (`distant_land.weather.rain.wind`: "Wind speed factor (Rain)");
 /// - for a path below a row's key, the row's label (`input.remap.30`: "Key remap");
 /// - else the path itself.
 pub(crate) fn label_of(path: &str) -> String {
@@ -373,7 +367,6 @@ mod tests {
     fn label_of_names_a_key_a_weather_a_remap_and_an_unknown_path() {
         rust_i18n::set_locale("en");
         assert_eq!(label_of("render.fov"), "Horizontal field of view");
-        assert_eq!(label_of("lighting.weather.rain.sun"), "Sun brightness multiplier (Rain)");
         assert_eq!(label_of("distant_land.weather.ashstorm.wind"), "Wind speed factor (Ashstorm)");
         assert_eq!(label_of("input.remap.30"), "Key remap");
         assert_eq!(label_of("Morrowind.ini [General] Disable Audio"), "Disable audio");

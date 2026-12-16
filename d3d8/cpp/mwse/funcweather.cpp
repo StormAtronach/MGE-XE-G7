@@ -274,10 +274,10 @@ bool mwseGetWeatherDLFog::execute(mwseInstruction* _this) {
         return true;
     }
 
-    if (weather_id >= 0 && weather_id <= 9) {
-        _this->vmPush(Configuration.DL.FogD[weather_id]);
-        _this->vmPush(Configuration.DL.FgOD[weather_id]);
-    }
+    // Each id gets the values in use: those of clear for an id outside 0 to 9.
+    const int index = ConfigurationStruct::weatherTableIndex(weather_id);
+    _this->vmPush(Configuration.DL.FogD[index]);
+    _this->vmPush(Configuration.DL.FgOD[index]);
 
     return true;
 }
@@ -300,6 +300,9 @@ bool mwseSetWeatherDLFog::execute(mwseInstruction* _this) {
     if (weather_id >= 0 && weather_id <= 9) {
         Configuration.DL.FogD[weather_id] = dist;
         Configuration.DL.FgOD[weather_id] = offset;
+    } else {
+        static bool logged = false;
+        ConfigurationStruct::logUnusedWeatherValue("SetWeatherDLFog", weather_id, logged);
     }
 
     return true;
@@ -319,10 +322,9 @@ bool mwseGetWeatherPPLLight::execute(mwseInstruction* _this) {
         return true;
     }
 
-    if (weather_id >= 0 && weather_id <= 9) {
-        _this->vmPush(Configuration.Lighting.SunMult[weather_id]);
-        _this->vmPush(Configuration.Lighting.AmbMult[weather_id]);
-    }
+    // The per-pixel light multipliers are removed (W814): 1 and 1 for each id.
+    _this->vmPush(VMFLOAT(1));
+    _this->vmPush(VMFLOAT(1));
 
     return true;
 }
@@ -342,10 +344,9 @@ bool mwseSetWeatherPPLLight::execute(mwseInstruction* _this) {
         return true;
     }
 
-    if (weather_id >= 0 && weather_id <= 9) {
-        Configuration.Lighting.SunMult[weather_id] = sun;
-        Configuration.Lighting.AmbMult[weather_id] = amb;
-    }
+    // The per-pixel light multipliers are removed (W814): no change.
+    static bool logged = false;
+    ConfigurationStruct::logRemovedLightMultipliers("SetWeatherPPLLight", weather_id, logged);
 
     return true;
 }

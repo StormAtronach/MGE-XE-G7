@@ -194,20 +194,31 @@ fn use_expfog() -> bool {
 }
 // The weather of the game, by its index: 0 clear, 1 cloudy, 2 foggy, 3 overcast, 4 rain,
 // 5 thunder, 6 ash, 7 blight, 8 snow, 9 blizzard. weather_known() is false without the weather
-// record (an older d3d8.dll or capture); the other functions then give weather 0.
+// record (an older d3d8.dll or capture); the other functions then give weather 0. A custom
+// weather (MWSE, id 10 to 254) counts as clear in weather_now(), weather_next() and
+// weather_mix(); weather_other() tells it apart.
 fn weather_known() -> bool {
     return u.weather.w > 0.5;
 }
 // The weather now, and the weather it changes to (the same when it does not change), 0 to 9.
 fn weather_now() -> u32 {
-    return min(u32(max(u.weather.x, 0.0)), 9u);
+    let id = u32(max(u.weather.x, 0.0));
+    return select(id, 0u, id > 9u);
 }
 fn weather_next() -> u32 {
-    return min(u32(max(u.weather.y, 0.0)), 9u);
+    let id = u32(max(u.weather.y, 0.0));
+    return select(id, 0u, id > 9u);
 }
 // The ratio of the change, 0 to 1.
 fn weather_ratio() -> f32 {
     return clamp(u.weather.z, 0.0, 1.0);
+}
+// How much of the weather is a custom weather, 0 to 1: 1 while the weather is one and does not
+// change, and the ratio of the change into or out of one.
+fn weather_other() -> f32 {
+    let now = select(0.0, 1.0, u.weather.x >= 10.0);
+    let next = select(0.0, 1.0, u.weather.y >= 10.0);
+    return mix(now, next, weather_ratio());
 }
 // A value for each weather, mixed from the weather now to the weather it changes to by the
 // ratio. The table has one value for each index.
@@ -2783,7 +2794,7 @@ mod tests {
             \x20   }\n\
             \x20   let index = f32(weather_now() + weather_next());\n\
             \x20   let air = weather_mix(array<f32, 10>(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0));\n\
-            \x20   return vec4f(known, index, weather_ratio(), air);\n\
+            \x20   return vec4f(known, index, weather_ratio() + weather_other(), air);\n\
             }\n";
         let definition = Definition::of_file("weather", text).expect("the header");
         let source = format!("{COMMON}\n{}\n{}", variables_wgsl(&definition.variables), definition.source);

@@ -386,19 +386,19 @@ mod tests {
         rust_i18n::set_locale("en");
         let changes = [
             "render.fov",
-            "lighting.weather.rain.sun",
+            "distant_land.weather.rain.wind",
             "Morrowind.ini [General] Disable Audio",
             "mgeXE.toml",
         ]
         .map(str::to_owned);
         assert_eq!(
             change_summary(&changes),
-            "Not saved (4): Horizontal field of view, Sun brightness multiplier (Rain), Disable audio and 1 more"
+            "Not saved (4): Horizontal field of view, Wind speed factor (Rain), Disable audio and 1 more"
         );
         assert_eq!(
             change_lines(&changes),
             "Horizontal field of view: render.fov\n\
-             Sun brightness multiplier (Rain): lighting.weather.rain.sun\n\
+             Wind speed factor (Rain): distant_land.weather.rain.wind\n\
              Disable audio: Morrowind.ini [General] Disable Audio\n\
              mgeXE.toml"
         );

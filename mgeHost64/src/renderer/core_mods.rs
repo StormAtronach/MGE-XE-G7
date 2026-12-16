@@ -257,10 +257,8 @@ struct WaterPixel {
 ///   the far fog colour (`fogColFar`), the place of the eye (`eyePos`), the ambient light
 ///   (`sunAmb`: the sun's ambient and the scene's together), 1 over the size of the picture
 ///   (`rcpRes`), and the height of the dynamic waves (`waveHeight`, 0 without them). The sun
-///   colour and the ambient light have the light multipliers of the weather in them while
-///   per-pixel lighting is on in the cell (the default). Else, and in a plain interior, the
-///   multipliers are 1. A value that the built-in derives from these (the sunlight
-///   factor, the wind factor) is not in the library.
+///   colour and the ambient light are the game's. A value that the built-in derives from
+///   these (the sunlight factor, the wind factor) is not in the library.
 /// - `water_is_interior()`: true in a plain interior, false in an exterior and in an interior
 ///   that behaves like one. A mod tells an interior by this fact, not by `sunCol > 0.003`;
 ///   the raw `water_sun_color()` stays for a faithful port.
@@ -379,7 +377,7 @@ fn cloud_texture(uv: vec2f) -> vec4f { return vec4f(0.0); }
 ///   (`time`), the sun colour (`sunCol`), the ambient light (`sunAmb`: the sun's ambient and
 ///   the scene's together), the direction to the sun (`sunPos`), its visibility (`sunVis`), the
 ///   sky colour (`skyCol`) and the far fog colour (`fogColFar`). The sun colour and the ambient
-///   light have the light multipliers of the weather in them, as for the water.
+///   light are the game's, as for the water.
 pub(crate) const SKY_LIBRARY: &str = "
 fn sky_fog_color(direction: vec3f) -> vec4f { return vec4f(0.0); }
 fn sky_time() -> f32 { return 0.0; }
@@ -564,7 +562,7 @@ struct CausticsPixel {
 /// strength of the built-in caustics, the place of the eye, the level of the sea, a read of
 /// the wave texture of the water at level 0 (`caustics_wave`, with the coordinates of
 /// `wave_at` of the water: x and y repeat, z is the time), the colour of the sun as the engine
-/// gives it (`caustics_sun_color`, before the multipliers of MGE XE), and the colour of the
+/// gives it (`caustics_sun_color`), and the colour of the
 /// water with its weight in that sun in this frame (`caustics_underwater_color`,
 /// `caustics_underwater_weight`: Morrowind.ini `[Weather]` Underwater Color and Underwater
 /// Color Weight; the weight is 0 when the engine does not mix the colour in, or with no sun).

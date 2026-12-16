@@ -129,12 +129,7 @@ per_pixel = "Шейдер попиксельного освещения"
 always = "Всегда"
 interiors_only = "Только интерьеры"
 light_fade = "Плавное затухание точечного света"
-settings = "Настройки освещения…"
-dialog_title = "Попиксельные настройки освещения"
-sun_multiplier = "Яркость солнца"
-ambient_multiplier = "Яркость окружения"
-reset_tip = "Сбрасывает все настройки освещения к значениям по умолчанию."
-needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
+needs_distant_land = "The sun shadows need distant land."
 
 solar_shadows_tip = "Включает динамические тени, отбрасываемые солнцем."
 shadow_detail_tip = "Выбирает карту солнечных теней размером 1024 или 2048 пикселей. Доступно при включённых тенях."
@@ -147,11 +142,6 @@ tone_curve_tip = "Кривая, применяемая к цветам с поп
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Нет"
-settings_tip = "Настраивает погодные множители яркости солнца и фонового света для попиксельного освещения."
-sun_multiplier_tip = "Умножает яркость солнечного света для каждой погоды при активном попиксельном освещении."
-ambient_multiplier_tip = "Умножает яркость фонового света для каждой погоды при активном попиксельном освещении."
-save_tip = "Применяет настройки света и закрывает окно. Кнопка «Сохранить» записывает их в mgeXE.toml."
-cancel_tip = "Закрывает окно без применения изменений освещения."
 
 [distant.automatic]
 title = "Автоматические расстояния"
@@ -836,7 +826,6 @@ file_missing_invalid = "файл отсутствует или повреждё�
 morrowind_ini_missing_owned = "%{path} отсутствует; MGE XE не создает INI-файл, принадлежащий игре."
 display_mode_applied = "Режим отображения применен. Сохраните настройки для записи реестра."
 weather_applied = "Настройки погоды применены."
-lighting_applied = "Настройки освещения применены."
 
 [facts]
 next_start = "Изменения действуют при следующем запуске игры."

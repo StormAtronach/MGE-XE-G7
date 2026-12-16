@@ -687,16 +687,6 @@ mod tests {
             ["distant_land.weather.blight.fog_offset"]
         );
 
-        document.set_number("lighting.weather.snow.ambient", 50.0).unwrap();
-        assert_eq!(
-            document
-                .warnings()
-                .iter()
-                .map(|warning| warning.path.as_str())
-                .collect::<Vec<_>>(),
-            ["lighting.weather.snow.ambient"]
-        );
-
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -708,8 +698,6 @@ mod tests {
             ("distant_land.weather", "wind"),
             ("distant_land.weather", "fog_ratio"),
             ("distant_land.weather", "fog_offset"),
-            ("lighting.weather", "sun"),
-            ("lighting.weather", "ambient"),
         ];
         for (slot, name) in WEATHER_NAMES.iter().enumerate() {
             for (offset, (prefix, field)) in fields.iter().enumerate() {
@@ -725,8 +713,6 @@ mod tests {
             ("distant_land.weather", "wind"),
             ("distant_land.weather", "fog_ratio"),
             ("distant_land.weather", "fog_offset"),
-            ("lighting.weather", "sun"),
-            ("lighting.weather", "ambient"),
         ];
 
         let mut expected = Vec::new();
@@ -739,14 +725,14 @@ mod tests {
                 expected.push((path, value));
             }
         }
-        assert_eq!(expected.len(), 50);
+        assert_eq!(expected.len(), 30);
         for (path, value) in &expected {
             assert_eq!(settings.get_number(path), Some(*value), "{path}");
         }
 
         for path in [
             "distant_land.weather.clear.sun",
-            "lighting.weather.clear.wind",
+            "lighting.weather.clear.sun",
             "distant_land.weather.sunny.wind",
             "distant_land.weather.clear",
             "distant_land.weather.clear.wind.extra",
@@ -840,6 +826,51 @@ mod tests {
         assert!(written.contains("value = \"keep\""));
         assert!(written.contains("# FOV comment"));
         assert!(written.contains("fov = 90.0"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// W814: the 10 tables of the removed per-pixel light multipliers are retired. A load warns
+    /// once about `lighting`, and the next save writes the file without it. Every other value,
+    /// also one that is not the default, stays as it was.
+    #[test]
+    fn the_retired_lighting_tables_go_at_the_next_save_and_nothing_else_changes() {
+        let root = test_root("retired-lighting");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        let defaults = DEFAULT_DOCUMENT.replace("\r\n", "\n");
+        let others = defaults.replace("fov = 75.0", "fov = 90.0").replace(
+            "[distant_land.weather.rain]\nwind = 0.3",
+            "[distant_land.weather.rain]\nwind = 0.25",
+        );
+        assert_eq!(
+            others.len(),
+            defaults.len() + 1,
+            "the test changes two values of the defaults"
+        );
+        let mut lighting = String::new();
+        for name in WEATHER_NAMES {
+            lighting.push_str(&format!("\n[lighting.weather.{name}]\nsun = 2.0\nambient = 0.5\n"));
+        }
+        fs::write(&path, format!("{others}{lighting}")).unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        let retired = document
+            .warnings()
+            .iter()
+            .filter(|warning| warning.path.starts_with("lighting"))
+            .map(|warning| (warning.path.as_str(), warning.message.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(retired, [("lighting", "retired, removed at the next save")]);
+        let loaded = document.settings().clone();
+        assert_eq!(loaded.render.fov, 90.0);
+        assert_eq!(loaded.distant_land.weather.rain.wind, 0.25);
+
+        document.save().unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("lighting.weather"), "{written}");
+        let reopened = ConfigDocument::open(&path);
+        assert!(reopened.warnings().is_empty(), "{:?}", reopened.warnings());
+        assert_eq!(reopened.settings(), &loaded);
         fs::remove_dir_all(root).unwrap();
     }
 

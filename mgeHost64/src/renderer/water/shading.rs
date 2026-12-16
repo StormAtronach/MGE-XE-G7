@@ -45,9 +45,8 @@ pub(in crate::renderer) struct Uniforms {
     /// for the distance of a pixel of its depth; then those of the clip depth of the plane:
     /// the near plane of the game and the far plane of the distant land.
     pub land: [f32; 4],
-    /// The colour of the sun with the light multiplier of the weather and no sunlight factor:
-    /// the variable `sunCol` of Direct3D 9, for the water hooks (`water_sun_color`). The
-    /// multiplier is 1 with per-pixel lighting off in the cell, and in a plain interior.
+    /// The colour of the sun with no sunlight factor: the variable `sunCol` of Direct3D 9, for
+    /// the water hooks (`water_sun_color`).
     pub sun_color: [f32; 4],
     /// The wind of the weather in x and y: the variable `windVec` of Direct3D 9, for the water
     /// hooks (`water_wind`).
