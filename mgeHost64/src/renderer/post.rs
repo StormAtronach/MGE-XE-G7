@@ -843,12 +843,7 @@ impl Hdr {
                             ],
                         },
                     );
-                    let mut pass = full_screen_pass(
-                        encoder,
-                        level,
-                        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        "post: the hdr levels",
-                    );
+                    let mut pass = full_screen_pass(encoder, level, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
                     pass.set_pipeline(&self.pipeline);
                     pass.set_bind_group(0, &group, &[]);
                     pass.draw(0..3, 0..1);
@@ -1776,25 +1771,13 @@ impl Post {
     }
 
     /// Puts the shaders in the order of MGE XE (`PostShaders::orderShaders`): by the
-    /// category, stable in the order that they came in. A shader without a category stays
-    /// where that order has it: it takes the place of the shader with a category before
-    /// it, or of the first such shader.
+    /// category, stable in the order that they came in. The rule is
+    /// [`post_header::chain_priorities`], which the GUI also uses for its list.
     fn order(&mut self) {
-        const NO_CATEGORY: i64 = 6_000_000;
         self.chain.sort_by_key(|c| c.sequence);
-        let mut last = self
-            .chain
-            .iter()
-            .map(|c| c.own_priority)
-            .find(|priority| *priority != NO_CATEGORY)
-            .unwrap_or(NO_CATEGORY);
-        for shader in self.chain.iter_mut() {
-            if shader.own_priority == NO_CATEGORY {
-                shader.priority = last;
-            } else {
-                shader.priority = shader.own_priority;
-                last = shader.priority;
-            }
+        let own: Vec<i64> = self.chain.iter().map(|c| c.own_priority).collect();
+        for (shader, priority) in self.chain.iter_mut().zip(post_header::chain_priorities(&own)) {
+            shader.priority = priority;
         }
         self.chain.sort_by_key(|c| c.priority);
         println!(
@@ -2000,12 +1983,7 @@ impl Post {
                     ],
                 },
             );
-            let mut pass = full_screen_pass(
-                encoder,
-                depth_view,
-                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                "post: the depth frame",
-            );
+            let mut pass = full_screen_pass(encoder, depth_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
             pass.set_pipeline(&self.depth_pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
@@ -2152,7 +2130,7 @@ impl Post {
                     },
                 );
                 // A pass keeps what the texture held where it discards a pixel.
-                let mut render = full_screen_pass(encoder, &view.pool[sink].view, wgpu::LoadOp::Load, shader_name);
+                let mut render = full_screen_pass(encoder, &view.pool[sink].view, wgpu::LoadOp::Load);
                 render.set_pipeline(&pass.pipeline);
                 render.set_bind_group(0, &frame_group, &[]);
                 render.set_bind_group(1, &compiled.group, &[]);
@@ -2194,7 +2172,7 @@ impl Post {
                     ],
                 },
             );
-            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load, "post: the debug view");
+            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
             pass.set_pipeline(&self.debug_pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
@@ -2219,7 +2197,7 @@ impl Post {
                     ],
                 },
             );
-            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load, "post: the result into the picture");
+            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
             pass.set_pipeline(if view.pool[index].half_float {
                 &self.dithered_blit_pipeline
             } else {
@@ -2324,15 +2302,12 @@ pub(super) fn full_screen_pipeline(
     })
 }
 
-/// A pass that covers `target`. `name`: the pass's name in the census of the passes; it is a
-/// pass inside a part that notes itself (the post chain, the menu's kept picture).
+/// A pass that covers `target`.
 pub(super) fn full_screen_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,
-    name: &'static str,
 ) -> wgpu::RenderPass<'a> {
-    nirender_wgpu::gpu::note_inner_pass(name);
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("post"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2551,12 +2526,7 @@ mod tests {
         };
         while hdr.luminance == 0.5 && run.calls < 40 {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            drop(full_screen_pass(
-                &mut encoder,
-                &view,
-                wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                "test",
-            ));
+            drop(full_screen_pass(&mut encoder, &view, wgpu::LoadOp::Clear(wgpu::Color::WHITE)));
             let called = std::time::Instant::now();
             hdr.frame(
                 &device,

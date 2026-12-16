@@ -461,6 +461,8 @@ modding_expand = "Modding >>>"
 available = "Shaders disponibles"
 active = "Shaders actifs"
 double_click_hint = "Double-cliquez pour ajouter ou retirer un shader de la liste active. Respectez l'ordre des shaders : le premier shader en haut de la liste sera chargé en premier, et le dernier, à la fin de la liste, sera chargé en dernier, mais il agira sur tous les shaders précédemment chargés."
+move_blocked = "The game puts the %{first} shaders before the %{second} shaders, so these two cannot change places."
+move_blocked_adjust = "The game puts %{first} before %{second} by their categories and priority_adjust values, so these two cannot change places."
 
 quality_preset_tip = "Remplace la chaîne active par le préréglage choisi. Les modifications manuelles apparaissent comme Personnalisé."
 exposure_time_tip = "Définit combien de secondes le HDR met à ajuster l'exposition après un changement de luminosité."

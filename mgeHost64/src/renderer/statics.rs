@@ -1628,13 +1628,6 @@ pub enum GrassTarget {
     View(usize),
 }
 
-/// What a call of the grass of a view of its own did.
-#[derive(Default, Clone, Copy)]
-pub struct GrassView {
-    /// The places drawn.
-    pub drawn: usize,
-}
-
 /// The values of a frame for the grass.
 #[derive(Clone)]
 pub struct GrassFrame {
@@ -3139,19 +3132,17 @@ impl Statics {
         pass: &mut wgpu::RenderPass<'static>,
         frame: &GrassFrame,
         k: usize,
-    ) -> GrassView {
+    ) {
         if self.failed {
             nirender_wgpu::pass_report::note_skipped(super::part::GRASS, FAILED);
-            return GrassView::default();
+            return;
         }
         if !self.settings.grass {
             nirender_wgpu::pass_report::note_skipped(super::part::GRASS, "the grass is off");
-            return GrassView::default();
+            return;
         }
         let drawn = self.draw_grass_timed(scene, pass, frame, GrassTarget::View(k));
-        GrassView {
-            drawn: nirender_wgpu::pass_report::note_result(super::part::GRASS, drawn).unwrap_or(0),
-        }
+        nirender_wgpu::pass_report::note_result(super::part::GRASS, drawn);
     }
 
     /// Makes the grass set `k` of the views of their own when it is not made; returns the bytes
