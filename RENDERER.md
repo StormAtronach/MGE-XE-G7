@@ -64,8 +64,7 @@ This section gives the checks behind them.
     `Data Files/MWSE/mods/nirender/main.lua` is missing).
   In such a game a mod sees `mge.enabled()` false; every other `mge` call exists and does
   nothing, and `mge.getVersion()` gives the version of the installed MGE XE, so a mod that needs
-  MGE XE still loads (the MWSE.dll of this build; see
-  [docs/architecture/mwse-api.md](docs/architecture/mwse-api.md)).
+  MGE XE still loads (the MWSE.dll of this build).
 - The MGEXEgui checkbox "Disable MGE in-game" (the key `disabled` under `[runtime]`) gives the same game without
   MGE XE, with no box. Change the key only with the checkbox, while the game is closed.
 
@@ -198,8 +197,7 @@ This section gives the checks behind them.
   works as on Direct3D 9: in a menu the picture of the world stays still, and the renderer
   does less work, until a click.
 - For mod authors: the event `distantLandReady` tells when the distant land is loaded and
-  when it is there around the camera after a load or a teleport (see
-  `docs/architecture/mwse-api.md`).
+  when it is there around the camera after a load or a teleport.
 - For mod authors: a view that a mod draws itself (a camera into a `niRenderedTexture`, as a
   mirror, or a second camera into the screen) can get parts of MGE XE with
   `mge.camera.setViewOptions(key, options, flags)` (MGE XE API version 4, in the `MWSE.dll` of
