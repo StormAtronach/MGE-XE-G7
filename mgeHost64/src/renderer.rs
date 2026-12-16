@@ -5018,6 +5018,7 @@ impl Extension for DistantLand {
                         skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
                         eye: scene.eye,
                         reach: shadow::ANIMATION_REACH,
+                        cascade: cascade as u32,
                     };
                     let count = replay.cast_table(&mut pass, &cast);
                     self.table_casts.note(cascade, &count);
