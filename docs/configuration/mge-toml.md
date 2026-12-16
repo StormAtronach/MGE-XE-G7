@@ -237,9 +237,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   that is still sharper than the pixel: steady. The stars and the clouds come
   from NIF files whose maps filter between levels already, and they do not change. The draws
   of the sky are known by the object of the draw (the weather's sky nodes), not by the
-  texture's name. Read by numidium.exe when it starts; a replay takes
-  `--sky-map-filter engine|trilinear|bias|area|area-tent` (and `--sky-lod-bias <b>` for
-  `bias`) over it: the arms other than `engine` and `area` are for the tests only.
+  texture's name. Read by numidium.exe when it starts, and by a replay from the mgeXE.toml of
+  its `--config-root`.
 
 - `runtime.renderer_frame_latency` (default `2`, the range `1` to `3`): the frames of the wgpu
   renderer that may wait for the graphics card before the window shows them. With `1` the
@@ -287,8 +286,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
     four corners, and its colour there is kept between 0 and 1. So is the result of each
     texture stage, and there is no tone curve. A particle that takes no light has the same
     limit of its stages and no tone curve. A lit particle takes only the lights that the game
-    gives its draw: none of the world's other lights, and without `per_pixel_light_fade` and
-    the weather's light multipliers. The particle systems of the sky do not change.
+    gives its draw: none of the world's other lights, and without `per_pixel_light_fade`. The
+    particle systems of the sky do not change.
   - `true` lights each pixel of a particle as MGE XE does, with the tone curve. This can make
     fire brighter, but a light very close to a particle can leave a hard edge across it and a
     white centre.
@@ -404,8 +403,13 @@ For each weather name in `clear`, `cloudy`, `foggy`, `overcast`, `rain`,
 | `[Distant Land Weather] <Weather> Wind Ratio` | `distant_land.weather.<weather>.wind` |
 | `[Distant Land Weather] <Weather> Fog Ratio` | `distant_land.weather.<weather>.fog_ratio` |
 | `[Distant Land Weather] <Weather> Fog Offset` | `distant_land.weather.<weather>.fog_offset` |
-| `[Per Pixel Lighting] <Weather> Sun Brightness` | `lighting.weather.<weather>.sun` |
-| `[Per Pixel Lighting] <Weather> Ambient Brightness` | `lighting.weather.<weather>.ambient` |
+| `[Per Pixel Lighting] <Weather> Sun Brightness` | none: removed (W814) |
+| `[Per Pixel Lighting] <Weather> Ambient Brightness` | none: removed (W814) |
+
+The `[lighting.weather.<weather>]` tables held the per-pixel sun and ambient multipliers of each
+weather. W814 removed them: the sun and ambient colours of each weather (Morrowind.ini, or
+`tes3weather` from a mod) set the light. A file that still has the `lighting` table loads with
+the warning "retired, removed at the next save", and the next save writes the file without it.
 
 ### Structured and GUI-owned data
 

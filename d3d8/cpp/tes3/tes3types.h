@@ -234,6 +234,13 @@ static_assert(offsetof(Moon, sgTriMoonShadow) == 0x10, "TES3::Moon::sgTriMoonSha
 struct WeatherController {
     static constexpr int MAX_WEATHER_COUNT = 10;
 
+    // MWSE's custom weathers (MWSE PR #662, TES3WeatherController.h: "constexpr int
+    // MAX_WEATHER_COUNT = 255;" and "Weather* arrayWeathers[MAX_WEATHER_COUNT]; // 0x1F0").
+    // MWSE makes the controller larger, moves the weathers to a list after this struct and sets
+    // the slots at 0x14 to 0.
+    static constexpr int MWSE_WEATHER_LIST_COUNT = 255;
+    static constexpr size_t MWSE_WEATHER_LIST_OFFSET = 0x1F0;
+
     NI::Node* sgSunVis;                              // 0x00
     char pad_04[0x10];                               // 0x04
     Weather* arrayWeathers[MAX_WEATHER_COUNT];       // 0x14
@@ -274,8 +281,14 @@ struct WeatherController {
     NI::Point3 underwaterCol;                        // 0x1B4
     float underwaterColWeight;                       // 0x1C0
     char pad_1C4[0x2C];                              // 0x1C4
+
+    // The list of MWSE's custom weathers. Only valid when MWSE moved the weathers.
+    Weather* const* mwseWeatherList() const {
+        return reinterpret_cast<Weather* const*>(reinterpret_cast<const char*>(this) + MWSE_WEATHER_LIST_OFFSET);
+    }
 };
 static_assert(sizeof(WeatherController) == 0x1F0, "TES3::WeatherController failed size validation");
+static_assert(WeatherController::MWSE_WEATHER_LIST_OFFSET == sizeof(WeatherController), "MWSE's weather list starts after the vanilla controller");
 static_assert(offsetof(WeatherController, arrayWeathers) == 0x14, "TES3::WeatherController::arrayWeathers failed offset validation");
 static_assert(offsetof(WeatherController, currentWeather) == 0x3C, "TES3::WeatherController::currentWeather failed offset validation");
 static_assert(offsetof(WeatherController, moonMasser) == 0x48, "TES3::WeatherController::moonMasser failed offset validation");

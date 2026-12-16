@@ -32,11 +32,9 @@ use nirender_wgpu::objects::Create;
 use nirender_wgpu::wgpu;
 
 use super::lamp_values::{LightRecord, LightRecords, LightSettings};
-use super::{ORIGINAL_SHARED_CONSTANT, original_light};
+use super::{CELL, ORIGINAL_SHARED_CONSTANT, original_light};
 use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, key};
 
-/// The side of an exterior cell of the game.
-const CELL: f32 = 8192.0;
 /// The sizes of a small cell that the grid tries, the largest first. Each divides [`CELL`].
 const SIZES: [f32; 3] = [1024.0, 512.0, 256.0];
 /// An exterior cell without lamps in the first level.
@@ -45,9 +43,9 @@ const NO_CELL: u32 = u32::MAX;
 /// [`MOST_RADII`] times its radius: the end of the Worldspaces fork.
 const LEAST_FALLOFF: f32 = 0.04;
 const MOST_RADII: f32 = 4.0;
-/// The end of a light, at most: as the near lights of `PerPixel::shade_lights`.
+/// The end of a light with the light fade, at most.
 const MOST_END: f32 = 8192.0;
-/// The radius of a light that the end takes at least: as `PerPixel::shade_lights`.
+/// The radius of a light that the end with the light fade takes at least.
 const LEAST_RADIUS: f32 = 16.0;
 /// The brightness of the sun and the ambient light of a frame at which the lamps no longer
 /// light, and the band below it where their light comes in: the darkness rule of the
@@ -619,7 +617,7 @@ pub struct LampGrid {
 /// [`LEAST_FALLOFF`], at most [`MOST_RADII`] radii.
 pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
     if fade > 0.0 {
-        return (fade * radius.max(LEAST_RADIUS)).min(MOST_END);
+        return fade_end(radius, fade);
     }
     let most = MOST_RADII * radius.max(0.0);
     let [constant, linear, quadratic] = terms.map(f64::from);
@@ -636,6 +634,13 @@ pub fn end_of(radius: f32, terms: [f32; 3], fade: f32) -> f32 {
         f64::INFINITY
     };
     (distance as f32).min(most)
+}
+
+/// The distance where the light fade ends a light of `radius`: `fade` radii, with the radius
+/// at least [`LEAST_RADIUS`], at most [`MOST_END`]. The near lights (`PerPixel::shade_lights`)
+/// and the lamps ([`end_of`]) end there.
+pub fn fade_end(radius: f32, fade: f32) -> f32 {
+    (fade * radius.max(LEAST_RADIUS)).min(MOST_END)
 }
 
 /// How the near lights of a cell are made and drawn, which its distant lamps take too.
@@ -766,20 +771,16 @@ fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
     lists
 }
 
-/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
-pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
-    build_lists(lamps, bound)
-}
-
 /// [`build`] for lamps packed for the original lights ([`gpu_lamps`] with `original`): the
 /// shaders take the original light function.
 pub fn build_original(lamps: Vec<GpuLamp>, bound: usize, original: bool) -> LampGrid {
-    let mut grid = build_lists(lamps, bound);
+    let mut grid = build(lamps, bound);
     grid.values.values[2] = if original { 1.0 } else { 0.0 };
     grid
 }
 
-fn build_lists(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
+/// The list and the grid of `lamps`, each small cell with at most `bound` lamps.
+pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
     let mut report = GridReport {
         lamps: lamps.len(),
         bound,
@@ -918,8 +919,7 @@ struct LampValues {
     // lists, and the number of lamps.
     counts: vec4u,
     // x: the size of a small cell. y: the strength of the lamps' light in the frame. z: 1 for
-    // the original lights. w: the view of MGE_XE_LAMP_VIEW: 1 the lamps' light alone, 2 times
-    // the colour of the surface.
+    // the original lights. w: not used.
     values: vec4f,
     // The z axis of the camera, for the bias of the original lights.
     camera_z: vec4f,
@@ -1058,15 +1058,6 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
 }
 ";
 
-/// `MGE_XE_LAMP_VIEW=1`: the land and the distant statics show the light of the distant lamps
-/// alone, without their colour, their texture, the sun and the fog; `2`: the light times the
-/// colour and the texture, without the sun and the fog. For the test of the lamps' light. 0
-/// without the switch. Read once.
-pub fn lamp_view() -> u32 {
-    static VIEW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *VIEW.get_or_init(|| nirender_wgpu::switches::number("MGE_XE_LAMP_VIEW", 0u32).min(2))
-}
-
 /// The reach of the lamps' haze (D534): the haze fades with the fog to the power 1 / reach.
 /// Section 12.2 of the design page of the distant lights.
 pub const HAZE_REACH: f32 = 4.0;
@@ -1100,9 +1091,8 @@ pub struct HazeRoute {
 }
 
 impl HazeRoute {
-    /// The line for the haze of this frame, when it is the first or a value changed. `source`
-    /// names where k comes from.
-    pub fn line(&mut self, haze: &HazeFrame, source: &str) -> Option<String> {
+    /// The line for the haze of this frame, when it is the first or a value changed.
+    pub fn line(&mut self, haze: &HazeFrame) -> Option<String> {
         let key = (haze.k.to_bits(), haze.water_plane.to_bits());
         if self.last == Some(key) {
             return None;
@@ -1114,22 +1104,10 @@ impl HazeRoute {
             format!("the air takes the lights at or above the water plane {}", haze.water_plane)
         };
         Some(format!(
-            "lamps' haze: k {} ({source}), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
+            "lamps' haze: k {} (the tunable), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
             haze.k
         ))
     }
-}
-
-/// `MGE_XE_LAMP_HAZE=<k>`: the start of the tunable `lights.lamps.haze`, the strength of the
-/// lamps' haze in the fog, for a replay (0 turns the haze off). None without the switch, or
-/// with a value that is not a number of 0 or more, which the log names. Read once.
-pub fn haze_switch() -> Option<f32> {
-    static HAZE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *HAZE.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_HAZE", "a number of 0 or more", |text| {
-            text.trim().parse::<f32>().ok().filter(|k| *k >= 0.0)
-        })
-    })
 }
 
 /// The values of the lamps' flicker and pulse in a frame (the page, section 2.4).
@@ -1150,26 +1128,13 @@ pub struct FlickerRoute {
 
 impl FlickerRoute {
     /// The line for the flicker of this frame, when it is the first or the depth changed.
-    /// `source` names where the depth comes from.
-    pub fn line(&mut self, depth: f32, source: &str) -> Option<String> {
+    pub fn line(&mut self, depth: f32) -> Option<String> {
         if self.last == Some(depth.to_bits()) {
             return None;
         }
         self.last = Some(depth.to_bits());
-        Some(format!("lamps' flicker: depth {depth} ({source})"))
+        Some(format!("lamps' flicker: depth {depth} (the tunable)"))
     }
-}
-
-/// `MGE_XE_LAMP_FLICKER=<depth>`: the start of the tunable `lights.lamps.flicker`, the depth of the
-/// flicker and pulse of the lamps' light, for a replay (0 turns them off). None without the switch,
-/// or with a value that is not a number from 0 to 1, which the log names. Read once.
-pub fn flicker_switch() -> Option<f32> {
-    static FLICKER: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *FLICKER.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_FLICKER", "a number from 0 to 1", |text| {
-            text.trim().parse::<f32>().ok().filter(|depth| (0.0..=1.0).contains(depth))
-        })
-    })
 }
 
 /// The brightness of the sun (its colour times its visibility) and the ambient light that
@@ -1332,12 +1297,10 @@ impl LampValues {
     /// Takes the values of a frame ([`LampBinding::set_frame`]); true when one changed.
     fn take_frame(&mut self, strength: f32, camera_z: [f32; 3], haze: HazeFrame, motion: MotionFrame) -> bool {
         let camera_z = [camera_z[0], camera_z[1], camera_z[2], 0.0];
-        let view = lamp_view() as f32;
         let haze_values = [haze.k, 1.0 / HAZE_REACH, HAZE_NEAR_WIDTH, HAZE_FAR_WIDTH];
         let haze_end = [haze.draw_distance, haze.water_plane, 0.0, 0.0];
         let motion = [motion.time, motion.depth, 0.0, 0.0];
         if self.values[1] == strength
-            && self.values[3] == view
             && self.camera_z == camera_z
             && self.haze == haze_values
             && self.haze_end == haze_end
@@ -1346,7 +1309,6 @@ impl LampValues {
             return false;
         }
         self.values[1] = strength;
-        self.values[3] = view;
         self.camera_z = camera_z;
         self.haze = haze_values;
         self.haze_end = haze_end;

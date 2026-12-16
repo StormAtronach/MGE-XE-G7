@@ -139,10 +139,6 @@ namespace {
     }
 }
 
-Session::Path Session::path() {
-    return currentPath;
-}
-
 bool Session::wgpu() {
     return currentPath == Path::Wgpu;
 }

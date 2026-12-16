@@ -129,12 +129,7 @@ per_pixel = "Шейдер попиксельного освещения"
 always = "Всегда"
 interiors_only = "Только интерьеры"
 light_fade = "Плавное затухание точечного света"
-settings = "Настройки освещения…"
-dialog_title = "Попиксельные настройки освещения"
-sun_multiplier = "Яркость солнца"
-ambient_multiplier = "Яркость окружения"
-reset_tip = "Сбрасывает все настройки освещения к значениям по умолчанию."
-needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
+needs_distant_land = "The sun shadows need distant land."
 
 solar_shadows_tip = "Включает динамические тени, отбрасываемые солнцем."
 shadow_detail_tip = "Выбирает карту солнечных теней размером 1024 или 2048 пикселей. Доступно при включённых тенях."
@@ -147,11 +142,6 @@ tone_curve_tip = "Кривая, применяемая к цветам с поп
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Нет"
-settings_tip = "Настраивает погодные множители яркости солнца и фонового света для попиксельного освещения."
-sun_multiplier_tip = "Умножает яркость солнечного света для каждой погоды при активном попиксельном освещении."
-ambient_multiplier_tip = "Умножает яркость фонового света для каждой погоды при активном попиксельном освещении."
-save_tip = "Применяет настройки света и закрывает окно. Кнопка «Сохранить» записывает их в mgeXE.toml."
-cancel_tip = "Закрывает окно без применения изменений освещения."
 
 [distant.automatic]
 title = "Автоматические расстояния"
@@ -407,7 +397,6 @@ monitor_missing = "Адаптер %{adapter}: не подключён (игра 
 [graphics.renderer]
 last_start_none = "Запуски ещё не записаны"
 last_start_wgpu = "Последний запуск: Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Последний запуск: Direct3D 9, %{time}"
 last_start_plain = "Последний запуск: без MGE XE (%{reason}), %{time}"
 last_start_tip = "Рендерер, выбранный при последнем запуске игры. MGE XE записывает его при каждом запуске в mgeXE-last-start.toml в папке игры."
 title = "Рендеринг"
@@ -418,7 +407,6 @@ auto_fov = "Авт.FOV"
 horizontal_fov = "Поле зрения"
 fps_limiter = "Лимит FPS"
 ui_scaling = "масштаб интерфейса"
-fog_mode = "Режим тумана"
 
 enable_shaders_tip = "Применяет активную цепочку шейдеров постобработки. Шейдеры также можно переключать в игре макросом."
 shader_setup_tip = "Открывает настройки цепочки шейдеров и качества эффектов."
@@ -428,12 +416,6 @@ horizontal_fov_tip = "Задаёт горизонтальный угол обз�
 fps_limiter_tip = "Задаёт внутренний предел кадров Morrowind через Morrowind.ini. 0: без ограничения."
 fps_no_limit = "Без ограничения"
 ui_scaling_tip = "Масштабирует меню и интерфейс Morrowind. Значение по умолчанию — 1.0."
-fog_mode_tip = "Выбирает способ расчёта тумана в Morrowind. Range vertex наиболее точен, а depth pixel быстрее и совместимее."
-
-[graphics.fog_mode]
-depth_pixel = "Интенсивность пикселей (быстро)"
-depth_vertex = "Интенсивность вертекса"
-range_vertex = "Дальность вертекса (лучше)"
 
 [graphics.screenshots]
 title = "Скриншоты"
@@ -844,7 +826,6 @@ file_missing_invalid = "файл отсутствует или повреждё�
 morrowind_ini_missing_owned = "%{path} отсутствует; MGE XE не создает INI-файл, принадлежащий игре."
 display_mode_applied = "Режим отображения применен. Сохраните настройки для записи реестра."
 weather_applied = "Настройки погоды применены."
-lighting_applied = "Настройки освещения применены."
 
 [facts]
 next_start = "Изменения действуют при следующем запуске игры."

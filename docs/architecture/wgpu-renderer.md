@@ -376,8 +376,8 @@ The light of a lamp flickers or pulses by its light flags, as the fork's `dlAnim
 slow pulse, pulse, slow flicker, flicker; a fire flag alone gives no motion. The phase of a
 lamp comes from its place (`lamp_phase`, stored in `GpuLamp.phase`). The time is the game's
 simulation time (`MotionFrame`), so the light is still while the game's time is stopped. The
-depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's) or the switch
-`MGE_XE_LAMP_FLICKER`. The light on the surfaces and the haze take the same motion.
+depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's). The light on the
+surfaces and the haze take the same motion.
 The same walk gives the light of the lamps in the air, without the facing and only from
 the lights at or above the water plane; the fog (the part `fog` of `core/XE Common.wgsl`) adds it
 as the lamps' haze (D498), with k from the tunable `lights.lamps.haze`. With the camera at or under the water
@@ -456,8 +456,8 @@ smoke has no darkness rule: it is chosen at day and at night, not under water.
 **"shadow blur"** and **"shadow debug"** (`renderer/shadow.rs`) share one layout: 0
 uniform (VF), 1 texture, 2 sampler (F). Blur: 2 groups, one per pass (along x into the blur
 texture, along y into the cascade's square of the atlas), 2 passes for each cascade, R16Float.
-Debug: with
-the debug view `shadow-map`.
+Debug: 1 group and its pipeline, made only while
+the debug view `shadow-map` is on (`Shadow::set_debug`).
 
 ### 4.4 Helper: water
 

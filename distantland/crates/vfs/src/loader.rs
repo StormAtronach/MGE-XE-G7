@@ -66,7 +66,6 @@ impl Vfs {
         };
 
         Ok(Vfs {
-            ini_path,
             data_dirs,
             active_plugins,
             archives,

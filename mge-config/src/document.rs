@@ -27,6 +27,13 @@ pub const DEFAULT_DOCUMENT: &str = include_str!("default.toml");
 /// here and must stay equal to `distantland::GENERATION_JOB_NAMESPACE`.
 const GENERATOR_TABLE: &str = "generation";
 
+/// Root tables that this crate owned once and no longer reads. A load warns about each one
+/// and takes it out of the document, so the next save writes the file without it. An unknown
+/// root table is kept instead, because another program may own it.
+///
+/// `lighting` held the per-pixel sun and ambient multipliers of each weather (W814).
+const RETIRED_ROOT_TABLES: &[&str] = &["lighting"];
+
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Returns the highest `doc_position` used anywhere in `table`'s subtree.
@@ -611,6 +618,15 @@ fn parse_bytes(path: &Path, bytes: &[u8]) -> Result<(DocumentMut, Settings, Vec<
         }
     };
 
+    for &root in RETIRED_ROOT_TABLES {
+        if document.remove(root).is_some() {
+            warnings.push(Warning {
+                path: root.into(),
+                message: "retired, removed at the next save".into(),
+            });
+        }
+    }
+
     let ignored = tolerant::ignored_paths(&document).map_err(|error| ConfigError::Invalid {
         path: path.to_owned(),
         message: error.to_string(),
@@ -660,7 +676,6 @@ fn owned_root_keys() -> &'static [&'static str] {
         "render",
         "runtime",
         "distant_land",
-        "lighting",
         "shaders",
         "input",
         "gui",

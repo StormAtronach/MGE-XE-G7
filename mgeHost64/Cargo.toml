@@ -17,6 +17,8 @@ thiserror = "2.0"
 la-arena = "0.3.1"
 mge-config = { path = "../mge-config" }
 distantland = { path = "../distantland" }
+# The names and the count of the statics shards (`output`, which distantland does not re-export).
+distantland_foundation = { path = "../distantland/crates/foundation" }
 # The header of a DDS file.
 ddsfile.workspace = true
 # The TGA files of the post shaders.

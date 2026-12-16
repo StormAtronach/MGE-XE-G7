@@ -79,9 +79,9 @@ guide has the names of the same values in HLSL.
 | `u.eyepos.w` | `f32` | The angle of view in degrees: `2 * atan(1 / P)`, where `P` is the first number of the projection. |
 | `u.sunvec.xyz` | `vec3f` | The direction in which the sun's light goes, in the world. When the scene gives none, it comes from the direction to the sun. |
 | `u.sunvec.w` | `f32` | The time of the game's simulation, in seconds. |
-| `u.suncol.xyz` | `vec3f` | The colour of the sunlight, without the weather's light multipliers. |
+| `u.suncol.xyz` | `vec3f` | The colour of the sunlight. |
 | `u.suncol.w` | `f32` | The water level, in world units. In a water volume, it is the top of that volume. It is -1e9 in a cell without water. |
-| `u.sunamb.xyz` | `vec3f` | The sun's ambient light plus the ambient light of the scene, without the weather's light multipliers. |
+| `u.sunamb.xyz` | `vec3f` | The sun's ambient light plus the ambient light of the scene. |
 | `u.sunamb.w` | `f32` | 1 in a plain interior, else 0. |
 | `u.sunpos.xyz` | `vec3f` | The direction to the sun, in the world. When the sun is not visible, its z is turned over at the horizon. It is 0 in a plain interior. |
 | `u.sunpos.w` | `f32` | 1 when the camera is under water, else 0. |
@@ -159,10 +159,11 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `mproj(row: u32, col: u32) -> f32` | A number of the Direct3D projection matrix. |
 | `use_expfog() -> bool` | True when distant land and the exponential fog setting are on. This also counts under water. |
 | `weather_known() -> bool` | False until the game has sent its weather. The other `weather_` functions then give weather 0. |
-| `weather_now() -> u32` | The weather now, 0 to 9. The guide lists the numbers. |
-| `weather_next() -> u32` | The weather that it changes to, 0 to 9. |
+| `weather_now() -> u32` | The weather now, 0 to 9. The guide lists the numbers. A custom weather (id 10 to 254) gives 0, as clear. |
+| `weather_next() -> u32` | The weather that it changes to, 0 to 9. A custom weather gives 0. |
 | `weather_ratio() -> f32` | How far the change is, 0 to 1. |
-| `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. |
+| `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. A custom weather takes the value of clear. |
+| `weather_other() -> f32` | How much of the weather is a custom weather, 0 to 1. It is 1 while the weather is one, and the ratio during a change into or out of one. |
 | `rcpres() -> vec2f` | 1 over the size of the picture in pixels. |
 | `target_size() -> vec2f` | The size of this pass's target in pixels. |
 | `target_rcpres() -> vec2f` | 1 over the size of this pass's target. |
@@ -434,8 +435,8 @@ A water shader can also read these values, but they can change.
 | `fog` | `vec4f` | The start (x) and divisor (y) of the exponential fog, and the start (z) and end (w) of the linear fog, in world units. |
 | `flags` | `vec4f` | x is 1 for the exponential fog past the game's view range. w is the height of the engine's water plane. A view of a reflection uses y and z. |
 | `sun_direction` | `vec4f` | xyz is the direction in which the sunlight goes. Without one, it is straight down. |
-| `sun_color` | `vec4f` | The colour of the sun, or 0 without a sun direction. It includes the [light multiplier](#the-weathers-light-multipliers). |
-| `ambient` | `vec4f` | The sun's ambient light plus that of the scene. It includes the [light multiplier](#the-weathers-light-multipliers). |
+| `sun_color` | `vec4f` | The colour of the sun, or 0 without a sun direction. |
+| `ambient` | `vec4f` | The sun's ambient light plus that of the scene. |
 | `sun_pos` | `vec4f` | xyz is the direction to the sun, and w is the good weather value. All of it is 0 while the scattering is off. |
 | `sky` | `vec4f` | rgb is the sky colour with the far scatter colour. w is 1 while the scattering is on. All of it is 0 while it is off. |
 | `outscatter`, `inscatter` | `vec4f` | The two scatter colours, or 0 while the scattering is off. |
@@ -462,7 +463,7 @@ good weather value are 0. The sky colour is then the game's fog colour.
 | `wave` | `vec4f` | xy is the place in the world of the corner of `player_waves`. z is the height of the dynamic waves. w is 1 while they are on. All of it is 0 while they are off. |
 | `mirror` | `vec4f` | xy has the two depth numbers of the reflection's projection. z is the first number of the game's projection. w is the widest angle of the blur, in radians. |
 | `land` | `vec4f` | xy has the two depth numbers of the distant land's projection. zw has the two numbers for the clip depth of the sea plane. |
-| `sun_color` | `vec4f` | rgb is the colour of the sun without the sunlight factor. It includes the [light multiplier](#the-weathers-light-multipliers), but not in a plain interior. |
+| `sun_color` | `vec4f` | rgb is the colour of the sun without the sunlight factor. |
 | `wind` | `vec4f` | xy is the wind of the weather. |
 
 `s: Surface` has the values of this surface. Use `surface_look` where you can.
@@ -559,12 +560,11 @@ A mod can give these files in `Data Files/shaders/core-mods`. Each starts with t
 - The renderer runs no `.fx` file. The files in `Data Files/shaders/core` are its own, so do
   not replace them.
 
-### The weather's light multipliers
+### The sun and the ambient light
 
-The weather has one multiplier for the sun colour and one for the ambient light. They count
-only while per-pixel lighting is on in the cell. Otherwise, and in a plain interior, they
-are 1. The rule is `weather_multipliers` in `mgeHost64/src/renderer/facts.rs`, with
-`per_pixel` in `mgeHost64/src/renderer.rs`.
+The sun colour and the ambient light that the hooks get are the game's: the colours of the
+weather (Morrowind.ini, or `tes3weather` from a mod), in each mode of per-pixel lighting.
+MGE XE's per-weather multipliers of them are removed (W814).
 
 ### Shadow
 
@@ -648,12 +648,12 @@ another one, the file is dropped.
 | `water_time() -> f32` | both | The time of the simulation, in seconds. |
 | `water_sun_direction() -> vec3f` | both | The direction to the sun. When the sun is not visible, its z is turned over at the horizon. In a plain interior, it is straight down. |
 | `water_sun_visibility() -> f32` | both | The visibility of the sun, 0 to 1. It is 0 in a plain interior. |
-| `water_sun_color() -> vec3f` | both | The colour of the sun without the sunlight factor. It includes the [light multiplier](#the-weathers-light-multipliers). |
+| `water_sun_color() -> vec3f` | both | The colour of the sun without the sunlight factor. |
 | `water_wind() -> vec2f` | both | The wind of the weather. Its unit is not known. |
 | `water_sky_color() -> vec3f` | both | The colour of the sky. In a plain interior, it is the game's fog colour. |
 | `water_fog_color() -> vec3f` | both | The far fog colour. In a plain interior, it is the game's fog colour. |
 | `water_eye() -> vec3f` | both | The place of the camera in the world. |
-| `water_ambient_color() -> vec3f` | both | The sun's ambient light plus that of the scene. It includes the [light multiplier](#the-weathers-light-multipliers). |
+| `water_ambient_color() -> vec3f` | both | The sun's ambient light plus that of the scene. |
 | `water_texel() -> vec2f` | both | 1 over the size of the picture in pixels. |
 | `water_wave_height() -> f32` | both | The height of the dynamic waves, or 0 without them. |
 | `water_is_interior() -> bool` | both | True in a plain interior. |
@@ -682,8 +682,8 @@ the other functions are in `SKY_LIBRARY_BODIES` of `mgeHost64/src/renderer.rs`.
 | `cloud_texture(uv: vec2f) -> vec4f` | The clouds' texture at level 0. It also works in a branch. |
 | `sky_fog_color(direction: vec3f) -> vec4f` | The colour of the sky's fog in a direction, with the scattering. Its alpha is 0. |
 | `sky_time() -> f32` | The time of the simulation, in seconds. |
-| `sky_sun_color() -> vec3f` | The colour of the sun, or 0 without a sun direction. It includes the [light multiplier](#the-weathers-light-multipliers). |
-| `sky_ambient_color() -> vec3f` | The sun's ambient light plus that of the scene. It includes the [light multiplier](#the-weathers-light-multipliers). |
+| `sky_sun_color() -> vec3f` | The colour of the sun, or 0 without a sun direction. |
+| `sky_ambient_color() -> vec3f` | The sun's ambient light plus that of the scene. |
 | `sky_sun_position() -> vec3f` | The direction to the sun. When the sun is not visible, its z is turned over at the horizon. |
 | `sky_sun_visibility() -> f32` | The visibility of the sun, 0 to 1. |
 | `sky_color_value() -> vec3f` | The colour of the sky. |
@@ -749,7 +749,7 @@ also has the library. The built-in hooks and the struct `CausticsPixel` are in `
 | `caustics_eye() -> vec3f` | The place of the camera. |
 | `caustics_level() -> f32` | The level of the sea. |
 | `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water, at level 0. It also works in a branch. |
-| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it, before the multipliers of MGE XE. |
+| `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it. |
 | `caustics_underwater_color() -> vec3f` | The colour of the water (Morrowind.ini `[Weather]` Underwater Color). |
 | `caustics_underwater_weight() -> f32` | The weight of the colour of the water in the game's sun in this frame (Underwater Color Weight under water, else 0; 0 with no sun). |
 
@@ -771,7 +771,7 @@ Post shaders. Each shader is joined with the common part and its own variable fu
   `linear_mirror`.
 - Structs: `Variables`, `FrameLight`, `FrameLightInfo`, `ModValues` and `Quad`.
 - Functions: `mview`, `mproj`, `use_expfog`, `weather_known`, `weather_now`, `weather_next`,
-  `weather_ratio`, `weather_mix`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
+  `weather_ratio`, `weather_mix`, `weather_other`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
   `saturate3` and `vs`.
 - The name of each variable in your header, with `_` at its end where
   [Variables in WGSL](#variables-in-wgsl) says so.

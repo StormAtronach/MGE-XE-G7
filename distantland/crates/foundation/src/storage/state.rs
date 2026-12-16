@@ -15,7 +15,7 @@ use rkyv::rancor::Error as RkyvError;
 use crate::framed_archive::{self, FrameError};
 use crate::mge_xe::distant_statics::{STATIC_MESHES_MAGIC, STATIC_MESHES_VERSION};
 use crate::mge_xe::distant_terrain::{TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION};
-use crate::mge_xe::lights::{LIGHTS_MAGIC, LIGHTS_VERSION};
+use crate::mge_xe::lights::{LIGHTS_FILE_NAME, LIGHTS_MAGIC, LIGHTS_VERSION};
 use crate::mge_xe::terrain_occlusion::{TERRAIN_OCCLUSION_MAGIC, TERRAIN_OCCLUSION_VERSION};
 use crate::output::{MGE_DL_VERSION, STATIC_MESH_SHARD_COUNT, static_mesh_shard_relative_path};
 use crate::state_db::{self, GenerationState, LoadedGenerationState};
@@ -398,8 +398,10 @@ impl CommittedState {
                 }
                 ArtifactKind::Lights => {
                     lights += 1;
-                    if entry.relative_path != "lights.data" {
-                        return Err(StateError::InvalidInventory("lights path must be \"lights.data\"".into()));
+                    if entry.relative_path != LIGHTS_FILE_NAME {
+                        return Err(StateError::InvalidInventory(format!(
+                            "lights path must be \"{LIGHTS_FILE_NAME}\""
+                        )));
                     }
                 }
             }

@@ -7,13 +7,12 @@ use rust_i18n::t;
 use crate::{
     app::GuiApp,
     config::{
-        self, AA_VALUES, ANISO_VALUES, FOG_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
+        self, AA_VALUES, ANISO_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
         VSYNC_VALUES,
     },
     morrowind_profile::{FPS_LIMIT_RANGE, NO_FPS_LIMIT},
     platform::{self, DisplayMode, Monitor, RegistrySettings},
-    setting_facts::{self, Shown},
-    style,
+    setting_facts, style,
 };
 
 use super::{
@@ -302,25 +301,19 @@ fn fps_limit_text(value: f64, decimals: std::ops::RangeInclusive<usize>) -> Stri
 
 /// The view of the game: the FOV, the frame limit, the menu scale and the FPS counter.
 fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) {
-    let mut shown = Shown::new();
     style::card(ui, t!("graphics.view.title"), |ui| {
         // Every control in the right-hand band shares one right alignment edge:
-        // the narrow spinners sit flush against it and the wider Fog mode combo
-        // grows leftward into otherwise unused space. The band itself is anchored
+        // the narrow spinners sit flush against it. The band itself is anchored
         // to the card's right edge, so the slack between the two groups is deliberate.
         const BAND_W: f32 = 158.0;
         const LEFT_W: f32 = 366.0;
         const BLOCK_H: f32 = 92.0;
         const FOV_SPIN_W: f32 = 66.0;
-        // `ComboBox::width` sizes the interior only; the arrow and padding add
-        // roughly 24px on top, so keep this well inside `BAND_W`.
-        const COMBO_W: f32 = 108.0;
         let font_id = egui::TextStyle::Body.resolve(ui.style());
         let right_label_w = [
             "graphics.renderer.horizontal_fov",
             "graphics.renderer.fps_limiter",
             "graphics.renderer.ui_scaling",
-            "graphics.renderer.fog_mode",
         ]
         .into_iter()
         .map(|key| {
@@ -414,22 +407,6 @@ fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
                         ui.label(t!("graphics.renderer.ui_scaling"));
                     });
                     tooltip(row.response, t!("graphics.renderer.ui_scaling_tip"));
-
-                    if shown.show("render.fog_mode") {
-                        let row = ui.horizontal(|ui| {
-                            control_cell(ui, BAND_W, |ui| {
-                                combo_value_localized_sized(
-                                    ui,
-                                    "fog_mode",
-                                    &mut settings.render.fog_mode,
-                                    &FOG_VALUES,
-                                    Some(COMBO_W),
-                                );
-                            });
-                            ui.label(t!("graphics.renderer.fog_mode"));
-                        });
-                        tooltip(row.response, t!("graphics.renderer.fog_mode_tip"));
-                    }
                 });
             });
         });

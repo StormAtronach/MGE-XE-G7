@@ -34,7 +34,7 @@ static float crosshairTimeout;
 // sensitivity, screen rotation and shake. The stream of the nirender plugin runs it
 // (Deviceless::present).
 static void updateFrameLogic(MWBridge* mwBridge) {
-    if (Configuration.Force3rdPerson && (DistantLand::canRenderDistantLand() || Deviceless::active())) {
+    if (Configuration.Force3rdPerson && Deviceless::active()) {
         // Set 3rd person camera
         D3DXVECTOR3* camera = mwBridge->PCam3Offset();
         if (camera) {
@@ -124,7 +124,7 @@ void sendToRenderer(UINT id, const void* data, UINT length);
 bool DistantLand::helperLandLoaded = false;
 
 bool DistantLand::isLoadedForSession() {
-    return Deviceless::active() ? helperLandLoaded : isDistantLandLoaded;
+    return Deviceless::active() && helperLandLoaded;
 }
 
 namespace Deviceless {
@@ -148,6 +148,8 @@ namespace Deviceless {
     // object at the world scene's Click.
     static float eye[3] = { 0, 0, 0 };
     static float look[3] = { 0, 1, 0 };
+    // True after the first world scene wrote look: lookDirection gives zeros before it.
+    static bool lookSet = false;
     // The environment of this frame went at the start of its world scene; Present sends it
     // only for a frame without one (a menu, a load).
     static bool environmentSent = false;
@@ -176,7 +178,7 @@ namespace Deviceless {
         float fogExpStart, fogExpDivisor;
         float fogNearStart, fogNearEnd;
         float niceWeather;
-        float lightSunMult, lightAmbMult;
+        // Version 12: the two per-pixel light multipliers that were here are removed (W814).
         float windScaling;
         float eye[3];
         // Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
@@ -237,13 +239,12 @@ namespace Deviceless {
     }
 
     // The fog distances and the weather values of a frame, as DistantLand::adjustFog makes
-    // them for the Direct3D 9 path, without its device calls.
+    // them for the Direct3D 9 path, without its device calls. A weather with an id of 10 or
+    // more (a custom weather) takes the values of clear (ConfigurationStruct::weatherTableIndex).
     static void sendEnvironment(MWBridge* mwBridge) {
         Environment e = {};
-        e.version = 11;
+        e.version = 12;
         e.nearViewRange = mwBridge->GetViewDistance();
-        e.lightSunMult = 1.0f;
-        e.lightAmbMult = 1.0f;
         std::memcpy(e.eye, eye, sizeof(eye));
 
         // The water volume of the camera, as DistantLand::setView selects it on Direct3D 9:
@@ -261,24 +262,21 @@ namespace Deviceless {
         // water in which the weather changed.
         float ff = 1.0f, fo = 0.0f;
         if (exterior) {
-            int wthr1 = mwBridge->GetCurrentWeather(), wthr2 = mwBridge->GetNextWeather();
+            const int wthr1 = ConfigurationStruct::weatherTableIndex(mwBridge->GetCurrentWeather());
+            const int wthr2 = ConfigurationStruct::weatherTableIndex(mwBridge->GetNextWeather());
             float ratio = mwBridge->GetWeatherRatio(), ws = 0.0f;
 
-            if (ratio != 0 && wthr1 >= 0 && wthr1 <= 9 && wthr2 >= 0 && wthr2 <= 9) {
+            if (ratio != 0) {
                 ff = mix(Configuration.DL.FogD[wthr1], Configuration.DL.FogD[wthr2], ratio);
                 fo = 0.01f * mix(Configuration.DL.FgOD[wthr1], Configuration.DL.FgOD[wthr2], ratio);
                 ws = mix(Configuration.DL.Wind[wthr1], Configuration.DL.Wind[wthr2], ratio);
                 e.niceWeather = mix((wthr1 <= 1) ? 1.0f : 0.0f, (wthr2 <= 1) ? 1.0f : 0.0f, ratio);
                 e.niceWeather *= e.niceWeather;
-                e.lightSunMult = mix(Configuration.Lighting.SunMult[wthr1], Configuration.Lighting.SunMult[wthr2], ratio);
-                e.lightAmbMult = mix(Configuration.Lighting.AmbMult[wthr1], Configuration.Lighting.AmbMult[wthr2], ratio);
-            } else if (wthr1 >= 0 && wthr1 <= 9) {
+            } else {
                 ff = Configuration.DL.FogD[wthr1];
                 fo = Configuration.DL.FgOD[wthr1] / 100.0f;
                 ws = Configuration.DL.Wind[wthr1];
                 e.niceWeather = (wthr1 <= 1) ? 1.0f : 0.0f;
-                e.lightSunMult = Configuration.Lighting.SunMult[wthr1];
-                e.lightAmbMult = Configuration.Lighting.AmbMult[wthr1];
             }
             e.windScaling = ws;
         }
@@ -463,7 +461,8 @@ namespace Deviceless {
         }
         if (exterior) {
             // As DistantLand::simulateDynamicWaves: rain = 4; thunderstorm = 5; snow = 8;
-            // blizzard = 9. A thunderstorm has 50% more drops.
+            // blizzard = 9. A thunderstorm has 50% more drops. A custom weather (id 10 to 254)
+            // has no rain, as clear.
             const int w0 = mwBridge->GetCurrentWeather(), w1 = mwBridge->GetNextWeather();
             float p0 = (w0 == 4 || w0 == 5 || w0 == 8 || w0 == 9) ? 1.0f : -1.5f;
             float p1 = (w1 == 4 || w1 == 5 || w1 == 8 || w1 == 9) ? 1.0f : -1.5f;
@@ -1277,6 +1276,7 @@ namespace Deviceless {
                 eye[i] = float(scene->cameraOrigin[i]);
                 look[i] = direction[i];
             }
+            lookSet = true;
             // The environment of this frame, before its world draws: from Present it reached
             // the helper one frame late.
             if (mwBridge->IsLoaded()) {
@@ -1293,6 +1293,12 @@ namespace Deviceless {
         if (sceneFogColour) {
             scene->mgeFogColor = scatterFogColour;
             scene->mgeFlags |= MGE_LINK_SCENE_MGE_FOG_COLOR;
+        }
+    }
+
+    void lookDirection(float out[3]) {
+        for (int i = 0; i < 3; ++i) {
+            out[i] = lookSet ? look[i] : 0.0f;
         }
     }
 }

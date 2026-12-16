@@ -3,7 +3,7 @@
 #include "funcgeneral.h"
 #include "funchud.h"
 #include "mge/mgeversion.h"
-#include "mge/distantland.h"
+#include "mge/mged3d8device.h"
 #include "mge/userhud.h"
 #include "support/log.h"
 
@@ -96,8 +96,10 @@ bool mwseGetEyeVec::execute(mwseInstruction* _this) {
         _this->vmPush(VMFLOAT(0));
         return true;
     }
-    _this->vmPush(DistantLand::eyeVec.z);
-    _this->vmPush(DistantLand::eyeVec.y);
-    _this->vmPush(DistantLand::eyeVec.x);
+    float look[3];
+    Deviceless::lookDirection(look);
+    _this->vmPush(VMFLOAT(look[2]));
+    _this->vmPush(VMFLOAT(look[1]));
+    _this->vmPush(VMFLOAT(look[0]));
     return true;
 }

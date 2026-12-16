@@ -194,20 +194,31 @@ fn use_expfog() -> bool {
 }
 // The weather of the game, by its index: 0 clear, 1 cloudy, 2 foggy, 3 overcast, 4 rain,
 // 5 thunder, 6 ash, 7 blight, 8 snow, 9 blizzard. weather_known() is false without the weather
-// record (an older d3d8.dll or capture); the other functions then give weather 0.
+// record (an older d3d8.dll or capture); the other functions then give weather 0. A custom
+// weather (MWSE, id 10 to 254) counts as clear in weather_now(), weather_next() and
+// weather_mix(); weather_other() tells it apart.
 fn weather_known() -> bool {
     return u.weather.w > 0.5;
 }
 // The weather now, and the weather it changes to (the same when it does not change), 0 to 9.
 fn weather_now() -> u32 {
-    return min(u32(max(u.weather.x, 0.0)), 9u);
+    let id = u32(max(u.weather.x, 0.0));
+    return select(id, 0u, id > 9u);
 }
 fn weather_next() -> u32 {
-    return min(u32(max(u.weather.y, 0.0)), 9u);
+    let id = u32(max(u.weather.y, 0.0));
+    return select(id, 0u, id > 9u);
 }
 // The ratio of the change, 0 to 1.
 fn weather_ratio() -> f32 {
     return clamp(u.weather.z, 0.0, 1.0);
+}
+// How much of the weather is a custom weather, 0 to 1: 1 while the weather is one and does not
+// change, and the ratio of the change into or out of one.
+fn weather_other() -> f32 {
+    let now = select(0.0, 1.0, u.weather.x >= 10.0);
+    let next = select(0.0, 1.0, u.weather.y >= 10.0);
+    return mix(now, next, weather_ratio());
 }
 // A value for each weather, mixed from the weather now to the weather it changes to by the
 // ratio. The table has one value for each index.
@@ -746,7 +757,7 @@ impl HdrClock {
 }
 
 impl Hdr {
-    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout, reaction: f32) -> Hdr {
+    fn new(device: &wgpu::Device, blit_layout: &wgpu::BindGroupLayout) -> Hdr {
         let texture = device.counted_texture(&wgpu::TextureDescriptor {
             label: Some("post hdr"),
             size: wgpu::Extent3d {
@@ -791,7 +802,8 @@ impl Hdr {
             cycle: HdrCycle::default(),
             mapped: None,
             copy_submission: None,
-            reaction: reaction.clamp(0.01, 30.0),
+            // Post::run sets the value of the settings before each frame.
+            reaction: 1.0,
         }
     }
 
@@ -884,8 +896,8 @@ impl Hdr {
                 // the copy, the map stays and the read comes again at the next call (the buffer
                 // is not copied into while the map is open).
                 if let Some(ready) = self.mapped.take() {
-                    if !ready.load(Ordering::Relaxed) && !nirender_wgpu::gpu::lost() {
-                        let _ = device.poll(hdr_wait(self.copy_submission.clone()));
+                    if !ready.load(Ordering::Relaxed) {
+                        nirender_wgpu::gpu::poll(device, hdr_wait(self.copy_submission.clone()));
                     }
                     if ready.load(Ordering::Relaxed) {
                         if let Ok(pixel) = self.buffer.slice(..).get_mapped_range() {
@@ -1917,9 +1929,7 @@ impl Post {
                 variables.hdr = main_point;
             }
         } else if self.needs_hdr {
-            let hdr = view
-                .hdr
-                .get_or_insert_with(|| Hdr::new(device, &self.blit_layout, self.hdr_reaction));
+            let hdr = view.hdr.get_or_insert_with(|| Hdr::new(device, &self.blit_layout));
             hdr.reaction = self.hdr_reaction.clamp(0.01, 30.0);
             variables.hdr = if self.hdr_on {
                 hdr.frame(
@@ -2532,7 +2542,7 @@ mod tests {
         work(copies);
         let copies_after_map = (busy_after_map.as_secs_f64() / per_copy).ceil() as u32;
 
-        let mut hdr = Hdr::new(&device, &blit_layout, 1.0);
+        let mut hdr = Hdr::new(&device, &blit_layout);
         assert_eq!(hdr.luminance, 0.5, "the luminance before the first read");
         let mut run = HdrRun {
             calls: 0,
@@ -2784,7 +2794,7 @@ mod tests {
             \x20   }\n\
             \x20   let index = f32(weather_now() + weather_next());\n\
             \x20   let air = weather_mix(array<f32, 10>(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0));\n\
-            \x20   return vec4f(known, index, weather_ratio(), air);\n\
+            \x20   return vec4f(known, index, weather_ratio() + weather_other(), air);\n\
             }\n";
         let definition = Definition::of_file("weather", text).expect("the header");
         let source = format!("{COMMON}\n{}\n{}", variables_wgsl(&definition.variables), definition.source);
@@ -3118,9 +3128,10 @@ mod tests {
     /// 812 4.2): none stores data there. CRT, Disorient and deband_fogaware make noise,
     /// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the two fog
     /// boxes, Eternal Shine and Point Glow add their own ordered dither, jop_lut and XERO-lut find
-    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, and underwaterdust
-    /// repeats space into the cells of its dust.
-    const LAST_PASS_FORMS_READ: [&str; 14] = [
+    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, SSAO S_A finds
+    /// the texel of a depth read (W753), and underwaterdust repeats space into the cells of its
+    /// dust.
+    const LAST_PASS_FORMS_READ: [&str; 15] = [
         "CRT",
         "CRT Zoomed Out",
         "Cinematic Bokeh DoF",
@@ -3128,6 +3139,7 @@ mod tests {
         "Eternal Shine",
         "Invisibility",
         "Point Glow",
+        "SSAO S_A",
         "XERO-lut",
         "deband_fogaware",
         "jop_adjuster",
@@ -3361,6 +3373,19 @@ mod tests {
 #[cfg(test)]
 mod pack_tests {
     use super::*;
+
+    /// Each setting of `header` with the first value of its default (0 without one), in the
+    /// order of the settings.
+    fn setting_defaults(header: &mge_config::post_header::Header) -> Vec<(&str, f32)> {
+        header
+            .settings
+            .iter()
+            .map(|name| {
+                let default = header.variable(name).and_then(|variable| variable.default.first().copied());
+                (name.as_str(), default.unwrap_or(0.0))
+            })
+            .collect()
+    }
 
     /// The file of the pack "Eternal Shine - wgpu shaders".
     const ETERNAL_SHINE_FILE: &str =
@@ -3599,12 +3624,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(ETERNAL_SHINE_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         let want = [
             ("radmult", 0.3),
             ("int", 0.25),
@@ -3817,12 +3837,7 @@ fn case_of(i: u32) -> vec4f {
     #[test]
     fn the_point_glow_values_are_the_settings_of_the_file() {
         let header = mge_config::post_header::parse(POINT_GLOW_FILE).expect("the header");
-        let have: Vec<(&str, f32)> = header
-            .settings
-            .iter()
-            .map(String::as_str)
-            .zip(header.setting_defaults())
-            .collect();
+        let have = setting_defaults(&header);
         assert_eq!(have, POINT_GLOW_SETTINGS);
         assert_eq!(header.variables.len(), header.settings.len());
         for (name, _) in POINT_GLOW_SETTINGS {

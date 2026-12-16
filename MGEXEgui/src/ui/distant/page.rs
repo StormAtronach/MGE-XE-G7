@@ -14,7 +14,7 @@ use crate::{app::GuiApp, config, distant::DistantLandStatus, morrowind_profile::
 
 use crate::ui::{
     SPIN_W, caption_row, check_row, combo_index_localized_sized, combo_value_localized_sized, input::light_attenuation_card,
-    labeled_row, range_header, range_row, right_aligned, spin_row, spinner_width, split, tooltip, value_field,
+    labeled_row, range_header, range_row, spin_row, spinner_width, split, tooltip, value_field,
 };
 
 // Display-only labels; both settings are persisted by index/enum rather than caption.
@@ -289,9 +289,8 @@ fn lighting_and_shadows_card(
     tone_curve: &mut ToneCurve,
     ini_settings: &mut IniSettings,
     enablement: DistantEnablement,
-    open_lighting: &mut bool,
 ) {
-    // Only the sun shadows and the light of the weathers need distant land. The per-pixel light
+    // Only the sun shadows need distant land. The per-pixel light
     // does not: the renderer reads it from its own flag (renderer.rs `per_pixel`, verdict 1074 C1).
     style::card(ui, t!("distant.lighting.title"), |ui| {
         ui.add_enabled_ui(enablement.distant_land, |ui| {
@@ -368,16 +367,6 @@ fn lighting_and_shadows_card(
                 }),
                 t!("distant.lighting.tone_curve_tip"),
             );
-        });
-        right_aligned(ui, |ui| {
-            if tooltip(
-                ui.add_enabled(enablement.distant_land, egui::Button::new(t!("distant.lighting.settings"))),
-                t!("distant.lighting.settings_tip"),
-            )
-            .clicked()
-            {
-                *open_lighting = true;
-            }
         });
     });
 }
@@ -699,22 +688,16 @@ impl GuiApp {
     /// The Light and shadow page: MGE XE's light and shadows, then the game's own.
     pub(crate) fn show_light_and_shadow(&mut self, ui: &mut Ui) {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
-        let mut open_lighting = false;
         lighting_and_shadows_card(
             ui,
             &mut self.settings.mge.distant_land,
             &mut self.settings.mge.render.tone_curve,
             &mut self.settings.ini,
             enablement,
-            &mut open_lighting,
         );
         ui.add_space(3.0);
         light_attenuation_card(ui, &mut self.settings.ini);
         crate::setting_facts::next_start_line(ui);
-
-        if open_lighting {
-            self.open_lighting_settings();
-        }
     }
 
     /// The Sky and weather page: the fog and the weathers.

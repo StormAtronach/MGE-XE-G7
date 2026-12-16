@@ -8,7 +8,6 @@
 #include "distantland.h"
 #include "mged3d8device.h"
 #include "session.h"
-#include "support/pngsave.h"
 
 #include <cctype>
 #include <cstdio>
@@ -220,27 +219,17 @@ void MacroFunctions::ToggleDistantLand() {
     if (Session::plain()) {
         return;
     }
+    // Without the stream of the wgpu renderer, there is no distant land.
+    if (!Deviceless::active()) {
+        return;
+    }
     // On wgpu this DLL loads no distant land and has no shaders to reload. The flag goes on
-    // only after the helper said that the land is loaded, as on Direct3D 9; off always.
-    if (Deviceless::active()) {
-        if (!(Configuration.MGEFlags & USE_DISTANT_LAND) && !DistantLand::isLoadedForSession()) {
-            return;
-        }
-        Configuration.MGEFlags ^= USE_DISTANT_LAND;
-        displayFlag(USE_DISTANT_LAND, "Distant land enabled", "Distant land disabled");
+    // only after the helper said that the land is loaded; off always.
+    if (!(Configuration.MGEFlags & USE_DISTANT_LAND) && !DistantLand::isLoadedForSession()) {
         return;
     }
-    if (!DistantLand::isLoadedForSession()) {
-        return;
-    }
-
     Configuration.MGEFlags ^= USE_DISTANT_LAND;
     displayFlag(USE_DISTANT_LAND, "Distant land enabled", "Distant land disabled");
-
-    if (Configuration.MGEFlags & USE_DISTANT_LAND) {
-        DistantLand::reloadShaders();
-        StatusOverlay::setStatus("Distant land and FFE shaders reloaded");
-    }
 }
 
 void MacroFunctions::ToggleShadows() {

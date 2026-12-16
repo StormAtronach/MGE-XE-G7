@@ -57,7 +57,6 @@ pub struct Settings {
     pub runtime: RuntimeSettings,
     pub distant_land: DistantLandSettings,
     pub views: ViewsSettings,
-    pub lighting: LightingSettings,
     pub shaders: ShaderSettings,
     pub input: InputSettings,
     pub gui: GuiSettings,
@@ -72,7 +71,6 @@ impl Default for Settings {
             runtime: RuntimeSettings::default(),
             distant_land: DistantLandSettings::default(),
             views: ViewsSettings::default(),
-            lighting: LightingSettings::default(),
             shaders: ShaderSettings::default(),
             input: InputSettings::default(),
             gui: GuiSettings::default(),
@@ -370,20 +368,6 @@ pub enum PbrLights {
     Bright,
 }
 
-impl PbrLights {
-    pub fn runtime_value(self) -> u32 {
-        self as u32
-    }
-
-    pub fn from_runtime(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Game,
-            1 => Self::Bright,
-            _ => return None,
-        })
-    }
-}
-
 /// The wgpu renderer: which merged distant statics stay on the GPU.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -396,21 +380,6 @@ pub enum StaticsResidency {
     Near,
     /// All of a world space go to the GPU when they fit under the high mark; else `Auto`.
     All,
-}
-
-impl StaticsResidency {
-    pub fn runtime_value(self) -> u32 {
-        self as u32
-    }
-
-    pub fn from_runtime(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Auto,
-            1 => Self::Near,
-            2 => Self::All,
-            _ => return None,
-        })
-    }
 }
 
 /// How the wgpu renderer reads the sky's bilinear maps (`graphics.sky_map_filter`, W632).
@@ -942,72 +911,6 @@ impl WeatherSet {
     }
 
     pub fn as_mut_array(&mut self) -> [&mut WeatherSettings; 10] {
-        [
-            &mut self.clear,
-            &mut self.cloudy,
-            &mut self.foggy,
-            &mut self.overcast,
-            &mut self.rain,
-            &mut self.thunderstorm,
-            &mut self.ashstorm,
-            &mut self.blight,
-            &mut self.snow,
-            &mut self.blizzard,
-        ]
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WeatherLighting {
-    pub sun: f32,
-    pub ambient: f32,
-}
-
-impl Default for WeatherLighting {
-    fn default() -> Self {
-        Self { sun: 1.0, ambient: 1.0 }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LightingSettings {
-    pub weather: LightingWeatherSet,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LightingWeatherSet {
-    pub clear: WeatherLighting,
-    pub cloudy: WeatherLighting,
-    pub foggy: WeatherLighting,
-    pub overcast: WeatherLighting,
-    pub rain: WeatherLighting,
-    pub thunderstorm: WeatherLighting,
-    pub ashstorm: WeatherLighting,
-    pub blight: WeatherLighting,
-    pub snow: WeatherLighting,
-    pub blizzard: WeatherLighting,
-}
-
-impl LightingWeatherSet {
-    pub fn as_array(&self) -> [&WeatherLighting; 10] {
-        [
-            &self.clear,
-            &self.cloudy,
-            &self.foggy,
-            &self.overcast,
-            &self.rain,
-            &self.thunderstorm,
-            &self.ashstorm,
-            &self.blight,
-            &self.snow,
-            &self.blizzard,
-        ]
-    }
-
-    pub fn as_mut_array(&mut self) -> [&mut WeatherLighting; 10] {
         [
             &mut self.clear,
             &mut self.cloudy,

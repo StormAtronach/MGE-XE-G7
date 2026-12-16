@@ -417,6 +417,34 @@ fn the_end_with_the_fade_is_the_near_lights_end() {
     assert_eq!(end_of(9000.0, [0.0, 0.0, 0.0], 1.75), 8192.0);
 }
 
+/// `fade_end` gives the same bits as the two expressions that it replaced: the near lights' in
+/// `PerPixel::shade_lights` (for the point and the spot lights, behind its test of a fade and a
+/// radius), and the lamps' in `end_of` with the fade.
+#[test]
+fn the_end_of_the_fade_is_the_same_as_before() {
+    let terms = [0.0, 0.0075, 0.0];
+    for fade in [0.0f32, 0.25, 1.0, 1.75, 5.0] {
+        for radius in [0.0f32, 1.0, 15.5, 16.0, 300.0, 4681.25, 9000.0, 1e6] {
+            let near_before = if fade > 0.0 && radius > 0.0 {
+                (fade * radius.max(16.0)).min(8192.0)
+            } else {
+                0.0
+            };
+            let near_now = if fade > 0.0 && radius > 0.0 {
+                fade_end(radius, fade)
+            } else {
+                0.0
+            };
+            assert_eq!(near_now.to_bits(), near_before.to_bits(), "near: fade {fade} radius {radius}");
+            if fade > 0.0 {
+                let lamp_before = (fade * radius.max(16.0)).min(8192.0);
+                let lamp_now = end_of(radius, terms, fade);
+                assert_eq!(lamp_now.to_bits(), lamp_before.to_bits(), "lamp: fade {fade} radius {radius}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_end_without_the_fade_is_where_the_falloff_is_a_25th() {
     // Outlander-test: 1 / (0.36 + 3.25 (d/r)^2) = 0.04 at d = 2.75 r (the fork's reach).
@@ -633,8 +661,6 @@ fn an_original_lamp_is_packed_as_a_near_light_of_its_record() {
         let color = [1.0, 200.0 / 255.0, 100.0 / 255.0];
         let mut near = [near_light(&settings, 450, color)];
         let per_pixel = super::super::PerPixel {
-            sun: 1.0,
-            ambient: 1.0,
             fade: 1.75,
             original: true,
             bright: false,
@@ -712,33 +738,30 @@ fn the_haze_line_comes_first_and_on_each_change() {
     };
     for plane in [0.0, -1.0, f32::MIN] {
         let mut route = HazeRoute::default();
-        assert!(route.line(&frame(0.5, plane), "the tunable").is_some(), "plane {plane}");
-        assert_eq!(route.line(&frame(0.5, plane), "the tunable"), None, "plane {plane}");
+        assert!(route.line(&frame(0.5, plane)).is_some(), "plane {plane}");
+        assert_eq!(route.line(&frame(0.5, plane)), None, "plane {plane}");
     }
 
     let mut route = HazeRoute::default();
     assert_eq!(
-        route.line(&frame(0.5, -1.0), "the tunable").as_deref(),
+        route.line(&frame(0.5, -1.0)).as_deref(),
         Some(
             "lamps' haze: k 0.5 (the tunable), reach 4, near 4096, far 8192; the air takes the lights at or above \
                  the water plane -1"
         )
     );
     assert_eq!(
-        route.line(&frame(0.5, f32::MIN), "the tunable").as_deref(),
+        route.line(&frame(0.5, f32::MIN)).as_deref(),
         Some("lamps' haze: k 0.5 (the tunable), reach 4, near 4096, far 8192; no water plane: the air takes every light")
     );
-    assert!(route.line(&frame(0.0, f32::MIN), "the tunable").is_some());
-    assert_eq!(route.line(&frame(0.0, f32::MIN), "the tunable"), None);
+    assert!(route.line(&frame(0.0, f32::MIN)).is_some());
+    assert_eq!(route.line(&frame(0.0, f32::MIN)), None);
     // The draw distance alone does not change the line.
     assert_eq!(
-        route.line(
-            &HazeFrame {
-                draw_distance: 1.0,
-                ..frame(0.0, f32::MIN)
-            },
-            "the tunable"
-        ),
+        route.line(&HazeFrame {
+            draw_distance: 1.0,
+            ..frame(0.0, f32::MIN)
+        }),
         None
     );
 }
@@ -874,15 +897,9 @@ fn a_frame_with_a_new_time_writes_the_values() {
 #[test]
 fn the_flicker_line_comes_first_and_on_each_change() {
     let mut route = FlickerRoute::default();
-    assert_eq!(
-        route.line(0.4, "the tunable").as_deref(),
-        Some("lamps' flicker: depth 0.4 (the tunable)")
-    );
-    assert_eq!(route.line(0.4, "the tunable"), None);
-    assert_eq!(
-        route.line(0.0, "MGE_XE_LAMP_FLICKER at the start").as_deref(),
-        Some("lamps' flicker: depth 0 (MGE_XE_LAMP_FLICKER at the start)")
-    );
+    assert_eq!(route.line(0.4).as_deref(), Some("lamps' flicker: depth 0.4 (the tunable)"));
+    assert_eq!(route.line(0.4), None);
+    assert_eq!(route.line(0.0).as_deref(), Some("lamps' flicker: depth 0 (the tunable)"));
 }
 
 /// The GPU's `lamp_motion` ([`LAMP_MOTION_WGSL`]) gives the light of the CPU's copy for each

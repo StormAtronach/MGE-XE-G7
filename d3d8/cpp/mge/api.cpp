@@ -12,7 +12,6 @@
 #include "userhud.h"
 #include "mwbridge.h"
 #include "support/log.h"
-#include "support/pngsave.h"
 
 #include <array>
 #include <unordered_map>
@@ -75,27 +74,12 @@ namespace api {
 
 
     bool MGEAPIv1::loadConfig() {
-        auto prevFogFlags = Configuration.MGEFlags & (EXP_FOG | USE_ATM_SCATTER);
         auto prevUIScale = Configuration.UIScale;
 
         bool success = Configuration.ReloadSettings();
 
-        if (success) {
-            if (DistantLand::isDistantLandLoaded
-                && !DistantLand::staticsUploaded
-                && (Configuration.MGEFlags & USE_DISTANT_STATICS)) {
-                Configuration.MGEFlags &= ~USE_DISTANT_STATICS;
-                LOG::logline("-- Ignoring runtime distant-statics enable: static resources were skipped; restart the renderer to upload them");
-            }
-
-            auto currFogFlags = Configuration.MGEFlags & (EXP_FOG | USE_ATM_SCATTER);
-            if (prevFogFlags != currFogFlags) {
-                DistantLand::reloadShaders();
-            }
-
-            if (prevUIScale != Configuration.UIScale) {
-                MWBridge::get()->setUIScale(Configuration.UIScale);
-            }
+        if (success && prevUIScale != Configuration.UIScale) {
+            MWBridge::get()->setUIScale(Configuration.UIScale);
         }
         return success;
     }
@@ -155,13 +139,6 @@ namespace api {
                 LOG::logline("-- Ignoring runtime distant-land enable: the distant land of the session is not loaded");
                 return;
             }
-            if (flag == USE_DISTANT_STATICS
-                && enable
-                && DistantLand::isDistantLandLoaded
-                && !DistantLand::staticsUploaded) {
-                LOG::logline("-- Ignoring runtime distant-statics enable: static resources were skipped; restart the renderer to upload them");
-                return;
-            }
             if (enable) {
                 Configuration.MGEFlags |= flag;
             }
@@ -199,7 +176,7 @@ namespace api {
             Deviceless::requestReload();
             return true;
         }
-        return DistantLand::reloadShaders();
+        return false;
     }
 
     LightingMode MGEAPIv1::lightingModeGet() {
@@ -512,15 +489,10 @@ namespace api {
         return true;
     }
 
-    bool MGEAPIv1::shaderGetString(ShaderHandle handle, const char* variableName, const char** out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        const char* text = shader->values ? shader->values->getString(variableName) : nullptr;
-        if (!text) {
-            return false;
-        }
-        *out_value = text;
-        return true;
+    bool MGEAPIv1::shaderGetString(ShaderHandle, const char*, const char**) {
+        // No shader has a string variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv1::shaderGetFloatArray(ShaderHandle handle, const char* variableName, float* out_values, size_t* count) {
@@ -541,10 +513,10 @@ namespace api {
         return shader->values && shader->values->get(variableName, out_values, count) != 0;
     }
 
-    bool MGEAPIv1::shaderGetMatrix(ShaderHandle handle, const char* variableName, float* out_values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->get(variableName, out_values, 16) != 0;
+    bool MGEAPIv1::shaderGetMatrix(ShaderHandle, const char*, float*) {
+        // No shader has a matrix variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv3::shaderGetBoolArray(ShaderHandle handle, const char* variableName, int* out_values, size_t* count) {
@@ -612,10 +584,10 @@ namespace api {
         return shader->values && shader->values->set(variableName, &number, 1);
     }
 
-    bool MGEAPIv1::shaderSetString(ShaderHandle handle, const char* variableName, const char* value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->setString(variableName, value);
+    bool MGEAPIv1::shaderSetString(ShaderHandle, const char*, const char*) {
+        // No shader has a string variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv1::shaderSetFloatArray(ShaderHandle handle, const char* variableName, const float* values, size_t* count) {
@@ -630,10 +602,10 @@ namespace api {
         return shader->values && shader->values->set(variableName, values, count);
     }
 
-    bool MGEAPIv1::shaderSetMatrix(ShaderHandle handle, const char* variableName, const float* values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        // The wgpu renderer mode: the variable is in the store of the shader.
-        return shader->values && shader->values->set(variableName, values, 16);
+    bool MGEAPIv1::shaderSetMatrix(ShaderHandle, const char*, const float*) {
+        // No shader has a matrix variable: no WGSL header gives one, so shaderGetVariableInfo never
+        // names one. The slot stays for the vtable of MWSE's MGEApi.h.
+        return false;
     }
 
     bool MGEAPIv3::shaderSetBoolArray(ShaderHandle handle, const char* variableName, const int* values, size_t* count) {
@@ -667,40 +639,38 @@ namespace api {
         memcpy(&DistantLand::atmOutscatter.r, outscatter, 3 * sizeof(float));
     }
 
+    // Each id gets the values in use: those of clear for an id outside 0 to 9.
     void MGEAPIv1::weatherDistantFogGet(int weatherID, float* fogDistMult, float* fogOffset) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *fogDistMult = Configuration.DL.FogD[weatherID];
-            *fogOffset = Configuration.DL.FgOD[weatherID];
-        }
+        const int index = ConfigurationStruct::weatherTableIndex(weatherID);
+        *fogDistMult = Configuration.DL.FogD[index];
+        *fogOffset = Configuration.DL.FgOD[index];
     }
 
     void MGEAPIv1::weatherDistantFogSet(int weatherID, float fogDistMult, float fogOffset) {
         if (weatherID >= 0 && weatherID <= 9) {
             Configuration.DL.FogD[weatherID] = fogDistMult;
             Configuration.DL.FgOD[weatherID] = fogOffset;
+        } else {
+            static bool logged = false;
+            ConfigurationStruct::logUnusedWeatherValue("mge.weather.setDistantFog", weatherID, logged);
         }
     }
 
+    // The per-pixel light multipliers are removed (W814). MWSE still calls these two through the
+    // vtable of the API: the getter gives 1 and 1 for each id, and the setter changes nothing.
     void MGEAPIv1::weatherPerPixelLightGet(int weatherID, float* sunMult, float* ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            *sunMult = Configuration.Lighting.SunMult[weatherID];
-            *ambMult = Configuration.Lighting.AmbMult[weatherID];
-        }
+        *sunMult = 1.0f;
+        *ambMult = 1.0f;
     }
 
     void MGEAPIv1::weatherPerPixelLightSet(int weatherID, float sunMult, float ambMult) {
-        if (weatherID >= 0 && weatherID <= 9) {
-            Configuration.Lighting.SunMult[weatherID] = sunMult;
-            Configuration.Lighting.AmbMult[weatherID] = ambMult;
-        }
+        static bool logged = false;
+        ConfigurationStruct::logRemovedLightMultipliers("mge.weather.setPerPixelLighting", weatherID, logged);
     }
 
     //
     // MGEAPI v2
     //
-
-    std::string saveScreenshotPath;
-    static void saveScreenshotCallback(IDirect3DSurface9* surface);
 
     void MGEAPIv2::saveScreenshot(const char* path, bool captureWithUI) {
         if (path && Session::wgpu()) {
@@ -713,69 +683,6 @@ namespace api {
             }
             Deviceless::requestPicture(path, captureWithUI);
             return;
-        }
-        // Requires distant land to be loaded
-        if (!DistantLand::canRenderDistantLand()) {
-            return;
-        }
-        if (!path) {
-            return;
-        }
-
-        saveScreenshotPath = path;
-        DistantLand::requestCapture(&saveScreenshotCallback, captureWithUI);
-    }
-
-    static void saveScreenshotCallback(IDirect3DSurface9* surface) {
-        const std::array strImageExtensions{ ".bmp", ".jpg", ".dds", ".png", ".tga" };
-        const std::array formats{ D3DXIFF_BMP, D3DXIFF_JPG, D3DXIFF_DDS, D3DXIFF_PNG, D3DXIFF_TGA };
-        const char* path = saveScreenshotPath.c_str();
-        D3DXIMAGE_FILEFORMAT outputFormat = D3DXIFF_PNG;
-
-        if (!surface) {
-            LOG::logline("mge.saveScreenshot failed - Surface error");
-            return;
-        }
-
-        // Check for overwrite
-        if (GetFileAttributes(path) != INVALID_FILE_ATTRIBUTES) {
-            LOG::logline("mge.saveScreenshot failed - %s already exists", path);
-            return;
-        }
-
-        // Detect format from extension
-        if (saveScreenshotPath.length() > 4) {
-            auto ext = saveScreenshotPath.substr(saveScreenshotPath.length() - 4, 4);
-            for (int i = 0; i < formats.size(); ++i) {
-                if (ext == strImageExtensions[i]) {
-                    outputFormat = formats[i];
-                    break;
-                }
-            }
-        }
-
-        // Save screenshot to desired format
-        if (outputFormat == D3DXIFF_PNG) {
-            // D3DX PNG support does full compression which takes >1 sec to save an image
-            // Use a non-compressing PNG encoder for reasonable screenshot times
-            bool success = false;
-            D3DSURFACE_DESC desc;
-            D3DLOCKED_RECT rect;
-            surface->GetDesc(&desc);
-
-            if (surface->LockRect(&rect, NULL, D3DLOCK_READONLY) == D3D_OK) {
-                success = pngSaveBGRA(path, rect.pBits, desc.Width, desc.Height, rect.Pitch);
-                surface->UnlockRect();
-            }
-            if (!success) {
-                LOG::logline("mge.saveScreenshot failed - pngSave error");
-            }
-        }
-        else {
-            HRESULT hr = D3DXSaveSurfaceToFile(path, outputFormat, surface, NULL, NULL);
-            if (FAILED(hr)) {
-                LOG::logline("mge.saveScreenshot failed - D3DX Error %lx", hr);
-            }
         }
     }
 
@@ -805,24 +712,6 @@ namespace api {
             const auto controller = *reinterpret_cast<uintptr_t*>(WORLD_CONTROLLER_POINTER);
             return controller ? *reinterpret_cast<void**>(controller + WORLD_CONTROLLER_WORLD_NICAMERA) : nullptr;
         }
-
-        struct ViewKey {
-            ViewKeyKind kind;
-            void* key;
-            bool operator==(const ViewKey& other) const { return kind == other.kind && key == other.key; }
-        };
-
-        struct ViewKeyHash {
-            size_t operator()(const ViewKey& key) const {
-                return std::hash<void*>()(key.key) ^ (static_cast<size_t>(key.kind) << 1);
-            }
-        };
-
-        // The options of the views while there is no function of the plugin to ask
-        // (queryViewOptions gives -1), by the key's address. Nothing here sees the key's object
-        // freed, so an address that the engine reuses gives its new object the old options to a
-        // getViewOptions; nothing draws from them.
-        std::unordered_map<ViewKey, uint32_t, ViewKeyHash> viewOptions;
     }
 
     bool MGEAPIv4::viewOptionsSet(ViewKeyKind kind, void* key, const ViewOptions* options) {
@@ -831,45 +720,27 @@ namespace api {
         if (!known || key == nullptr || (camera && key == worldCamera())) {
             return false;
         }
-        // The plugin keeps the options (viewOptionsGet asks it). This copy is only for when there
-        // is no function of the plugin to ask.
-        UINT unused = 0;
-        const bool renderer = queryViewOptions(static_cast<UINT>(kind), key, &unused) >= 0;
+        // The plugin keeps the options (viewOptionsGet asks it).
         if (options == nullptr) {
-            if (!renderer) {
-                viewOptions.erase(ViewKey{ kind, key });
-            }
             return sendViewOptions(static_cast<UINT>(kind), key, nullptr);
         }
         if (options->size < sizeof(ViewOptions)) {
             return false;
         }
         const UINT parts = options->parts & VIEW_PARTS_ALL;
-        if (!renderer) {
-            viewOptions[ViewKey{ kind, key }] = parts;
-        }
         // False when the plugin refuses the key: a plugin from before a key kind draws nothing for
-        // it. Without the plugin's function to set them (sendViewOptions), the call is true.
+        // it.
         return sendViewOptions(static_cast<UINT>(kind), key, &parts);
     }
 
     bool MGEAPIv4::viewOptionsGet(ViewKeyKind kind, void* key, ViewOptions* options) {
-        // The plugin has the options, and drops them when the key's object is freed. The stored
-        // copy is only for when there is no function of the plugin to ask. It cannot see a free.
+        // The plugin has the options, and drops them when the key's object is freed.
         UINT fromPlugin = 0;
-        const int asked = queryViewOptions(static_cast<UINT>(kind), key, &fromPlugin);
-        if (asked >= 0) {
-            if (asked == 0 || options == nullptr || options->size < sizeof(ViewOptions)) {
-                return false;
-            }
-            options->parts = fromPlugin;
-            return true;
-        }
-        const auto found = viewOptions.find(ViewKey{ kind, key });
-        if (found == viewOptions.end() || options == nullptr || options->size < sizeof(ViewOptions)) {
+        if (queryViewOptions(static_cast<UINT>(kind), key, &fromPlugin) == 0 || options == nullptr
+            || options->size < sizeof(ViewOptions)) {
             return false;
         }
-        options->parts = found->second;
+        options->parts = fromPlugin;
         return true;
     }
 }

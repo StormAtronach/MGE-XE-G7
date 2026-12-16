@@ -139,9 +139,8 @@ pub(super) fn underwater_color() -> &'static str {
 
 /// The values of the sun and of the wind for the water shader: `sun_col` of the built-in
 /// shading (the sun's colour times the sunlight factor of `sunVis`, and the wind factor in w),
-/// then `sunCol` and `windVec` of Direct3D 9 as they are, for the water hooks. `sun_color` has
-/// the light multiplier of the weather in it. The multiplier is 1 with per-pixel lighting off
-/// in the cell, and in a plain interior.
+/// then `sunCol` and `windVec` of Direct3D 9 as they are, for the water hooks. `sun_color` is
+/// the game's.
 fn sun_and_wind(sun_color: [f32; 3], sun_vis: f32, wind: [f32; 2]) -> [[f32; 4]; 3] {
     let sunlight = 1.0 - (1.0 - sun_vis).powi(2);
     let wind_factor = ((wind[0] * wind[0] + wind[1] * wind[1]).sqrt() + 1.5) / 140.0;
@@ -281,7 +280,6 @@ struct PlanePipelines {
 impl PlanePipelines {
     fn new(scene: &SceneView, layout: &wgpu::PipelineLayout, label: &str, source: &str) -> PlanePipelines {
         let device = scene.device;
-        let fragment_entry = super::core_mods::fragment_entry(source, super::core_files::STORED_FS);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -316,7 +314,7 @@ impl PlanePipelines {
                 multisample: scene.multisample(false),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry),
+                    entry_point: Some(super::core_files::STORED_FS),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,

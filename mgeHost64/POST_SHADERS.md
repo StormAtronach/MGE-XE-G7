@@ -161,10 +161,13 @@ The renderer puts a common part before the file. A shader does not declare these
   - `weather_ratio()`: the ratio of the change, 0 to 1;
   - `weather_mix(table)`: a table of 10 values (`array<f32, 10>`), one for each weather, gives
     the value of the weather now, mixed with the value of the weather it changes to by the
-    ratio.
+    ratio;
+  - `weather_other()`: how much of the weather is a custom weather, 0 to 1 (1 while it is
+    one, and the ratio of a change into or out of one).
 
   The indices are the game's: 0 Clear, 1 Cloudy, 2 Foggy, 3 Overcast, 4 Rain, 5 Thunder,
-  6 Ash, 7 Blight, 8 Snow, 9 Blizzard.
+  6 Ash, 7 Blight, 8 Snow, 9 Blizzard. A custom weather of MWSE (id 10 to 254) counts as
+  0 Clear in `weather_now()`, `weather_next()` and `weather_mix()` (W814).
 - The lights of the frame, for a shader that names `frame_lights`: `frame_lights[i]` for `i`
   less than `frame_light_info.count`. `position.w` is the type (1 point, 2 spot,
   3 directional), `cone.z` the radius of the game's light, and `position.xyz +

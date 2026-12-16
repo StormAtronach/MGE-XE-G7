@@ -12,7 +12,7 @@ use crate::schema::{
 };
 
 /// Clamp warning labels for every per-weather scalar, spelled out at compile time so that
-/// `validate_bounds` does not `format!` 50 paths on every scalar setter call.
+/// `validate_bounds` does not `format!` 30 paths on every scalar setter call.
 ///
 /// The outer index is the weather's position in [`WEATHER_NAMES`]; `weather_labels_match_names`
 /// pins that correspondence.
@@ -22,13 +22,11 @@ macro_rules! weather_labels {
             concat!("distant_land.weather.", $name, ".wind"),
             concat!("distant_land.weather.", $name, ".fog_ratio"),
             concat!("distant_land.weather.", $name, ".fog_offset"),
-            concat!("lighting.weather.", $name, ".sun"),
-            concat!("lighting.weather.", $name, ".ambient"),
         ]),+]
     };
 }
 
-pub(crate) const WEATHER_LABELS: [[&str; 5]; WEATHER_NAMES.len()] = weather_labels![
+pub(crate) const WEATHER_LABELS: [[&str; 3]; WEATHER_NAMES.len()] = weather_labels![
     "clear",
     "cloudy",
     "foggy",
@@ -532,11 +530,6 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         clamp_f32(&mut weather.wind, 0.0, 1.0, labels[0], &mut warnings)?;
         clamp_f32(&mut weather.fog_ratio, 0.001, 2.0, labels[1], &mut warnings)?;
         clamp_f32(&mut weather.fog_offset, 0.0, 200.0, labels[2], &mut warnings)?;
-    }
-    for (index, lighting) in settings.lighting.weather.as_mut_array().into_iter().enumerate() {
-        let labels = WEATHER_LABELS[index];
-        clamp_f32(&mut lighting.sun, 0.0, 10.0, labels[3], &mut warnings)?;
-        clamp_f32(&mut lighting.ambient, 0.0, 10.0, labels[4], &mut warnings)?;
     }
 
     clamp_u8(
