@@ -180,19 +180,15 @@ static UINT (__cdecl * viewOptionsExport)(UINT kind, void* key, UINT parts, UINT
 static UINT (__cdecl * viewOptionsGetExport)(UINT kind, void* key, UINT* parts) = nullptr;
 
 // Asks the plugin for the options of a view: 1 and the parts, 0 when the key has none (also when its
-// object was freed), -1 when there is no function of the plugin to ask.
+// object was freed, and before the plugin is loaded).
 int queryViewOptions(UINT kind, void* key, UINT* parts) {
-    return viewOptionsGetExport ? static_cast<int>(viewOptionsGetExport(kind, key, parts)) : -1;
+    return viewOptionsGetExport ? static_cast<int>(viewOptionsGetExport(kind, key, parts)) : 0;
 }
 
-// Gives the plugin the options of a view: the parts, or null to clear them. False only when the
-// plugin refuses the key (a key kind that it does not take). Without the plugin's function the
-// call does nothing and gives true.
+// Gives the plugin the options of a view: the parts, or null to clear them. False when the
+// plugin refuses the key (a key kind that it does not take), and before the plugin is loaded.
 bool sendViewOptions(UINT kind, void* key, const UINT* parts) {
-    if (!viewOptionsExport) {
-        return true;
-    }
-    return viewOptionsExport(kind, key, parts ? *parts : 0, parts ? 0 : 1) != 0;
+    return viewOptionsExport && viewOptionsExport(kind, key, parts ? *parts : 0, parts ? 0 : 1) != 0;
 }
 
 // The function of the nirender plugin that puts the borderless window on the monitor of the

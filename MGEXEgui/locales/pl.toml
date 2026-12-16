@@ -407,7 +407,6 @@ monitor_missing = "Adapter %{adapter}: niepodłączony (gra używa monitora gł�
 [graphics.renderer]
 last_start_none = "Nie zapisano jeszcze żadnego uruchomienia"
 last_start_wgpu = "Ostatnie uruchomienie: Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Ostatnie uruchomienie: Direct3D 9, %{time}"
 last_start_plain = "Ostatnie uruchomienie: bez MGE XE (%{reason}), %{time}"
 last_start_tip = "Renderer wybrany przy ostatnim uruchomieniu gry. MGE XE zapisuje go przy każdym uruchomieniu w pliku mgeXE-last-start.toml w folderze gry."
 title = "Renderowanie"

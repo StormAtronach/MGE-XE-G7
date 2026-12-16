@@ -161,7 +161,8 @@ impl GeneratorState {
             },
         };
 
-        let mut generator = Self::new(root, job, phase, crate::platform::max_texture_dimension());
+        let mut generator = Self::new(root, job, phase);
+        generator.max_texture_dimension = crate::platform::max_texture_dimension();
         // Kicked here rather than when the Grass tab is first shown: the Plugins
         // tab annotates rows from the same result, and it is the tab that opens.
         let (paths, data_dirs) = (generator.universe.plugin_paths(), generator.universe.data_dirs());
@@ -169,9 +170,9 @@ impl GeneratorState {
         generator
     }
 
-    /// The window in `phase`, before its grass scan starts. The snapshot tests make the window
-    /// with this, with a fixed texture limit and no scan thread.
-    pub(crate) fn new(root: &Path, job: &GenerationJob, phase: Phase, max_texture_dimension: Option<u32>) -> Self {
+    /// The window in `phase`, before its grass scan starts, with no texture limit. The snapshot
+    /// tests make the window with this, and set a fixed texture limit; they start no scan thread.
+    pub(crate) fn new(root: &Path, job: &GenerationJob, phase: Phase) -> Self {
         Self {
             job: job.clone(),
             universe: PluginUniverse::load(root, job),
@@ -187,7 +188,7 @@ impl GeneratorState {
             error: String::new(),
             notice: String::new(),
             close_question: false,
-            max_texture_dimension,
+            max_texture_dimension: None,
         }
     }
 
@@ -1031,7 +1032,9 @@ mod tests {
     use crate::snapshots::{Fixture, RunningGame};
 
     fn open(app: &GuiApp, fixture: &Fixture) -> GeneratorState {
-        GeneratorState::new(&fixture.root, &app.job, Phase::Editing, Some(4096))
+        let mut generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing);
+        generator.max_texture_dimension = Some(4096);
+        generator
     }
 
     fn file(fixture: &Fixture) -> Vec<u8> {

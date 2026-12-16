@@ -299,7 +299,8 @@ fn the_views_of_the_generator_window() {
     let mut harness = Harness::builder().with_size(GENERATOR_WINDOW_SIZE).build_eframe(|creation| {
         // The app installs the style and the locale, and loads the job, as before a real open.
         let app = fixture.app(&creation.egui_ctx);
-        let generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing, Some(MAX_TEXTURE_DIMENSION));
+        let mut generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing);
+        generator.max_texture_dimension = Some(MAX_TEXTURE_DIMENSION);
         GeneratorWindow { app, generator }
     });
     let mut results = SnapshotResults::new();

@@ -13,17 +13,14 @@
 
 struct ShaderVariable {
     std::string name;
-    // The type letter of MGEAPI::shaderGetVariableInfo: b, i, f for one value; B, I, F for
-    // an array of them; 2, 3, 4 for a vector; V for an array of vectors; m for a matrix;
-    // s for a string. The header of a WGSL file gives f, F, 2, 3, 4 and V, and i for
-    // `mgeflags` only.
+    // The type letter of MGEAPI::shaderGetVariableInfo. The header of a WGSL file gives f
+    // (one value), F (an array), 2, 3, 4 (a vector) and V (an array of vectors), and i for
+    // `mgeflags` only. The API's letters m (a matrix) and s (a string) do not occur, so the
+    // matrix and string calls of the API give false.
     char type;
     // The values, as floats: the default of the file, then what the mod set. A vector of
     // an array V has 4 values.
     std::vector<float> values;
-    // The value of a string, for the string calls of the API. The header of a WGSL file has
-    // no strings, so no shader has one. The renderer does not get it.
-    std::string text;
     // The mod set the variable. Only such a variable goes to the renderer: a variable
     // that no mod set keeps the default of the file.
     bool set;
@@ -80,9 +77,4 @@ struct ShaderValues {
     // Copies the values of a variable into `out`, at most `count`. Returns the number of
     // values the variable has, 0 for a name the file does not have.
     size_t get(const char* name, float* out, size_t count);
-    // The value of a string variable, or null for a name that is not a string of the file.
-    // The text stays valid until the variable is set again.
-    const char* getString(const char* name);
-    // Sets a string variable. Returns false for a name that is not a string of the file.
-    bool setString(const char* name, const char* value);
 };

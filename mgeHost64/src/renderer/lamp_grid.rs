@@ -919,8 +919,7 @@ struct LampValues {
     // lists, and the number of lamps.
     counts: vec4u,
     // x: the size of a small cell. y: the strength of the lamps' light in the frame. z: 1 for
-    // the original lights. w: the view of MGE_XE_LAMP_VIEW: 1 the lamps' light alone, 2 times
-    // the colour of the surface.
+    // the original lights. w: not used.
     values: vec4f,
     // The z axis of the camera, for the bias of the original lights.
     camera_z: vec4f,
@@ -1059,15 +1058,6 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
 }
 ";
 
-/// `MGE_XE_LAMP_VIEW=1`: the land and the distant statics show the light of the distant lamps
-/// alone, without their colour, their texture, the sun and the fog; `2`: the light times the
-/// colour and the texture, without the sun and the fog. For the test of the lamps' light. 0
-/// without the switch. Read once.
-pub fn lamp_view() -> u32 {
-    static VIEW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *VIEW.get_or_init(|| nirender_wgpu::switches::number("MGE_XE_LAMP_VIEW", 0u32).min(2))
-}
-
 /// The reach of the lamps' haze (D534): the haze fades with the fog to the power 1 / reach.
 /// Section 12.2 of the design page of the distant lights.
 pub const HAZE_REACH: f32 = 4.0;
@@ -1101,9 +1091,8 @@ pub struct HazeRoute {
 }
 
 impl HazeRoute {
-    /// The line for the haze of this frame, when it is the first or a value changed. `source`
-    /// names where k comes from.
-    pub fn line(&mut self, haze: &HazeFrame, source: &str) -> Option<String> {
+    /// The line for the haze of this frame, when it is the first or a value changed.
+    pub fn line(&mut self, haze: &HazeFrame) -> Option<String> {
         let key = (haze.k.to_bits(), haze.water_plane.to_bits());
         if self.last == Some(key) {
             return None;
@@ -1115,22 +1104,10 @@ impl HazeRoute {
             format!("the air takes the lights at or above the water plane {}", haze.water_plane)
         };
         Some(format!(
-            "lamps' haze: k {} ({source}), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
+            "lamps' haze: k {} (the tunable), reach {HAZE_REACH}, near {HAZE_NEAR_WIDTH}, far {HAZE_FAR_WIDTH}; {plane}",
             haze.k
         ))
     }
-}
-
-/// `MGE_XE_LAMP_HAZE=<k>`: the start of the tunable `lights.lamps.haze`, the strength of the
-/// lamps' haze in the fog, for a replay (0 turns the haze off). None without the switch, or
-/// with a value that is not a number of 0 or more, which the log names. Read once.
-pub fn haze_switch() -> Option<f32> {
-    static HAZE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *HAZE.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_HAZE", "a number of 0 or more", |text| {
-            text.trim().parse::<f32>().ok().filter(|k| *k >= 0.0)
-        })
-    })
 }
 
 /// The values of the lamps' flicker and pulse in a frame (the page, section 2.4).
@@ -1151,26 +1128,13 @@ pub struct FlickerRoute {
 
 impl FlickerRoute {
     /// The line for the flicker of this frame, when it is the first or the depth changed.
-    /// `source` names where the depth comes from.
-    pub fn line(&mut self, depth: f32, source: &str) -> Option<String> {
+    pub fn line(&mut self, depth: f32) -> Option<String> {
         if self.last == Some(depth.to_bits()) {
             return None;
         }
         self.last = Some(depth.to_bits());
-        Some(format!("lamps' flicker: depth {depth} ({source})"))
+        Some(format!("lamps' flicker: depth {depth} (the tunable)"))
     }
-}
-
-/// `MGE_XE_LAMP_FLICKER=<depth>`: the start of the tunable `lights.lamps.flicker`, the depth of the
-/// flicker and pulse of the lamps' light, for a replay (0 turns them off). None without the switch,
-/// or with a value that is not a number from 0 to 1, which the log names. Read once.
-pub fn flicker_switch() -> Option<f32> {
-    static FLICKER: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *FLICKER.get_or_init(|| {
-        nirender_wgpu::switches::parsed("MGE_XE_LAMP_FLICKER", "a number from 0 to 1", |text| {
-            text.trim().parse::<f32>().ok().filter(|depth| (0.0..=1.0).contains(depth))
-        })
-    })
 }
 
 /// The brightness of the sun (its colour times its visibility) and the ambient light that
@@ -1333,12 +1297,10 @@ impl LampValues {
     /// Takes the values of a frame ([`LampBinding::set_frame`]); true when one changed.
     fn take_frame(&mut self, strength: f32, camera_z: [f32; 3], haze: HazeFrame, motion: MotionFrame) -> bool {
         let camera_z = [camera_z[0], camera_z[1], camera_z[2], 0.0];
-        let view = lamp_view() as f32;
         let haze_values = [haze.k, 1.0 / HAZE_REACH, HAZE_NEAR_WIDTH, HAZE_FAR_WIDTH];
         let haze_end = [haze.draw_distance, haze.water_plane, 0.0, 0.0];
         let motion = [motion.time, motion.depth, 0.0, 0.0];
         if self.values[1] == strength
-            && self.values[3] == view
             && self.camera_z == camera_z
             && self.haze == haze_values
             && self.haze_end == haze_end
@@ -1347,7 +1309,6 @@ impl LampValues {
             return false;
         }
         self.values[1] = strength;
-        self.values[3] = view;
         self.camera_z = camera_z;
         self.haze = haze_values;
         self.haze_end = haze_end;

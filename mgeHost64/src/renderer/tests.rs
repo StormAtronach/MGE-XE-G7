@@ -848,31 +848,6 @@ mod per_pixel_tests {
 }
 
 #[cfg(test)]
-mod slow_step_tests {
-    use super::super::*;
-
-    /// The slow step waits for frames without a load, and a load starts the count again.
-    #[test]
-    fn the_slow_step_comes_after_quiet_frames_only() {
-        let mut slow = SlowStep {
-            seconds: 12,
-            quiet_frames: 0,
-        };
-        for _ in 0..1000 {
-            assert_eq!(slow.due(true), None);
-        }
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(true), None);
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(false), Some(12));
-    }
-}
-
-#[cfg(test)]
 mod version_tests {
     use super::super::*;
     use crate::abi::constants::MGE_DL_VERSION;
