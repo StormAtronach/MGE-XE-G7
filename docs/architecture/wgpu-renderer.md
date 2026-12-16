@@ -162,11 +162,11 @@ every buffer of the frame: a buffer that two deferred encoders read must not get
 in one frame.
 
 Other submits happen only on demand: a game read of pixels or a copy into a render texture
-mid-frame (a flush), picture files, the growth of the statics pools, a statics report, and
-`submit_now` for the encoders of the shadow map and the reflection that mgeHost64's own timer
-measures with `MGE_XE_GPU_TIME=1` (`renderer/gpu_time.rs`). That timer waits for the GPU, so it
-runs in a replay only. The helper's time stamps of the frame (nirender's `host/src/stamps.rs`)
-run live too, with no wait and no submit of their own.
+mid-frame (a flush), picture files, the growth of the statics pools and a statics report. The
+encoders of the shadow map and the reflection wait for the frame's submit, with
+`MGE_XE_GPU_TIME=1` too: their time is a pair of the frame's stamps (nirender's
+`host/src/stamps.rs`, the kind `Before`), live and in a replay, with no wait and no submit of
+their own.
 
 ### 3.2 Order
 
@@ -547,8 +547,8 @@ Alpha blending, colour only.
 - **Features**: ask only for what the adapter has, and keep a fallback.
 - **Switches**: an environment switch `MGE_XE_<NAME>` for an A/B and a fallback; GPU times
   with `MGE_XE_GPU_TIME=1`. The helper's stamps of the frame run live and in a replay
-  (nirender's `DEVELOPERS.md`); mgeHost64's timer of the work before the frame runs in a replay
-  only (section 3.1).
+  (nirender's `DEVELOPERS.md`). The work in an encoder of its own before the frame has stamps
+  of the kind `Before` (section 3.1).
 
 ## 6. Review of the bind group layouts (2026-10-15, closed)
 

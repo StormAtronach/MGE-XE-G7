@@ -355,7 +355,7 @@ impl Ripples {
         let at = scene.commands.stamps().begin(
             &mut encoder,
             "ripples: the simulation",
-            nirender_wgpu::stamps::StampKind::Detail,
+            nirender_wgpu::stamps::StampKind::Before,
         );
         // The first slot is for the step passes: they read no uniform.
         scene

@@ -137,6 +137,9 @@ namespace Deviceless {
     // (waitInEngineBar) ends on it. An answer for an earlier place does not end it.
     static bool distantLandArrived = false;
     static UINT waitSerial = 0;
+    // The plugin started a new helper after a failure (W849; its message StreamRestartedId).
+    // The next Present sends the state of MGE XE again (restarted): the message only sets it.
+    static std::atomic<bool> restartPending{ false };
     // The frames that the game showed: a wait counts the frames of its loading bar.
     static unsigned presentCount = 0;
     // The views of the player: the scenes of a camera that follows MGE XE's field of view (CameraFov):
@@ -546,6 +549,22 @@ namespace Deviceless {
         return id != 0 && id == GetCurrentThreadId();
     }
 
+    // The times (GetTickCount64) of the last picture requests sent, for the line of a restart:
+    // the helper gives no answer that d3d8.dll sees, so a request to a helper that failed is
+    // lost with no trace. Main thread only.
+    static ULONGLONG pictureSendTimes[16] = {};
+    static unsigned pictureSends = 0;
+
+    // The picture requests sent in the last `milliseconds`, at most 16.
+    static unsigned picturesSentWithin(ULONGLONG milliseconds) {
+        const ULONGLONG now = GetTickCount64();
+        unsigned count = 0;
+        for (unsigned i = 0; i < pictureSends && i < 16; ++i) {
+            count += now - pictureSendTimes[i] <= milliseconds ? 1 : 0;
+        }
+        return count;
+    }
+
     static void sendPictureRequests() {
         static const UINT PictureId = 3;
         std::vector<std::pair<std::string, bool>> requests;
@@ -554,6 +573,8 @@ namespace Deviceless {
             requests.swap(pictureRequests);
         }
         for (const auto& request : requests) {
+            pictureSendTimes[pictureSends % 16] = GetTickCount64();
+            ++pictureSends;
             std::vector<unsigned char> record(8 + request.first.size() + 1, 0);
             const UINT head[2] = { 1, request.second ? 1u : 0u };
             std::memcpy(record.data(), head, sizeof(head));
@@ -883,6 +904,10 @@ namespace Deviceless {
     // there, and says when the distant statics around the player are there (its arrival, the
     // event distantLandReady "arrived"; Deviceless::message). The interior name is empty for
     // the exterior.
+    // The last record 10, for a restart of the helper before its answer (restarted).
+    static Prefetch lastPrefetch = {};
+    static bool prefetchSent = false;
+
     static void sendPrefetch(const float position[3], const char* interiorName) {
         Prefetch prefetch = {};
         prefetch.version = 1;
@@ -890,6 +915,8 @@ namespace Deviceless {
         std::memcpy(prefetch.position, position, sizeof(prefetch.position));
         std::strncpy(prefetch.interiorName, interiorName, sizeof(prefetch.interiorName) - 1);
         distantLandArrived = false;
+        lastPrefetch = prefetch;
+        prefetchSent = true;
         sendToRenderer(PrefetchId, &prefetch, sizeof(prefetch));
     }
 
@@ -1115,6 +1142,14 @@ namespace Deviceless {
 
     void message(unsigned id, const void* data, unsigned length) {
         static const unsigned DistantLandId = 1;
+        // The plugin's own message, no bytes: a new helper took over the stream after a failure
+        // (W849; nirender src/stream_format.rs, MESSAGE_STREAM_RESTARTED). The plugin's own
+        // messages start at 0x100.
+        static const unsigned StreamRestartedId = 0x100;
+        if (id == StreamRestartedId) {
+            restartPending.store(true);
+            return;
+        }
         if (id == DistantLandId && length >= 8) {
             UINT words[3] = {};
             std::memcpy(words, data, length >= 12 ? 12 : 8);
@@ -1166,11 +1201,32 @@ namespace Deviceless {
         sendToRenderer(VisGroupsId, record.data(), static_cast<UINT>(record.size()));
     }
 
+    // A new helper took over after a failure (W849, verdict 1273 C1): it has the records that
+    // the stream keeps, and not the ones that MGE XE sends on a change. The settings and the
+    // shader states go again at this Present, the helper loads its distant land again, and the
+    // place of a load whose answer did not come goes again with a new number. A picture request
+    // that the helper before did not answer is lost: the line counts the ones of the last 15 s,
+    // the most time that the failure path takes before a restart.
+    static void restarted() {
+        settingsSent = false;
+        const unsigned shaders = PostShaders::markAllChanged();
+        DistantLand::helperLandLoaded = false;
+        const bool placeAgain = prefetchSent && !distantLandArrived;
+        if (placeAgain) {
+            sendPrefetch(lastPrefetch.position, lastPrefetch.interiorName);
+        }
+        LOG::logline("-- wgpu renderer: a new helper took over after a failure: the settings and %u shader states go again, and it loads the distant land again; the place of a load: %s (number %u); picture requests sent in the last 15 s, lost if the helper before did not answer them: %u",
+                     shaders, placeAgain ? "sent again" : "none open", placeAgain ? waitSerial : 0u, picturesSentWithin(15000));
+    }
+
     // The game showed a frame. The size is that of its back buffer.
     void present(unsigned width, unsigned height) {
         ++presentCount;
         mainThreadId.store(GetCurrentThreadId(), std::memory_order_relaxed);
         prepare();
+        if (restartPending.exchange(false)) {
+            restarted();
+        }
         MGEhud::setScreenSize(width, height);
 
         auto mwBridge = MWBridge::get();
