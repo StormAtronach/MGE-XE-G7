@@ -281,7 +281,6 @@ struct PlanePipelines {
 impl PlanePipelines {
     fn new(scene: &SceneView, layout: &wgpu::PipelineLayout, label: &str, source: &str) -> PlanePipelines {
         let device = scene.device;
-        let fragment_entry = super::core_mods::fragment_entry(source, super::core_files::STORED_FS);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -316,7 +315,7 @@ impl PlanePipelines {
                 multisample: scene.multisample(false),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry),
+                    entry_point: Some(super::core_files::STORED_FS),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,

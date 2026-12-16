@@ -50,7 +50,6 @@ mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
 mod live_parts;
-mod load_watch;
 mod lua_shapes;
 mod menu_keep;
 mod post;
@@ -633,9 +632,6 @@ pub fn run(mut arguments: Vec<String>) {
             core_files::with_candidate(file, text, check_core_files)
         });
         let mut land = DistantLand::start(Path::new("."), live);
-        if let Some(line) = debug_view::retired_switches_line(|name| nirender_wgpu::switches::text(name).is_some()) {
-            println!("{line}");
-        }
         land.debug_view = debug_view;
         Some(Box::new(land))
     });
@@ -1093,8 +1089,7 @@ pub struct DistantLand {
     /// section 5).
     water_on: bool,
     /// `views.full_tier_max`: how many views of a frame get the parts that a mod asks for with
-    /// `mge.camera.setViewOptions`. `MGE_XE_FULL_TIER_MAX` (0 to 32, the view slots) overrides
-    /// the file for a test. The number is the helper's places for the session
+    /// `mge.camera.setViewOptions`. The number is the helper's places for the session
     /// ([`view::TierViews::new`]).
     full_tier_max: usize,
     /// The distances of the settings of MGE XE, in the units of the game.
@@ -1223,7 +1218,7 @@ pub struct DistantLand {
     changed: Option<&'static str>,
     /// The parameters that a person can change while the game runs (tunables.rs).
     tunables: tunables::Tunables,
-    /// The parts left out for a test and the alpha to coverage, changed by a tune (live_parts.rs).
+    /// The parts left out for a test, changed by a tune (live_parts.rs).
     live_parts: live_parts::LiveParts,
     /// The last settings record of MGE XE, and the one that the renderer follows.
     settings: Option<Settings>,
@@ -1344,24 +1339,10 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
-    /// `MGE_XE_SLOW_STEP=<seconds>`: one slow step, the test of the long limits.
-    slow_step: Option<SlowStep>,
-    /// `MGE_XE_LOAD_WATCH=1`, the host's switch: the `load watch:` lines of a wait
-    /// ([`load_watch`]).
-    load_watch: bool,
-    /// The conditions of the wait that runs, with the switch; and the end of the window after the
-    /// last ARRIVED.
-    arrival_watch: Option<load_watch::ArrivalWatch>,
-    watch_until: Option<Instant>,
     /// What the host still makes, from its last `host_readiness`: ARRIVED waits for it (W640 part 3).
     readiness: HostReadiness,
     /// The times of the conditions of the wait that runs, for the line of its ARRIVED.
     arrival_times: arrival::Times,
-    /// The last frame that ended: the `frame` of the scene of the last `after_frame`.
-    ended_frame: u64,
-    /// While the window of the load watch is open: the frame of the lines now (the host's
-    /// `load watch: frame N`). [`Extension::frame`] and [`Extension::after_frame`] set it.
-    watch_now: Option<u64>,
     /// How far from the camera the surfaces of water volumes reflect what is in the picture,
     /// in cells (`distant_land.water.volume_reflection_cells`); 0 for the sky only.
     volume_reflect_cells: f32,
@@ -1942,16 +1923,9 @@ impl DistantLand {
         if live {
             mods.record_last_start(root);
         }
-        let core_mods = core_mods::Shared::new(mods, markers, core_mods::Plant::of_env());
+        let core_mods = core_mods::Shared::new(mods, markers);
         let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
-        // The places of the full tier: the player's setting, or the environment variable for a
-        // test, which may go up to the code's bound (one place for each view slot).
-        let full_tier_max = std::env::var("MGE_XE_FULL_TIER_MAX")
-            .ok()
-            .and_then(|text| text.trim().parse::<usize>().ok())
-            .map_or(document.settings().views.full_tier_max as usize, |value| {
-                value.min(view::MAX_PLACES)
-            });
+        let full_tier_max = document.settings().views.full_tier_max as usize;
         let mut land = DistantLand {
             enabled: settings.enabled,
             water_on: settings.enabled || settings.water_without_land,
@@ -2025,12 +1999,6 @@ impl DistantLand {
                 // The light of a particle starts from the user's setting; the tune changes it in play.
                 let mut tunables = tunables::Tunables::new();
                 tunables.start_at(tunables::PARTICLES, if settings.per_pixel_particles { 1.0 } else { 0.0 });
-                if let Some(k) = lamp_grid::haze_switch() {
-                    tunables.start_at(tunables::LAMP_HAZE, k);
-                }
-                if let Some(depth) = lamp_grid::flicker_switch() {
-                    tunables.start_at(tunables::LAMP_FLICKER, depth);
-                }
                 tunables
             },
             live_parts: live_parts::LiveParts::new(skip_switch()),
@@ -2094,20 +2062,8 @@ impl DistantLand {
             gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
-            slow_step: nirender_wgpu::switches::parsed("MGE_XE_SLOW_STEP", "a number of seconds", |seconds| {
-                seconds.parse().ok()
-            })
-            .map(|seconds| SlowStep {
-                seconds,
-                quiet_frames: 0,
-            }),
-            load_watch: nirender_wgpu::switches::on("MGE_XE_LOAD_WATCH") == Some(true),
-            arrival_watch: None,
-            watch_until: None,
             readiness: HostReadiness::default(),
             arrival_times: arrival::Times::default(),
-            ended_frame: 0,
-            watch_now: None,
             volume_reflect_cells: settings.water.volume_reflection_cells,
             volume_shadows: settings.water.volume_shadows,
             volume_point_lights: settings.water.volume_point_lights,
@@ -2318,12 +2274,6 @@ impl DistantLand {
                         "written into the buffers"
                     }
                 );
-                if let (Some(frame), Some(block)) = (self.watch_now, block.as_ref()) {
-                    println!(
-                        "load watch: the lamp grid of {} at frame {frame}{waited}",
-                        lamp_grid::block_name(block)
-                    );
-                }
                 self.lamp_rebuilds.counts.note(frame_ms, made.worker_ms(), delay);
             }
         }
@@ -2669,29 +2619,6 @@ fn image_texture(scene: &SceneView, name: &str, bytes: &[u8]) -> Result<wgpu::Te
         &pixels,
     );
     Ok(texture.counted_view(&Default::default()))
-}
-
-/// The frames without a load before the slow step of [`SlowStep`]: the watchdog's flag of the
-/// load, which follows at a frame's end, is off by then, so the test shows the guard alone.
-const SLOW_STEP_QUIET_FRAMES: u32 = 300;
-/// The rest of the slow step's step, after its guard: over two looks of the watchdog (250 ms
-/// apart), so that the watchdog looks at the step after the guard's drop. Without the restart
-/// of the step's clock at the drop, that look is a stall.
-const SLOW_STEP_REST: Duration = Duration::from_millis(600);
-
-/// `MGE_XE_SLOW_STEP=<seconds>`: one long step of that many seconds, inside the guard of [`timed`],
-/// after the loads ended: the test of the long limits of the watchdog and the plugin.
-struct SlowStep {
-    seconds: u64,
-    quiet_frames: u32,
-}
-
-impl SlowStep {
-    /// One frame's end: the seconds when the step is due. A load starts the count again.
-    fn due(&mut self, loading: bool) -> Option<u64> {
-        self.quiet_frames = if loading { 0 } else { self.quiet_frames + 1 };
-        (self.quiet_frames >= SLOW_STEP_QUIET_FRAMES).then_some(self.seconds)
-    }
 }
 
 /// Does `work`, the GPU objects of a load or the pipelines of a part, as a long step: a slow PC
@@ -3915,8 +3842,6 @@ impl Extension for DistantLand {
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
-        // A scene in the frame has the count of the frames that ended before it.
-        self.set_watch_frame(scene.frame + 1);
         self.stop_without_hello();
         if std::mem::take(&mut self.reload_wanted) {
             self.reload_core_mods(scene);
@@ -3930,19 +3855,6 @@ impl Extension for DistantLand {
         self.poll_lights(scene);
         if let Some(statics) = self.statics.as_mut() {
             statics.finish_load(scene);
-        }
-        // A tune's alpha to coverage, due since the end of the last frame: the pipelines of the pass of the game, with
-        // the main view's samples, before the first draw that uses them.
-        if let Some(coverage) = self.live_parts.take_coverage() {
-            if let Some(statics) = self.statics.as_mut() {
-                statics.set_alpha_to_coverage(scene, coverage);
-            }
-            self.changed = self.changed.or(Some(live_parts::CHANGE));
-        }
-        // The tests of the cull that the main view's statics leave out (the tune `nocull`); they
-        // change only at the end of a frame.
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_no_cull(self.live_parts.nocull());
         }
         self.apply_settings();
         self.reject_unknown_statics();
@@ -4109,14 +4021,14 @@ impl Extension for DistantLand {
         let mut texture = None;
         self.shadow_in_frame = false;
         if let Some(shadow) = self.shadow.as_mut() {
-            shadow.set_debug(&self.debug_view);
+            shadow.set_debug(scene, &self.debug_view);
         }
         if let Some(reason) = self.shadow_skip(distant) {
             Self::note_shadow_skipped(reason);
         } else {
             if self.shadow.is_none() {
                 let mut shadow = timed("the shadow map's pipelines", || Shadow::new(scene, self.shadow_resolution));
-                shadow.set_debug(&self.debug_view);
+                shadow.set_debug(scene, &self.debug_view);
                 self.shadow = Some(shadow);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
@@ -4286,15 +4198,9 @@ impl Extension for DistantLand {
     }
 
     /// The list of W317: the text without each unit of the world shader alone, then without all
-    /// of them. None under the plant's `:keep` (the null test), or when the list is done.
+    /// of them. None when the list is done.
     fn shader_fallback(&mut self, attempt: u32, error: &str) -> Option<ShaderText> {
         if attempt == 1 {
-            if self.core_mods.plant_keeps(core_mods::WORLD_HOME) {
-                println!("core mods: the world shader failed ({error}); MGE_XE_CORE_MOD_FAULT keeps it");
-                // The helper goes on with the failed text: the marker of the world goes.
-                self.core_mods.world_held(&[], error);
-                return None;
-            }
             self.world_error = error.to_string();
             let units = self.core_mods.world_files();
             self.world_trials = units.iter().map(|unit| vec![*unit]).collect();
@@ -4311,8 +4217,7 @@ impl Extension for DistantLand {
     }
 
     /// The marker of the world shader goes up around the first build of the text of `attempt`,
-    /// for the units in it: the build that a fault of the driver can end. The plant's `:exit`
-    /// ends the helper here.
+    /// for the units in it: the build that a fault of the driver can end.
     fn world_shader_building(&mut self, attempt: u32) {
         let dropped = match attempt {
             0 => &[][..],
@@ -4373,14 +4278,6 @@ impl Extension for DistantLand {
     /// list of stage pipelines ([`arrival`]). A wait needs two world frames: the
     /// first one asks for the statics of the new place.
     fn messages(&mut self) -> Vec<(u32, Vec<u8>)> {
-        let loading = self.loading();
-        if let Some(seconds) = self.slow_step.as_mut().and_then(|slow| slow.due(loading)) {
-            self.slow_step = None;
-            timed("the slow step of MGE_XE_SLOW_STEP", || {
-                thread::sleep(Duration::from_secs(seconds))
-            });
-            thread::sleep(SLOW_STEP_REST);
-        }
         let statics_loaded = self.statics.as_ref().is_none_or(|statics| statics.load_ended());
         let say = |reason: u32, serial: u32| {
             (
@@ -4403,9 +4300,6 @@ impl Extension for DistantLand {
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
             ready: self.readiness,
         });
-        if let (Some(facts), Some(watch)) = (facts, self.arrival_watch.as_mut()) {
-            watch.note(Instant::now(), self.ended_frame, &facts);
-        }
         if let (Some((since, frames)), Some(facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
@@ -4423,11 +4317,6 @@ impl Extension for DistantLand {
                 if let Some(wait) = self.statics.as_mut().and_then(|statics| statics.take_wait()) {
                     println!("distant land: the wait: {wait}");
                 }
-                if let Some(watch) = self.arrival_watch.take() {
-                    let now = Instant::now();
-                    println!("{}", watch.line(now, self.ended_frame, self.arrival_serial));
-                    self.watch_until = Some(now + load_watch::WINDOW_AFTER);
-                }
                 self.messages_out.push(say(ARRIVED, std::mem::take(&mut self.arrival_serial)));
             }
         }
@@ -4441,8 +4330,6 @@ impl Extension for DistantLand {
     /// objects. Each of the two does its work one time. The statics' catalog is taken in the
     /// wait, after [`DistantLand::poll_lights`] gave the statics their view layout (W648 (b)).
     fn after_frame(&mut self, scene: &SceneView) {
-        self.ended_frame = scene.frame;
-        self.set_watch_frame(scene.frame);
         // The host calls this in every frame, also under a menu and in the loading bar, where
         // `before_world` returns before its own test of a lost device.
         if std::mem::take(&mut self.lose_device_now) {
@@ -4483,10 +4370,6 @@ impl Extension for DistantLand {
         // draws with it. That frame is a changed one: a part that comes back can make its pipeline.
         if let Some(set) = self.live_parts.end_frame() {
             SKIP_NOW.store(set, std::sync::atomic::Ordering::Relaxed);
-            self.changed = Some(live_parts::CHANGE);
-        }
-        // New tests of the cull: the next frame can draw places that need buffers.
-        if self.live_parts.take_nocull_change() {
             self.changed = Some(live_parts::CHANGE);
         }
         // The Lua shapes of this frame only go, and those whose seconds have passed.
@@ -4616,31 +4499,6 @@ impl Extension for DistantLand {
                 }
                 _ => {}
             }
-            // `crash panic` and `crash fault`: a panic, or an access violation, of this program
-            // on purpose, for a test of its crash data (the backtrace, the minidump, the logs
-            // kept). `crash stall` holds the frame thread for 60 s: the test of the watchdog,
-            // or of the plugin's own limit with `MGE_XE_WATCHDOG=0`. `crash panic hold` is the
-            // panic with its dump held for good (`nirender_wgpu::hold_next_dump`): the test of
-            // the plugin's limit on a dump that hangs. The plugin takes `crash panic plugin`
-            // the same way.
-            if let Some(kind) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("crash "))
-            {
-                match kind.trim() {
-                    "panic" => panic!("a panic asked by nirender.tune"),
-                    "panic hold" => {
-                        nirender_wgpu::hold_next_dump();
-                        panic!("a panic asked by nirender.tune, its dump held");
-                    }
-                    // SAFETY: the write goes to an address that no page holds: the access
-                    // violation that the command asks for, and nothing else.
-                    "fault" => unsafe { core::ptr::write_volatile(0x10 as *mut u32, 0) },
-                    "stall" => std::thread::sleep(Duration::from_secs(60)),
-                    other => println!("tune: crash {other}: not panic, panic hold, fault or stall"),
-                }
-                return;
-            }
             // `lights world` or `lights engine`: the lights of a lit draw of the world, for an
             // A/B inside one run (`FrameParameters::world_lights`).
             if let Some(mode) = core::str::from_utf8(bytes)
@@ -4674,25 +4532,11 @@ impl Extension for DistantLand {
                 }
                 return;
             }
-            // `grass report <x> <y> <radius>`: the grass places near a point, by model.
-            if let Some(rest) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("grass report"))
-            {
-                let numbers: Vec<f32> = rest.split_whitespace().filter_map(|word| word.parse().ok()).collect();
-                if let (Some(statics), [x, y, radius]) = (self.statics.as_ref(), numbers.as_slice()) {
-                    statics.grass_report(*x, *y, *radius);
-                }
-                return;
-            }
-            // `skip ...`, `a2c ...` and their resets: the parts left out for a test, from the end of this frame
-            // (live_parts.rs). `reset all` goes on to the parameters too.
+            // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
             let text = core::str::from_utf8(bytes).unwrap_or_default();
             if let Some(line) = self.live_parts.command(text) {
                 println!("tune: {line}");
-                if text.trim() != "reset all" {
-                    return;
-                }
+                return;
             }
             // A command for a parameter, as a text. It changes a value of this run only.
             if let Some(line) = core::str::from_utf8(bytes).ok().and_then(|text| self.tunables.command(text)) {
@@ -4853,13 +4697,6 @@ impl Extension for DistantLand {
         };
         // The eye with the view range of the game, as the statics and the glows take it.
         let eye_range = [eye[0], eye[1], eye[2], view_range];
-        // The same for the main view's distant statics; 0 in w, as a set without the handoff has
-        // it, leaves out their handoff to the near scene (the tune `nocull handoff`).
-        let statics_eye = if self.live_parts.nocull() & live_parts::NOCULL_HANDOFF != 0 {
-            [eye[0], eye[1], eye[2], 0.0]
-        } else {
-            eye_range
-        };
         let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
         let land = LandUniforms {
             terrain: gpu.terrain,
@@ -4911,20 +4748,10 @@ impl Extension for DistantLand {
             haze,
             motion,
         );
-        let source = if lamp_grid::haze_switch().is_some() {
-            "MGE_XE_LAMP_HAZE at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.haze_route.line(&haze, source) {
+        if let Some(line) = self.haze_route.line(&haze) {
             println!("{line}");
         }
-        let source = if lamp_grid::flicker_switch().is_some() {
-            "MGE_XE_LAMP_FLICKER at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.flicker_route.line(motion.depth, source) {
+        if let Some(line) = self.flicker_route.line(motion.depth) {
             println!("{line}");
         }
         let Some(views) = self.view_binding.as_ref() else {
@@ -4963,7 +4790,7 @@ impl Extension for DistantLand {
             let mut sets = vec![statics::CullSet {
                 set: 0,
                 planes,
-                eye: statics_eye,
+                eye: eye_range,
                 fog_end,
             }];
             if let Some(shadow) = self.shadow.as_ref().filter(|_| self.shadow_in_frame) {
@@ -5230,7 +5057,7 @@ impl Extension for DistantLand {
             pass_report::note_skipped(part::STATICS, "left out by MGE_XE_SKIP");
         } else if let Some(statics) = self.statics.as_mut() {
             let frame = statics::Frame {
-                eye: statics_eye,
+                eye: eye_range,
                 planes,
                 fog_end: self.environment.map_or(self.settings_fog.1, |e| e.fog_end),
                 time: game_time(self.environment, self.started),
@@ -5591,7 +5418,7 @@ impl Extension for DistantLand {
         } else {
             statics.draw_grass(scene, pass, &frame);
         }
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }
@@ -5851,7 +5678,7 @@ impl Extension for DistantLand {
             }
         }
         // The debug view of the shadow map again: the water is drawn over that corner.
-        if let Some(shadow) = self.shadow.as_ref().filter(|shadow| shadow.debug) {
+        if let Some(shadow) = self.shadow.as_ref() {
             shadow.draw_debug(pass, scene.samples);
         }
     }
@@ -5912,27 +5739,12 @@ impl DistantLand {
         !self.loaded_said && self.loading.is_none() && on_gpu && statics_loaded
     }
 
-    /// The start of a wait for the statics (a game load or a teleport): with the load watch, its
-    /// conditions are noted from now. The record of the wait comes before the frame ends.
+    /// The start of a wait for the statics (a game load or a teleport). The record of the wait
+    /// comes before the frame ends.
     fn start_arrival(&mut self, serial: u32) {
-        let now = Instant::now();
-        self.arrival = Some((now, 0));
+        self.arrival = Some((Instant::now(), 0));
         self.arrival_serial = serial;
         self.arrival_times = arrival::Times::default();
-        if self.load_watch {
-            self.arrival_watch = Some(load_watch::ArrivalWatch::new(now, self.ended_frame + 1));
-        }
-    }
-
-    /// The frame `frame` of the load watch starts or ends: while the window is open, the lines
-    /// now name it, and the statics name it in their lines.
-    fn set_watch_frame(&mut self, frame: u64) {
-        let open = self.load_watch
-            && (self.arrival_watch.is_some() || self.watch_until.is_some_and(|until| Instant::now() <= until));
-        self.watch_now = open.then_some(frame);
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_watch_frame(self.watch_now);
-        }
     }
 
     /// A reload record with `count` calls (W426): a count above the last one asks for a reload of

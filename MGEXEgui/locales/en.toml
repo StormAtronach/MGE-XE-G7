@@ -402,7 +402,6 @@ monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
 last_start_wgpu = "Last start: Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Last start: Direct3D 9, %{time}"
 last_start_plain = "Last start: without MGE XE (%{reason}), %{time}"
 last_start_tip = "The renderer that the game's last start chose. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
 title = "Renderer"

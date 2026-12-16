@@ -512,41 +512,12 @@ fn a_hook_is_declared_by_its_signature() {
     );
 }
 
-#[test]
-fn a_plant_names_its_file_its_home_and_its_end() {
-    let plant = |file, home: Option<&str>, end| Plant {
-        file,
-        home: home.map(str::to_string),
-        end,
-    };
-    assert_eq!(Plant::parse("Sky"), Some(plant(ModFile::Sky, None, PlantEnd::Fallback)));
-    assert_eq!(
-        Plant::parse(" water@water plane:exit "),
-        Some(plant(ModFile::Water, Some(WATER_PLANE_HOME), PlantEnd::Exit))
-    );
-    assert_eq!(
-        Plant::parse("Shadow@grass:keep"),
-        Some(plant(ModFile::Shadow, Some(GRASS_HOME), PlantEnd::Keep))
-    );
-    for wrong in ["", "Fog", "Sky:stop", "@grass"] {
-        assert_eq!(Plant::parse(wrong), None, "{wrong}");
-    }
-    let grass = Plant::parse("Shadow@grass").unwrap();
-    assert!(grass.plants(ModFile::Shadow, GRASS_HOME));
-    assert!(!grass.plants(ModFile::Shadow, WORLD_HOME) && !grass.plants(ModFile::Sky, GRASS_HOME));
-    assert!(Plant::parse("Shadow").unwrap().plants(ModFile::Shadow, WORLD_HOME));
-}
-
 /// A reload (`mge.reloadDistantLand`) gives the session the new hooks and their problems,
-/// and the world a new text; the plant stays. The null: before the reload, the session has
-/// the old hooks and no change of the world.
+/// and the world a new text. The null: before the reload, the session has the old hooks and no
+/// change of the world.
 #[test]
-fn a_reload_gives_the_new_hooks_and_problems_and_keeps_the_plant() {
-    let shared = Shared::new(
-        mods_of(&[], &HOMES),
-        BuildMarkers::default(),
-        Plant::parse("Shadow@grass:keep"),
-    );
+fn a_reload_gives_the_new_hooks_and_problems() {
+    let shared = Shared::new(mods_of(&[], &HOMES), BuildMarkers::default());
     assert_eq!(shared.shadow_hooks(), CoreMods::built_in().shadow_hooks());
     assert!(shared.problems().is_empty());
     assert!(!shared.take_world_changed());
@@ -573,7 +544,6 @@ fn a_reload_gives_the_new_hooks_and_problems_and_keeps_the_plant() {
     assert_eq!(other.shadow_hooks(), format!("{file}{}", cascades()));
     assert!(other.problems().is_empty());
     assert!(other.take_world_changed());
-    assert!(shared.plant_keeps(GRASS_HOME));
 }
 
 /// No build marker goes into the folder of `MGE_XE_CORE_MODS_DIR`. The null: a marker folder
@@ -593,54 +563,23 @@ fn the_markers_stay_out_of_the_folder_of_the_core_mods() {
     std::fs::remove_dir(&folder).unwrap();
 }
 
-/// The plant marks the hooks of the world only while the file is in use: the text without the
-/// planted file, and the world after the file is dropped, have the built-in hooks with no plant
-/// (live run R2 of 2026-11-16 failed again on the planted built-in hooks). The null: the text
-/// with the file has the plant.
+/// The world without a file, and the world after the file is held out, have the built-in
+/// hooks. The null: the world with the file has the file's hooks.
 #[test]
-fn the_world_without_the_planted_file_has_no_plant() {
-    let shadow = format!("{}{}", header_line(), shadow_esm());
-    let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow)].into();
-    let shared = Shared::new(
-        mods_with_markers(files, &HOMES, &BuildMarkers::default()),
-        BuildMarkers::default(),
-        Plant::parse("Shadow@world shader"),
-    );
-    let built_in = CoreMods::built_in().shadow_hooks().to_string();
-
-    assert!(shared.world_hooks().shadow.starts_with(nirender_wgpu::CORE_MOD_FAULT_PLANT));
-    assert_eq!(shared.world_hooks_without(&[ModFile::Shadow]).shadow, built_in);
-
-    shared.world_held(&[ModFile::Shadow], "planted");
-    assert_eq!(shared.world_hooks().shadow, built_in);
-}
-
-/// Without `MGE_XE_CORE_MOD_FAULT` there is no plant, and no text of the world has the plant's
-/// line, with the file in use or without it. The null is
-/// [`the_world_without_the_planted_file_has_no_plant`]: the same file with the plant has it.
-#[test]
-fn without_the_switch_no_text_has_the_plant() {
-    assert!(
-        std::env::var_os("MGE_XE_CORE_MOD_FAULT").is_none(),
-        "the test runs without the switch"
-    );
-    assert_eq!(Plant::of_env(), None);
-
+fn the_world_without_a_held_out_file_has_the_built_in_hooks() {
     let shadow = format!("{}{}", header_line(), shadow_esm());
     let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone())].into();
     let shared = Shared::new(
         mods_with_markers(files, &HOMES, &BuildMarkers::default()),
         BuildMarkers::default(),
-        Plant::of_env(),
     );
-    let texts = [
-        shared.world_hooks().shadow,
-        shared.world_hooks_without(&[ModFile::Shadow]).shadow,
-    ];
-    assert_eq!(texts[0], format!("{shadow}{}", cascades()));
-    for text in texts {
-        assert!(!text.contains(nirender_wgpu::CORE_MOD_FAULT_PLANT));
-    }
+    let built_in = CoreMods::built_in().shadow_hooks().to_string();
+
+    assert_eq!(shared.world_hooks().shadow, format!("{shadow}{}", cascades()));
+    assert_eq!(shared.world_hooks_without(&[ModFile::Shadow]).shadow, built_in);
+
+    shared.world_held(&[ModFile::Shadow], "a fault");
+    assert_eq!(shared.world_hooks().shadow, built_in);
 }
 
 /// A marker drops the files it names with the same text; a changed file is used again, and
@@ -721,7 +660,7 @@ fn the_world_marker_holds_its_file_over_the_start_that_obeys_it() {
     let markers = BuildMarkers::in_folder(&folder);
     let mods = mods_with_markers(files.clone(), &HOMES, &markers);
     assert!(!mods.uses(ModFile::Shadow));
-    let shared = Shared::new(mods, markers, None);
+    let shared = Shared::new(mods, markers);
     shared.mark_world(&shared.world_files());
     shared.world_held(&[], "");
 
@@ -733,7 +672,7 @@ fn the_world_marker_holds_its_file_over_the_start_that_obeys_it() {
     let markers = BuildMarkers::in_folder(&folder);
     let mods = mods_with_markers(files.clone(), &HOMES, &markers);
     markers.held_off.borrow_mut().clear();
-    let shared = Shared::new(mods, markers, None);
+    let shared = Shared::new(mods, markers);
     shared.mark_world(&shared.world_files());
     shared.world_held(&[], "");
     assert!(mods_with_markers(files, &HOMES, &BuildMarkers::in_folder(&folder)).uses(ModFile::Shadow));
@@ -741,19 +680,24 @@ fn the_world_marker_holds_its_file_over_the_start_that_obeys_it() {
     std::fs::remove_dir(&folder).unwrap();
 }
 
-/// The vertex stage of the test home of [`first_build_a_planted_fault_gives_way_to_the_built_in_hooks`].
+/// The vertex stage of the test home of [`first_build_a_fault_gives_way_to_the_built_in_hooks`].
 const TEST_VERTEX: &str = "
 struct TestOut { @builtin(position) position: vec4f, @location(0) s0: vec3f, @location(1) s1: vec3f }
 @vertex fn vs() -> TestOut { return TestOut(vec4f(0.0), vec3f(0.0), vec3f(0.0)); }
 ";
 
-/// A planted fault in a home's first build gives way to the built-in hooks, drops the file
-/// for the homes after it and takes the marker down. The null: under `:keep` the failed
-/// build stays and the file stays in use. Needs a GPU:
+/// The fragment entry point that a test home names for a unit with a fault: the module lacks it,
+/// so the device refuses the pipeline after naga, as it refuses a core mod that fails in the
+/// back end or the driver.
+const TEST_FAULT_ENTRY: &str = "fs_test_fault";
+
+/// A fault in a home's first build with the file's hooks gives way to the built-in hooks, drops
+/// the file for the homes after it and takes the marker down. The null: the same build with no
+/// fault keeps the file in use. Needs a GPU:
 /// `cargo test -p mgeHost64 -- --ignored first_build --test-threads=1`.
 #[test]
 #[ignore = "needs a GPU"]
-fn first_build_a_planted_fault_gives_way_to_the_built_in_hooks() {
+fn first_build_a_fault_gives_way_to_the_built_in_hooks() {
     let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
@@ -762,16 +706,15 @@ fn first_build_a_planted_fault_gives_way_to_the_built_in_hooks() {
     std::fs::create_dir_all(&folder).unwrap();
     let shadow = format!("{}{}", header_line(), shadow_esm());
     let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone())].into();
-    let build = |plant: &str| {
+    let joined = format!("{shadow}{}", cascades());
+    // With `fault`, the home fails while it has the file's hooks.
+    let build = |fault: bool| {
         let markers = BuildMarkers::in_folder(&folder);
-        let shared = Shared::new(
-            mods_with_markers(files.clone(), &HOMES, &markers),
-            markers,
-            Plant::parse(plant),
-        );
+        let shared = Shared::new(mods_with_markers(files.clone(), &HOMES, &markers), markers);
         let mut texts = Vec::new();
         shared.first_build(&device, GRASS_HOME, ModFile::Shadow, |hooks| {
             texts.push(hooks.to_string());
+            let entry = if fault && hooks == joined { TEST_FAULT_ENTRY } else { "fs" };
             let source = format!("{TEST_HOME}{hooks}{TEST_VERTEX}");
             let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("test home"),
@@ -792,7 +735,7 @@ fn first_build_a_planted_fault_gives_way_to_the_built_in_hooks() {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry(&source, "fs")),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
                 }),
@@ -800,13 +743,16 @@ fn first_build_a_planted_fault_gives_way_to_the_built_in_hooks() {
                 cache: None,
             });
         });
-        assert!(!folder.join("core-mod-build-grass.txt").exists(), "{plant}: the marker stays");
+        assert!(
+            !folder.join("core-mod-build-grass.txt").exists(),
+            "fault {fault}: the marker stays"
+        );
         (shared, texts)
     };
 
-    let (shared, texts) = build("Shadow@grass");
+    let (shared, texts) = build(true);
     assert_eq!(texts.len(), 2);
-    assert!(texts[0].starts_with(nirender_wgpu::CORE_MOD_FAULT_PLANT));
+    assert_eq!(texts[0], joined);
     assert_eq!(texts[1], CoreMods::built_in().shadow_hooks());
     assert_eq!(shared.shadow_hooks(), CoreMods::built_in().shadow_hooks());
     assert!(
@@ -817,21 +763,16 @@ fn first_build_a_planted_fault_gives_way_to_the_built_in_hooks() {
     );
     assert!(shared.take_world_changed() && !shared.take_world_changed());
 
-    let (shared, texts) = build("Shadow@grass:keep");
-    assert_eq!(texts.len(), 1);
-    assert_eq!(shared.shadow_hooks(), format!("{shadow}{}", cascades()));
-    assert!(shared.problems().is_empty());
-
-    let (shared, texts) = build("Sky");
-    let joined = format!("{shadow}{}", cascades());
+    let (shared, texts) = build(false);
     assert_eq!(texts, [joined.as_str()]);
     assert_eq!(shared.shadow_hooks(), joined);
+    assert!(shared.problems().is_empty());
     std::fs::remove_dir(&folder).unwrap();
 }
 
-/// A home of two units (the grass: the shadow and the grass hooks) with a planted fault in
-/// one of them builds again without each unit alone: the unit with the fault leaves the
-/// session, the other stays. Needs a GPU:
+/// A home of two units (the grass: the shadow and the grass hooks) with a fault in one of them
+/// builds again without each unit alone: the unit with the fault leaves the session, the other
+/// stays. Needs a GPU:
 /// `cargo test -p mgeHost64 -- --ignored first_build --test-threads=1`.
 #[test]
 #[ignore = "needs a GPU"]
@@ -849,7 +790,8 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
         (format!("{FOLDER}/XE Mod Grass.wgsl"), grass.clone()),
     ]
     .into();
-    let build = |plant: &str| {
+    // With `fault`, the home fails while it has the grass file's hooks.
+    let build = |fault: bool| {
         let markers = BuildMarkers::in_folder(&folder);
         // The grass file passes with no home here: the device's build is the test.
         let homes = Homes {
@@ -857,10 +799,11 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
             ..Homes::default()
         };
         let mods = CoreMods::read(&|path| files.get(path).map(|text| text.as_bytes().to_vec()), homes, &markers);
-        let shared = Shared::new(mods, markers, Plant::parse(plant));
+        let shared = Shared::new(mods, markers);
         let mut texts = Vec::new();
         shared.first_build_of(&device, GRASS_HOME, &[ModFile::Shadow, ModFile::Grass], |hooks| {
             texts.push(hooks.to_vec());
+            let entry = if fault && hooks[1] == grass { TEST_FAULT_ENTRY } else { "fs" };
             let source = format!(
                 "{TEST_HOME}{}{}\nfn bnoise(x: f32) -> f32 {{ return x; }}\n{TEST_VERTEX}",
                 hooks[0], hooks[1]
@@ -883,7 +826,7 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry(&source, "fs")),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
                 }),
@@ -891,16 +834,19 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
                 cache: None,
             });
         });
-        assert!(!folder.join("core-mod-build-grass.txt").exists(), "{plant}: the marker stays");
+        assert!(
+            !folder.join("core-mod-build-grass.txt").exists(),
+            "fault {fault}: the marker stays"
+        );
         (shared, texts)
     };
     let uses = |shared: &Shared, file: ModFile| shared.session().mods.uses(file);
 
     // The fault is in the grass unit: the build without the shadow fails again, the build
     // without the grass holds.
-    let (shared, texts) = build("Grass@grass");
+    let (shared, texts) = build(true);
     assert_eq!(texts.len(), 3);
-    assert!(texts[1][1].starts_with(nirender_wgpu::CORE_MOD_FAULT_PLANT));
+    assert_eq!(texts[1][1], grass);
     assert_eq!(texts[2][1], CoreMods::built_in().grass_hooks());
     assert!(uses(&shared, ModFile::Shadow) && !uses(&shared, ModFile::Grass));
     let problems = shared.problems();
@@ -912,8 +858,8 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
     );
     assert!(!problems.iter().any(|line| line.contains("XE Mod Shadow")), "{problems:?}");
 
-    // The null: with no plant both units stay, in one build.
-    let (shared, texts) = build("Sky");
+    // The null: with no fault both units stay, in one build.
+    let (shared, texts) = build(false);
     assert_eq!(texts.len(), 1);
     assert_eq!(texts[0][1], grass);
     assert!(uses(&shared, ModFile::Shadow) && uses(&shared, ModFile::Grass));
@@ -1079,7 +1025,7 @@ fn a_caustics_file_gives_the_caustics_hooks() {
     caustics_home(CoreMods::built_in().caustics_hooks()).unwrap();
     let mods = CoreMods::of_files_with_caustics(&[], &CAUSTICS_HOMES);
     assert!(!mods.uses(ModFile::Caustics));
-    assert!(!Shared::new(mods, BuildMarkers::default(), None).has_caustics_hooks());
+    assert!(!Shared::new(mods, BuildMarkers::default()).has_caustics_hooks());
 
     let copy = format!("{}{CAUSTICS_FACTOR}{CAUSTICS_REACH}", header_line());
     let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &copy)], &CAUSTICS_HOMES);
@@ -1094,7 +1040,7 @@ fn a_caustics_file_gives_the_caustics_hooks() {
     );
     assert_eq!(mods.used_files(), ["XE Mod Caustics.wgsl"]);
     assert!(!ModFile::Caustics.in_world());
-    assert!(Shared::new(mods, BuildMarkers::default(), None).has_caustics_hooks());
+    assert!(Shared::new(mods, BuildMarkers::default()).has_caustics_hooks());
 }
 
 /// A hook can read the wave texture in a branch and call each function of the library; a
@@ -1121,19 +1067,6 @@ fn a_caustics_hook_has_the_library_and_a_wrong_one_drops() {
         ),
         "{:?}",
         mods.report()
-    );
-}
-
-/// The plant of a test of the fallback can name the caustics and their home.
-#[test]
-fn a_plant_names_the_caustics() {
-    assert_eq!(
-        Plant::parse("Caustics@caustics:keep"),
-        Some(Plant {
-            file: ModFile::Caustics,
-            home: Some(CAUSTICS_HOME.to_string()),
-            end: PlantEnd::Keep,
-        })
     );
 }
 
