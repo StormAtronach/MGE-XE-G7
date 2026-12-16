@@ -1942,7 +1942,7 @@ impl DistantLand {
         if live {
             mods.record_last_start(root);
         }
-        let core_mods = core_mods::Shared::new(mods, markers, core_mods::Plant::of_env());
+        let core_mods = core_mods::Shared::new(mods, markers);
         let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
         // The places of the full tier: the player's setting, or the environment variable for a
         // test, which may go up to the code's bound (one place for each view slot).
@@ -4286,15 +4286,9 @@ impl Extension for DistantLand {
     }
 
     /// The list of W317: the text without each unit of the world shader alone, then without all
-    /// of them. None under the plant's `:keep` (the null test), or when the list is done.
+    /// of them. None when the list is done.
     fn shader_fallback(&mut self, attempt: u32, error: &str) -> Option<ShaderText> {
         if attempt == 1 {
-            if self.core_mods.plant_keeps(core_mods::WORLD_HOME) {
-                println!("core mods: the world shader failed ({error}); MGE_XE_CORE_MOD_FAULT keeps it");
-                // The helper goes on with the failed text: the marker of the world goes.
-                self.core_mods.world_held(&[], error);
-                return None;
-            }
             self.world_error = error.to_string();
             let units = self.core_mods.world_files();
             self.world_trials = units.iter().map(|unit| vec![*unit]).collect();
@@ -4311,8 +4305,7 @@ impl Extension for DistantLand {
     }
 
     /// The marker of the world shader goes up around the first build of the text of `attempt`,
-    /// for the units in it: the build that a fault of the driver can end. The plant's `:exit`
-    /// ends the helper here.
+    /// for the units in it: the build that a fault of the driver can end.
     fn world_shader_building(&mut self, attempt: u32) {
         let dropped = match attempt {
             0 => &[][..],

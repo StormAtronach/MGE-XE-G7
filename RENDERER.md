@@ -443,16 +443,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   reads no core mod. `MGE_XE_CORE_MODS=0` still turns them off. No build marker goes into the
   folder. The log names the folder, and `core mods: read <path>` names each file read, with or
   without the switch.
-- `MGE_XE_CORE_MOD_FAULT=<file>[@<home>][:keep|:exit]` (W317's test): `<file>` is `Shadow`,
-  `Water` or `Sky`, `<home>` one of `world shader`, `grass`, `water plane`, `water volume`
-  (without it, every home of the file). Each pipeline of that home with the file's hooks names
-  a fragment entry point that the module lacks, so the device refuses it after naga, as it
-  refuses a core mod that fails in the back end or the driver. Without an end, the fallback
-  runs as for a real fault; `:keep` keeps the failed build (the null test); `:exit` ends the
-  helper in the build after its build marker is written (the test of the markers).
-  `MGE_XE_CORE_MOD_FAULT=world key` fails the pipeline of the first world key whatever the text:
-  a fault that is no core mod's, so the build with the built-in text fails too and no file is
-  dropped (the null of that probe).
 - `MGE_XE_CORE_MOD_MARKERS=<folder>`: the folder of the build markers of the core mods, in
   place of `%LOCALAPPDATA%\MGE XE`. A marker is up around the first build of each home with a
   mod's hooks; a start that finds one does not use the files it names until they change.

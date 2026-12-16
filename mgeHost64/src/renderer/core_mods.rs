@@ -1032,6 +1032,17 @@ impl CoreMods {
         }
     }
 
+    /// The hooks of the world shader: the shadow hooks, and the clouds hook and the particle
+    /// hook of the files in use.
+    fn world_hooks(&self) -> WorldHooks {
+        let optional = |file: ModFile| self.uses(file).then(|| self.hooks(file));
+        WorldHooks {
+            shadow: self.hooks(ModFile::Shadow),
+            sky: optional(ModFile::Sky),
+            particles: optional(ModFile::Particles),
+        }
+    }
+
     /// The shadow hooks for a home: the text joins the home's source after its library.
     pub fn shadow_hooks(&self) -> &str {
         &self.shadow_hooks
@@ -1165,7 +1176,7 @@ impl ModFile {
         ModFile::Caustics,
     ];
 
-    /// The name of the unit in a build marker and in `MGE_XE_CORE_MOD_FAULT`.
+    /// The name of the unit in a build marker.
     fn key(self) -> &'static str {
         match self {
             ModFile::Shadow => "Shadow",
@@ -1417,83 +1428,6 @@ impl BuildMarkers {
     }
 }
 
-/// The fragment entry point of a pipeline that a plant of `MGE_XE_CORE_MOD_FAULT` breaks: no
-/// module has it.
-const PLANTED_ENTRY: &str = "fs_core_mod_fault_plant";
-
-/// The fragment entry point `entry` of a home's pipeline, or [`PLANTED_ENTRY`] when the source
-/// has the plant's line ([`nirender_wgpu::CORE_MOD_FAULT_PLANT`]).
-pub(crate) fn fragment_entry(source: &str, entry: &'static str) -> &'static str {
-    if source.contains(nirender_wgpu::CORE_MOD_FAULT_PLANT) {
-        PLANTED_ENTRY
-    } else {
-        entry
-    }
-}
-
-/// What a planted build does after its fault.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlantEnd {
-    /// The fallback, as for a real fault.
-    Fallback,
-    /// The failed build stays: the null test of the fallback.
-    Keep,
-    /// The helper ends in the build, after the marker.
-    Exit,
-}
-
-/// The plant of a test of the fallback (W317): `MGE_XE_CORE_MOD_FAULT=<file>[@<home>][:keep|:exit]`,
-/// with `<file>` Shadow, Water, Sky, Particles, Grass or Caustics and `<home>` a home's name of the log
-/// (`world shader`, `grass`, `water plane`, `water volume`, `caustics`). The homes of the file (or the one home) build its
-/// hooks with a fragment entry point that the module lacks: the device refuses the pipeline.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Plant {
-    file: ModFile,
-    home: Option<String>,
-    end: PlantEnd,
-}
-
-impl Plant {
-    /// The plant of `MGE_XE_CORE_MOD_FAULT`, or [`None`].
-    pub fn of_env() -> Option<Plant> {
-        let text = std::env::var("MGE_XE_CORE_MOD_FAULT").ok()?;
-        if text.trim() == "world key" {
-            println!(
-                "core mods: MGE_XE_CORE_MOD_FAULT plants a fault in the first world key, whatever the text (no core mod's)"
-            );
-            return None;
-        }
-        let plant = Plant::parse(&text);
-        match &plant {
-            Some(plant) => println!("core mods: MGE_XE_CORE_MOD_FAULT plants a fault: {plant:?}"),
-            None => println!("core mods: MGE_XE_CORE_MOD_FAULT=`{text}` is not <file>[@<home>][:keep|:exit]"),
-        }
-        plant
-    }
-
-    fn parse(text: &str) -> Option<Plant> {
-        let (rest, end) = match text.trim().rsplit_once(':') {
-            Some((rest, "keep")) => (rest, PlantEnd::Keep),
-            Some((rest, "exit")) => (rest, PlantEnd::Exit),
-            Some(_) => return None,
-            None => (text.trim(), PlantEnd::Fallback),
-        };
-        let (file, home) = match rest.split_once('@') {
-            Some((file, home)) => (file, Some(home.trim().to_string())),
-            None => (rest, None),
-        };
-        Some(Plant {
-            file: ModFile::of_key(file)?,
-            home,
-            end,
-        })
-    }
-
-    fn plants(&self, file: ModFile, home: &str) -> bool {
-        self.file == file && self.home.as_deref().is_none_or(|planted| planted == home)
-    }
-}
-
 /// The hooks of the world shader: the shadow hooks (the built-ins without a file), and the
 /// clouds hook and the particle hook of files that define them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1512,7 +1446,6 @@ pub(crate) struct Shared(Arc<Mutex<Session>>);
 struct Session {
     mods: CoreMods,
     markers: BuildMarkers,
-    plant: Option<Plant>,
     /// The problems for the debug overlay.
     problems: Vec<String>,
     /// A home dropped a file that the world shader has: the world takes a new text.
@@ -1520,33 +1453,6 @@ struct Session {
 }
 
 impl Session {
-    /// The hooks of `file` for `home`, with the plant's line when it plants there.
-    fn hooks_for(&self, file: ModFile, home: &str) -> String {
-        self.hooks_in(&self.mods, file, home)
-    }
-
-    /// The hooks of `file` in `mods` for `home`. The plant's line goes only on the hooks of a
-    /// file that `mods` uses: the built-in hooks of a dropped file never take it.
-    fn hooks_in(&self, mods: &CoreMods, file: ModFile, home: &str) -> String {
-        let hooks = mods.hooks(file);
-        let planted = mods.uses(file) && self.plant.as_ref().is_some_and(|plant| plant.plants(file, home));
-        if planted {
-            format!("{}\n{hooks}", nirender_wgpu::CORE_MOD_FAULT_PLANT)
-        } else {
-            hooks
-        }
-    }
-
-    /// The hooks of the world shader in `mods`, with the plant's line where it plants.
-    fn world_hooks_in(&self, mods: &CoreMods) -> WorldHooks {
-        let optional = |file: ModFile| mods.uses(file).then(|| self.hooks_in(mods, file, WORLD_HOME));
-        WorldHooks {
-            shadow: self.hooks_in(mods, ModFile::Shadow, WORLD_HOME),
-            sky: optional(ModFile::Sky),
-            particles: optional(ModFile::Particles),
-        }
-    }
-
     /// Drops `file` from the session: its hooks take the built-ins in the homes built after now.
     fn drop_file(&mut self, file: ModFile, line: String) {
         if !self.mods.uses(file) {
@@ -1560,12 +1466,11 @@ impl Session {
 }
 
 impl Shared {
-    pub fn new(mods: CoreMods, markers: BuildMarkers, plant: Option<Plant>) -> Shared {
+    pub fn new(mods: CoreMods, markers: BuildMarkers) -> Shared {
         let problems = mods.problems.clone();
         Shared(Arc::new(Mutex::new(Session {
             mods,
             markers,
-            plant,
             problems,
             world_changed: false,
         })))
@@ -1577,8 +1482,8 @@ impl Shared {
     }
 
     /// The core-mod files were read again (`mge.reloadDistantLand`, W426): the session takes
-    /// `mods` and their problems, and the world shader takes a new text. The markers and the
-    /// plant stay. Each home takes the new hooks at its next build.
+    /// `mods` and their problems, and the world shader takes a new text. The markers stay. Each
+    /// home takes the new hooks at its next build.
     pub fn reload(&self, mods: CoreMods) {
         let mut session = self.session();
         session.problems = mods.problems.clone();
@@ -1586,9 +1491,9 @@ impl Shared {
         session.world_changed = true;
     }
 
-    /// The built-in hooks, with no marker and no plant.
+    /// The built-in hooks, with no marker.
     pub fn built_in() -> Shared {
-        Shared::new(CoreMods::built_in(), BuildMarkers::default(), None)
+        Shared::new(CoreMods::built_in(), BuildMarkers::default())
     }
 
     fn session(&self) -> MutexGuard<'_, Session> {
@@ -1631,10 +1536,9 @@ impl Shared {
         self.session().problems.clone()
     }
 
-    /// The hooks of the world shader now, with the plant's line where it plants.
+    /// The hooks of the world shader now.
     pub fn world_hooks(&self) -> WorldHooks {
-        let session = self.session();
-        session.world_hooks_in(&session.mods)
+        self.session().mods.world_hooks()
     }
 
     /// The units in the world shader now.
@@ -1646,27 +1550,17 @@ impl Shared {
             .collect()
     }
 
-    /// The hooks of the world shader without the units `dropped`, with the plant's line where
-    /// it plants.
+    /// The hooks of the world shader without the units `dropped`.
     pub fn world_hooks_without(&self, dropped: &[ModFile]) -> WorldHooks {
         let session = self.session();
         let mut mods = None::<CoreMods>;
         for file in dropped {
             mods = Some(mods.as_ref().unwrap_or(&session.mods).without(*file));
         }
-        session.world_hooks_in(mods.as_ref().unwrap_or(&session.mods))
+        mods.as_ref().unwrap_or(&session.mods).world_hooks()
     }
 
-    /// The plant keeps a failed build of `home`: the null test of the fallback.
-    pub fn plant_keeps(&self, home: &str) -> bool {
-        let session = self.session();
-        session.plant.as_ref().is_some_and(|plant| {
-            plant.end == PlantEnd::Keep && ModFile::ALL.into_iter().any(|file| plant.plants(file, home))
-        })
-    }
-
-    /// Writes the marker of the world shader for the units `files` (none: no marker). The plant's
-    /// `:exit` for one of them in the world shader ends the helper here, after the marker.
+    /// Writes the marker of the world shader for the units `files` (none: no marker).
     pub fn mark_world(&self, files: &[ModFile]) {
         let session = self.session();
         let marked: Vec<(ModFile, String)> = files
@@ -1678,14 +1572,6 @@ impl Shared {
             return;
         }
         session.markers.write(WORLD_HOME, &marked);
-        let exits = session
-            .plant
-            .as_ref()
-            .is_some_and(|plant| plant.end == PlantEnd::Exit && files.iter().any(|file| plant.plants(*file, WORLD_HOME)));
-        if exits {
-            println!("core mods: MGE_XE_CORE_MOD_FAULT ends the helper in the build of the {WORLD_HOME}");
-            std::process::exit(3);
-        }
     }
 
     /// The world shader holds without the units `dropped`: they are dropped for the homes not
@@ -1734,7 +1620,7 @@ impl Shared {
         files: &[ModFile],
         mut make: impl FnMut(&[String]) -> T,
     ) -> T {
-        let (hooks, used, end) = {
+        let (hooks, used) = {
             let session = self.session();
             let used: Vec<ModFile> = files.iter().copied().filter(|file| session.mods.uses(*file)).collect();
             if used.is_empty() {
@@ -1747,29 +1633,14 @@ impl Shared {
                 .map(|file| (*file, session.mods.texts.hook_text(*file).unwrap_or_default().to_string()))
                 .collect();
             session.markers.write(home, &marked);
-            let end = session
-                .plant
-                .as_ref()
-                .filter(|plant| used.iter().any(|file| plant.plants(*file, home)))
-                .map(|plant| plant.end);
-            let hooks: Vec<String> = files.iter().map(|file| session.hooks_for(*file, home)).collect();
-            (hooks, used, end)
+            let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file)).collect();
+            (hooks, used)
         };
-        if end == Some(PlantEnd::Exit) {
-            println!("core mods: MGE_XE_CORE_MOD_FAULT ends the helper in the build of the {home}");
-            std::process::exit(3);
-        }
         let (made, error) = nirender_wgpu::gpu::guarded(device, || make(&hooks));
         let Some(error) = error else {
             self.session().markers.remove(home);
             return made;
         };
-        let labels = used.iter().map(|file| file.label()).collect::<Vec<_>>().join(" and ");
-        if end == Some(PlantEnd::Keep) {
-            println!("core mods: the {home} failed with {labels} ({error}); MGE_XE_CORE_MOD_FAULT keeps it");
-            self.session().markers.remove(home);
-            return made;
-        }
         let mut trials: Vec<Vec<ModFile>> = used.iter().map(|file| vec![*file]).collect();
         if used.len() > 1 {
             trials.push(used.clone());
@@ -1784,7 +1655,7 @@ impl Shared {
                         Some(mods.as_ref().unwrap_or(&session.mods).without(*file))
                     })
                     .expect("a trial drops a unit");
-                files.iter().map(|file| session.hooks_in(&without, *file, home)).collect()
+                files.iter().map(|file| without.hooks(*file)).collect()
             };
             // The last trial has the built-ins of every unit that the home used: it builds with no
             // guard, as a home with no core mod does.
@@ -1856,7 +1727,7 @@ pub(crate) fn folder_of_switch() -> Option<PathBuf> {
     Some(folder)
 }
 
-/// The home names in a marker, in the log and in `MGE_XE_CORE_MOD_FAULT`.
+/// The home names in a marker and in the log.
 pub(crate) const WORLD_HOME: &str = "world shader";
 pub(crate) const GRASS_HOME: &str = "grass";
 pub(crate) const WATER_PLANE_HOME: &str = "water plane";

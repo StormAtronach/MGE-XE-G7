@@ -5097,7 +5097,6 @@ impl GrassPipelines {
     ) -> GrassPipelines {
         let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
         let source = grass_source(shadow_hooks, grass_hooks);
-        let fragment_entry = super::core_mods::fragment_entry(&source, super::core_files::STORED_FS);
         let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -5107,7 +5106,6 @@ impl GrassPipelines {
                 scene,
                 layout,
                 &module,
-                fragment_entry,
                 &STATICS_VERTEX,
                 &GRASS_PLACE,
                 polygon_mode,
@@ -5122,14 +5120,12 @@ impl GrassPipelines {
     }
 }
 
-/// A pipeline of the grass: `module` with its fragment entry point `fragment_entry`, the
-/// vertices and the places of the blades, and `polygon_mode` and `multisample`.
-#[allow(clippy::too_many_arguments)]
+/// A pipeline of the grass: `module`, the vertices and the places of the blades, and
+/// `polygon_mode` and `multisample`.
 fn grass_pipeline_of(
     scene: &SceneView,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
-    fragment_entry: &str,
     vertex: &[wgpu::VertexAttribute],
     grass_place: &[wgpu::VertexAttribute],
     polygon_mode: wgpu::PolygonMode,
@@ -5173,7 +5169,7 @@ fn grass_pipeline_of(
         multisample,
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some(fragment_entry),
+            entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
                 ..Default::default()
