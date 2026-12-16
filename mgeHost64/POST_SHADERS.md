@@ -59,7 +59,9 @@ chain names it. Its settings are in the header of `Point Glow.wgsl`: the strengt
 the halo, its reach, a fade for a light near the eye, a cut at the light's radius, spot lights
 (off) and a wider halo in misty weather (off). The pass has no occlusion: a light just behind a
 thin wall puts a halo on the wall. With Eternal Shine in the same chain, two glows add on one
-light: use one of the two.
+light: use one of the two. A recommended mod: Improved Lights for All Shaders (ILFAS, Nexus Mods
+51463, version 1.3, meshes only). It moves the lights of the lamp meshes to their flames, where
+Point Glow draws its halo.
 
 The log lines start with `post:`. A shader without a category stays where the chain has it, as
 on Direct3D 9: it takes the place of the shader with a category before it.
