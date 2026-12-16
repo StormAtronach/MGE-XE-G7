@@ -404,25 +404,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   `distant_land.land_blend`; `0` is the null arm of its tests. `MGE_XE_LAND_BLEND_LINEAR=1`: the
   blend adds the 4 textures in linear light, not in the values of the scene, for the owner's pick
   by eye; it goes when the owner has picked.
-- `MGE_XE_LAMP_VIEW=1`: the land and the distant statics show the light of the distant lamps
-  alone, without their colour, their texture, the sun and the fog; `2`: the light times the
-  colour and the texture, without the sun and the fog. For the test of the lamps' light.
-- `MGE_XE_LAMP_HAZE=<k>`: the start of the tunable `lights.lamps.haze`, the strength of the
-  lamps' haze in the fog (0 turns it off), for a replay. With the camera under the water
-  plane there is no haze at any k.
-- `MGE_XE_LAMP_FLICKER=<depth>` (0 to 1): the start of the tunable `lights.lamps.flicker`, how
-  far the light of a distant lamp that flickers or pulses goes down (0.4 by default: to 0.6 of
-  itself; 0 turns the motion off), for a replay.
-- `MGE_XE_FULL_TIER_MAX=<n>` (0 to 32, the view slots of the plugin; the setting of the file takes 0 to 8): how many views of a frame get the parts of MGE XE that a mod asks for with `mge.camera.setViewOptions`, in place of `views.full_tier_max` of `mgeXE.toml` (default 1; 0 refuses every request).
-- `MGE_XE_CORE_FILES=0`: no core file of the package (`Data Files/shaders/core/<name>.wgsl`,
-  `mgeHost64/src/renderer/core_files.rs`) is read: the built-in copies only. Without it, the
-  helper uses a core file that has the build line of its own build, and an edited one only after
-  the check of every shader that it is part of. The log has one `core file` line for each file:
-  the file, or the built-in and why.
-- `MGE_XE_CHECK_CORE_FOLDER=<folder>` (W766, a test only): the ignored test
-  `the_core_files_of_a_folder_wrap` of `core_files.rs` reads the core files of this folder and
-  checks that each entry that draws the scene wraps with the store of "mge". The helper does
-  not read it.
 - `MGE_XE_CORE_MODS=0`: no core mod (`Data Files/shaders/core-mods/XE Mod <name>.wgsl`, the
   WGSL hook files of `mgeHost64/src/renderer/core_mods.rs`) joins the shaders: the built-in
   hooks only. The baseline gate of the plugin sets it for its replays. The log names the files
@@ -449,14 +430,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. In a
   replay only, MGE XE also times its work before the frame, in the line `gpu of the parts before
   the frame: shadow map ..., reflection ...` (`mgeHost64/src/renderer/gpu_time.rs`). Off by default.
-- `MGE_XE_LOAD_WATCH=1` (the helper; W640): the log gets the `load watch:` lines of a wait after
-  a game load or a teleport (`mgeHost64/src/renderer/load_watch.rs`). `load watch: arrived at frame
-  N` gives the time and the frame of each condition of ARRIVED from the wait's start (the data
-  loaded, the second frame, the statics settled, the list made). From the wait's start to 20 s after ARRIVED,
-  `load watch: statics at frame N` counts the subsets of distant statics that arrived in a part of
-  a frame (the grass among them), and `load watch: the lamp grid of <block> at frame N` names a new
-  grid of the distant lamps. The frame numbers are those of the plugin's `load watch: frame N`
-  lines (its `DEVELOPERS.md`). Off by default.
 - `MGE_XE_STALL_LOG=1` (d3d8.dll): a line in mgeXE.log for each scan of the vis groups with
   the time the cell worker stalled for it; without it, a line only when a scan or its waits
   take 2 ms or more.
@@ -469,8 +442,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   own take n MiB as the GPU's memory budget, in place of the driver's Vulkan budget, for the
   check of a small card on a large one (W719). It does nothing without a Vulkan budget. The
   plugin's `DEVELOPERS.md` has it.
-- `MGE_XE_LIST_WORLDS=1`: the report lists every interior world space of the distant
-  statics, not the first 12.
 - `MGE_XE_GRASS_HASH=1`: each grass call prints a line with the hash of its record list, in two
   forms: `ordered` (the records in the order of the draw) and `unordered` (the sum of the hashes
   of the records, which does not see the order). Two builds that draw the same grass give the

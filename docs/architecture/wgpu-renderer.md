@@ -376,8 +376,8 @@ The light of a lamp flickers or pulses by its light flags, as the fork's `dlAnim
 slow pulse, pulse, slow flicker, flicker; a fire flag alone gives no motion. The phase of a
 lamp comes from its place (`lamp_phase`, stored in `GpuLamp.phase`). The time is the game's
 simulation time (`MotionFrame`), so the light is still while the game's time is stopped. The
-depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's) or the switch
-`MGE_XE_LAMP_FLICKER`. The light on the surfaces and the haze take the same motion.
+depth comes from the tunable `lights.lamps.flicker` (start 0.4, the fork's). The light on the
+surfaces and the haze take the same motion.
 The same walk gives the light of the lamps in the air, without the facing and only from
 the lights at or above the water plane; the fog (the part `fog` of `core/XE Common.wgsl`) adds it
 as the lamps' haze (D498), with k from the tunable `lights.lamps.haze`. With the camera at or under the water

@@ -50,7 +50,6 @@ mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
 mod live_parts;
-mod load_watch;
 mod lua_shapes;
 mod menu_keep;
 mod post;
@@ -1093,8 +1092,7 @@ pub struct DistantLand {
     /// section 5).
     water_on: bool,
     /// `views.full_tier_max`: how many views of a frame get the parts that a mod asks for with
-    /// `mge.camera.setViewOptions`. `MGE_XE_FULL_TIER_MAX` (0 to 32, the view slots) overrides
-    /// the file for a test. The number is the helper's places for the session
+    /// `mge.camera.setViewOptions`. The number is the helper's places for the session
     /// ([`view::TierViews::new`]).
     full_tier_max: usize,
     /// The distances of the settings of MGE XE, in the units of the game.
@@ -1344,22 +1342,10 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
-    /// `MGE_XE_LOAD_WATCH=1`, the host's switch: the `load watch:` lines of a wait
-    /// ([`load_watch`]).
-    load_watch: bool,
-    /// The conditions of the wait that runs, with the switch; and the end of the window after the
-    /// last ARRIVED.
-    arrival_watch: Option<load_watch::ArrivalWatch>,
-    watch_until: Option<Instant>,
     /// What the host still makes, from its last `host_readiness`: ARRIVED waits for it (W640 part 3).
     readiness: HostReadiness,
     /// The times of the conditions of the wait that runs, for the line of its ARRIVED.
     arrival_times: arrival::Times,
-    /// The last frame that ended: the `frame` of the scene of the last `after_frame`.
-    ended_frame: u64,
-    /// While the window of the load watch is open: the frame of the lines now (the host's
-    /// `load watch: frame N`). [`Extension::frame`] and [`Extension::after_frame`] set it.
-    watch_now: Option<u64>,
     /// How far from the camera the surfaces of water volumes reflect what is in the picture,
     /// in cells (`distant_land.water.volume_reflection_cells`); 0 for the sky only.
     volume_reflect_cells: f32,
@@ -1942,14 +1928,7 @@ impl DistantLand {
         }
         let core_mods = core_mods::Shared::new(mods, markers);
         let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
-        // The places of the full tier: the player's setting, or the environment variable for a
-        // test, which may go up to the code's bound (one place for each view slot).
-        let full_tier_max = std::env::var("MGE_XE_FULL_TIER_MAX")
-            .ok()
-            .and_then(|text| text.trim().parse::<usize>().ok())
-            .map_or(document.settings().views.full_tier_max as usize, |value| {
-                value.min(view::MAX_PLACES)
-            });
+        let full_tier_max = document.settings().views.full_tier_max as usize;
         let mut land = DistantLand {
             enabled: settings.enabled,
             water_on: settings.enabled || settings.water_without_land,
@@ -2023,12 +2002,6 @@ impl DistantLand {
                 // The light of a particle starts from the user's setting; the tune changes it in play.
                 let mut tunables = tunables::Tunables::new();
                 tunables.start_at(tunables::PARTICLES, if settings.per_pixel_particles { 1.0 } else { 0.0 });
-                if let Some(k) = lamp_grid::haze_switch() {
-                    tunables.start_at(tunables::LAMP_HAZE, k);
-                }
-                if let Some(depth) = lamp_grid::flicker_switch() {
-                    tunables.start_at(tunables::LAMP_FLICKER, depth);
-                }
                 tunables
             },
             live_parts: live_parts::LiveParts::new(skip_switch()),
@@ -2092,13 +2065,8 @@ impl DistantLand {
             gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
-            load_watch: nirender_wgpu::switches::on("MGE_XE_LOAD_WATCH") == Some(true),
-            arrival_watch: None,
-            watch_until: None,
             readiness: HostReadiness::default(),
             arrival_times: arrival::Times::default(),
-            ended_frame: 0,
-            watch_now: None,
             volume_reflect_cells: settings.water.volume_reflection_cells,
             volume_shadows: settings.water.volume_shadows,
             volume_point_lights: settings.water.volume_point_lights,
@@ -2309,12 +2277,6 @@ impl DistantLand {
                         "written into the buffers"
                     }
                 );
-                if let (Some(frame), Some(block)) = (self.watch_now, block.as_ref()) {
-                    println!(
-                        "load watch: the lamp grid of {} at frame {frame}{waited}",
-                        lamp_grid::block_name(block)
-                    );
-                }
                 self.lamp_rebuilds.counts.note(frame_ms, made.worker_ms(), delay);
             }
         }
@@ -3883,8 +3845,6 @@ impl Extension for DistantLand {
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
-        // A scene in the frame has the count of the frames that ended before it.
-        self.set_watch_frame(scene.frame + 1);
         self.stop_without_hello();
         if std::mem::take(&mut self.reload_wanted) {
             self.reload_core_mods(scene);
@@ -4343,9 +4303,6 @@ impl Extension for DistantLand {
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
             ready: self.readiness,
         });
-        if let (Some(facts), Some(watch)) = (facts, self.arrival_watch.as_mut()) {
-            watch.note(Instant::now(), self.ended_frame, &facts);
-        }
         if let (Some((since, frames)), Some(facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
@@ -4363,11 +4320,6 @@ impl Extension for DistantLand {
                 if let Some(wait) = self.statics.as_mut().and_then(|statics| statics.take_wait()) {
                     println!("distant land: the wait: {wait}");
                 }
-                if let Some(watch) = self.arrival_watch.take() {
-                    let now = Instant::now();
-                    println!("{}", watch.line(now, self.ended_frame, self.arrival_serial));
-                    self.watch_until = Some(now + load_watch::WINDOW_AFTER);
-                }
                 self.messages_out.push(say(ARRIVED, std::mem::take(&mut self.arrival_serial)));
             }
         }
@@ -4381,8 +4333,6 @@ impl Extension for DistantLand {
     /// objects. Each of the two does its work one time. The statics' catalog is taken in the
     /// wait, after [`DistantLand::poll_lights`] gave the statics their view layout (W648 (b)).
     fn after_frame(&mut self, scene: &SceneView) {
-        self.ended_frame = scene.frame;
-        self.set_watch_frame(scene.frame);
         // The host calls this in every frame, also under a menu and in the loading bar, where
         // `before_world` returns before its own test of a lost device.
         if std::mem::take(&mut self.lose_device_now) {
@@ -4801,20 +4751,10 @@ impl Extension for DistantLand {
             haze,
             motion,
         );
-        let source = if lamp_grid::haze_switch().is_some() {
-            "MGE_XE_LAMP_HAZE at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.haze_route.line(&haze, source) {
+        if let Some(line) = self.haze_route.line(&haze) {
             println!("{line}");
         }
-        let source = if lamp_grid::flicker_switch().is_some() {
-            "MGE_XE_LAMP_FLICKER at the start"
-        } else {
-            "the tunable"
-        };
-        if let Some(line) = self.flicker_route.line(motion.depth, source) {
+        if let Some(line) = self.flicker_route.line(motion.depth) {
             println!("{line}");
         }
         let Some(views) = self.view_binding.as_ref() else {
@@ -5802,27 +5742,12 @@ impl DistantLand {
         !self.loaded_said && self.loading.is_none() && on_gpu && statics_loaded
     }
 
-    /// The start of a wait for the statics (a game load or a teleport): with the load watch, its
-    /// conditions are noted from now. The record of the wait comes before the frame ends.
+    /// The start of a wait for the statics (a game load or a teleport). The record of the wait
+    /// comes before the frame ends.
     fn start_arrival(&mut self, serial: u32) {
-        let now = Instant::now();
-        self.arrival = Some((now, 0));
+        self.arrival = Some((Instant::now(), 0));
         self.arrival_serial = serial;
         self.arrival_times = arrival::Times::default();
-        if self.load_watch {
-            self.arrival_watch = Some(load_watch::ArrivalWatch::new(now, self.ended_frame + 1));
-        }
-    }
-
-    /// The frame `frame` of the load watch starts or ends: while the window is open, the lines
-    /// now name it, and the statics name it in their lines.
-    fn set_watch_frame(&mut self, frame: u64) {
-        let open = self.load_watch
-            && (self.arrival_watch.is_some() || self.watch_until.is_some_and(|until| Instant::now() <= until));
-        self.watch_now = open.then_some(frame);
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_watch_frame(self.watch_now);
-        }
     }
 
     /// A reload record with `count` calls (W426): a count above the last one asks for a reload of
