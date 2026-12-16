@@ -403,9 +403,9 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   and `nirender.tune("skip none")` leaves nothing out. A change comes in at the end of the
   frame. Nothing is saved, and the debug overlay (F10) shows a set that differs from its start.
 - `MGE_XE_LAND_BLEND=0` or `1`: the 4-texture ground blend of W811 off or on, over the setting
-  `distant_land.land_blend`; `0` is the null arm of its tests. `MGE_XE_LAND_BLEND_LINEAR=1`: the
-  blend adds the 4 textures in linear light, not in the values of the scene, for the owner's pick
-  by eye; it goes when the owner has picked.
+  `distant_land.land_blend`; `0` is the null arm of its tests. The blend adds the 4 textures in
+  linear light. `MGE_XE_LAND_BLEND_LINEAR=0`: the blend adds the values of
+  the scene, the gamma arm of the tests.
 - `MGE_XE_CORE_MODS=0`: no core mod (`Data Files/shaders/core-mods/XE Mod <name>.wgsl`, the
   WGSL hook files of `mgeHost64/src/renderer/core_mods.rs`) joins the shaders: the built-in
   hooks only. The baseline gate of the plugin sets it for its replays. The log names the files
