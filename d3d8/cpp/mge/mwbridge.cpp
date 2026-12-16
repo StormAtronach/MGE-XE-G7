@@ -67,6 +67,8 @@ MWBridge* MWBridge::get() {
 // !IsLoaded() && CanLoad() edge.
 void MWBridge::Load() {
     m_loaded = true;
+    HMODULE mwse = GetModuleHandleA("MWSE.dll");
+    m_mwseCustomWeathers = mwse != nullptr && GetProcAddress(mwse, "MWSEGetInterface") != nullptr;
     // The values are kept here, on the main thread, before a light asks for them.
     lightAttenuation();
 }
@@ -271,8 +273,20 @@ float* MWBridge::GetWindVector() {
 
 DWORD MWBridge::GetWthrStruct(int wthr) {
     assert(m_loaded);
-    if (wthr >= 0 && wthr < TES3::WeatherController::MAX_WEATHER_COUNT) {
-        return reinterpret_cast<DWORD>(weatherController()->arrayWeathers[wthr]);
+    using TES3::WeatherController;
+    const WeatherController* controller = weatherController();
+
+    // MWSE's custom weathers move all weathers to MWSE's list and leave the vanilla slots at 0.
+    bool moved = m_mwseCustomWeathers && controller->arrayWeathers[0] == nullptr;
+    if (moved) {
+        if (wthr >= 0 && wthr < WeatherController::MWSE_WEATHER_LIST_COUNT) {
+            return reinterpret_cast<DWORD>(controller->mwseWeatherList()[wthr]);
+        }
+        return 0;
+    }
+
+    if (wthr >= 0 && wthr < WeatherController::MAX_WEATHER_COUNT) {
+        return reinterpret_cast<DWORD>(controller->arrayWeathers[wthr]);
     }
     return 0;
 }
