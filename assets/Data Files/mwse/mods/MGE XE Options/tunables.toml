@@ -167,6 +167,15 @@ most = 2.0
 step = 1.0
 
 [[parameter]]
+name = "shadow.anchor"
+label = "Shadow: smooth when the sun turns"
+about = "1: the shadow map snaps to its texels from a point near the camera, so the shadow moves smoothly when the sun turns. 0: it snaps from the world's origin, and the shadow's edges flicker when the sun turns."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
 name = "grass.shadow"
 label = "Grass: shadow"
 about = "2: the shadow on the grass fades at the edge of the shadow map and in the fog, as the shadow on the ground under it. 1: as Direct3D 9, without the fade. 0: no shadow on the grass."

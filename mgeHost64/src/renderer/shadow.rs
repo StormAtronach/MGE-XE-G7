@@ -332,16 +332,39 @@ fn sun_basis(light_vec: [f32; 3]) -> [[f64; 3]; 3] {
     [x, y, forward]
 }
 
+/// The grid of the snap's anchor, in world units: the cascades snap to whole texels from the
+/// eye rounded to this grid ([`snap_anchor`]). When the sun turns by an angle a, the texel grid
+/// moves under a world point by its distance from the anchor times a. From the world's origin,
+/// about 25000 units from Balmora, that is about 0.9 units in each frame at the timescale 30
+/// and 60 frames a second: more than half a texel of cascade 0, so the shadow's edges change
+/// their steps in each frame and flicker. The eye is within about 3500 units of its anchor (the
+/// half diagonal of the grid's cube), and the points of cascade 0 within about 4500: there it is
+/// less than 0.17 units, an eighth of a texel, and the edges move smoothly with the sun. A grid
+/// of this size moves the anchor, and so the texel grid by less than a texel, once in 4096 units
+/// of the eye's way.
+pub const ANCHOR_GRID: f64 = 4096.0;
+
+/// The anchor of the snap for an eye at `eye`: the eye rounded to `grid`; the world's origin
+/// for a grid of 0 (the tunable `shadow.anchor` at 0, as before).
+pub fn snap_anchor(eye: [f32; 3], grid: f64) -> [f64; 3] {
+    if grid <= 0.0 {
+        return [0.0; 3];
+    }
+    eye.map(|v| (v as f64 / grid).round() * grid)
+}
+
 /// The world matrix of a cascade, with the layout of Direct3D: the sun's view of the square of
 /// 2 x `radius` around `centre`, with the centre moved to the nearest whole texel of the sun's
-/// basis from the world's origin. So a fixed world point keeps its place in its texel when the
-/// camera moves. The depth goes from 0, `REACH` past the sphere toward the sun, to 1 at the far
-/// side of the sphere.
-pub fn cascade_matrix(centre: [f64; 3], radius: f64, light_vec: [f32; 3], resolution: u32) -> [f64; 16] {
+/// basis from `anchor` ([`ANCHOR_GRID`]). So a fixed world point keeps its place in its texel
+/// when the camera moves. The depth goes from 0, `REACH` past the sphere toward the sun, to 1 at
+/// the far side of the sphere.
+pub fn cascade_matrix(centre: [f64; 3], radius: f64, light_vec: [f32; 3], resolution: u32, anchor: [f64; 3]) -> [f64; 16] {
     let [x, y, forward] = sun_basis(light_vec);
     let texel = 2.0 * radius / resolution as f64;
     let snap = |v: f64| (v / texel).round() * texel;
-    let (centre_x, centre_y) = (snap(dot64(centre, x)), snap(dot64(centre, y)));
+    let from_anchor: [f64; 3] = core::array::from_fn(|i| centre[i] - anchor[i]);
+    let centre_x = dot64(anchor, x) + snap(dot64(from_anchor, x));
+    let centre_y = dot64(anchor, y) + snap(dot64(from_anchor, y));
     let range = 2.0 * radius + REACH;
     let near = dot64(centre, forward) - radius - REACH;
     let mut m = [0.0; 16];
@@ -370,14 +393,24 @@ pub struct Cascades {
 
 impl Cascades {
     /// The cascades of a camera at `eye` with the view axis `eye_vec` and the half-angle
-    /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`.
-    pub fn new(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], reach: f32, light_vec: [f32; 3], resolution: u32) -> Self {
+    /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`. They snap from
+    /// the eye rounded to `anchor_grid` ([`snap_anchor`]).
+    pub fn new(
+        eye: [f32; 3],
+        eye_vec: [f32; 3],
+        tan: [f32; 2],
+        reach: f32,
+        light_vec: [f32; 3],
+        resolution: u32,
+        anchor_grid: f64,
+    ) -> Self {
         let ends = slice_ends(reach);
         let spheres = Self::spheres(eye, eye_vec, tan, &ends);
+        let anchor = snap_anchor(eye, anchor_grid);
         Cascades {
             ends,
             ranges: spheres.map(|(_, radius)| (2.0 * radius + REACH) as f32),
-            world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution)),
+            world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution, anchor)),
         }
     }
 
@@ -613,6 +646,7 @@ impl Shadow {
         draw_distance: f32,
         near_view_range: f32,
         light_vec: [f32; 3],
+        anchor_grid: f64,
     ) {
         let reach = receiver_reach(draw_distance, near_view_range);
         if reach != self.reach {
@@ -622,7 +656,7 @@ impl Shadow {
             self.reach = reach;
         }
         let tan = [1.0 / projection[0].abs().max(1e-6), 1.0 / projection[5].abs().max(1e-6)];
-        self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution);
+        self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, anchor_grid);
         self.viewproj = self.cascades.world.map(|world| world.map(|v| v as f32));
     }
 
@@ -916,8 +950,8 @@ impl CastSums {
 #[cfg(test)]
 mod tests {
     use super::{
-        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, Shadow, cascade_of, delta_in_unit, depth_step,
-        light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
+        ANCHOR_GRID, BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, Shadow, cascade_of, delta_in_unit,
+        depth_step, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
 
@@ -1030,6 +1064,42 @@ mod tests {
         }
     }
 
+    /// A fixed world point near Balmora while the sun turns as at the timescale 30 and 60 frames
+    /// a second (3.6e-5 radians in each frame), the eye still: with the anchor near the eye its
+    /// place in its texel of cascade 0 moves by less than 0.15 texel in each frame, smoothly. The
+    /// null: from the world's origin it moves by more than 0.3 texel in some frame (the
+    /// flickering steps). A move of a whole texel is no change: the map moves with the point.
+    #[test]
+    fn a_point_moves_smoothly_in_its_texel_when_the_sun_turns() {
+        let eye = [-22000.0f32, -12000.0, 2500.0];
+        let point = [-21800.0f64, -11800.0, 2300.0];
+        let sun = |step: usize| {
+            let angle = 0.8 + 3.6e-5 * step as f64;
+            light_vector(Some([(angle.cos() * 0.6) as f32, 0.3, (-angle.sin()) as f32])).unwrap()
+        };
+        let largest_move = |grid: f64| {
+            let place = |step: usize| {
+                let cascades = Cascades::new(eye, [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, sun(step), 2048, grid);
+                let p = project64(&cascades.world[0], point);
+                [0, 1].map(|axis| (p[axis] + 1.0) * 0.5 * 2048.0)
+            };
+            (1..=60)
+                .map(|step| {
+                    let (a, b) = (place(step - 1), place(step));
+                    let in_texel = |d: f64| {
+                        let d = d.abs().fract();
+                        d.min(1.0 - d)
+                    };
+                    in_texel(a[0] - b[0]).max(in_texel(a[1] - b[1]))
+                })
+                .fold(0.0, f64::max)
+        };
+        let near = largest_move(ANCHOR_GRID);
+        let origin = largest_move(0.0);
+        assert!(near < 0.15, "near the eye: {near}");
+        assert!(origin > 0.3, "the world's origin: {origin}");
+    }
+
     /// The place of a fixed world point in its texel, in each cascade, while the eye moves in
     /// steps of one unit over 64 units: the snap keeps it.
     #[test]
@@ -1042,16 +1112,24 @@ mod tests {
             texel - texel.floor()
         };
         let eye_at = |step: usize| [32864.0 + step as f32, -107932.0 + 0.5 * step as f32, 1835.0];
-        for cascade in 0..CASCADES {
-            let first = Cascades::new(eye_at(0), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048);
-            let start = project64(&first.world[cascade], point);
-            for step in 1..=64 {
-                let cascades = Cascades::new(eye_at(step), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048);
-                let moved = project64(&cascades.world[cascade], point);
-                for axis in 0..2 {
-                    let (a, b) = (place(start[axis]), place(moved[axis]));
-                    let difference = (a - b).abs().min(1.0 - (a - b).abs());
-                    assert!(difference < 1e-6, "cascade {cascade} step {step} axis {axis}: {a} {b}");
+        // From the world's origin, and from the anchor near the eye (the eye stays in one cell of
+        // its grid over the 64 steps).
+        for grid in [0.0, ANCHOR_GRID] {
+            for cascade in 0..CASCADES {
+                let first = Cascades::new(eye_at(0), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048, grid);
+                let start = project64(&first.world[cascade], point);
+                for step in 1..=64 {
+                    let cascades =
+                        Cascades::new(eye_at(step), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048, grid);
+                    let moved = project64(&cascades.world[cascade], point);
+                    for axis in 0..2 {
+                        let (a, b) = (place(start[axis]), place(moved[axis]));
+                        let difference = (a - b).abs().min(1.0 - (a - b).abs());
+                        assert!(
+                            difference < 1e-6,
+                            "grid {grid} cascade {cascade} step {step} axis {axis}: {a} {b}"
+                        );
+                    }
                 }
             }
         }
@@ -1108,6 +1186,7 @@ mod tests {
                 DRAW_DISTANCE,
                 light,
                 2048,
+                0.0,
             );
             for world in cascades.world {
                 assert!(world.iter().all(|v| v.is_finite()), "{light:?}");
@@ -1132,7 +1211,7 @@ mod tests {
     fn a_caster_gives_the_same_shadow_in_every_cascade() {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
         let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
-        let cascades = Cascades::new(eye, eye_vec, default_tan(), DRAW_DISTANCE, light, 2048);
+        let cascades = Cascades::new(eye, eye_vec, default_tan(), DRAW_DISTANCE, light, 2048, 0.0);
         let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
         let esm = |dz: f32| 1.0 - (ESM_C * dz + ESM_BIAS).exp().clamp(0.0, 1.0);
         let exact = -100.0 / DEPTH_UNIT;
@@ -1183,7 +1262,7 @@ mod tests {
             for (eye, axis) in poses {
                 for sun in suns {
                     let light = light_vector(Some(sun)).unwrap();
-                    let cascades = Cascades::new(eye, axis, tan, DRAW_DISTANCE, light, 2048);
+                    let cascades = Cascades::new(eye, axis, tan, DRAW_DISTANCE, light, 2048, 0.0);
                     for cascade in 0..CASCADES {
                         let near = if cascade == 0 { 0.0 } else { ends[cascade - 1] as f64 };
                         let mut corners =
@@ -1243,7 +1322,7 @@ mod tests {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
         let ends = |draw_distance: f32, range: f32| {
             let reach = receiver_reach(draw_distance, range);
-            Cascades::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], default_tan(), reach, light, 2048).ends
+            Cascades::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], default_tan(), reach, light, 2048, 0.0).ends
         };
         let stage1 = ends(DRAW_DISTANCE, 7168.0);
         for (end, wanted) in stage1.iter().zip([1000.0, 1928.0, 3718.0, 7168.0]) {

@@ -4187,6 +4187,11 @@ impl Extension for DistantLand {
                 self.shadow = Some(shadow);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
+            let anchor_grid = if self.tunables.get(tunables::SHADOW_ANCHOR) > 0.5 {
+                shadow::ANCHOR_GRID
+            } else {
+                0.0
+            };
             match (self.shadow.as_mut(), self.environment, light_vec) {
                 (Some(shadow), Some(e), Some(light_vec)) => {
                     let eye = scene.eye.map(|v| v as f32);
@@ -4198,6 +4203,7 @@ impl Extension for DistantLand {
                         self.draw_distance,
                         e.near_view_range,
                         light_vec,
+                        anchor_grid,
                     );
                     values = shadow.frame_values(
                         e.sun_vis,

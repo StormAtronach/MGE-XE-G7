@@ -60,6 +60,9 @@ pub const GRASS_SHADOW: &str = "grass.shadow";
 /// The least level of detail of the distant statics that cast in the last cascade of the
 /// shadow map: 2 the coarsest, 0 the level of the distance only (W437 step 2).
 pub const SHADOW_FAR_LEVEL: &str = "shadow.far_level";
+/// The anchor of the shadow map's texel snap: 1 the eye rounded to [`super::shadow::ANCHOR_GRID`],
+/// so the shadow moves smoothly when the sun turns; 0 the world's origin (as before).
+pub const SHADOW_ANCHOR: &str = "shadow.anchor";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
