@@ -26,7 +26,8 @@ public:
         MwseDisabled,
         NoNativeAbi,
         EventRefused,
-        // The plugin is missing, does not load, or has no create.
+        // The plugin is missing, does not load, or has no create and was not loaded by MWSE
+        // before.
         PluginFailed,
         // The plugin refused before it wrote into the game's code; the detail is its cause.
         PluginRefused,
