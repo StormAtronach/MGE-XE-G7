@@ -191,8 +191,9 @@ post-process shader compiled.
 
 Delete `d3d8.dll`, `d3d9.dll` (if present), `dinput8.dll`, `MGEXEgui.exe`,
 `numidium.exe`, `mgeXE.toml`, `mge3\MGE XE Default Statics Classifiers.toml`,
-and `Data Files\distantland`. The test archive with the wgpu renderer has more
-files: "Uninstall" in `nirender docs\docs\INSTALL.md` lists them, or
+the `MGE XE docs` folder and `Data Files\distantland`. The test archive with
+the wgpu renderer has more files: "Uninstall" in
+`nirender docs\docs\INSTALL.md` lists them, or
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#uninstall>.
 
 ## Credits
