@@ -18,7 +18,13 @@ use crate::ui::{
 };
 
 // Display-only labels; both settings are persisted by index/enum rather than caption.
-const SHADOW_DETAIL: [&str; 2] = ["distant.lighting.medium_detail", "distant.lighting.high_detail"];
+const SHADOW_DETAIL: [&str; 3] = [
+    "distant.lighting.medium_detail",
+    "distant.lighting.high_detail",
+    "distant.lighting.very_high_detail",
+];
+/// The map resolution of each entry of [`SHADOW_DETAIL`].
+const SHADOW_RESOLUTIONS: [u32; 3] = [1024, 2048, 4096];
 
 // Index is `gui.auto_distance_mode`; the two arrays must stay in step.
 const AUTO_DISTANCE_MODES: [&str; 3] = [
@@ -294,8 +300,11 @@ fn lighting_and_shadows_card(
     // does not: the renderer reads it from its own flag (renderer.rs `per_pixel`, verdict 1074 C1).
     style::card(ui, t!("distant.lighting.title"), |ui| {
         ui.add_enabled_ui(enablement.distant_land, |ui| {
-            // The schema stores a resolution; this control has always offered two.
-            let mut detail = usize::from(settings.shadows.map_resolution >= 2048);
+            // The schema stores a resolution; this control offers three.
+            let mut detail = SHADOW_RESOLUTIONS
+                .iter()
+                .rposition(|&resolution| settings.shadows.map_resolution >= resolution)
+                .unwrap_or(0);
             let (shadow_checkbox, shadow_combo) = check_row(
                 ui,
                 &mut settings.shadows.enabled,
@@ -307,7 +316,7 @@ fn lighting_and_shadows_card(
                     .inner
                 },
             );
-            settings.shadows.map_resolution = if detail == 0 { 1024 } else { 2048 };
+            settings.shadows.map_resolution = SHADOW_RESOLUTIONS[detail];
             tooltip(shadow_checkbox, t!("distant.lighting.solar_shadows_tip"));
             if let Some(response) = shadow_combo {
                 tooltip(response, t!("distant.lighting.shadow_detail_tip"));

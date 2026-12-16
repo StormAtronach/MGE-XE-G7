@@ -167,6 +167,78 @@ most = 2.0
 step = 1.0
 
 [[parameter]]
+name = "shadow.snap"
+label = "Shadow: texel snap"
+about = "2: the shadow map snaps to its texels from a point near the camera, so the shadow moves smoothly when the sun turns and stays still when the camera moves. 1: it snaps from the world's origin, and the shadow's edges flicker when the sun turns. 0: no snap, and the shadow's edges flicker when the camera moves."
+start = 2.0
+least = 0.0
+most = 2.0
+step = 1.0
+
+[[parameter]]
+name = "shadow.bias"
+label = "Shadow: receiver bias"
+about = "The distance in world units that a surface moves toward the sun before it is compared with the shadow map. More removes acne (stripes of shadow on lit surfaces) and moves the shadow away from the foot of its caster."
+start = 1.0
+least = 0.0
+most = 16.0
+step = 0.25
+
+[[parameter]]
+name = "shadow.normal_offset"
+label = "Shadow: normal offset"
+about = "The distance in texels of the shadow map that a surface moves along its normal before it is compared, more on surfaces that face away from the sun. More removes acne on steep surfaces."
+start = 2.0
+least = 0.0
+most = 4.0
+step = 0.25
+
+[[parameter]]
+name = "shadow.kernel"
+label = "Shadow: soft edge"
+about = "5: the edge of the shadow is the tent filter of 5 x 5 texels (9 bilinear compares). 3: the tent of 3 x 3 texels (4 bilinear compares). 1: one bilinear compare, a harder edge."
+start = 5.0
+least = 1.0
+most = 5.0
+step = 2.0
+
+[[parameter]]
+name = "shadow.terrain"
+label = "Shadow: terrain casts"
+about = "1: the terrain casts a shadow, where the setting of the terrain's shadow is on: the game's land in the loaded cells, and the meshes of the distant land outside them. 0: the terrain casts no shadow, as OpenMW by default."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "shadow.receiver_plane"
+label = "Shadow: receiver plane"
+about = "1: each tap of the filter compares at the depth of the receiver's surface at the tap, against the hatch at the edges of shadows on sloped surfaces (the draws of the game). 0: all taps compare at the depth of the pixel's middle."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "shadow.first_end"
+label = "Shadow: first cascade end"
+about = "The far end of the first cascade of the shadow map along the view, in world units. The next cascades end at equal ratios to the end of the shadow. More moves the first change of the shadow's detail away from the camera, with larger texels near the camera."
+start = 1000.0
+least = 200.0
+most = 2000.0
+step = 100.0
+
+[[parameter]]
+name = "shadow.blend"
+label = "Shadow: cascade blend"
+about = "The last part of each cascade of the shadow map in which it blends into the next one. More makes the change of the shadow's detail softer, with two reads of the map over more of the view."
+start = 0.2
+least = 0.05
+most = 0.5
+step = 0.05
+
+[[parameter]]
 name = "grass.shadow"
 label = "Grass: shadow"
 about = "2: the shadow on the grass fades at the edge of the shadow map and in the fog, as the shadow on the ground under it. 1: as Direct3D 9, without the fade. 0: no shadow on the grass."

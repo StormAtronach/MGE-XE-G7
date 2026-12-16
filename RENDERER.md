@@ -463,6 +463,12 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   lies inside one marked cell, with the margin of the map camera's view at its top. The skip
   needs both table casts on (`cast_characters` and `cast_objects`). The statics report counts
   the skipped places ("skipped in the marked cells").
+- `MGE_XE_SHADOW_CLIPPED=1`: the casters of the shadow map take the clipped depth, as on a
+  device without `DEPTH_CLIP_CONTROL` (W874). The depth range of each cascade then reaches 8192
+  units toward the sun past its sphere, so its steps of 16 bits are coarser. Without it, on a
+  device with the feature, the range fits the sphere and the casters nearer to the sun get the
+  depth 0. The helper logs the path once per session ("shadow: the casters' depth is ...").
+  For a test of the fallback; not for play.
 - `MGE_XE_GAME_DIR=<folder>`: the folder of the game (its Data Files and archives), for a
   replay where the distant land is elsewhere.
 - `numidium.exe --distant-land-key --config <mgeXE.toml>`: prints the key of a distant land

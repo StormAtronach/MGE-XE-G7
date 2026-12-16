@@ -539,7 +539,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             "//! interface: mge-xe-core 1\nfn mod_nothing() -> f32 { return 1.0; }\n",
             "//! interface: mge-xe-core 1\nfn particle_color(p: ParticlePixel) -> vec3f { return p.color.rgb; }\n",
             "//! interface: mge-xe-core 1\nfn helper(p: ParticlePixel) -> vec4f { return p.color; }\n",
-            "//! interface: mge-xe-core 2\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
+            "//! interface: mge-xe-core 3\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
             "fn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
         ] {
             assert!(particle_mods(file).particle_hooks().is_none(), "{file}");
@@ -577,10 +577,9 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             (home.check)(hooks.shadow_hooks()).unwrap_or_else(|problem| panic!("{}: {problem}", home.name));
         }
         let source = world_source(hooks.shadow_hooks(), None);
-        assert_eq!(source.matches("fn shadow_delta(").count(), 0);
-        assert_eq!(source.matches("fn shadow_esm(").count(), 1);
+        assert_eq!(source.matches("fn shadow_filter(").count(), 1);
         assert_eq!(source.matches("fn shadow_of_cascades(").count(), 1);
-        assert!(!DRAW_SHADER.contains("fn shadow_esm(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
+        assert!(!DRAW_SHADER.contains("fn shadow_filter(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the draw part calls it in
@@ -1270,15 +1269,28 @@ mod settings_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The characters are the table's class 0, the objects its class 12; the terrain casts no
-    /// class of the table.
+    /// The characters are the table's class 0, the objects its class 12, the terrain its land
+    /// (class 11).
     #[test]
     fn the_table_casts_the_classes_of_the_switches() {
-        assert_eq!(table_cast_classes(SHADOW_CASTS_ALL), 1 | 1 << 12);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_ALL), 1 | 1 << 11 | 1 << 12);
         assert_eq!(table_cast_classes(SHADOW_CASTS_CHARACTERS), 1);
         assert_eq!(table_cast_classes(SHADOW_CASTS_OBJECTS), 1 << 12);
-        assert_eq!(table_cast_classes(SHADOW_CASTS_TERRAIN), 0);
+        assert_eq!(table_cast_classes(SHADOW_CASTS_TERRAIN), 1 << 11);
         assert_eq!(table_cast_classes(0), 0);
+    }
+
+    /// A distant terrain mesh reaches into the loaded cells by its sphere in x and y; with no
+    /// loaded cells, none does.
+    #[test]
+    fn a_terrain_mesh_reaches_into_the_loaded_cells_by_its_sphere() {
+        let cells = [0.0, 0.0, 3.0 * 8192.0, 3.0 * 8192.0];
+        assert!(reaches_into_cells(&cells, [100.0, 100.0, 5000.0], 10.0));
+        assert!(reaches_into_cells(&cells, [-500.0, 1000.0, 0.0], 600.0));
+        assert!(!reaches_into_cells(&cells, [-500.0, 1000.0, 0.0], 400.0));
+        assert!(!reaches_into_cells(&cells, [-500.0, -500.0, 0.0], 700.0));
+        assert!(reaches_into_cells(&cells, [-500.0, -500.0, 0.0], 708.0));
+        assert!(!reaches_into_cells(&[0.0; 4], [0.0, 0.0, 0.0], 1.0e6));
     }
 
     /// The line of the first map after a change names each switch's casters in each cascade.

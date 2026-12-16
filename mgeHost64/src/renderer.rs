@@ -238,19 +238,34 @@ pub struct Settings {
 pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
 /// [`Settings::shadow_casters`]: the other objects of the game and the distant statics.
 pub const SHADOW_CASTS_OBJECTS: u32 = 2;
-/// [`Settings::shadow_casters`]: the distant terrain. Its meshes cover the loaded cells too;
-/// the table's land shapes do not cast.
+/// [`Settings::shadow_casters`]: the terrain: the table's land shapes in the loaded cells, and
+/// the distant terrain meshes that do not reach into them.
 pub const SHADOW_CASTS_TERRAIN: u32 = 4;
 /// [`Settings::shadow_casters`]: each class casts.
 pub const SHADOW_CASTS_ALL: u32 = SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS | SHADOW_CASTS_TERRAIN;
 
+/// The class of the table's land shapes, MGE_LINK_CLASS_LANDSCAPE.
+const LANDSCAPE_CLASS: u32 = 11;
+
 /// The classes of the helper's table that cast for a mask of [`Settings::shadow_casters`]:
 /// MGE_LINK_CLASS_UNKNOWN (0) for the characters and the loose objects, MGE_LINK_CLASS_OBJECT
-/// (12) for the objects. The table's land (MGE_LINK_CLASS_LANDSCAPE, 11) does not cast: the
-/// distant terrain meshes cover the loaded cells.
+/// (12) for the objects, and the land ([`LANDSCAPE_CLASS`]) for the terrain. The game's land of
+/// the loaded cells casts in place of the distant terrain meshes there (W874: their coarser
+/// surface shadowed the land with straight-edged patches).
 fn table_cast_classes(mask: u32) -> u32 {
     let class = |bit: u32, class: u32| if mask & bit != 0 { 1 << class } else { 0 };
-    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12)
+    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12) | class(SHADOW_CASTS_TERRAIN, LANDSCAPE_CLASS)
+}
+
+/// Whether a sphere at `center` with `radius` reaches into the cells `[min x, min y, max x,
+/// max y]` ([`Environment::loaded_cells`]) in x and y; never for no cells.
+fn reaches_into_cells(cells: &[f32; 4], center: [f32; 3], radius: f32) -> bool {
+    if cells[2] <= cells[0] {
+        return false;
+    }
+    let dx = (cells[0] - center[0]).max(center[0] - cells[2]).max(0.0);
+    let dy = (cells[1] - center[1]).max(center[1] - cells[3]).max(0.0);
+    dx * dx + dy * dy < radius * radius
 }
 
 /// The casters of one shadow map by cascade, for the line of the first map after a change of
@@ -1571,7 +1586,7 @@ fn core_file(root: &Path, name: &str) -> Option<core_files::Found> {
 /// Every shader that a core file is part of, by its name, as the device checks it, with the
 /// built-in hooks of the core mods: the check of an edited core file ([`check_core_files`]). A
 /// test of `core_files.rs` proves that each part of each core file is in one of them.
-fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] {
+fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 15] {
     fn checked(label: &str, source: &str) -> Result<(), String> {
         shader_check::check(label, source).map(drop)
     }
@@ -1597,7 +1612,6 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] 
                 &statics::grass_source(built_in().shadow_hooks(), built_in().grass_hooks()),
             )
         }),
-        ("shadow blur", || checked("shadow blur", core_files::SHADOWMAP.part("blur"))),
         ("water plane", || water::plane_check(built_in().water_hooks())),
         ("water reflection level", || {
             checked("water reflection level", core_files::WATER.part("level"))
@@ -2950,27 +2964,13 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: None,
+            unclipped_depth: shadow::unclipped_depth(device),
             ..Default::default()
         },
-        // The shadow map is a target of its own with the plain convention (cleared to 1).
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: Shadow::depth_format(scene.depth_format),
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
+        // The depth of the shadow map only (cleared to 1, the far end): no fragment stage.
+        depth_stencil: Some(shadow::caster_depth()),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &shadow_module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::R16Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
+        fragment: None,
         multiview_mask: None,
         cache: None,
     });
@@ -3328,25 +3328,38 @@ var<private> shadow_map_v: f32;
 // The pixel took the PBR light of `extension_shade`, with the sun's shadow in it.
 var<private> pbr_lit: bool;
 
-// The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame in the
-// texture of the extension, and its values (`Shadow::frame_values`).
-fn shadow_map_depth(cascade: u32, uv: vec2f) -> f32 {
-    return textureSampleLevel(extension_texture, extension_sampler, shadow_atlas_uv(cascade, uv), 0.0).r;
+// The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame (the depth
+// array of the extension with its comparison sampler, LessEqual: 1 lit), and its values
+// (`Shadow::frame_values`).
+// With the receiver plane, the depth of the receiver's surface at the tap: the slope of the
+// cascades' part times the tap's distance from the receiver's uv (0 without the plane).
+fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
+    let plane = min(depth + dot(shadow_plane_slope, uv - shadow_plane_uv), 1.0);
+    return textureSampleCompareLevel(extension_shadow_map, extension_shadow_sampler, uv, cascade, plane);
 }
 fn shadow_texel() -> f32 {
     return frame.values[8].w;
 }
-fn shadow_esm_scale() -> f32 {
+fn shadow_kernel() -> f32 {
     return frame.values[8].z;
 }
-fn shadow_esm_values() -> vec2f {
-    return frame.values[8].xy;
+fn shadow_normal_offset() -> f32 {
+    return frame.values[8].y;
+}
+fn shadow_receiver_bias() -> f32 {
+    return frame.values[8].x;
+}
+fn shadow_texel_size(cascade: u32) -> f32 {
+    return frame.values[24][cascade];
 }
 fn shadow_depth_range(cascade: u32) -> f32 {
     return frame.values[22][cascade];
 }
 fn shadow_slice_end(cascade: u32) -> f32 {
     return frame.values[21][cascade];
+}
+fn shadow_band() -> f32 {
+    return frame.values[10].w;
 }
 // The point `p` in the view space of the draw, in a cascade: the matrices of cascades 0 and 1
 // are in the rows 0 to 7, those of cascades 2 and 3 in the rows 13 to 20.
@@ -3583,18 +3596,25 @@ fn extension_shade(in: VertexOut) -> vec4f {
         if draw.flags.y != 0u {
             normal = normalize(in.world_normal + vec3f(0.0, 0.0, 1e-20));
         }
-        let x = clamp(dot(normal, -draw.extension[5].xyz), 0.0, 1.0) * draw.extension[7].x;
+        let facing = clamp(dot(normal, -draw.extension[5].xyz), 0.0, 1.0);
+        let x = facing * draw.extension[7].x;
         var light = x / (frame.values[9].w + x);
         // The shadow of the cascades, from the view space of the draw: the cascade of the
-        // distance along the view axis.
+        // distance along the view axis. The normal offset in the same space, larger where the
+        // surface faces away from the sun (`shadow_cascade_amount`).
         let view_position = draw.view * vec4f(in.world_position, 1.0);
+        let offset = draw.view * vec4f(normal * (1.0 - facing), 0.0);
+        // The receiver plane (frame.values[10].z: 1 on, 0 off): the change of the point over a
+        // pixel, for the depth of each tap (the part `cascades`).
+        shadow_receiver_dx = dpdx(view_position.xyz) * frame.values[10].z;
+        shadow_receiver_dy = dpdy(view_position.xyz) * frame.values[10].z;
         let along = abs(view_position.z);
         if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
             let choice = shadow_cascade_of(along);
             shadow_layer = choice.x;
             shadow_blend = choice.y;
         }
-        let v = shadow_of_cascades(along, view_position);
+        let v = shadow_of_cascades(along, view_position, offset);
         if v > 0.0 {
             if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
                 shadow_hit = 1.0;
@@ -4173,7 +4193,7 @@ impl Extension for DistantLand {
         let no_glare = post && self.post.as_ref().is_some_and(|post| post.no_sun_glare);
         // The shadow map: its matrices from the camera and the sun of this frame.
         let mut values = [[0.0f32; 4]; 32];
-        let mut texture = None;
+        let mut shadow_map = None;
         self.shadow_in_frame = false;
         if let Some(shadow) = self.shadow.as_mut() {
             shadow.set_debug(scene, &self.debug_view);
@@ -4187,6 +4207,15 @@ impl Extension for DistantLand {
                 self.shadow = Some(shadow);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
+            let snap = shadow::Snap::of_tunable(self.tunables.get(tunables::SHADOW_SNAP));
+            let filter = shadow::Filter {
+                bias: self.tunables.get(tunables::SHADOW_BIAS),
+                normal_offset: self.tunables.get(tunables::SHADOW_NORMAL_OFFSET),
+                kernel: self.tunables.get(tunables::SHADOW_KERNEL),
+                receiver_plane: self.tunables.get(tunables::SHADOW_RECEIVER_PLANE),
+            };
+            let first_end = self.tunables.get(tunables::SHADOW_FIRST_END);
+            let band = self.tunables.get(tunables::SHADOW_BLEND);
             match (self.shadow.as_mut(), self.environment, light_vec) {
                 (Some(shadow), Some(e), Some(light_vec)) => {
                     let eye = scene.eye.map(|v| v as f32);
@@ -4198,14 +4227,18 @@ impl Extension for DistantLand {
                         self.draw_distance,
                         e.near_view_range,
                         light_vec,
+                        snap,
+                        first_end,
+                        band,
                     );
+                    shadow.set_filter(filter);
                     values = shadow.frame_values(
                         e.sun_vis,
                         &scene.view,
                         eye[2] > e.sea_plane(),
                         &self.core_mods.shadow_values(),
                     );
-                    texture = Some(shadow.atlas_view.clone());
+                    shadow_map = Some(shadow.map_view.clone());
                     self.shadow_in_frame = true;
                 }
                 (_, None, _) => Self::note_shadow_skipped("no environment record"),
@@ -4236,7 +4269,8 @@ impl Extension for DistantLand {
             // The water plane of the game is class 10; the glare of the sun is class 8.
             watched: (if water { 1 << 10 } else { 0 }) | (if no_glare { 1 << 8 } else { 0 }),
             values,
-            texture,
+            texture: None,
+            shadow_map,
             // A global mode tones the picture at the end of each frame, with the chain or without.
             post: post || self.menu_keeping || self.picture_without_ui_wanted() || self.end_tone().is_some(),
             // The surface of the water (`Environment::mirror_level`): what blends on its far
@@ -5057,6 +5091,7 @@ impl Extension for DistantLand {
 
         // The shadow map: the land and the statics from the sun, in passes of their own
         // that go to the GPU before the frame.
+        let loaded_cells = self.environment.map_or([0.0; 4], |e| e.loaded_cells());
         if let Some(shadow) = self.shadow.as_mut().filter(|_| self.shadow_in_frame) {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shadow map"),
@@ -5064,9 +5099,13 @@ impl Extension for DistantLand {
             let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
             // square of the atlas. The switches of `distant_land.shadows` choose the casters.
-            let terrain_casts = self.shadow_casters & SHADOW_CASTS_TERRAIN != 0;
+            let terrain_casts =
+                self.shadow_casters & SHADOW_CASTS_TERRAIN != 0 && self.tunables.get(tunables::SHADOW_TERRAIN) >= 0.5;
             let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
-            let table_classes = table_cast_classes(self.shadow_casters);
+            let mut table_classes = table_cast_classes(self.shadow_casters);
+            if !terrain_casts {
+                table_classes &= !(1 << LANDSCAPE_CLASS);
+            }
             let mut casters = CastersLine::default();
             for cascade in 0..shadow::CASCADES {
                 let mut pass = shadow.begin(&mut encoder);
@@ -5087,7 +5126,10 @@ impl Extension for DistantLand {
                         let inside = layer_planes.iter().all(|p| {
                             p[0] * mesh.center[0] + p[1] * mesh.center[1] + p[2] * mesh.center[2] + p[3] >= -mesh.radius
                         });
-                        if !inside {
+                        // The game's land of the loaded cells casts from the table: a mesh
+                        // that reaches into them would shadow that land with its coarser
+                        // surface.
+                        if !inside || reaches_into_cells(&loaded_cells, mesh.center, mesh.radius) {
                             continue;
                         }
                         casters.terrain[cascade] += 1;
@@ -5119,9 +5161,9 @@ impl Extension for DistantLand {
                 } else {
                     let cast = nirender_wgpu::TableCast {
                         view_projection: shadow.cascades.world[cascade],
-                        scale: shadow::ESM_SCALE,
-                        color_format: shadow::CAST_FORMAT,
-                        depth_format: Shadow::depth_format(scene.depth_format),
+                        depth_format: shadow::MAP_FORMAT,
+                        depth_bias: shadow::CASTER_BIAS,
+                        unclipped_depth: shadow.unclipped,
                         classes: table_classes,
                         skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
                         eye: scene.eye,
@@ -5135,7 +5177,7 @@ impl Extension for DistantLand {
                     pass_report::note_ran(part::SHADOW_TABLE);
                 }
                 drop(pass);
-                shadow.blur(&mut encoder, cascade);
+                shadow.store(&mut encoder, cascade);
             }
             if std::mem::take(&mut self.casters_to_report) {
                 println!("{}", casters.line());
@@ -6553,16 +6595,11 @@ impl DistantLand {
             .filter(|_| self.volume_shadows && self.shadow_in_frame)
             .map(|shadow| {
                 let axis = [scene.view[2], scene.view[6], scene.view[10]];
-                (
-                    &*shadow.atlas_view,
-                    shadow.receiver(scene.eye, axis),
-                    1.0 / shadow.resolution as f32,
-                )
+                (&*shadow.map_view, shadow.receiver(scene.eye, axis), shadow.filter_values())
             });
         let outdoors = self.facts.like_exterior && !scene.interior;
         let light = water::VolumeLight {
             shadow,
-            shadow_values: self.core_mods.shadow_values(),
             lights: scene.lights.as_ref().filter(|_| self.volume_point_lights),
             caustics: if self.volume_caustics && outdoors {
                 water::caustic_strength(self.caustics_intensity, frame.sun_vis, frame.fog_color_far)
@@ -7315,9 +7352,9 @@ impl DistantLand {
                 .as_ref()
                 .filter(|_| self.shadow_in_frame)
                 .map(|shadow| statics::GrassShadow {
-                    atlas: shadow.atlas_view.clone(),
+                    map: shadow.map_view.clone(),
                     cascades: shadow.receiver(scene.eye, [scene.view[2], scene.view[6], scene.view[10]]),
-                    rcp: 1.0 / shadow.resolution as f32,
+                    filter: shadow.filter_values(),
                     sun_vis: environment.map_or(0.0, |e| e.sun_vis),
                     day: self.shadow_day,
                     above_sea: eye[2] > environment.map_or(-1.0, |e| e.sea_plane()),

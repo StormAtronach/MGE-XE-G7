@@ -241,7 +241,7 @@ interior_wind = 0.075
 # Dynamic sun shadows.
 [distant_land.shadows]
 enabled = true
-# Shadow map width and height in pixels, from 1024 to 2048.
+# Shadow map width and height in pixels, from 1024 to 4096.
 map_resolution = 2048
 # The characters and the loose objects cast shadows. When the three cast switches
 # are off, the sun shadow map is not drawn.
