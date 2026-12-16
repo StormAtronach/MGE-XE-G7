@@ -3118,9 +3118,10 @@ mod tests {
     /// 812 4.2): none stores data there. CRT, Disorient and deband_fogaware make noise,
     /// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the two fog
     /// boxes, Eternal Shine and Point Glow add their own ordered dither, jop_lut and XERO-lut find
-    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, and underwaterdust
-    /// repeats space into the cells of its dust.
-    const LAST_PASS_FORMS_READ: [&str; 14] = [
+    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, SSAO S_A finds
+    /// the texel of a depth read (W753), and underwaterdust repeats space into the cells of its
+    /// dust.
+    const LAST_PASS_FORMS_READ: [&str; 15] = [
         "CRT",
         "CRT Zoomed Out",
         "Cinematic Bokeh DoF",
@@ -3128,6 +3129,7 @@ mod tests {
         "Eternal Shine",
         "Invisibility",
         "Point Glow",
+        "SSAO S_A",
         "XERO-lut",
         "deband_fogaware",
         "jop_adjuster",
