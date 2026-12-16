@@ -809,11 +809,39 @@ const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
 /// The format of the cast texture: the casters' values before the blur.
 pub const CAST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
-/// The casts of the helper's table into the cascades in the session
-/// ([`nirender_wgpu::Replay::cast_table`], W437), for the log line at the end: for each cascade,
-/// the casts and the sums of their counts.
+/// The casts of the helper's table into the cascades ([`nirender_wgpu::Replay::cast_table`],
+/// W437): those of the session, for the log line at its end, and those since the last
+/// `statics report`, for the line of each report.
 #[derive(Default)]
 pub struct TableCasts {
+    session: CastSums,
+    since_report: CastSums,
+}
+
+impl TableCasts {
+    /// One cast of `cascade`. The first cast with no free scene slot writes a line.
+    pub fn note(&mut self, cascade: usize, count: &nirender_wgpu::CastCount) {
+        if count.no_slot && self.session.no_slot[cascade] == 0 {
+            println!("table cast: no free scene slot for cascade {cascade}; its cast is not drawn");
+        }
+        self.session.add(cascade, count);
+        self.since_report.add(cascade, count);
+    }
+
+    /// The line of the session, for its end.
+    pub fn line(&self) -> String {
+        self.session.line()
+    }
+
+    /// The line of the casts since the last report; the next report starts from here.
+    pub fn report_line(&mut self) -> String {
+        std::mem::take(&mut self.since_report).line()
+    }
+}
+
+/// For each cascade, the casts and the sums of their counts.
+#[derive(Default)]
+struct CastSums {
     casts: [u64; CASCADES],
     casters: [u64; CASCADES],
     casters_most: [u32; CASCADES],
@@ -830,13 +858,9 @@ pub struct TableCasts {
     no_slot: [u64; CASCADES],
 }
 
-impl TableCasts {
-    /// One cast of `cascade`. The first cast with no free scene slot writes a line.
-    pub fn note(&mut self, cascade: usize, count: &nirender_wgpu::CastCount) {
+impl CastSums {
+    fn add(&mut self, cascade: usize, count: &nirender_wgpu::CastCount) {
         if count.no_slot {
-            if self.no_slot[cascade] == 0 {
-                println!("table cast: no free scene slot for cascade {cascade}; its cast is not drawn");
-            }
             self.no_slot[cascade] += 1;
             return;
         }
@@ -853,7 +877,7 @@ impl TableCasts {
     }
 
     /// The line of the log: the means for each cast of each cascade.
-    pub fn line(&self) -> String {
+    fn line(&self) -> String {
         let cascades: Vec<String> = (0..CASCADES)
             .map(|c| {
                 let mean = |sum: u64| {
@@ -1306,5 +1330,38 @@ mod table_cast_tests {
             "{line}"
         );
         assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 buckets, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles; 1 casts with no scene slot"), "{line}");
+    }
+
+    /// A report gives the casts since the last report, and the session's line keeps them all
+    /// (verdict 1256 f24 C1).
+    #[test]
+    fn a_report_gives_the_casts_since_the_last_and_the_session_keeps_all() {
+        let mut casts = TableCasts::default();
+        let count = |casters| nirender_wgpu::CastCount {
+            casters,
+            ..Default::default()
+        };
+        let first_cascade = |line: &str| line.split(';').next().unwrap_or_default().to_string();
+        casts.note(0, &count(10));
+        casts.note(0, &count(20));
+        assert_eq!(
+            first_cascade(&casts.report_line()),
+            "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 0.0 buckets, 0 triangles, \
+             0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles"
+        );
+        casts.note(0, &count(60));
+        assert_eq!(
+            first_cascade(&casts.report_line()),
+            "table casts: cascade 0: 1 casts, mean 60.0 casters (most 60), 0.0 buckets, 0 triangles, \
+             0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles"
+        );
+        assert_eq!(
+            first_cascade(&casts.line()),
+            "table casts: cascade 0: 3 casts, mean 30.0 casters (most 60), 0.0 buckets, 0 triangles, \
+             0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles",
+            "the session's line is the sum of the two reports"
+        );
+        // A report with no cast since the last one.
+        assert!(casts.report_line().starts_with("table casts: cascade 0: 0 casts"));
     }
 }

@@ -4560,7 +4560,8 @@ impl Extension for DistantLand {
                 println!("{}", self.debug_view.tune(text.trim()));
                 return;
             }
-            // `statics report <label>`: the work of the distant statics since the last report.
+            // `statics report <label>`: the work of the distant statics since the last report, and
+            // the table's casts since then (W437 8.1: the casts and the slots left out at a spot).
             if let Some(label) = core::str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| text.trim().strip_prefix("statics report"))
@@ -4568,6 +4569,7 @@ impl Extension for DistantLand {
                 if let Some(statics) = self.statics.as_mut() {
                     statics.report(label.trim());
                 }
+                println!("statics report {}: {}", label.trim(), self.table_casts.report_line());
                 return;
             }
             // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
