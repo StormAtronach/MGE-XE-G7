@@ -822,6 +822,10 @@ pub struct TableCasts {
     skinned: [u64; CASCADES],
     skinned_triangles: [u64; CASCADES],
     loose: [u64; CASCADES],
+    /// The slots left out because the engine does not draw their shapes (W437 8.1), and their
+    /// triangles.
+    withheld: [u64; CASCADES],
+    withheld_triangles: [u64; CASCADES],
     /// The casts that drew nothing because no scene slot was free.
     no_slot: [u64; CASCADES],
 }
@@ -844,6 +848,8 @@ impl TableCasts {
         self.skinned[cascade] += u64::from(count.skinned);
         self.skinned_triangles[cascade] += count.skinned_triangles;
         self.loose[cascade] += u64::from(count.loose);
+        self.withheld[cascade] += u64::from(count.withheld);
+        self.withheld_triangles[cascade] += count.withheld_triangles;
     }
 
     /// The line of the log: the means for each cast of each cascade.
@@ -859,7 +865,8 @@ impl TableCasts {
                 };
                 format!(
                     "cascade {c}: {} casts, mean {:.1} casters (most {}), {:.1} buckets, {:.0} triangles, \
-                     {:.1} skinned with {:.0} triangles, {:.1} loose; {} casts with no scene slot",
+                     {:.1} skinned with {:.0} triangles, {:.1} loose, {:.1} left out with {:.0} triangles; \
+                     {} casts with no scene slot",
                     self.casts[c],
                     mean(self.casters[c]),
                     self.casters_most[c],
@@ -868,6 +875,8 @@ impl TableCasts {
                     mean(self.skinned[c]),
                     mean(self.skinned_triangles[c]),
                     mean(self.loose[c]),
+                    mean(self.withheld[c]),
+                    mean(self.withheld_triangles[c]),
                     self.no_slot[c]
                 )
             })
@@ -1275,6 +1284,8 @@ mod table_cast_tests {
             objects: 0,
             loose: 0,
             no_slot: false,
+            withheld: 1,
+            withheld_triangles: 30,
         };
         casts.note(0, &count(10, 1000));
         casts.note(0, &count(20, 3000));
@@ -1289,10 +1300,11 @@ mod table_cast_tests {
         assert!(
             line.starts_with(
                 "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 2.0 buckets, 2000 triangles, \
-                 1.0 skinned with 100 triangles, 0.0 loose; 0 casts with no scene slot;"
+                 1.0 skinned with 100 triangles, 0.0 loose, 1.0 left out with 30 triangles; \
+                 0 casts with no scene slot;"
             ),
             "{line}"
         );
-        assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 buckets, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose; 1 casts with no scene slot"), "{line}");
+        assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 buckets, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles; 1 casts with no scene slot"), "{line}");
     }
 }
