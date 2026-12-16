@@ -57,13 +57,6 @@ namespace WaterLooks {
     // caller's size keep their standard values. Any thread can call it.
     void set(unsigned int slot, const WaterLook* look);
 
-    // A copy of the look of a slot: the standard look for slot 0, for a slot never set, and
-    // for a slot out of range. Any thread can call it.
-    WaterLook get(unsigned int slot);
-
-    // The standard look
-    const WaterLook& standard();
-
     // Sends the looks of all slots to the wgpu renderer in the helper when a slot changed
     // since the last send; nothing without the renderer. Main thread only: the frame calls it,
     // and MGE_WaterLookSet when a mod sets a look on the main thread.

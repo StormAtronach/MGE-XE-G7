@@ -15,9 +15,8 @@
 //!
 //! One log line names the choice of each file. A build id with `-dirty` is of the build of the
 //! same id without it: the build line of a tree with changes is not the program's when the
-//! program was built before the changes (xtask's release check). `MGE_XE_CORE_FILES=0` reads no
-//! file: the built-ins only. The session keeps its choice: `mge.reloadDistantLand` does not
-//! read the files again.
+//! program was built before the changes (xtask's release check). The session keeps its choice:
+//! `mge.reloadDistantLand` does not read the files again.
 //!
 //! A file is one text, or a list of parts. A part starts after its marker line
 //! `//! part: <name>` and ends at the next marker line or at the end of the file. No text may
@@ -38,9 +37,6 @@ const BUILD_LINE: &str = "//! core: ";
 
 /// The folder of the core files under `Data Files`.
 pub(crate) const FOLDER: &str = "shaders/core";
-
-/// The switch that turns the files of the package off: the built-ins only.
-const SWITCH: &str = "MGE_XE_CORE_FILES";
 
 /// A core file, built in.
 pub(crate) struct CoreFile {
@@ -450,12 +446,8 @@ pub(crate) struct Choice {
 /// Chooses the text of each core file for the session, before the first pipeline, and prints
 /// the line of each. `read` gives the file of a name in `Data Files/shaders/core`, `id` is the
 /// build id of this helper, and `check` checks an edited text ([`with_candidate`]). The check of
-/// a file has the edited files chosen before it. With `MGE_XE_CORE_FILES=0` no file is read.
+/// a file has the edited files chosen before it.
 pub(crate) fn use_files(read: &dyn Fn(&str) -> Option<Found>, id: &str, check: Check) {
-    if nirender_wgpu::switches::on(SWITCH) == Some(false) {
-        println!("core files: off ({SWITCH}=0): the built-ins are used");
-        return;
-    }
     for file in FILES {
         let choice = choose(file, read(file.name), id, check);
         println!("{}", choice.line);
@@ -615,8 +607,8 @@ fn reads_during(run: impl FnOnce()) -> Vec<(&'static str, String)> {
 mod tests {
     use super::{
         BUILD_LINE, CAUSTICS, COMMON, Choice, CoreFile, EntryForm, FILES, Found, GRASS, LANDSCAPE, SHADOW, SHADOWMAP, SKY,
-        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, choose, entry_rule, lf, parts_of,
-        reads_during, stored_entry, with_candidate,
+        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, choose, lf, parts_of, reads_during,
+        stored_entry, with_candidate,
     };
     use nirender_wgpu::wgpu::naga;
     use std::cell::Cell;
@@ -676,9 +668,10 @@ mod tests {
         // the sun's colour no longer names the removed multipliers.
         assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9672_cfff_3a82_4187);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
-        assert_eq!(fnv(STATICS.part("statics")), 0x69a9_edab_d438_69b5);
+        // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
+        assert_eq!(fnv(STATICS.part("statics")), 0xd610_2e67_f8b2_85a8);
         // W811: the 4-texture ground blend behind land.range.y.
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x8611_aafe_491a_0aac);
+        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x5351_2516_3629_8b76);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         assert_eq!(fnv(COMMON.part("view")), 0x3c1f_60c5_8e41_40d5);
@@ -895,42 +888,6 @@ mod tests {
             choice.line
         );
         assert_eq!(count.get(), 0);
-    }
-
-    /// The check before W766's merge (brief d9bca9b2, commit 5): the entry rule takes each core
-    /// file of the folder that `MGE_XE_CHECK_CORE_FOLDER` names (a `shaders/core` folder of an
-    /// install, read only). It prints one line for each file; without the variable it does
-    /// nothing.
-    #[test]
-    #[ignore = "reads a folder of an install"]
-    fn the_core_files_of_a_folder_wrap() {
-        let Ok(folder) = std::env::var("MGE_XE_CHECK_CORE_FOLDER") else {
-            return;
-        };
-        let mut faults = Vec::new();
-        for file in FILES
-            .iter()
-            .filter(|file| STORED_ENTRIES.iter().any(|entry| entry.file == file.name))
-        {
-            let path = std::path::Path::new(&folder).join(file.name);
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                println!("{}: no file", file.name);
-                continue;
-            };
-            let text = lf(&text);
-            let body = match text.split_once('\n') {
-                Some((first, rest)) if first.starts_with(BUILD_LINE) => rest.to_string(),
-                _ => text.clone(),
-            };
-            match entry_rule(file, &body) {
-                Ok(()) => println!("{}: wraps", file.name),
-                Err(fault) => {
-                    println!("{}: does not wrap: {fault}", file.name);
-                    faults.push(file.name);
-                }
-            }
-        }
-        assert!(faults.is_empty(), "{faults:?}");
     }
 
     /// A part that is missing, given twice or not of the list refuses the whole file, before

@@ -397,7 +397,6 @@ monitor_missing = "Адаптер %{adapter}: не подключён (игра 
 [graphics.renderer]
 last_start_none = "Запуски ещё не записаны"
 last_start_wgpu = "Последний запуск: Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Последний запуск: Direct3D 9, %{time}"
 last_start_plain = "Последний запуск: без MGE XE (%{reason}), %{time}"
 last_start_tip = "Рендерер, выбранный при последнем запуске игры. MGE XE записывает его при каждом запуске в mgeXE-last-start.toml в папке игры."
 title = "Рендеринг"
@@ -408,7 +407,6 @@ auto_fov = "Авт.FOV"
 horizontal_fov = "Поле зрения"
 fps_limiter = "Лимит FPS"
 ui_scaling = "масштаб интерфейса"
-fog_mode = "Режим тумана"
 
 enable_shaders_tip = "Применяет активную цепочку шейдеров постобработки. Шейдеры также можно переключать в игре макросом."
 shader_setup_tip = "Открывает настройки цепочки шейдеров и качества эффектов."
@@ -418,12 +416,6 @@ horizontal_fov_tip = "Задаёт горизонтальный угол обз�
 fps_limiter_tip = "Задаёт внутренний предел кадров Morrowind через Morrowind.ini. 0: без ограничения."
 fps_no_limit = "Без ограничения"
 ui_scaling_tip = "Масштабирует меню и интерфейс Morrowind. Значение по умолчанию — 1.0."
-fog_mode_tip = "Выбирает способ расчёта тумана в Morrowind. Range vertex наиболее точен, а depth pixel быстрее и совместимее."
-
-[graphics.fog_mode]
-depth_pixel = "Интенсивность пикселей (быстро)"
-depth_vertex = "Интенсивность вертекса"
-range_vertex = "Дальность вертекса (лучше)"
 
 [graphics.screenshots]
 title = "Скриншоты"

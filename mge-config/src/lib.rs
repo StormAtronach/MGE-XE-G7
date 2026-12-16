@@ -543,8 +543,7 @@ mod tests {
     }
 
     /// W755: the default document has `distant_land.pbr_lights = "game"`; "bright" reads as
-    /// Bright; a value that is not known reads as the default, with a warning of its path. The
-    /// binding gives the runtime number and takes it back.
+    /// Bright; a value that is not known reads as the default, with a warning of its path.
     #[test]
     fn pbr_lights_reads_its_two_values_and_defaults_one_not_known() {
         assert!(DEFAULT_DOCUMENT.contains("pbr_lights = \"game\""));
@@ -561,7 +560,7 @@ mod tests {
                 DEFAULT_DOCUMENT.replace("pbr_lights = \"game\"", &format!("pbr_lights = \"{written}\"")),
             )
             .unwrap();
-            let mut document = ConfigDocument::open(&path);
+            let document = ConfigDocument::open(&path);
             assert_eq!(
                 document.settings().distant_land.pbr_lights,
                 read,
@@ -577,13 +576,6 @@ mod tests {
                 "written {written}: {:?}",
                 document.warnings()
             );
-            assert_eq!(
-                document.get_number("distant_land.pbr_lights"),
-                Some(f64::from(read.runtime_value()))
-            );
-            document.set_number("distant_land.pbr_lights", 1.0).unwrap();
-            assert_eq!(document.settings().distant_land.pbr_lights, PbrLights::Bright);
-            assert!(document.set_number("distant_land.pbr_lights", 2.0).is_err());
             fs::remove_dir_all(root).unwrap();
         }
     }

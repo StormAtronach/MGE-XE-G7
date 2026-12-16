@@ -21,7 +21,7 @@ use nirender_wgpu::objects::Create;
 use nirender_wgpu::{SceneView, wgpu};
 
 use super::core_files::CAUSTICS;
-use super::core_mods::{CAUSTICS_INTERFACE, fragment_entry};
+use super::core_mods::CAUSTICS_INTERFACE;
 
 /// The draws of the chain for a strength: the factor of a pixel is at most 1 + `strength`
 /// (`water::caustics`), and each draw multiplies by at most 2.
@@ -175,7 +175,7 @@ impl Caustics {
                 multisample: scene.multisample(false),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(fragment_entry(&source, super::core_files::STORED_FS)),
+                    entry_point: Some(super::core_files::STORED_FS),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,

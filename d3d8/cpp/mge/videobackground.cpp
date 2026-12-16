@@ -32,7 +32,6 @@ BinkCopyToBuffer_t BinkCopyToBuffer;
 BinkWait_t BinkWait;
 BinkNextFrame_t BinkNextFrame;
 
-IDirect3DDevice9* VideoPatch::d;
 VideoBackground VideoPatch::v;
 int VideoPatch::state;
 float VideoPatch::streamedWidth;
@@ -64,26 +63,7 @@ bool VideoBackground::init() {
     return true;
 }
 
-bool VideoBackground::begin(IDirect3DDevice9* device) {
-    video = BinkOpen(videoPath, 0);
-    if (!video) {
-        LOG::logline("!! Video renderer: Bink failed to open video file.");
-        end();
-        return false;
-    }
-
-    HRESULT hr = device->CreateOffscreenPlainSurface(video->width, video->height, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &surface, 0);
-    if (hr != D3D_OK) {
-        LOG::logline("!! Video renderer: Failed to create a surface for video output.");
-        end();
-        return false;
-    }
-
-    return true;
-}
-
-// The wgpu path: a texture of the game's device in place of the surface. Each write of it
-// goes to the helper (the plugin's TEXTURE_UPDATE record): a frame of the video's size.
+// A texture of the game's device. Each write of it goes to the helper (the plugin's TEXTURE_UPDATE record): a frame of the video's size.
 bool VideoBackground::beginStreamed(IDirect3DDevice8* device) {
     video = BinkOpen(videoPath, 0);
     if (!video) {
@@ -117,18 +97,7 @@ static void decodeDueFrame(Bink* video, Lock lock, Unlock unlock) {
     BinkNextFrame(video);
 }
 
-void VideoBackground::render(IDirect3DDevice9* device) {
-    decodeDueFrame(video,
-        [&](D3DLOCKED_RECT& rect) { return surface->LockRect(&rect, 0, D3DLOCK_DISCARD) == D3D_OK; },
-        [&]() { surface->UnlockRect(); });
-
-    IDirect3DSurface9* backbuffer;
-    device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer);
-    device->StretchRect(surface, 0, backbuffer, 0, D3DTEXF_LINEAR);
-    backbuffer->Release();
-}
-
-// The wgpu path: the frame over the whole back buffer of `width` x `height`, stretched as the
+// The frame over the whole back buffer of `width` x `height`, stretched as the
 // StretchRect of Direct3D 9 does, in one draw of the kind of the game's films (pre-transformed
 // vertices with a colour and a texture coordinate, FVF 0x144). The helper draws such a draw with
 // its screen pipeline: no depth test or write, no blend, a linear sampler; of the device's
@@ -174,11 +143,6 @@ void VideoBackground::end() {
         video = 0;
     }
 
-    if (surface) {
-        surface->Release();
-        surface = 0;
-    }
-
     if (texture) {
         texture->Release();
         texture = 0;
@@ -196,9 +160,9 @@ struct VideoState {
     };
 };
 
-// The steps of the video, the same on both paths: it begins when the loading screen before
-// the main menu is gone, and ends at the first loading bar after it (a game load or the new
-// game's film). `begin` makes the video's surface or texture.
+// The steps of the video: it begins when the loading screen before the main menu is gone,
+// and ends at the first loading bar after it (a game load or the new game's film). `begin`
+// makes the video's texture.
 void VideoPatch::advance(bool (*begin)()) {
     auto mwBridge = MWBridge::get();
 
@@ -253,10 +217,7 @@ void __fastcall VideoPatch::patch(void* camera, void*, int x) {
         click(camera, x);
         return;
     }
-    if (d) {
-        v.render(d);
-    }
-    else if (auto device = gameDevice()) {
+    if (auto device = gameDevice()) {
         v.renderStreamed(device, streamedWidth, streamedHeight);
     }
 }

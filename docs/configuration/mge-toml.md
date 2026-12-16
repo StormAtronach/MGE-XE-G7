@@ -237,9 +237,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   that is still sharper than the pixel: steady. The stars and the clouds come
   from NIF files whose maps filter between levels already, and they do not change. The draws
   of the sky are known by the object of the draw (the weather's sky nodes), not by the
-  texture's name. Read by numidium.exe when it starts; a replay takes
-  `--sky-map-filter engine|trilinear|bias|area|area-tent` (and `--sky-lod-bias <b>` for
-  `bias`) over it: the arms other than `engine` and `area` are for the tests only.
+  texture's name. Read by numidium.exe when it starts, and by a replay from the mgeXE.toml of
+  its `--config-root`.
 
 - `runtime.renderer_frame_latency` (default `2`, the range `1` to `3`): the frames of the wgpu
   renderer that may wait for the graphics card before the window shows them. With `1` the

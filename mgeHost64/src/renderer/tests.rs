@@ -846,31 +846,6 @@ mod per_pixel_tests {
 }
 
 #[cfg(test)]
-mod slow_step_tests {
-    use super::super::*;
-
-    /// The slow step waits for frames without a load, and a load starts the count again.
-    #[test]
-    fn the_slow_step_comes_after_quiet_frames_only() {
-        let mut slow = SlowStep {
-            seconds: 12,
-            quiet_frames: 0,
-        };
-        for _ in 0..1000 {
-            assert_eq!(slow.due(true), None);
-        }
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(true), None);
-        for _ in 1..SLOW_STEP_QUIET_FRAMES {
-            assert_eq!(slow.due(false), None);
-        }
-        assert_eq!(slow.due(false), Some(12));
-    }
-}
-
-#[cfg(test)]
 mod version_tests {
     use super::super::*;
     use crate::abi::constants::MGE_DL_VERSION;
@@ -1125,19 +1100,19 @@ mod environment_tests {
         e.water_level = 0.0;
         e.water_plane = -1.0;
         e.has_water = 1;
-        assert_eq!((e.surface_level(), e.mirror_level()), (-1.0, -1.0));
+        assert_eq!(e.surface_level(), -1.0);
         // In a water volume: its top. The sea stays at the engine's plane: the sea caustics
         // take that level, so the ground below the volume's top gets none (W69).
         e.flags = 16;
         e.water_level = 300.0;
-        assert_eq!((e.surface_level(), e.mirror_level()), (300.0, 300.0));
+        assert_eq!(e.surface_level(), 300.0);
         assert_eq!(e.sea_plane(), -1.0);
         // A cell without water: the record's level, never the plane's lowest float.
         e.flags = 0;
         e.has_water = 0;
         e.water_level = 0.0;
         e.water_plane = f32::MIN;
-        assert_eq!((e.surface_level(), e.mirror_level()), (0.0, 0.0));
+        assert_eq!(e.surface_level(), 0.0);
     }
 
     /// Of the record's flags, the sky needs the scattering (the flag 8) only. Since version 10 the

@@ -256,7 +256,7 @@ lifecycle decision: DLL attach, device creation, first usable `Present`, or dist
 `d3d8/cpp/mge/mwtextureloader.h/.cpp` owns the NetImmerse DDS vtable hooks, BC7 extension,
 and staging-to-default-pool upload path. Its hooks install during DLL attach. A BC7 texture
 loads only while the wgpu renderer is in use; without it, the loader refuses the texture with a
-log line (`mwtextureloader.cpp`, `bc7TextureSupported` is never set now).
+log line (`mwtextureloader.cpp`).
 
 There is no symbol derivation: when Morrowind's layout changes, offsets in `mwbridge.cpp`
 and patch sites in `mwpatches.cpp`/`mwtextureloader.cpp` must be updated by hand.
@@ -350,9 +350,7 @@ far the engine attaches a light (`lightAttachRadius`).
 - `statusoverlay.cpp` — versioned status/FPS overlay text (also error display).
 - `userhud.cpp` — up to 256 scriptable HUD elements (texture + optional effect).
 - `videobackground.cpp` — Bink-video main-menu background replacement.
-- `morrowindbsa.cpp` — BSA/loose-file texture loading + cache for distant statics and HUD.
 - `support/crashlog.cpp` — vectored exception handler writing crash dumps/logs.
-- `support/pngsave.cpp` — PNG screenshot encoding; `doublesurface.h` — RT double buffering.
 - `visibleset.cpp` — `VisibleSet`, the draw loop over host-streamed `RenderMesh` records
   (all culling quadtrees live in the host).
 - `dlformat.h` — length-aware decoder for the host-pinned distant-land output descriptor.

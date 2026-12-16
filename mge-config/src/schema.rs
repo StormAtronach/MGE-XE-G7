@@ -368,20 +368,6 @@ pub enum PbrLights {
     Bright,
 }
 
-impl PbrLights {
-    pub fn runtime_value(self) -> u32 {
-        self as u32
-    }
-
-    pub fn from_runtime(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Game,
-            1 => Self::Bright,
-            _ => return None,
-        })
-    }
-}
-
 /// The wgpu renderer: which merged distant statics stay on the GPU.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -394,21 +380,6 @@ pub enum StaticsResidency {
     Near,
     /// All of a world space go to the GPU when they fit under the high mark; else `Auto`.
     All,
-}
-
-impl StaticsResidency {
-    pub fn runtime_value(self) -> u32 {
-        self as u32
-    }
-
-    pub fn from_runtime(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Auto,
-            1 => Self::Near,
-            2 => Self::All,
-            _ => return None,
-        })
-    }
 }
 
 /// How the wgpu renderer reads the sky's bilinear maps (`graphics.sky_map_filter`, W632).

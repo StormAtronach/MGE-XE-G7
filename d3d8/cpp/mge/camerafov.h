@@ -19,10 +19,6 @@ struct Camera;
 
 namespace CameraFov {
 
-// Whether the camera follows the field of view of MGE XE. Reads the world controller and the
-// shadow manager at each call, so a camera the game makes again is known at once.
-bool follows(const NI::Camera* camera);
-
 // The start of the Click of this camera: notes whether it follows, writes its frustum when
 // it does and MGE XE manages the field of view (Configuration.ScreenFOV), and builds the
 // culling planes again when the write changed the frustum. Call it before anything reads the

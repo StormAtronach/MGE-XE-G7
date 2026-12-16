@@ -18,6 +18,20 @@ fn depth_at(t: vec2f) -> f32 {
     return textureSampleLevel(depthframe, point_clamp, t, 0.0).r;
 }
 
+// The nearest depth of the 2 x 2 texels of the picture under a pixel of a half-size pass. A point
+// read at the pixel's place falls on the common corner of the 4 texels and takes one of them by
+// rounding; the nearest gives the near field its full circle, whichever texel the rounding takes.
+fn depth_nearest(t: vec2f) -> f32 {
+    let size = vec2i(textureDimensions(depthframe));
+    let base = vec2i(floor(t * vec2f(size) - 0.5));
+    let limit = size - 1;
+    let a = textureLoad(depthframe, clamp(base, vec2i(0), limit), 0).r;
+    let b = textureLoad(depthframe, clamp(base + vec2i(1, 0), vec2i(0), limit), 0).r;
+    let c = textureLoad(depthframe, clamp(base + vec2i(0, 1), vec2i(0), limit), 0).r;
+    let d = textureLoad(depthframe, clamp(base + vec2i(1, 1), vec2i(0), limit), 0).r;
+    return min(min(a, b), min(c, d));
+}
+
 fn noise(pixel: vec2f) -> f32 {
     return fract(52.9829189 * fract(0.06711056 * pixel.x + 0.00583715 * pixel.y));
 }
@@ -36,7 +50,7 @@ fn circle(z: f32) -> f32 {
 // The picture at half size with its circle in alpha.
 @fragment fn coc(in: Quad) -> @location(0) vec4f {
     let color = textureSampleLevel(lastshader, linear_clamp, in.tex, 0.0).rgb;
-    return vec4f(color, circle(depth_at(in.tex)));
+    return vec4f(color, circle(depth_nearest(in.tex)));
 }
 
 // The gather over the disk. A tap of the near field counts where its own circle reaches

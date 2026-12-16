@@ -11,7 +11,7 @@ use tes3::bsa::Archive as Tes3Archive;
 use distantland_foundation::identity::MeshResolutionRule;
 
 mod config_parsers;
-pub use config_parsers::{morrowind_data_dirs, parse_morrowind_game_files, parse_morrowind_game_files_with_data_dirs};
+pub use config_parsers::{morrowind_data_dirs, parse_morrowind_game_files_with_data_dirs};
 
 mod loader;
 pub use loader::{find_morrowind_ini, has_plugin_extension, resolve_selected_plugins};
@@ -34,8 +34,6 @@ pub use texture::{STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY, TextureSym
 /// Load an instance with [`Vfs::load`] and retain it for as long as its resolved
 /// assets are in use.
 pub struct Vfs {
-    /// Absolute path to the `Morrowind.ini` that was used to initialize this instance.
-    pub ini_path: PathBuf,
     /// Resolved, canonicalized data directories in priority order (index 0 = lowest priority).
     pub data_dirs: Vec<PathBuf>,
     /// Absolute paths to active plugins in load order.

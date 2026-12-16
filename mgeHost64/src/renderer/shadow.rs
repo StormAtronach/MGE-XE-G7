@@ -16,8 +16,6 @@ use nirender_wgpu::{SceneView, wgpu};
 
 use super::core_files::SHADOWMAP;
 use super::debug_view::DebugView;
-#[cfg(test)]
-use super::multiply;
 
 /// The constants of `XE Mod Shadow Data.fx`: the built-in values of a core mod's
 /// `XE Mod Shadow Data.wgsl` (`core_mods::ShadowValues`). `ESM_SCALE` matches the map's format.
@@ -45,10 +43,7 @@ pub fn light_vector(sun_direction: Option<[f32; 3]>) -> Option<[f32; 3]> {
     (length > 1e-6).then(|| [x / length, y / length, z / length])
 }
 
-/// The radii of the two layers before the cascades (a test shows their snap fault), and the
-/// depth range of a layer in units.
-#[cfg(test)]
-pub const RADII: [f32; 2] = [1000.0, 4000.0];
+/// The depth range of a shadow view in units.
 const ZRANGE: f32 = 8192.0;
 
 const DEBUG_SHADER: &str = "
@@ -83,6 +78,108 @@ fn debug_source() -> String {
     format!("{DEBUG_SHADER}{}", nirender_wgpu::store_wgsl())
 }
 
+/// A pipeline of the blur or of the debug view: a strip with no vertex buffer, the group of
+/// `layout`, and no blend. `samples`: the sample count of the pass the pipeline draws into.
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    source: &str,
+    format: wgpu::TextureFormat,
+    depth: Option<wgpu::DepthStencilState>,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// A uniform buffer of 4 values for a group of the blur or of the debug view.
+fn uniform(device: &wgpu::Device, values: [f32; 4]) -> wgpu::Buffer {
+    device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("shadow"),
+        contents: bytemuck::cast_slice(&values),
+        usage: wgpu::BufferUsages::UNIFORM,
+    })
+}
+
+/// A group of `layout`: the uniform, the texture `view` and the sampler.
+fn group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    uniform: &wgpu::Buffer,
+    view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.counted_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("shadow"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// The parts of the debug view `shadow-map`, which draws the atlas small over the frame. Only
+/// [`Shadow::set_debug`] makes them, while the view is on.
+struct DebugAtlas {
+    pipeline: wgpu::RenderPipeline,
+    /// The sample count of [`DebugAtlas::pipeline`]: that of the frame when it was made.
+    samples: u32,
+    group: wgpu::BindGroup,
+    /// The uniform of the group, kept alive with it.
+    _uniform: wgpu::Buffer,
+}
+
 pub struct Shadow {
     pub resolution: u32,
     /// The atlas of the four cascades, 2 x res by 2 x res: cascade i in the square
@@ -98,12 +195,11 @@ pub struct Shadow {
     blur_groups: [wgpu::BindGroup; 2],
     /// The uniforms of the blur groups, kept alive with them.
     _blur_uniforms: [wgpu::Buffer; 2],
-    debug_pipeline: wgpu::RenderPipeline,
-    /// The sample count of [`Shadow::debug_pipeline`]: that of the frame when the map was made.
-    debug_samples: u32,
-    debug_group: wgpu::BindGroup,
-    /// The debug view `shadow-map`: the map drawn small over the frame.
-    pub debug: bool,
+    /// The layout and the sampler of the blur groups, for the group of [`Shadow::debug`].
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// The debug view `shadow-map`: its parts while it is on.
+    debug: Option<DebugAtlas>,
     /// The cascades of this frame.
     pub cascades: Cascades,
     /// Their world matrices in f32, with the layout of Direct3D: the casters and the cull.
@@ -125,91 +221,6 @@ pub struct Receiver {
     pub ranges: [f32; CASCADES],
     /// The view axis of the camera (w 0).
     pub axis: [f32; 4],
-}
-
-/// `D3DXMatrixLookAtRH`, with the layout of Direct3D (a position is a row vector).
-#[cfg(test)]
-fn look_at_rh(eye: [f32; 3], at: [f32; 3], up: [f32; 3]) -> [f32; 16] {
-    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let cross = |a: [f32; 3], b: [f32; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let normalize = |a: [f32; 3]| {
-        let l = dot(a, a).sqrt().max(1e-12);
-        [a[0] / l, a[1] / l, a[2] / l]
-    };
-    let z = normalize(sub(eye, at));
-    let x = normalize(cross(up, z));
-    let y = cross(z, x);
-    [
-        x[0],
-        y[0],
-        z[0],
-        0.0,
-        x[1],
-        y[1],
-        z[1],
-        0.0,
-        x[2],
-        y[2],
-        z[2],
-        0.0,
-        -dot(x, eye),
-        -dot(y, eye),
-        -dot(z, eye),
-        1.0,
-    ]
-}
-
-/// `D3DXMatrixOrthoRH`.
-#[cfg(test)]
-fn ortho_rh(width: f32, height: f32, near: f32, far: f32) -> [f32; 16] {
-    let mut m = [0.0f32; 16];
-    m[0] = 2.0 / width;
-    m[5] = 2.0 / height;
-    m[10] = 1.0 / (near - far);
-    m[14] = near / (near - far);
-    m[15] = 1.0;
-    m
-}
-
-/// The matrix of a layer, as `renderShadowLayer` of the Direct3D 9 path makes it: an
-/// orthographic view from the sun, centred `radius` ahead of the camera (half of that up),
-/// snapped to whole texels. The cascades replace it; a test keeps it to show its snap fault.
-#[cfg(test)]
-pub fn layer_matrix(eye: [f32; 3], eye_vec: [f32; 3], light_vec: [f32; 3], radius: f32, resolution: u32) -> [f32; 16] {
-    let look_at = [
-        eye[0] + radius * eye_vec[0],
-        eye[1] + radius * eye_vec[1],
-        eye[2] + 0.5 * radius * eye_vec[2],
-    ];
-    let look_at_eye = eye.map(|v| 16.0 * (0.0625 * v).floor());
-    let camera = [
-        look_at_eye[0] - ZRANGE * light_vec[0],
-        look_at_eye[1] - ZRANGE * light_vec[1],
-        look_at_eye[2] - ZRANGE * light_vec[2],
-    ];
-    let view = look_at_rh(camera, look_at_eye, [0.0, 0.0, 1.0]);
-    let projection = ortho_rh(2.0 * radius, (1.0 + light_vec[2].abs()) * radius, 0.0, 2.0 * ZRANGE);
-    let mut viewproj = multiply(&view, &projection);
-    // The point `look_at` goes to the middle of the layer, in whole texels.
-    let delta = [
-        look_at_eye[0] - look_at[0],
-        look_at_eye[1] - look_at[1],
-        look_at_eye[2] - look_at[2],
-    ];
-    let dv: [f32; 3] =
-        core::array::from_fn(|i| delta[0] * viewproj[i] + delta[1] * viewproj[4 + i] + delta[2] * viewproj[8 + i]);
-    let quantizer = 2.0 / resolution as f32;
-    viewproj[12] += quantizer * (dv[0] / quantizer).floor();
-    viewproj[13] += quantizer * (dv[1] / quantizer).floor();
-    viewproj[14] += dv[2];
-    viewproj
 }
 
 /// The number of cascades of the map. Cascade i has the square (i mod 2, i div 2) of the atlas.
@@ -313,7 +324,8 @@ fn sun_basis(light_vec: [f32; 3]) -> [[f64; 3]; 3] {
     } else {
         [0.0, 0.0, 1.0]
     };
-    // As `look_at_rh`: z is toward the sun, so the map's x and y keep the layers' turn.
+    // As `D3DXMatrixLookAtRH`: z is toward the sun, so the map's x and y keep the turn of the
+    // Direct3D 9 layers.
     let z = forward.map(|v| -v);
     let x = normalize64(cross64(up, z));
     let y = cross64(z, x);
@@ -352,9 +364,6 @@ pub struct Cascades {
     pub ends: [f32; CASCADES],
     /// The depth range of each cascade in units: the sphere's diameter and the reach.
     pub ranges: [f32; CASCADES],
-    /// The spheres: the centre in the world, and the radius (the tests read them).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub spheres: [([f64; 3], f64); CASCADES],
     /// The world matrices.
     pub world: [[f64; 16]; CASCADES],
 }
@@ -364,18 +373,22 @@ impl Cascades {
     /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`.
     pub fn new(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], reach: f32, light_vec: [f32; 3], resolution: u32) -> Self {
         let ends = slice_ends(reach);
-        let axis = normalize64(eye_vec.map(f64::from));
-        let spheres: [([f64; 3], f64); CASCADES] = core::array::from_fn(|i| {
-            let (along, radius) = slice_sphere(fit_start(&ends, i), ends[i], tan[0], tan[1]);
-            let centre = core::array::from_fn(|c| eye[c] as f64 + along * axis[c]);
-            (centre, radius)
-        });
+        let spheres = Self::spheres(eye, eye_vec, tan, &ends);
         Cascades {
             ends,
             ranges: spheres.map(|(_, radius)| (2.0 * radius + REACH) as f32),
-            spheres,
             world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution)),
         }
+    }
+
+    /// The sphere of each slice to `ends`: the centre in the world, and the radius.
+    fn spheres(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], ends: &[f32; CASCADES]) -> [([f64; 3], f64); CASCADES] {
+        let axis = normalize64(eye_vec.map(f64::from));
+        core::array::from_fn(|i| {
+            let (along, radius) = slice_sphere(fit_start(ends, i), ends[i], tan[0], tan[1]);
+            let centre = core::array::from_fn(|c| eye[c] as f64 + along * axis[c]);
+            (centre, radius)
+        })
     }
 }
 
@@ -548,104 +561,28 @@ impl Shadow {
                 },
             ],
         });
-        // `samples`: the sample count of the pass the pipeline draws into.
-        let make_pipeline = |label: &str,
-                             source: &str,
-                             format: wgpu::TextureFormat,
-                             depth: Option<wgpu::DepthStencilState>,
-                             samples: u32| {
-            let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
-            let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: depth,
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        // The blur draws into the atlas (1 sample); the debug view draws into the main pass.
-        let blur_pipeline = make_pipeline("shadow blur", SHADOWMAP.part("blur"), wgpu::TextureFormat::R16Float, None, 1);
-        let debug_pipeline = make_pipeline(
-            "shadow debug",
-            &debug_source(),
-            scene.target_format,
-            Some(wgpu::DepthStencilState {
-                format: scene.depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            scene.samples,
+        // The blur draws into the atlas (1 sample).
+        let blur_pipeline = pipeline(
+            device,
+            &layout,
+            "shadow blur",
+            SHADOWMAP.part("blur"),
+            wgpu::TextureFormat::R16Float,
+            None,
+            1,
         );
-        let uniform = |values: [f32; 4]| {
-            device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("shadow"),
-                contents: bytemuck::cast_slice(&values),
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
-        };
         // The blur steps in texels as the layers had them (shadowRcpRes of the Direct3D 9 path,
         // 1 / res on both axes of an atlas 2 res wide): 2 texels along x, 1 along y.
         let rcp = 1.0 / resolution as f32;
-        let blur_uniforms = [uniform([2.0 * rcp, 0.0, 0.0, 0.0]), uniform([0.0, rcp, 0.0, 0.0])];
-        let group = |uniform: &wgpu::Buffer, view: &wgpu::TextureView| {
-            device.counted_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("shadow"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            })
-        };
+        let blur_uniforms = [
+            uniform(device, [2.0 * rcp, 0.0, 0.0, 0.0]),
+            uniform(device, [0.0, rcp, 0.0, 0.0]),
+        ];
         // Along x: the cast texture into the blur texture. Along y: into the cascade's square.
-        let blur_groups = [group(&blur_uniforms[0], &cast_view), group(&blur_uniforms[1], &blur_view)];
-        let debug_uniform = uniform([ESM_SCALE, 0.0, 0.0, 0.0]);
-        let debug_group = group(&debug_uniform, &atlas_view);
+        let blur_groups = [
+            group(device, &layout, &sampler, &blur_uniforms[0], &cast_view),
+            group(device, &layout, &sampler, &blur_uniforms[1], &blur_view),
+        ];
         Shadow {
             resolution,
             atlas_view,
@@ -655,10 +592,9 @@ impl Shadow {
             blur_pipeline,
             blur_groups,
             _blur_uniforms: blur_uniforms,
-            debug_pipeline,
-            debug_samples: scene.samples,
-            debug_group,
-            debug: false,
+            layout,
+            sampler,
+            debug: None,
             cascades: Cascades::default(),
             viewproj: [[0.0; 16]; CASCADES],
             reach: 0.0,
@@ -765,22 +701,55 @@ impl Shadow {
     }
 
     /// The shadow map's debug view as the frame's view has it. The view of the cascades is a
-    /// variant of the world shader (`DebugView::frame_id`).
-    pub fn set_debug(&mut self, view: &DebugView) {
-        self.debug = view.shadow_map();
-    }
-
-    /// The atlas in the lower left of the picture, for a test. `samples`: the sample count of
-    /// the frame (`SceneView::samples` of the main view), not of the pass. A frame whose count
-    /// is not the one the pipeline was made with (the count changed after the map was made)
-    /// gets no atlas. The check does not see a pass of its own count, such as a rendered
-    /// picture.
-    pub fn draw_debug(&self, pass: &mut wgpu::RenderPass<'static>, samples: u32) {
-        if samples != self.debug_samples {
+    /// variant of the world shader (`DebugView::frame_id`). The view's parts are made when it
+    /// goes on, or when the frame's sample count changes while it is on, and dropped when it
+    /// goes off.
+    pub fn set_debug(&mut self, scene: &SceneView, view: &DebugView) {
+        if !view.shadow_map() {
+            self.debug = None;
             return;
         }
-        pass.set_pipeline(&self.debug_pipeline);
-        pass.set_bind_group(0, &self.debug_group, &[]);
+        if self.debug.as_ref().is_some_and(|debug| debug.samples == scene.samples) {
+            return;
+        }
+        let _long = nirender_wgpu::LongStep::begin();
+        let device = scene.device;
+        // The debug view draws into the main pass.
+        let depth = wgpu::DepthStencilState {
+            format: scene.depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        };
+        let source = debug_source();
+        let atlas_uniform = uniform(device, [ESM_SCALE, 0.0, 0.0, 0.0]);
+        self.debug = Some(DebugAtlas {
+            pipeline: pipeline(
+                device,
+                &self.layout,
+                "shadow debug",
+                &source,
+                scene.target_format,
+                Some(depth),
+                scene.samples,
+            ),
+            samples: scene.samples,
+            group: group(device, &self.layout, &self.sampler, &atlas_uniform, &self.atlas_view),
+            _uniform: atlas_uniform,
+        });
+    }
+
+    /// The atlas in the lower left of the picture, for a test, while the debug view is on.
+    /// `samples`: the sample count of the frame (`SceneView::samples` of the main view), not
+    /// of the pass. A frame whose count is not the one the pipeline was made with gets no
+    /// atlas. The check does not see a pass of its own count, such as a rendered picture.
+    pub fn draw_debug(&self, pass: &mut wgpu::RenderPass<'static>, samples: u32) {
+        let Some(debug) = self.debug.as_ref().filter(|debug| debug.samples == samples) else {
+            return;
+        };
+        pass.set_pipeline(&debug.pipeline);
+        pass.set_bind_group(0, &debug.group, &[]);
         pass.draw(0..4, 0..1);
     }
 
@@ -841,8 +810,8 @@ const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
 #[cfg(test)]
 mod tests {
     use super::{
-        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, RADII, Shadow, cascade_of, delta_in_unit,
-        depth_step, layer_matrix, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
+        BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, Shadow, cascade_of, delta_in_unit, depth_step,
+        light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
 
@@ -940,15 +909,8 @@ mod tests {
                 ends[cascade - 1] - BAND * (ends[cascade - 1] - before)
             };
             for direction in directions {
-                let cascades = Cascades::new(
-                    eye.map(|v| v as f32),
-                    direction.map(|v| v as f32),
-                    tan,
-                    DRAW_DISTANCE,
-                    [0.4, -0.5, -0.75],
-                    2048,
-                );
-                let (centre, radius) = cascades.spheres[cascade];
+                let (centre, radius) =
+                    Cascades::spheres(eye.map(|v| v as f32), direction.map(|v| v as f32), tan, &ends)[cascade];
                 assert!((radius - expected).abs() < 1.0, "cascade {cascade}: {radius}");
                 assert_eq!(radius, slice_sphere(near, ends[cascade], tan[0], tan[1]).1);
                 for corner in slice_corners(eye, unit(direction), tan, near as f64, ends[cascade] as f64) {
@@ -963,8 +925,7 @@ mod tests {
     }
 
     /// The place of a fixed world point in its texel, in each cascade, while the eye moves in
-    /// steps of one unit over 64 units: the snap keeps it. The same test on the layers of today
-    /// finds a change.
+    /// steps of one unit over 64 units: the snap keeps it.
     #[test]
     fn a_fixed_point_keeps_its_place_in_its_texel_when_the_eye_moves() {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
@@ -988,21 +949,6 @@ mod tests {
                 }
             }
         }
-        // Today's layers: the place in the texel changes.
-        let mut largest = 0.0f64;
-        for radius in RADII {
-            let start = layer_matrix(eye_at(0), [0.0, 1.0, 0.0], light, radius, 2048).map(f64::from);
-            let start = project64(&start, point);
-            for step in 1..=64 {
-                let moved = layer_matrix(eye_at(step), [0.0, 1.0, 0.0], light, radius, 2048).map(f64::from);
-                let moved = project64(&moved, point);
-                for axis in 0..2 {
-                    let (a, b) = (place(start[axis]), place(moved[axis]));
-                    largest = largest.max((a - b).abs().min(1.0 - (a - b).abs()));
-                }
-            }
-        }
-        assert!(largest > 0.1, "{largest}");
     }
 
     /// The cascade of a distance and the weights of the cascades are continuous over each
@@ -1079,18 +1025,13 @@ mod tests {
     #[test]
     fn a_caster_gives_the_same_shadow_in_every_cascade() {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
-        let cascades = Cascades::new(
-            [32864.0, -107932.0, 1835.0],
-            [0.0, 1.0, 0.0],
-            default_tan(),
-            DRAW_DISTANCE,
-            light,
-            2048,
-        );
+        let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
+        let cascades = Cascades::new(eye, eye_vec, default_tan(), DRAW_DISTANCE, light, 2048);
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
         let esm = |dz: f32| 1.0 - (ESM_C * dz + ESM_BIAS).exp().clamp(0.0, 1.0);
         let exact = -100.0 / DEPTH_UNIT;
         for cascade in 0..CASCADES {
-            let (receiver, _) = cascades.spheres[cascade];
+            let (receiver, _) = spheres[cascade];
             let caster: [f64; 3] = core::array::from_fn(|c| receiver[c] - 100.0 * light[c] as f64);
             let world = &cascades.world[cascade];
             let (pixel, map) = (project64(world, receiver)[2] as f32, project64(world, caster)[2] as f32);
@@ -1206,28 +1147,6 @@ mod tests {
         assert_eq!(ends(DRAW_DISTANCE, -1.0), slice_ends(DRAW_DISTANCE));
         assert_eq!(ends(5000.0, 7168.0), slice_ends(5000.0));
         assert_eq!(receiver_reach(DRAW_DISTANCE, 7168.0), 7168.0);
-    }
-
-    /// The camera of each layer looks along the light vector it is given: a point moved along
-    /// that vector keeps its place in the map and only goes deeper.
-    #[test]
-    fn a_layer_looks_along_the_light_vector() {
-        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
-        let eye = [32864.0, -107932.0, 1835.0];
-        let project = |m: &[f32; 16], p: [f32; 3]| {
-            let w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
-            [0, 1, 2].map(|c| (p[0] * m[c] + p[1] * m[4 + c] + p[2] * m[8 + c] + m[12 + c]) / w)
-        };
-        for radius in RADII {
-            let matrix = layer_matrix(eye, [0.0, 1.0, 0.0], light, radius, 2048);
-            let near = project(&matrix, eye);
-            let far = project(&matrix, [0, 1, 2].map(|c| eye[c] + 500.0 * light[c]));
-            assert!(
-                (near[0] - far[0]).abs() < 1e-4 && (near[1] - far[1]).abs() < 1e-4,
-                "radius {radius}: {near:?} {far:?}"
-            );
-            assert!(far[2] > near[2], "radius {radius}: {near:?} {far:?}");
-        }
     }
 
     /// The shaders of the shadow map compile as the device checks them: the blur of the map,

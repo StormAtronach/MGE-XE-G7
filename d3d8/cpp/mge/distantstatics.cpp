@@ -5,7 +5,6 @@
 #include "waterlook.h"
 #include "dlformat.h"
 #include "dlmapping.h"
-#include "morrowindbsa.h"
 #include "mgeversion.h"
 #include "ipc/dlshare.h"
 
@@ -25,40 +24,6 @@
 #include <vector>
 
 using std::vector;
-
-namespace {
-    struct IndexCopySpan {
-        std::uint32_t sourceOffset;
-        std::uint32_t byteCount;
-    };
-
-    enum class StaticResourceState : std::uint8_t {
-        Unloaded,
-        IoQueued,
-        ReadyForGpu,
-        CommitPending,
-        Resident,
-        EvictQueued,
-        RemovalInFlight,
-        Unavailable,
-    };
-
-    struct FullDrainState {
-        bool active = false;
-        std::size_t cursor = 0;
-        std::uint32_t shardId = std::numeric_limits<std::uint32_t>::max();
-        std::unique_ptr<ReadOnlyMappedFile> mapping;
-        std::vector<std::uint8_t> indexScratch;
-
-        void reset() {
-            active = false;
-            cursor = 0;
-            shardId = std::numeric_limits<std::uint32_t>::max();
-            mapping.reset();
-            indexScratch.clear();
-        }
-    };
-}
 
 bool DistantLand::loadVisGroupsClient(HANDLE h) {
     DistantLoadInstrumentation::ScopedLoadTimer timer("dynamic_vis.read_client");

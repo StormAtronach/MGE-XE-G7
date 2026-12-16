@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use bytes_io::Writer;
 
 use crate::info::UsageInfo;
-use crate::{DynamicVisData, DynamicVisKind, PackedDistantStatics};
+use crate::{DynamicVisData, DynamicVisKind};
 
 /// An ordered view of the final static-record keys, sufficient to resolve usage ordinals.
 ///
@@ -24,11 +24,6 @@ impl StaticOrdinalView {
         Self {
             keys: keys.into_iter().collect(),
         }
-    }
-
-    /// Builds a view over a finalized packed static map, preserving its record order.
-    pub fn from_packed(distant_statics: &PackedDistantStatics) -> Self {
-        Self::from_ordered_keys(distant_statics.keys().cloned())
     }
 
     /// Number of static records (the `usage.data` mesh count).

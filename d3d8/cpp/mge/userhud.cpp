@@ -1,6 +1,5 @@
 
 #include "userhud.h"
-#include "morrowindbsa.h"
 #include "proxydx/d3d8header.h"
 
 #include <unordered_map>

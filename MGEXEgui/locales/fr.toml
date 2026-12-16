@@ -397,7 +397,6 @@ monitor_missing = "Adaptateur %{adapter} : non connecté (le jeu utilise l'écra
 [graphics.renderer]
 last_start_none = "Aucun démarrage enregistré"
 last_start_wgpu = "Dernier démarrage : Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Dernier démarrage : Direct3D 9, %{time}"
 last_start_plain = "Dernier démarrage : sans MGE XE (%{reason}), %{time}"
 last_start_tip = "Le moteur de rendu choisi au dernier démarrage du jeu. MGE XE l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
 title = "Image"
@@ -408,7 +407,6 @@ auto_fov = "FOV Auto"
 horizontal_fov = "FOV horizontal"
 fps_limiter = "Limiteur de FPS"
 ui_scaling = "Échelle de l'interface"
-fog_mode = "Mode de brouillard"
 
 enable_shaders_tip = "Applique la chaîne active de shaders de post-traitement. Vous pouvez aussi basculer les shaders en jeu avec une macro."
 shader_setup_tip = "Ouvre les paramètres de la chaîne de shaders et de la qualité des effets."
@@ -418,12 +416,6 @@ horizontal_fov_tip = "Définit le champ de vision horizontal en degrés. La vale
 fps_limiter_tip = "Définit la fréquence maximale interne de Morrowind via Morrowind.ini. 0 : sans limite."
 fps_no_limit = "Sans limite"
 ui_scaling_tip = "Ajuste l'échelle des menus et de l'interface de Morrowind. La valeur par défaut est 1.0."
-fog_mode_tip = "Choisit le calcul du brouillard de Morrowind. Range vertex est le plus précis, tandis que depth pixel privilégie la vitesse et la compatibilité."
-
-[graphics.fog_mode]
-depth_pixel = "Depth pixel (Rapide)"
-depth_vertex = "Depth vertex"
-range_vertex = "Range vertex (Meilleur)"
 
 [graphics.screenshots]
 title = "Captures d'écran"

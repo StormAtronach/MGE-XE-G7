@@ -10,6 +10,7 @@ use crate::mge_xe::distant_terrain::{
     TERRAIN_ATLAS_FILE_NAME, TERRAIN_BLEND_PATTERNS_FILE_NAME, TERRAIN_FILE_NAME, TERRAIN_MATERIAL_FILE_NAME,
     TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME,
 };
+use crate::mge_xe::lights::LIGHTS_FILE_NAME;
 use crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_FILE_NAME;
 
 /// MGE XE distant land format version (must match `d3d8/cpp/mge/mgeversion.h`;
@@ -181,7 +182,7 @@ impl OutputPaths {
             terrain_patch_albedo_path: distantland_dir.join(TERRAIN_PATCH_ALBEDO_FILE_NAME),
             terrain_blend_patterns_path: distantland_dir.join(TERRAIN_BLEND_PATTERNS_FILE_NAME),
             usage_data_path: statics_dir.join("usage.data"),
-            lights_path: distantland_dir.join("lights.data"),
+            lights_path: distantland_dir.join(LIGHTS_FILE_NAME),
             static_mesh_shard_paths: std::array::from_fn(|shard_id| statics_dir.join(static_mesh_shard_file_name(shard_id))),
             generation_report_path: distantland_dir.join(GENERATION_REPORT_NAME),
             generation_state_path: distantland_dir.join("generation_state.bin"),

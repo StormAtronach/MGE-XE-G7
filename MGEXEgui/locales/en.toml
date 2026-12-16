@@ -392,7 +392,6 @@ monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
 last_start_wgpu = "Last start: Numidium (wgpu), %{time}"
-last_start_direct3d9 = "Last start: Direct3D 9, %{time}"
 last_start_plain = "Last start: without MGE XE (%{reason}), %{time}"
 last_start_tip = "The renderer that the game's last start chose. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
 title = "Renderer"
@@ -411,8 +410,6 @@ fps_limiter_tip = "Sets Morrowind's internal maximum frame rate through Morrowin
 fps_no_limit = "No limit"
 ui_scaling = "Menu UI scaling"
 ui_scaling_tip = "Scales Morrowind's menus and interface. The default is 1.0."
-fog_mode = "Fog mode"
-fog_mode_tip = "Selects how Morrowind calculates fog. Range vertex is the most accurate, while depth pixel favors speed and compatibility."
 
 [graphics.view]
 title = "View"
@@ -421,11 +418,6 @@ frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 g
 
 [graphics.post_shaders]
 title = "Post shaders"
-
-[graphics.fog_mode]
-depth_pixel = "Depth pixel (Fast)"
-depth_vertex = "Depth vertex"
-range_vertex = "Range vertex (Best)"
 
 [graphics.screenshots]
 title = "Screenshots"
