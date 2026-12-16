@@ -5068,7 +5068,8 @@ impl Extension for DistantLand {
             let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
             // square of the atlas. The switches of `distant_land.shadows` choose the casters.
-            let terrain_casts = self.shadow_casters & SHADOW_CASTS_TERRAIN != 0;
+            let terrain_casts =
+                self.shadow_casters & SHADOW_CASTS_TERRAIN != 0 && self.tunables.get(tunables::SHADOW_TERRAIN) >= 0.5;
             let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
             let table_classes = table_cast_classes(self.shadow_casters);
             let mut casters = CastersLine::default();

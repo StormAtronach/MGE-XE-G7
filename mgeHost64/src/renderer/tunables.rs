@@ -70,6 +70,8 @@ pub const SHADOW_NORMAL_OFFSET: &str = "shadow.normal_offset";
 /// The filter of the shadow's edge: 5 the tent of 5 x 5 texels, 3 the tent of 3 x 3 texels, 1 one
 /// compare.
 pub const SHADOW_KERNEL: &str = "shadow.kernel";
+/// The terrain casts a shadow: 1 yes (where the setting of the terrain's shadow is on), 0 no.
+pub const SHADOW_TERRAIN: &str = "shadow.terrain";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -244,6 +246,7 @@ mod tests {
             SHADOW_BIAS,
             SHADOW_NORMAL_OFFSET,
             SHADOW_KERNEL,
+            SHADOW_TERRAIN,
             PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,
