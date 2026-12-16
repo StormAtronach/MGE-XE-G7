@@ -498,12 +498,11 @@ fn instruction_cards(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::toml_only_keys;
-    use crate::setting_facts;
 
-    /// Each setting that the Advanced page names as "only in mgeXE.toml" is a key of the file,
-    /// and no page has a control for it. The list holds the keys of D1196.
+    /// Each setting that the Advanced page names as "only in mgeXE.toml" is a key of the file.
+    /// The list holds the keys of D1196.
     #[test]
-    fn the_toml_only_keys_are_keys_of_the_file_with_no_control() {
+    fn the_toml_only_keys_are_keys_of_the_file() {
         let defaults: toml::Table = toml::from_str(mge_config::DEFAULT_DOCUMENT).unwrap();
         let keys = toml_only_keys();
         for key in &keys {
