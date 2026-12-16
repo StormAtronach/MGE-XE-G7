@@ -354,10 +354,6 @@ nothing and costs nothing.
   arguments: a tune or a Settings record in the capture does not change it, so one capture
   serves every view.
 
-Retired: the start-time switches `MGE_XE_SHADOW_LAYERS`, `MGE_XE_SHADOW_DEBUG`,
-`MGE_XE_WATER_DEBUG` and `MGE_XE_POST_DEBUG`. The helper does not read them. When one is
-set, the log gets one line that names it.
-
 ## The statics report
 
 For a developer's test. In a game, `include("nirender").tune("statics report <label>")` makes

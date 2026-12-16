@@ -632,9 +632,6 @@ pub fn run(mut arguments: Vec<String>) {
             core_files::with_candidate(file, text, check_core_files)
         });
         let mut land = DistantLand::start(Path::new("."), live);
-        if let Some(line) = debug_view::retired_switches_line(|name| nirender_wgpu::switches::text(name).is_some()) {
-            println!("{line}");
-        }
         land.debug_view = debug_view;
         Some(Box::new(land))
     });
