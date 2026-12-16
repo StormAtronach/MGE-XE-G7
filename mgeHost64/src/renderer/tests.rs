@@ -4085,7 +4085,7 @@ mod frame_value_tests {
     fn the_tone_curve_of_the_settings_is_in_its_row_of_the_frame_values() {
         let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
         let gpu = TestDevice::new();
-        let scene = gpu.scene();
+        let mut scene = gpu.scene();
         let files = [
             ("", 0.0),
             ("[render]\ntone_curve = \"mge\"", 0.0),
@@ -4096,6 +4096,9 @@ mod frame_value_tests {
             let (mut land, root) = land_with_settings("tone-curve", text);
             // A frame before the start check's hello stops the helper.
             land.hello = Some("test".to_string());
+            // The scene's tone mode matches the session's (`frame` asserts it): every curve but
+            // "mge" tones at the end.
+            scene.tone_at_end = value != 0.0;
             let parameters = land.frame(&scene);
             assert_eq!(parameters.values[TONE_CURVE_SLOT][0], value, "{text:?}");
             drop(land);
