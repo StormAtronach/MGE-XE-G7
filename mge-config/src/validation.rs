@@ -455,7 +455,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
     clamp_u32(
         &mut distant.shadows.map_resolution,
         1024,
-        2048,
+        4096,
         "distant_land.shadows.map_resolution",
         &mut warnings,
     );

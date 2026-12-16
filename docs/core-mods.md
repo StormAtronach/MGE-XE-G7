@@ -174,7 +174,7 @@ surfaces of the water volumes.
 
 The shadow map is a depth map with four cascades, one array layer for each. Each layer has 16
 bits of depth. A shader reads it through a comparison sampler with a bilinear filter (W874). A
-pixel takes the cascade of its distance along the view axis; over the last 10 % of a cascade's
+pixel takes the cascade of its distance along the view axis; over the last part `shadow_band()` of a cascade's
 slice it blends with the next cascade, and the last cascade fades out to the draw distance. Each
 home gets this choice from the renderer (the part `cascades` of `shaders/core/XE Mod
 Shadow.wgsl`, not a hook). Before the call of the hook, the renderer moves the point along its
@@ -210,6 +210,7 @@ The library of the shadow hooks:
 | `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of the cascade, in world units. |
 | `shadow_depth_range(cascade: u32) -> f32` | The cascade's depth range / 16384. |
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of the cascade's slice along the view axis, in world units. |
+| `shadow_band() -> f32` | The setting `shadow.blend`: the last part of each slice, where a pixel blends its cascade with the next one. |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The home's point `p` in the cascade: x and y -1 to 1 over the cascade, the depth 0 to 1 over its range. |
 
 An example file that gives the shadows a harder edge (2 x 2 texels, one compare):

@@ -205,7 +205,7 @@ step = 2.0
 [[parameter]]
 name = "shadow.terrain"
 label = "Shadow: terrain casts"
-about = "1: the terrain casts a shadow (the meshes of the distant land, where the setting of the terrain's shadow is on). 0: the terrain casts no shadow, as OpenMW by default."
+about = "1: the terrain casts a shadow, where the setting of the terrain's shadow is on: the game's land in the loaded cells, and the meshes of the distant land outside them. 0: the terrain casts no shadow, as OpenMW by default."
 start = 1.0
 least = 0.0
 most = 1.0
@@ -219,6 +219,24 @@ start = 1.0
 least = 0.0
 most = 1.0
 step = 1.0
+
+[[parameter]]
+name = "shadow.first_end"
+label = "Shadow: first cascade end"
+about = "The far end of the first cascade of the shadow map along the view, in world units. The next cascades end at equal ratios to the end of the shadow. More moves the first change of the shadow's detail away from the camera, with larger texels near the camera."
+start = 1000.0
+least = 200.0
+most = 2000.0
+step = 100.0
+
+[[parameter]]
+name = "shadow.blend"
+label = "Shadow: cascade blend"
+about = "The last part of each cascade of the shadow map in which it blends into the next one. More makes the change of the shadow's detail softer, with two reads of the map over more of the view."
+start = 0.2
+least = 0.05
+most = 0.5
+step = 0.05
 
 [[parameter]]
 name = "grass.shadow"

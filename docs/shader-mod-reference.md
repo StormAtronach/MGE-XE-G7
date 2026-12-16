@@ -392,7 +392,7 @@ From `XE Mod Water Volume.wgsl`:
 | `light_strength(light: Light, distance: f32, direction: vec3f) -> f32` | The strength of a point or spot light at a distance. `direction` goes from the place to the light. |
 | `point_lights(place: vec3f, eye_vec: vec3f, normal: vec3f, face: vec3f, pixel: vec2f, view_z: f32) -> Lit` | The light of the lamps and fires at a place. `pixel` and `view_z` are the pixel and its view depth. It is 0 when the lights on water volumes are off. |
 | `glow_colour(tint: vec3f) -> vec3f` | The `tint`, or a water blue when it is black. |
-| `shadow_map_compare`, `shadow_texel`, `shadow_kernel`, `shadow_normal_offset`, `shadow_receiver_bias`, `shadow_texel_size`, `shadow_depth_range`, `shadow_slice_end`, `shadow_place` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. |
+| `shadow_map_compare`, `shadow_texel`, `shadow_kernel`, `shadow_normal_offset`, `shadow_receiver_bias`, `shadow_texel_size`, `shadow_depth_range`, `shadow_slice_end`, `shadow_band`, `shadow_place` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. |
 
 `Lit` has these fields: `glint: vec3f` (the lights in the ripples) and `glow: vec3f` (their
 light in the water).
@@ -589,6 +589,7 @@ and the water volumes. The built-in hook is the part `shadow_filter` of
 | `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of a cascade, in world units. |
 | `shadow_depth_range(cascade: u32) -> f32` | The depth range of a cascade, divided by 16384. |
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of a cascade along the view axis, in world units. |
+| `shadow_band() -> f32` | The last part of each cascade's slice, where a pixel blends with the next cascade (the setting `shadow.blend`). |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The place of a point in a cascade. x and y are -1 to 1, and z is the depth, 0 to 1. Each shader has its own kind of point, and the hook does not get it. |
 
 The keys in the `values` line of `XE Mod Shadow Data.wgsl`. You can leave out any key. A key

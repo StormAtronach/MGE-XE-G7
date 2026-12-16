@@ -238,19 +238,34 @@ pub struct Settings {
 pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
 /// [`Settings::shadow_casters`]: the other objects of the game and the distant statics.
 pub const SHADOW_CASTS_OBJECTS: u32 = 2;
-/// [`Settings::shadow_casters`]: the distant terrain. Its meshes cover the loaded cells too;
-/// the table's land shapes do not cast.
+/// [`Settings::shadow_casters`]: the terrain: the table's land shapes in the loaded cells, and
+/// the distant terrain meshes that do not reach into them.
 pub const SHADOW_CASTS_TERRAIN: u32 = 4;
 /// [`Settings::shadow_casters`]: each class casts.
 pub const SHADOW_CASTS_ALL: u32 = SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS | SHADOW_CASTS_TERRAIN;
 
+/// The class of the table's land shapes, MGE_LINK_CLASS_LANDSCAPE.
+const LANDSCAPE_CLASS: u32 = 11;
+
 /// The classes of the helper's table that cast for a mask of [`Settings::shadow_casters`]:
 /// MGE_LINK_CLASS_UNKNOWN (0) for the characters and the loose objects, MGE_LINK_CLASS_OBJECT
-/// (12) for the objects. The table's land (MGE_LINK_CLASS_LANDSCAPE, 11) does not cast: the
-/// distant terrain meshes cover the loaded cells.
+/// (12) for the objects, and the land ([`LANDSCAPE_CLASS`]) for the terrain. The game's land of
+/// the loaded cells casts in place of the distant terrain meshes there (W874: their coarser
+/// surface shadowed the land with straight-edged patches).
 fn table_cast_classes(mask: u32) -> u32 {
     let class = |bit: u32, class: u32| if mask & bit != 0 { 1 << class } else { 0 };
-    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12)
+    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12) | class(SHADOW_CASTS_TERRAIN, LANDSCAPE_CLASS)
+}
+
+/// Whether a sphere at `center` with `radius` reaches into the cells `[min x, min y, max x,
+/// max y]` ([`Environment::loaded_cells`]) in x and y; never for no cells.
+fn reaches_into_cells(cells: &[f32; 4], center: [f32; 3], radius: f32) -> bool {
+    if cells[2] <= cells[0] {
+        return false;
+    }
+    let dx = (cells[0] - center[0]).max(center[0] - cells[2]).max(0.0);
+    let dy = (cells[1] - center[1]).max(center[1] - cells[3]).max(0.0);
+    dx * dx + dy * dy < radius * radius
 }
 
 /// The casters of one shadow map by cascade, for the line of the first map after a change of
@@ -3343,6 +3358,9 @@ fn shadow_depth_range(cascade: u32) -> f32 {
 fn shadow_slice_end(cascade: u32) -> f32 {
     return frame.values[21][cascade];
 }
+fn shadow_band() -> f32 {
+    return frame.values[10].w;
+}
 // The point `p` in the view space of the draw, in a cascade: the matrices of cascades 0 and 1
 // are in the rows 0 to 7, those of cascades 2 and 3 in the rows 13 to 20.
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
@@ -4196,6 +4214,8 @@ impl Extension for DistantLand {
                 kernel: self.tunables.get(tunables::SHADOW_KERNEL),
                 receiver_plane: self.tunables.get(tunables::SHADOW_RECEIVER_PLANE),
             };
+            let first_end = self.tunables.get(tunables::SHADOW_FIRST_END);
+            let band = self.tunables.get(tunables::SHADOW_BLEND);
             match (self.shadow.as_mut(), self.environment, light_vec) {
                 (Some(shadow), Some(e), Some(light_vec)) => {
                     let eye = scene.eye.map(|v| v as f32);
@@ -4208,6 +4228,8 @@ impl Extension for DistantLand {
                         e.near_view_range,
                         light_vec,
                         snap,
+                        first_end,
+                        band,
                     );
                     shadow.set_filter(filter);
                     values = shadow.frame_values(
@@ -5069,6 +5091,7 @@ impl Extension for DistantLand {
 
         // The shadow map: the land and the statics from the sun, in passes of their own
         // that go to the GPU before the frame.
+        let loaded_cells = self.environment.map_or([0.0; 4], |e| e.loaded_cells());
         if let Some(shadow) = self.shadow.as_mut().filter(|_| self.shadow_in_frame) {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shadow map"),
@@ -5079,7 +5102,10 @@ impl Extension for DistantLand {
             let terrain_casts =
                 self.shadow_casters & SHADOW_CASTS_TERRAIN != 0 && self.tunables.get(tunables::SHADOW_TERRAIN) >= 0.5;
             let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
-            let table_classes = table_cast_classes(self.shadow_casters);
+            let mut table_classes = table_cast_classes(self.shadow_casters);
+            if !terrain_casts {
+                table_classes &= !(1 << LANDSCAPE_CLASS);
+            }
             let mut casters = CastersLine::default();
             for cascade in 0..shadow::CASCADES {
                 let mut pass = shadow.begin(&mut encoder);
@@ -5100,7 +5126,10 @@ impl Extension for DistantLand {
                         let inside = layer_planes.iter().all(|p| {
                             p[0] * mesh.center[0] + p[1] * mesh.center[1] + p[2] * mesh.center[2] + p[3] >= -mesh.radius
                         });
-                        if !inside {
+                        // The game's land of the loaded cells casts from the table: a mesh
+                        // that reaches into them would shadow that land with its coarser
+                        // surface.
+                        if !inside || reaches_into_cells(&loaded_cells, mesh.center, mesh.radius) {
                             continue;
                         }
                         casters.terrain[cascade] += 1;

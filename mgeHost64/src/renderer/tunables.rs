@@ -75,6 +75,10 @@ pub const SHADOW_TERRAIN: &str = "shadow.terrain";
 /// The receiver plane of the draws of the game: 1 on (each tap of the filter compares at the
 /// depth of the receiver's surface there), 0 off.
 pub const SHADOW_RECEIVER_PLANE: &str = "shadow.receiver_plane";
+/// The far end of cascade 0 along the view axis, in world units.
+pub const SHADOW_FIRST_END: &str = "shadow.first_end";
+/// The last part of each slice of the cascades where it blends with the next one.
+pub const SHADOW_BLEND: &str = "shadow.blend";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -251,6 +255,8 @@ mod tests {
             SHADOW_KERNEL,
             SHADOW_TERRAIN,
             SHADOW_RECEIVER_PLANE,
+            SHADOW_FIRST_END,
+            SHADOW_BLEND,
             PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,

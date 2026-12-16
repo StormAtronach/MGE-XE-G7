@@ -40,7 +40,8 @@
 //!   `shadow_texel_size(cascade: u32) -> f32` (a texel of the cascade in world units),
 //!   `shadow_depth_range(cascade: u32) -> f32` (the cascade's depth range / 16384),
 //!   `shadow_slice_end(cascade: u32) -> f32` (the far end of the cascade's slice along the view
-//!   axis) and `shadow_place(cascade: u32, p: vec4f) -> vec3f` (the home's point `p` in the
+//!   axis), `shadow_band() -> f32` (the last part of a slice where it blends with the next
+//!   cascade: the tunable `shadow.blend`) and `shadow_place(cascade: u32, p: vec4f) -> vec3f` (the home's point `p` in the
 //!   cascade: x and y -1 to 1, the depth 0 to 1).
 //! - `XE Mod Shadow Data`: no code, the line `//! values: shade = 0.4, shade_color = 1.0 0.97
 //!   0.81` (each key may be left out). A value out of its range drops the file and the Shadow
@@ -170,11 +171,12 @@ fn shadow_receiver_bias() -> f32 { return 0.0; }
 fn shadow_texel_size(cascade: u32) -> f32 { return 0.0; }
 fn shadow_depth_range(cascade: u32) -> f32 { return 1.0; }
 fn shadow_slice_end(cascade: u32) -> f32 { return 0.0; }
+fn shadow_band() -> f32 { return 0.1; }
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return vec3f(0.0); }
 ";
 
 /// The names of the functions of [`SHADOW_LIBRARY`].
-const SHADOW_LIBRARY_NAMES: [&str; 9] = [
+const SHADOW_LIBRARY_NAMES: [&str; 10] = [
     "shadow_map_compare",
     "shadow_texel",
     "shadow_kernel",
@@ -183,6 +185,7 @@ const SHADOW_LIBRARY_NAMES: [&str; 9] = [
     "shadow_texel_size",
     "shadow_depth_range",
     "shadow_slice_end",
+    "shadow_band",
     "shadow_place",
 ];
 

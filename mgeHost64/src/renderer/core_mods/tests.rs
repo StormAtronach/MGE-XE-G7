@@ -20,6 +20,7 @@ fn shadow_receiver_bias() -> f32 { return values.x; }
 fn shadow_texel_size(cascade: u32) -> f32 { return 2.0 + f32(cascade); }
 fn shadow_depth_range(cascade: u32) -> f32 { return 1.0 + f32(cascade); }
 fn shadow_slice_end(cascade: u32) -> f32 { return 1000.0 * f32(cascade + 1u); }
+fn shadow_band() -> f32 { return 0.1; }
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return p.xyz; }
 @fragment fn fs(@location(0) s0: vec3f, @location(1) s1: vec3f) -> @location(0) vec4f {
     return vec4f(shadow_of_cascades(s0.z, vec4f(s1, 1.0), vec4f(0.0)));

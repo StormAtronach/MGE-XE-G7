@@ -104,6 +104,9 @@ fn shadow_depth_range(cascade: u32) -> f32 {
 fn shadow_slice_end(cascade: u32) -> f32 {
     return lighting.cascade_ends[cascade];
 }
+fn shadow_band() -> f32 {
+    return lighting.view_axis.w;
+}
 // The point `p` (a position less the eye) in a cascade.
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let s = lighting.shadow[cascade] * p;

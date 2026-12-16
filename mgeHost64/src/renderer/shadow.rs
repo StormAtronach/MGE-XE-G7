@@ -254,7 +254,7 @@ pub struct Receiver {
     pub ranges: [f32; CASCADES],
     /// The size of a texel of each cascade in world units.
     pub texels: [f32; CASCADES],
-    /// The view axis of the camera (w 0).
+    /// The view axis of the camera; w is the band of the cascades (`shadow_band`).
     pub axis: [f32; 4],
 }
 
@@ -280,20 +280,17 @@ pub fn unclipped_depth(device: &wgpu::Device) -> bool {
 /// The depth unit of the receivers: the depth range of a layer before the cascades (16384
 /// units). The receiver bias and the cascades' depth ranges go to the shaders in this unit.
 pub const DEPTH_UNIT: f32 = 2.0 * ZRANGE;
-/// The last part of each slice: there a pixel blends its cascade's shadow with the next one's,
-/// and in the last slice the shadow fades out. The shader has the same number
-/// (`shadow_cascade_of`; a test of core_files checks it).
+/// The band of the tests: the last part of each slice, where a pixel blends its cascade's
+/// shadow with the next one's. A frame takes its band from [`Fit::band`] (the tunable
+/// `shadow.blend`), and the shader from `shadow_band()`.
+#[cfg(test)]
 pub const BAND: f32 = 0.1;
-/// The far end of cascade 0 when the reach of the receivers is 1600 units or more. Its texels
-/// are about 0.35 world units at a resolution of 2048 (W874: 1000 gave 0.87, and the owner saw
-/// the steps of the texels on the edges near the camera).
-const FIRST_END: f32 = 400.0;
 
 /// The far ends of the cascades' slices along the view axis: cascade 0 ends at
-/// F = min(400, R / 4), and the ends go geometric from F to the reach R of the receivers
-/// ([`receiver_reach`]).
-pub fn slice_ends(reach: f32) -> [f32; CASCADES] {
-    let first = FIRST_END.min(reach / 4.0) as f64;
+/// F = min(`first_end`, R / 4), and the ends go geometric from F to the reach R of the
+/// receivers ([`receiver_reach`]).
+pub fn slice_ends(reach: f32, first_end: f32) -> [f32; CASCADES] {
+    let first = first_end.min(reach / 4.0) as f64;
     let ratio = reach as f64 / first;
     core::array::from_fn(|i| (first * ratio.powf(i as f64 / 3.0)) as f32)
 }
@@ -317,17 +314,21 @@ fn slice_start(ends: &[f32; CASCADES], cascade: usize) -> f32 {
     if cascade == 0 { 0.0 } else { ends[cascade - 1] }
 }
 
-/// The start of the band at the end of a slice: there the pixels start to blend in the next
-/// cascade.
-fn band_start(ends: &[f32; CASCADES], cascade: usize) -> f32 {
+/// The start of the band (the part `band` of the slice) at the end of a slice: there the
+/// pixels start to blend in the next cascade.
+fn band_start(ends: &[f32; CASCADES], cascade: usize, band: f32) -> f32 {
     let end = ends[cascade];
-    end - BAND * (end - slice_start(ends, cascade))
+    end - band * (end - slice_start(ends, cascade))
 }
 
 /// The near end of what a cascade covers: the start of the band of the slice before it, where
 /// its pixels first take it (addendum 7, verdict 795 4.1), and 0 for the first.
-fn fit_start(ends: &[f32; CASCADES], cascade: usize) -> f32 {
-    if cascade == 0 { 0.0 } else { band_start(ends, cascade - 1) }
+fn fit_start(ends: &[f32; CASCADES], cascade: usize, band: f32) -> f32 {
+    if cascade == 0 {
+        0.0
+    } else {
+        band_start(ends, cascade - 1, band)
+    }
 }
 
 /// The bounding sphere of a slice of the camera's view from `near` to `far` along the view axis,
@@ -467,12 +468,18 @@ pub fn cascade_matrix(
     m
 }
 
-/// How the cascades fit the sun's view: the snap, and the depth range for the unclipped or
-/// the clipped depth of the casters ([`unclipped_depth`]).
+/// How the cascades fit the sun's view: the snap, the depth range for the unclipped or the
+/// clipped depth of the casters ([`unclipped_depth`]), the far end of cascade 0 and the band.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
     pub snap: Snap,
     pub unclipped: bool,
+    /// The far end of cascade 0 when the reach of the receivers is 4 times it or more (the
+    /// tunable `shadow.first_end`, [`slice_ends`]).
+    pub first_end: f32,
+    /// The last part of each slice, where a pixel blends its cascade's shadow with the next
+    /// one's, and where the last cascade fades out (the tunable `shadow.blend`).
+    pub band: f32,
 }
 
 impl Fit {
@@ -496,6 +503,8 @@ pub struct Cascades {
     pub texels: [f32; CASCADES],
     /// The world matrices.
     pub world: [[f64; 16]; CASCADES],
+    /// The band of the slices ([`Fit::band`]).
+    pub band: f32,
 }
 
 impl Cascades {
@@ -511,8 +520,8 @@ impl Cascades {
         resolution: u32,
         fit: Fit,
     ) -> Self {
-        let ends = slice_ends(reach);
-        let spheres = Self::spheres(eye, eye_vec, tan, &ends);
+        let ends = slice_ends(reach, fit.first_end);
+        let spheres = Self::spheres(eye, eye_vec, tan, &ends, fit.band);
         let anchor = fit.snap.anchor(eye);
         let toward_sun = fit.toward_sun();
         Cascades {
@@ -520,14 +529,22 @@ impl Cascades {
             ranges: spheres.map(|(_, radius)| (2.0 * radius + toward_sun) as f32),
             texels: spheres.map(|(_, radius)| (2.0 * radius / resolution as f64) as f32),
             world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution, anchor, toward_sun)),
+            band: fit.band,
         }
     }
 
-    /// The sphere of each slice to `ends`: the centre in the world, and the radius.
-    fn spheres(eye: [f32; 3], eye_vec: [f32; 3], tan: [f32; 2], ends: &[f32; CASCADES]) -> [([f64; 3], f64); CASCADES] {
+    /// The sphere of each slice to `ends` with the band `band`: the centre in the world, and the
+    /// radius.
+    fn spheres(
+        eye: [f32; 3],
+        eye_vec: [f32; 3],
+        tan: [f32; 2],
+        ends: &[f32; CASCADES],
+        band: f32,
+    ) -> [([f64; 3], f64); CASCADES] {
         let axis = normalize64(eye_vec.map(f64::from));
         core::array::from_fn(|i| {
-            let (along, radius) = slice_sphere(fit_start(ends, i), ends[i], tan[0], tan[1]);
+            let (along, radius) = slice_sphere(fit_start(ends, i, band), ends[i], tan[0], tan[1]);
             let centre = core::array::from_fn(|c| eye[c] as f64 + along * axis[c]);
             (centre, radius)
         })
@@ -542,7 +559,7 @@ impl Cascades {
 pub fn cascade_of(z: f32, ends: &[f32; CASCADES]) -> (usize, f32) {
     for (cascade, &end) in ends.iter().enumerate() {
         if z < end {
-            let band = band_start(ends, cascade);
+            let band = band_start(ends, cascade, BAND);
             return (cascade, ((z - band) / (end - band)).clamp(0.0, 1.0));
         }
     }
@@ -675,8 +692,9 @@ impl Shadow {
 
     /// The cascades of a frame: the camera at `eye` with the view axis `eye_vec`, its
     /// projection (the half angles of its view), the draw distance, the game's view range, the
-    /// sun's light and the snap. The cascades end at the reach of the receivers
-    /// ([`receiver_reach`]); a change of the reach gives one log line.
+    /// sun's light, the snap, the far end of cascade 0 and the band ([`Fit`]). The cascades end
+    /// at the reach of the receivers ([`receiver_reach`]); a change of the reach gives one log
+    /// line.
     pub fn set_frame(
         &mut self,
         eye: [f32; 3],
@@ -686,6 +704,8 @@ impl Shadow {
         near_view_range: f32,
         light_vec: [f32; 3],
         snap: Snap,
+        first_end: f32,
+        band: f32,
     ) {
         let reach = receiver_reach(draw_distance, near_view_range);
         if reach != self.reach {
@@ -698,6 +718,8 @@ impl Shadow {
         let fit = Fit {
             snap,
             unclipped: self.unclipped,
+            first_end,
+            band,
         };
         self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, fit);
         self.viewproj = self.cascades.world.map(|world| world.map(|v| v as f32));
@@ -839,7 +861,7 @@ impl Shadow {
             ends: self.cascades.ends,
             ranges: self.cascades.ranges.map(|range| range / DEPTH_UNIT),
             texels: self.cascades.texels,
-            axis: [axis[0], axis[1], axis[2], 0.0],
+            axis: [axis[0], axis[1], axis[2], self.cascades.band],
         }
     }
 
@@ -847,7 +869,8 @@ impl Shadow {
     /// matrices from the view space of the game to cascades 0 and 1 (rows 0 to 7, the rows of
     /// Direct3D), the values of the filter (row 8, [`Shadow::filter_values`]), the shade of
     /// `shadow_values` (the built-in one or that of a core mod; row 9), the visibility of the
-    /// sun, 1 when the camera is above the sea and the switch of the receiver plane (row 10),
+    /// sun, 1 when the camera is above the sea, the switch of the receiver plane and the band
+    /// of the cascades (row 10),
     /// the matrices of cascades 2 and 3
     /// (rows 13 to 20), the far ends of the slices (row 21), the depth ranges / [`DEPTH_UNIT`]
     /// (row 22) and the sizes of the texels (row [`TEXEL_ROW`]). Rows 11, 12 and 23 (the tone
@@ -870,7 +893,12 @@ impl Shadow {
         }
         values[8] = self.filter_values();
         values[9] = shadow_values.shade();
-        values[10] = [sun_vis, if above_sea { 1.0 } else { 0.0 }, self.filter.receiver_plane, 0.0];
+        values[10] = [
+            sun_vis,
+            if above_sea { 1.0 } else { 0.0 },
+            self.filter.receiver_plane,
+            self.cascades.band,
+        ];
         values[21] = self.cascades.ends;
         values[22] = self.cascades.ranges.map(|range| range / DEPTH_UNIT);
         values[TEXEL_ROW] = self.cascades.texels;
@@ -994,15 +1022,50 @@ impl CastSums {
 mod tests {
     use super::{
         BAND, CASCADES, CASTER_BIAS, Cascades, DEPTH_UNIT, Filter, Fit, MAP_FORMAT, Snap, cascade_of, light_vector,
-        receiver_reach, slice_ends, slice_sphere, sun_light,
+        receiver_reach, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
 
+    /// The far end of cascade 0 of the tests' numbers (before the tunable `shadow.first_end`).
+    const FIRST_END: f32 = 400.0;
+
+    /// The slice ends of the tests: cascade 0 to [`FIRST_END`].
+    fn slice_ends(reach: f32) -> [f32; CASCADES] {
+        super::slice_ends(reach, FIRST_END)
+    }
+
     impl Fit {
-        /// The fit of a test with the clipped depth.
+        /// The fit of a test with the clipped depth, [`FIRST_END`] and [`BAND`].
         pub(super) fn clipped(snap: Snap) -> Fit {
-            Fit { snap, unclipped: false }
+            Fit {
+                snap,
+                unclipped: false,
+                first_end: FIRST_END,
+                band: BAND,
+            }
         }
+    }
+
+    /// W874: the tunables `shadow.first_end` and `shadow.blend` give the far end of cascade 0
+    /// and the band. A wider band starts the sphere of cascade 1 nearer. In a narrow view the
+    /// start sets the sphere, so it is larger; in the default view the far end's corners bound
+    /// the slice and the radius does not change.
+    #[test]
+    fn the_first_end_and_the_band_come_from_the_fit() {
+        let ends = super::slice_ends(7168.0, 1000.0);
+        for (end, wanted) in ends.iter().zip([1000.0, 1928.1, 3717.6, 7168.0]) {
+            assert!((end - wanted).abs() < 1.0, "{ends:?}");
+        }
+        let light = light_vector(Some([0.0, 0.6, -0.8])).unwrap();
+        let cascades = |fit: Fit| Cascades::new([0.0; 3], [0.0, 1.0, 0.0], [0.1, 0.1], 7168.0, light, 2048, fit);
+        let narrow = cascades(Fit::clipped(Snap::Origin));
+        let wide = cascades(Fit {
+            band: 0.3,
+            ..Fit::clipped(Snap::Origin)
+        });
+        assert_eq!(wide.band, 0.3);
+        assert_eq!(wide.ends, narrow.ends);
+        assert!(wide.texels[1] > narrow.texels[1], "{:?} {:?}", wide.texels, narrow.texels);
     }
 
     /// The tent of the receivers' filter (`mod_tent_cdf` of `XE Mod Shadow.wgsl`): the part of
@@ -1178,7 +1241,7 @@ mod tests {
             };
             for direction in directions {
                 let (centre, radius) =
-                    Cascades::spheres(eye.map(|v| v as f32), direction.map(|v| v as f32), tan, &ends)[cascade];
+                    Cascades::spheres(eye.map(|v| v as f32), direction.map(|v| v as f32), tan, &ends, BAND)[cascade];
                 assert!((radius - expected).abs() < 1.0, "cascade {cascade}: {radius}");
                 assert_eq!(radius, slice_sphere(near, ends[cascade], tan[0], tan[1]).1);
                 for corner in slice_corners(eye, unit(direction), tan, near as f64, ends[cascade] as f64) {
@@ -1504,7 +1567,7 @@ mod tests {
             2048,
             Fit::clipped(Snap::Anchor),
         );
-        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends, cascades.band);
         let bias = (Filter::default().bias / DEPTH_UNIT) as f64;
         for cascade in 0..CASCADES {
             let world = &cascades.world[cascade];
@@ -1539,7 +1602,7 @@ mod tests {
             2048,
             Fit::clipped(Snap::None),
         );
-        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends, cascades.band);
         for cascade in 0..CASCADES {
             let p = project64(&cascades.world[cascade], spheres[cascade].0);
             assert!(p[0].abs() < 1e-9 && p[1].abs() < 1e-9, "cascade {cascade}: {p:?}");
@@ -1563,7 +1626,7 @@ mod tests {
             2048,
             Fit::clipped(Snap::Anchor),
         );
-        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends, cascades.band);
         for cascade in 0..CASCADES {
             let wanted = 2.0 * spheres[cascade].1 / 2048.0;
             assert!((cascades.texels[cascade] as f64 - wanted).abs() < 1e-3, "cascade {cascade}");
@@ -1946,6 +2009,7 @@ fn shadow_receiver_bias() -> f32 {{ return {bias:?}; }}
 fn shadow_texel_size(cascade: u32) -> f32 {{ return 1.0; }}
 fn shadow_depth_range(cascade: u32) -> f32 {{ return 1.0; }}
 fn shadow_slice_end(cascade: u32) -> f32 {{ return 1.0; }}
+fn shadow_band() -> f32 {{ return 0.1; }}
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
 {}{}
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {{
@@ -2215,11 +2279,11 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
         let (eye, eye_vec, tan) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0], [0.767, 0.431]);
         let place = |unclipped: bool| {
             let fit = Fit {
-                snap: Snap::Anchor,
                 unclipped,
+                ..Fit::clipped(Snap::Anchor)
             };
             let cascades = Cascades::new(eye, eye_vec, tan, 7168.0, light, 2048, fit);
-            let (centre, radius) = Cascades::spheres(eye, eye_vec, tan, &cascades.ends)[0];
+            let (centre, radius) = Cascades::spheres(eye, eye_vec, tan, &cascades.ends, cascades.band)[0];
             let caster: [f64; 3] = core::array::from_fn(|c| centre[c] - (radius + 500.0) * light[c] as f64);
             let project = |p: [f64; 3]| super::tests::project64(&cascades.world[0], p);
             (project(caster)[2] as f32, project(centre).map(|v| v as f32))

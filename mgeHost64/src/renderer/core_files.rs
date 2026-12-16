@@ -642,12 +642,12 @@ mod tests {
         }
     }
 
-    /// The band of the cascades in the shader is the band of shadow.rs, which fits the spheres
-    /// (addendum 7): one number in two homes, checked here.
+    /// The band of the cascades in the shader is the band of the fit of shadow.rs, which fits
+    /// the spheres (addendum 7): the shader reads it from the home (`shadow_band`).
     #[test]
     fn the_band_of_the_cascades_is_the_band_of_the_fit() {
-        let band = format!("let band = end - {:?} * (end - start);", crate::renderer::shadow::BAND);
-        assert!(SHADOW.part("cascades").contains(&band), "{band}");
+        let band = "let band = end - shadow_band() * (end - start);";
+        assert!(SHADOW.part("cascades").contains(band), "{band}");
     }
 
     /// The texts at their move from the constants of the Rust code (W609 step 3b): the FNV-1a of
@@ -655,10 +655,10 @@ mod tests {
     #[test]
     fn the_texts_are_those_of_the_old_constants() {
         // W666: the looks of Remiros' Groundcover left the grass for the grass hooks.
-        assert_eq!(fnv(GRASS.text()), 0xfa76_de13_6287_538c);
+        assert_eq!(fnv(GRASS.text()), 0xa25e_ce76_0549_c9a3);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
-        assert_eq!(fnv(SHADOW.part("cascades")), 0x0ecc_fa45_6d89_382b);
+        assert_eq!(fnv(SHADOW.part("cascades")), 0x503a_c5b4_a385_509b);
         assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x994a_96b9_cf31_269c);
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(fnv(WATER.part("plane")), 0xa3ad_fab8_e938_8210);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x0bdf_8fb8_3b7c_200d);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x01e6_72cb_7ac4_24d7);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the

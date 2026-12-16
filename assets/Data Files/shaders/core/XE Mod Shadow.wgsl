@@ -56,8 +56,9 @@ fn mod_tent_taps(u: f32, h: f32) -> array<vec2f, 3> {
 //! part: cascades
 
 // The shadow of the cascades of the map (not a hook; each home of the shadow hooks gets it). A
-// pixel takes the cascade of its distance along the view axis; over the last 10 % of a slice
-// it blends with the next cascade, and the last cascade fades out to the draw distance.
+// pixel takes the cascade of its distance along the view axis; over the last part
+// `shadow_band()` of a slice it blends with the next cascade, and the last cascade fades out to
+// the draw distance.
 //
 // The depth of the map (`shadow.rs`, `cascade_matrix`): 0 at the sun side of a cascade's
 // range, 1 at its far end. The casters keep the least depth (the compare LessEqual). A
@@ -105,7 +106,7 @@ fn shadow_cascade_of(z: f32) -> vec2f {
     for (var cascade = 0u; cascade < 4u; cascade++) {
         let end = shadow_slice_end(cascade);
         if z < end {
-            let band = end - 0.1 * (end - start);
+            let band = end - shadow_band() * (end - start);
             return vec2f(f32(cascade), clamp((z - band) / (end - band), 0.0, 1.0));
         }
         start = end;
