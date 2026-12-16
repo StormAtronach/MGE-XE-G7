@@ -47,7 +47,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
 use super::lamp_grid::{FileLamps, SourceLamp};
-use distantland::mge_xe::lights::{EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LIGHTS_FILE_NAME, LightBlock, parse_lights};
+use distantland::mge_xe::lights::{Key, LIGHT_LAMP_SIZE, LIGHTS_FILE_NAME, LightBlock, parse_lights};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
 
@@ -931,7 +931,7 @@ impl DistantLights {
     #[cfg(test)]
     pub fn with_glows(scene: &SceneView, view_layout: &wgpu::BindGroupLayout, sources: u32) -> DistantLights {
         let ranges = BTreeMap::from([(
-            EXTERIOR_KEY,
+            distantland::mge_xe::lights::EXTERIOR_KEY,
             SourceRange {
                 first: 0,
                 count: sources,
@@ -1310,6 +1310,7 @@ pub fn night_of(sun_color: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use distantland::mge_xe::lights::EXTERIOR_KEY;
 
     /// A thread that ends without an answer is a failed read, once; one that has not answered
     /// yet is still to come.
