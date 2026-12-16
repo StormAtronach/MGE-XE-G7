@@ -140,10 +140,11 @@ light_fade = "Smooth point-light falloff"
 light_fade_tip = "Fades each per-pixel point light to zero before a multiple of its radius instead of cutting it off, and keeps lights attached to objects until they have faded out, so lights no longer pop as actors and carried lights move. Available when per-pixel lighting is enabled."
 light_fade_radius_tip = "Distance at which a light reaches zero, as a multiple of its radius. The fade covers the last quarter of that distance. The default of 1.75 matches OpenMW."
 tone_curve = "Tone curve"
-tone_curve_tip = "The curve applied to colours lit by the per-pixel shader, before the screen clips them at full brightness. MGE XE (the default) keeps the look of MGE XE. Khronos PBR Neutral makes mid tones a little darker and keeps more detail in bright areas. None clips the colour with no curve. Distant land and the sky are not affected."
+tone_curve_tip = "How the renderer turns bright light into screen colours. MGE XE (the default) applies the curve of MGE XE to colours lit by the per-pixel shader, and does not affect distant land or the sky. The other choices keep light brighter than white in the whole scene, and apply one curve to the whole picture at the end of the frame, before the post shaders. Khronos PBR Neutral makes mid tones a little darker and keeps more detail in bright areas. None clips the colour with no curve. AgX compresses the whole range smoothly, so bright light fades toward white."
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "None"
+tone_curve_agx = "AgX"
 
 [distant.automatic]
 title = "Automatic distances"

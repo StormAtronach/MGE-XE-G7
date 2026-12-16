@@ -466,9 +466,10 @@ pub struct RenderSettings {
     pub mip_budget_ms: f32,
 }
 
-/// The tone curve of the wgpu renderer (W765, the owner's D1134): the curve that a colour lit
-/// for each pixel goes through before the frame cuts it at 1. The key names the curve, not
-/// the step that applies it.
+/// The tone curve of the wgpu renderer (W765, the owner's D1134). "mge": the curve that a colour
+/// lit for each pixel goes through before the frame cuts it at 1. The other values are global
+/// modes (W766): the scene keeps its light above 1, and one tone step at the end of the frame,
+/// before the post chain, takes the curve. The key names the curve, not the step that applies it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToneCurve {
@@ -479,6 +480,9 @@ pub enum ToneCurve {
     KhronosPbrNeutral,
     /// No curve: the colour cut at 0 and 1.
     None,
+    /// AgX (W766 commit 8): Blender's AgX with Rec. 2020 primaries, in the form of three.js and
+    /// Filament, on the linear values of the colour.
+    Agx,
 }
 
 /// The order of the draws of the wgpu renderer that the engine does not sort (W563, the

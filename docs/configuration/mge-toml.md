@@ -68,7 +68,7 @@ wgpu renderer needs it, because it draws the picture.
 | `render.screenshot_suffix` | `timestamp`, `ordinal`, `character_ordinal`, `character_game_time_ordinal` |
 | `render.window_align_x`, `render.window_align_y` | `left`, `center`, `right` |
 | `render.table_order` | `grouped`, `engine` |
-| `render.tone_curve` | `mge`, `khronos_pbr_neutral`, `none` |
+| `render.tone_curve` | `mge`, `khronos_pbr_neutral`, `none`, `agx` |
 | `distant_land.per_pixel_mode` | `always`, `interiors_only` |
 | `input.macros[].type` | `unused`, `console1`, `console2`, `hammer1`, `hammer2`, `unhammer`, `alternate_hammer1`, `alternate_hammer2`, `alternate_unhammer`, `press1`, `press2`, `unpress`, `begin_timer`, `end_timer`, `graphics` |
 
@@ -130,17 +130,28 @@ when it starts; a replay reads the `mgeXE.toml` beside numidium.exe, as for the 
 the anisotropy. For a test, `MGE_XE_TABLE_ORDER` overrides it. The helper's log names the
 order in use (`table order:`) and its source (`table order from:`).
 
-`render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer. It acts on the
-draws that the light for each pixel shades: statics, actors, the first person view and the near
-terrain. It does not act on the distant land, the sky, the particles with the engine's light,
-the water's own colour or the interface, which have no curve. The curve comes before the frame
-cuts each colour at 1.
-- `mge`: the curve of MGE XE. 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
+`render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer.
+
+`mge` is the curve of MGE XE: 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1. It acts on
+the draws that the light for each pixel shades: statics, actors, the first person view and the
+near terrain. It does not act on the distant land, the sky, the particles with the engine's
+light, the water's own colour or the interface, which have no curve. The curve comes before the
+frame cuts each colour at 1.
+
+The other three values are global modes. The scene keeps its light above 1, and one tone step
+at the end of the frame, before the post shaders, tones the whole picture. The step takes the
+colour to linear values (the power 2.2), applies the curve, and goes back (the power 1 / 2.2).
+The interface draws after the step and has no curve. A post shader reads the scene before the
+step as `hdrframe`.
+
 - `khronos_pbr_neutral`: Khronos PBR Neutral (the Khronos Group's ToneMapping repository,
-  Apache-2.0). It works on linear values: the colour goes to the power 2.2, through the curve,
-  and back to the power 1 / 2.2. A colour whose largest linear value is below 0.8 only loses
-  at most 0.04 (linear) from each value; a brighter colour is compressed toward 1.
+  Apache-2.0). A colour whose largest linear value is below 0.8 only loses at most 0.04
+  (linear) from each value; a brighter colour is compressed toward 1.
 - `none`: no curve. The colour is cut at 0 and 1.
+- `agx`: AgX, the tone mapper of Blender with Rec. 2020 primaries, in the analytic form of
+  three.js (MIT) and Filament (Apache-2.0). It compresses the whole range: a linear value of 1
+  gives about 0.78 after the step, and the brightest light gives about 0.98. Very bright
+  colours fade toward white.
 
 A value that is not known reads as `mge`, with a warning. Read by numidium.exe when it starts.
 

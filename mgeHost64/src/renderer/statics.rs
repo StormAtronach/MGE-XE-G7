@@ -5052,7 +5052,10 @@ fn statics_pipeline(
             module,
             entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
+                constants: &[
+                    ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
+                    nirender_wgpu::keeps_above_1_constant(scene),
+                ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
@@ -5171,7 +5174,10 @@ fn grass_pipeline_of(
             module,
             entry_point: Some(super::core_files::STORED_FS),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64)],
+                constants: &[
+                    ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
+                    nirender_wgpu::keeps_above_1_constant(scene),
+                ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
@@ -5250,6 +5256,15 @@ mod shader_tests {
             ),
         )
         .unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        let entry = crate::renderer::core_files::STORED_FS;
+        stored("distant statics", &super::shader_source(), entry);
+        let built_in = crate::renderer::core_mods::CoreMods::built_in();
+        stored(
+            "grass",
+            &super::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+            entry,
+        );
     }
 }
 

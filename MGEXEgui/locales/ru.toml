@@ -148,6 +148,7 @@ tone_curve_tip = "Кривая, применяемая к цветам с поп
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Нет"
+tone_curve_agx = "AgX"
 
 [distant.automatic]
 title = "Автоматические расстояния"

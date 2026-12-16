@@ -328,10 +328,11 @@ pub const PPL_VALUES: [(PerPixelMode, &str); 2] = [
     (PerPixelMode::Always, "distant.lighting.always"),
     (PerPixelMode::InteriorsOnly, "distant.lighting.interiors_only"),
 ];
-pub const TONE_CURVE_VALUES: [(ToneCurve, &str); 3] = [
+pub const TONE_CURVE_VALUES: [(ToneCurve, &str); 4] = [
     (ToneCurve::Mge, "distant.lighting.tone_curve_mge"),
     (ToneCurve::KhronosPbrNeutral, "distant.lighting.tone_curve_khronos"),
     (ToneCurve::None, "distant.lighting.tone_curve_none"),
+    (ToneCurve::Agx, "distant.lighting.tone_curve_agx"),
 ];
 pub const REFLECTION_RESOLUTION_VALUES: [(ReflectionResolution, &str); 2] = [
     (ReflectionResolution::Full, "distant.water.resolution_full"),

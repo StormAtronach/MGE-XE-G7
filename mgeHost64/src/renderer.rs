@@ -1363,6 +1363,9 @@ pub struct DistantLand {
     /// frame with the water (it needs the wave texture).
     post: Option<Post>,
     post_enabled: bool,
+    /// The tone step at the end of a global mode (W766 commit 6) for a frame without the chain
+    /// and for the picture that a menu keeps; made at its first frame.
+    tone_end: Option<post::ToneEnd>,
     /// The picture kept under a menu (`runtime.menu_caching`), and its state: a picture is
     /// kept; this frame shows it (no work of distant land); this frame keeps a new one.
     menu_keep: Option<menu_keep::MenuKeep>,
@@ -1683,6 +1686,7 @@ fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
         mge_config::ToneCurve::Mge => 0.0,
         mge_config::ToneCurve::KhronosPbrNeutral => 1.0,
         mge_config::ToneCurve::None => 2.0,
+        mge_config::ToneCurve::Agx => 3.0,
     }
 }
 
@@ -1691,7 +1695,8 @@ fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
 /// (gamma values, not linear).
 const TONE_CURVES: &str = "
 // The tone curve `choice` of the colour `c`: 0 the curve of MGE XE, 1 Khronos PBR Neutral, and
-// 2 no curve (the slot TONE_CURVE_SLOT of the frame values).
+// 2 no curve (the slot TONE_CURVE_SLOT of the frame values). The draws call it in `mge` only; the
+// global modes (1, 2 and 3, AgX) tone at the end of the frame (`tone_step`), and here 3 cuts at 1.
 fn tone_curve(choice: f32, c: vec3f) -> vec3f {
     if choice < 0.5 {
         // 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
@@ -1704,6 +1709,71 @@ fn tone_curve(choice: f32, c: vec3f) -> vec3f {
         return pow(tone_pbr_neutral(linear), vec3f(1.0 / 2.2));
     }
     return clamp(c, vec3f(0.0), vec3f(1.0));
+}
+
+// The exposure of the tone step at the end of a global mode: fixed (the owner's Q5, W766).
+const TONE_EXPOSURE: f32 = 1.0;
+
+// The tone step at the end of a global mode (W766 commits 6 and 8; `choice` 1 Khronos PBR Neutral,
+// 2 no curve, 3 AgX): the gamma value of the scene to linear light, times the exposure, the curve,
+// and back to gamma values from 0 to 1. A value above 1 is light above white; a value below 0
+// counts as 0.
+fn tone_step(choice: f32, c: vec3f) -> vec3f {
+    let linear = pow(max(c, vec3f(0.0)), vec3f(2.2)) * TONE_EXPOSURE;
+    var toned = linear;
+    if choice < 1.5 {
+        toned = tone_pbr_neutral(linear);
+    } else if choice > 2.5 {
+        toned = tone_agx(linear);
+    }
+    return clamp(pow(max(toned, vec3f(0.0)), vec3f(1.0 / 2.2)), vec3f(0.0), vec3f(1.0));
+}
+
+// AgX (W766 commit 8): a WGSL port of AgXToneMapping of three.js
+// (src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js at commit 7b690028, MIT,
+// third_party/agx_threejs), in its order, with the sigmoid of degree 7 of Filament
+// (filament/src/ToneMapper.cpp:691-788 at commit 0880ea05, Apache-2.0, third_party/agx_filament).
+// Both follow Blender's AgX with Rec. 2020 primaries. Linear Rec. 709 values in; linear values from
+// 0 to 1 out. The matrices are written column by column, as in GLSL.
+fn tone_agx(color_in: vec3f) -> vec3f {
+    // three.js LINEAR_SRGB_TO_LINEAR_REC2020 and LINEAR_REC2020_TO_LINEAR_SRGB (ITU-R BT.2407).
+    let srgb_to_rec2020 = mat3x3f(
+        vec3f(0.6274, 0.0691, 0.0164),
+        vec3f(0.3293, 0.9195, 0.0880),
+        vec3f(0.0433, 0.0113, 0.8956),
+    );
+    let rec2020_to_srgb = mat3x3f(
+        vec3f(1.6605, -0.1246, -0.0182),
+        vec3f(-0.5876, 1.1329, -0.1006),
+        vec3f(-0.0728, -0.0083, 1.1187),
+    );
+    // Filament ToneMapper.cpp:699-703: the inset matrix.
+    let inset = mat3x3f(
+        vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
+        vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+        vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859),
+    );
+    // The inverse of Filament's AgXOutsetMatrixInv (ToneMapper.cpp:704-709), as three.js writes it.
+    let outset = mat3x3f(
+        vec3f(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+        vec3f(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+        vec3f(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405),
+    );
+    // Filament ToneMapper.cpp:714-715: log2 of 2^-10 and of 2^6.5 times the middle grey 0.18.
+    let min_ev = -12.47393;
+    let max_ev = 4.026069;
+
+    var v = inset * (srgb_to_rec2020 * max(color_in, vec3f(0.0)));
+    v = log2(max(v, vec3f(1e-10)));
+    v = clamp((v - vec3f(min_ev)) / (max_ev - min_ev), vec3f(0.0), vec3f(1.0));
+    // Filament ToneMapper.cpp:718-730, agxDefaultContrastApprox: a fit of the default contrast.
+    let x2 = v * v;
+    let x4 = x2 * x2;
+    let x6 = x4 * x2;
+    v = -17.86 * x6 * v + 78.01 * x6 - 126.7 * x4 * v + 92.06 * x4 - 28.72 * x2 * v + 4.361 * x2
+        - 0.1718 * v + vec3f(0.002857);
+    v = pow(max(outset * v, vec3f(0.0)), vec3f(2.2));
+    return clamp(rec2020_to_srgb * v, vec3f(0.0), vec3f(1.0));
 }
 
 // Khronos PBR Neutral: a WGSL port of PBRNeutralToneMapping in PBR_Neutral/pbrNeutral.glsl of
@@ -1733,13 +1803,22 @@ fn tone_pbr_neutral(color_in: vec3f) -> vec3f {
 }
 ";
 
-/// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others.
-fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str) -> ShaderText {
+/// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others;
+/// `tone_at_end` is [`Extension::tone_at_end`] of the session.
+fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bool) -> ShaderText {
     ShaderText {
         sky: Some(sky_shader_text(hooks.sky.as_deref())),
         draw: Some(draw_shader_text(&hooks.shadow, hooks.particles.as_deref())),
         label: label.to_string(),
+        tone_at_end,
     }
+}
+
+/// True for a global tone mode of `render.tone_curve` (W766 commits 6 and 8): the scene keeps its light
+/// above 1 and the tone step at the end of the frame ([`TONE_CURVES`] `tone_step`) tones it.
+/// False for "mge": each draw lit for each pixel takes its curve.
+fn tones_at_end(curve: mge_config::ToneCurve) -> bool {
+    !matches!(curve, mge_config::ToneCurve::Mge)
 }
 
 /// The light of a point light at a pixel, which the draws of the game ([`DRAW_SHADER`]) and the
@@ -2114,6 +2193,7 @@ impl DistantLand {
             mip_budget_ms: document.settings().render.mip_budget_ms,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
+            tone_end: None,
             menu_keep: None,
             menu_kept: false,
             menu_keeping: false,
@@ -2386,6 +2466,8 @@ impl DistantLand {
             }
         };
         self.loading = None;
+        // The land's store takes the tone mode of the scene; it is the session's (W766 commit 6).
+        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
         let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
         match result.and_then(|loaded| timed("the terrain's GPU objects", || make_gpu(scene, &loaded, &views.layout))) {
             Ok(gpu) => {
@@ -2816,7 +2898,11 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(core_files::STORED_FS),
-                    compilation_options: Default::default(),
+                    // The tone mode of the session for the store (W766 commit 6).
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,
                         blend: None,
@@ -3688,7 +3774,9 @@ fn water_transmission(clear: f32) -> vec3f {
 }
 
 // The tone curve of `render.tone_curve` for a colour with light for each pixel (`tone_curve`;
-// the curve of MGE XE by default). Then the shadow, as the overlay of the Direct3D 9 path:
+// the curve of MGE XE by default), in the mode mge only: in a global mode (`MGE_XE_TONE_AT_END`, W766
+// commit 6) the colour goes on with its light above 1, and the tone step at the end of the frame
+// tones it. Then the shadow, as the overlay of the Direct3D 9 path:
 // the colour times 1 - v * shadecolor, with the light in the fog and the alpha of a draw that
 // blends; not on a pixel with the PBR light, whose shadow takes the sun's light in
 // `extension_shade`.
@@ -3706,7 +3794,10 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
             let sun_specular = pbr_sun_specular * (1.0 - shadow_map_v * shadow_fade);
             shaded = pbr_gamma(pbr_linear(color) + pbr_specular + sun_specular);
         }
-        let lit = tone_curve(frame.values[23].x, shaded);
+        var lit = shaded;
+        if !MGE_XE_TONE_AT_END {
+            lit = tone_curve(frame.values[23].x, shaded);
+        }
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
         } else {
@@ -3881,6 +3972,10 @@ impl Extension for DistantLand {
         self.vsync
     }
 
+    fn tone_at_end(&self) -> bool {
+        tones_at_end(self.tone_curve)
+    }
+
     fn loading(&self) -> bool {
         self.loading.is_some() || self.generation.is_some() || self.statics.as_ref().is_some_and(|statics| statics.loading())
     }
@@ -3896,6 +3991,8 @@ impl Extension for DistantLand {
     /// the frame, the light for each pixel by its settings, the sky with the scattering.
     fn frame(&mut self, scene: &SceneView) -> FrameParameters {
         self.frames_seen += 1;
+        // The pipelines of the listed stores take the tone mode from the scene (W766 commit 6).
+        debug_assert_eq!(scene.tone_at_end, self.tone_at_end(), "one tone mode in a session");
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
@@ -4048,6 +4145,7 @@ impl Extension for DistantLand {
                     waves,
                     &|name| data_file(&root, name),
                     self.hdr_reaction,
+                    self.end_tone(),
                 )
             }));
         }
@@ -4139,7 +4237,8 @@ impl Extension for DistantLand {
             watched: (if water { 1 << 10 } else { 0 }) | (if no_glare { 1 << 8 } else { 0 }),
             values,
             texture,
-            post: post || self.menu_keeping || self.picture_without_ui_wanted(),
+            // A global mode tones the picture at the end of each frame, with the chain or without.
+            post: post || self.menu_keeping || self.picture_without_ui_wanted() || self.end_tone().is_some(),
             // The surface of the water (`Environment::mirror_level`): what blends on its far
             // side goes into the picture before the water, so the water shows it, and what
             // blends on the side of the camera goes over the water.
@@ -4262,6 +4361,7 @@ impl Extension for DistantLand {
         Some(world_shader_text(
             &self.core_mods.world_hooks_without(dropped),
             &format!("without {label}"),
+            self.tone_at_end(),
         ))
     }
 
@@ -4288,7 +4388,11 @@ impl Extension for DistantLand {
         if units.is_empty() {
             return None;
         }
-        Some(world_shader_text(&self.core_mods.world_hooks_without(&units), "built in"))
+        Some(world_shader_text(
+            &self.core_mods.world_hooks_without(&units),
+            "built in",
+            self.tone_at_end(),
+        ))
     }
 
     /// The fault is no core mod's: no unit is dropped, and the marker of the world goes.
@@ -4312,7 +4416,11 @@ impl Extension for DistantLand {
         if !self.core_mods.take_world_changed() {
             return None;
         }
-        Some(world_shader_text(&self.core_mods.world_hooks(), "of the core mods now"))
+        Some(world_shader_text(
+            &self.core_mods.world_hooks(),
+            "of the core mods now",
+            self.tone_at_end(),
+        ))
     }
 
     /// What the host still makes, before `after_frame` and `messages` of the same frame: ARRIVED
@@ -5159,6 +5267,8 @@ impl Extension for DistantLand {
         if glows {
             match self.lights.as_mut() {
                 Some(lights) => {
+                    // The clamp of the scene (W766): the glows add, One with One.
+                    replay.scene_blend(pass, distant_lights::GLOW_BLEND, None);
                     pass.push_debug_group("distant lights");
                     let drawn = lights.draw(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
                     pass.pop_debug_group();
@@ -5170,6 +5280,8 @@ impl Extension for DistantLand {
         if smoke {
             match self.lights.as_mut() {
                 Some(lights) => {
+                    // The smoke blends with SrcAlpha and OneMinusSrcAlpha.
+                    replay.scene_blend(pass, distant_lights::SMOKE_BLEND, None);
                     pass.push_debug_group("distant smoke");
                     let drawn = lights.draw_smoke(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
                     pass.pop_debug_group();
@@ -5518,9 +5630,14 @@ impl Extension for DistantLand {
                     false
                 }
             };
-            if !(chain && self.run_post(scene, encoder, &kept)) {
-                if let Some(picture) = scene.picture {
-                    keep.copy(scene, encoder, picture, &kept);
+            // Without the chain, a global mode tones the kept picture once (W766 commit 6); the
+            // frames under the menu show it as it is.
+            if !(chain && self.run_post(scene, encoder, &kept))
+                && let Some(picture) = scene.picture
+            {
+                match self.end_tone() {
+                    Some(choice) => self.tone_end(scene, choice).run(scene, encoder, picture, &kept),
+                    None => keep.copy(scene, encoder, picture, &kept),
                 }
             }
             keep.show(scene, encoder, target);
@@ -5528,13 +5645,19 @@ impl Extension for DistantLand {
             self.menu_kept = true;
             return;
         }
-        // A frame without a chain runs this call only to take a picture before the interface
-        // (`picture_without_ui_wanted`): the picture of the game stays as it is.
+        // A frame without a chain runs this call to take a picture before the interface
+        // (`picture_without_ui_wanted`), and in a global mode for the tone step at the end (W766
+        // commit 6). In "mge" the picture of the game stays as it is.
         if let Some(reason) = self.chain() {
             pass_report::note_skipped(part::POST, reason);
+            self.tone_without_chain(scene, encoder, target);
             return;
         }
-        self.run_post(scene, encoder, target);
+        // A chain that did not run (no inputs, or no post state) wrote nothing: a global mode
+        // still tones the picture once (the Reviewer's C3, verdict 1154).
+        if !self.run_post(scene, encoder, target) {
+            self.tone_without_chain(scene, encoder, target);
+        }
     }
 
     /// The line source `shadow-boxes`: the box that each layer of the shadow map drew in this
@@ -5594,12 +5717,17 @@ impl Extension for DistantLand {
         scene: &SceneView,
         pass: &mut wgpu::RenderPass<'static>,
         held: &[nirender_wgpu::HeldDraw],
-        _replay: &mut dyn Replay,
+        replay: &mut dyn Replay,
     ) {
+        // The clamp of the scene (W766) before each draw that blends: the glows add (One with
+        // One), the smoke blends with SrcAlpha and OneMinusSrcAlpha, and the caustics multiply
+        // (DestColor with SrcColor).
         if self.blend_glows {
+            replay.scene_blend(pass, distant_lights::GLOW_BLEND, None);
             self.draw_blend_glows(scene, pass);
         }
         if self.blend_smoke {
+            replay.scene_blend(pass, distant_lights::SMOKE_BLEND, None);
             self.draw_blend_smoke(scene, pass);
         }
         pass_report::on_request(&[part::VOLUMES, part::SEA_CAUSTICS]);
@@ -5650,6 +5778,7 @@ impl Extension for DistantLand {
                 caustics.intensity = intensity;
                 match views.group(view::GAME) {
                     Some(game_view) => {
+                        replay.scene_blend(pass, caustics::BLEND, None);
                         let drawn = water.draw_sea_caustics(
                             scene,
                             pass,
@@ -5776,8 +5905,13 @@ impl Extension for DistantLand {
     fn reads(&self, call: ReadingCall) -> Reads {
         match call {
             ReadingCall::Blend => Reads::NONE,
+            // A frame without the chain: in a global mode the tone step at the end reads the
+            // picture (W766 commit 6); in "mge" the call reads nothing.
             ReadingCall::Post if self.answers != FrameAnswers::UnderMenu && self.chain().is_some() && !self.menu_keeping => {
-                Reads::NONE
+                Reads {
+                    picture: self.end_tone().is_some(),
+                    depth: false,
+                }
             }
             ReadingCall::Class(class) if class != 10 => Reads::NONE,
             ReadingCall::Held(held) if held.is_empty() && self.far_water.is_empty() => {
@@ -6117,8 +6251,34 @@ impl DistantLand {
         self.pictures.iter().any(|request| !request.with_ui)
     }
 
-    /// The chain of post shaders into `target`, with the values of the frame. False without
-    /// the chain or the environment.
+    /// The curve of the tone step at the end of the frame (`tone_curve_value`) in a global mode of
+    /// `render.tone_curve` (W766 commit 6); None in "mge".
+    fn end_tone(&self) -> Option<f32> {
+        tones_at_end(self.tone_curve).then(|| tone_curve_value(self.tone_curve))
+    }
+
+    /// The pipeline of the tone step at the end for the curve `choice`, made at its first use.
+    fn tone_end(&mut self, scene: &SceneView, choice: f32) -> &post::ToneEnd {
+        self.tone_end
+            .get_or_insert_with(|| timed("the tone step's pipeline", || post::ToneEnd::new(scene, choice)))
+    }
+
+    /// The tone step at the end of a frame without the chain in a global mode: the picture of the
+    /// frame, toned into `target`. In "mge", nothing.
+    fn tone_without_chain(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        let Some(choice) = self.end_tone() else {
+            return;
+        };
+        let Some(picture) = scene.picture else {
+            // `reads` asks for the picture in a global mode, so the renderer gives one.
+            debug_assert!(false, "a global mode without the picture of the frame");
+            return;
+        };
+        self.tone_end(scene, choice).run(scene, encoder, picture, target);
+    }
+
+    /// The chain of post shaders into `target`, with the values of the frame. False when the
+    /// chain did not run: then it wrote nothing into `target`.
     fn run_post(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> bool {
         let (variables, flags, distant) = match self.post_inputs(scene) {
             Ok(inputs) => inputs,
@@ -6133,8 +6293,10 @@ impl DistantLand {
         };
         let main = self.post_main.get_or_insert_with(|| post::PostView::main(scene.device));
         let ran = post.run(main, scene, encoder, target, &variables, flags, distant, [1.0; 4]);
+        // A chain that gave an error wrote nothing (`Post::run` returns its errors before its first
+        // pass): the callers tone or copy the picture in its place (W766 commit 6).
         if pass_report::note_result(part::POST, ran).is_none() {
-            return true;
+            return false;
         }
         // The adaptation point of the main view, now and then: a picture with the post chain
         // must not move it (the null test of the post of the views of their own).

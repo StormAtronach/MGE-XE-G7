@@ -7,7 +7,8 @@
 //! full-screen triangle into a texture of its own: `rgba8unorm` of the size of the picture
 //! without a word, or a fraction of the size and 16-bit floats when the pass asks for them
 //! (a pool of textures by size and format serves all the shaders of the chain).
-//! `lastshader` is the input of the shader (the picture, or the output of the shader before),
+//! `lastshader` is the input of the shader (the picture clamped to 0..1 in 16-bit floats, or the
+//! output of the shader before),
 //! `lastpass` the output of the pass before, and `pass0` to `pass7` the outputs of the first
 //! eight passes of the shader. The variables of MGE XE are one uniform.
 
@@ -81,21 +82,6 @@ impl FrameLightInfo {
     }
 }
 
-/// The dither of the copy of a 16-bit picture into the 8 bits of the frame (W660), as WGSL:
-/// interleaved gradient noise of the pixel (Jimenez 2014), less than half a level each way, the
-/// same in every frame, so that a replay of a capture stays exact. Alpha keeps its value. The GPU
-/// rounds a sum near half a level either way, so a few pixels of a flat colour move by one level.
-macro_rules! dither_wgsl {
-    () => {
-        "
-fn mge_xe_dither(color: vec4f, position: vec4f) -> vec4f {
-    let noise = fract(52.9829189 * fract(dot(floor(position.xy), vec2f(0.06711056, 0.00583715))));
-    return vec4f(color.rgb + (noise - 0.5) * (0.99 / 255.0), color.a);
-}
-"
-    };
-}
-
 /// The part of each shader module that every shader has: the variables, the textures, the
 /// samplers, the quad and the helpers of HLSL that WGSL does not have.
 const COMMON: &str = "
@@ -144,6 +130,11 @@ struct FrameLightInfo {
 }
 @group(0) @binding(9) var<storage, read> frame_lights: array<FrameLight>;
 @group(0) @binding(10) var<uniform> frame_light_info: FrameLightInfo;
+// The float scene before the exposure and the tone step (W766 commit 7, the design's 3.3): in a
+// global tone mode the light above 1 is kept, for a shader that wants the real highlights. The
+// values are gamma values; pow(c, 2.2) gives linear light. `lastshader` is the picture in 0..1. A
+// view of its own (a place) gives its own picture.
+@group(0) @binding(11) var hdrframe: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
 // The variables of the shader that a mod sets from Lua. The renderer makes a function for
@@ -290,9 +281,9 @@ enum LastForm {
 /// The last pass of the file `source` with the passes `passes`, clamped to 0..1 for its store into
 /// 16-bit floats: its function loses `@fragment` and the `@location(0)` of its return, and the
 /// entry point `mge_xe_clamped_<name>` returns its result clamped. The renderer gives that pass a
-/// 16-bit target, so a soft gradient keeps its fine steps until the copy into the frame, which
-/// dithers once; the clamp keeps the range of the 8-bit store (0 to 1; a NaN gives 0 where min and
-/// max return the other operand, as on Direct3D). Only the last pass: it is the picture that the
+/// 16-bit target, so a soft gradient keeps its fine steps until the output pass, which dithers
+/// once at the end; the clamp keeps the range of the 8-bit store (0 to 1; a NaN gives 0 where min
+/// and max return the other operand, as on Direct3D). Only the last pass: it is the picture that the
 /// next shader reads, and a pass before it can hold data in its 8 bits (the depth that the SSAO
 /// shaders pack into two channels). The lines of the file keep their numbers: the new entry point
 /// comes after them.
@@ -1005,18 +996,107 @@ pub(super) fn stored_blit_source() -> String {
     format!("{STORED_BLIT_SHADER}{}", nirender_wgpu::store_wgsl())
 }
 
-/// The copy of a 16-bit result of the chain into the picture of the frame, with the dither of a
-/// store into 8 bits (`dither_wgsl!`; W660): the one dither of the chain. An 8-bit result (a last
-/// pass of another form) goes through the plain copy ([`BLIT_SHADER`]), as on Direct3D 9.
-const DITHERED_BLIT_SHADER: &str = concat!(
+/// The copy of a picture with the tone step at the end of a global mode (W766 commit 6):
+/// `tone_step` of [`super::TONE_CURVES`] with the curve `TONE_CHOICE`. The step gives values from
+/// 0 to 1, as the store of "mge" does.
+const TONE_BLIT_SHADER: &str = concat!(
     blit_head!(),
-    dither_wgsl!(),
     "
 @fragment fn fs(in: Quad) -> @location(0) vec4f {
-    return mge_xe_dither(textureSampleLevel(source, source_sampler, in.tex, 0.0), in.position);
+    let c = textureSampleLevel(source, source_sampler, in.tex, 0.0);
+    return vec4f(tone_step(TONE_CHOICE, c.rgb), clamp(c.a, 0.0, 1.0));
 }
 "
 );
+
+/// The full text of [`TONE_BLIT_SHADER`] for the curve `choice` (`tone_curve_value` of the
+/// renderer: 1 Khronos PBR Neutral, 2 no curve).
+pub(super) fn tone_blit_source(choice: f32) -> String {
+    format!(
+        "const TONE_CHOICE: f32 = {choice:?};\n{TONE_BLIT_SHADER}{}",
+        super::TONE_CURVES
+    )
+}
+
+/// The copy of the picture before the chain into `lastshader`: with the store of "mge", or in
+/// a global mode (`tone` is the curve) with the tone step at the end.
+fn lastshader_source(tone: Option<f32>) -> String {
+    tone.map_or_else(stored_blit_source, tone_blit_source)
+}
+
+/// The curve of the copy into `lastshader` for a view, from the curve `tone` of a global mode
+/// (W766 commit 6). The main view's picture is the final picture: it takes the tone step at the
+/// end. A place's picture goes into a rendered texture that the main view can show (a mirror), so
+/// it takes the store of "mge", and the main view's end tone tones it once. None in "mge".
+fn lastshader_tone(main: bool, tone: Option<f32>) -> Option<f32> {
+    tone.filter(|_| main)
+}
+
+/// The tone step at the end of the frame in a global mode, for a frame without the post chain
+/// and for the picture that a menu keeps (W766 commit 6): the picture of the scene, with its light
+/// above 1, toned into a target of the scene's format. With the chain, the copy into `lastshader`
+/// tones the picture ([`Post::new`]).
+pub(super) struct ToneEnd {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+}
+
+impl ToneEnd {
+    /// The pipeline of the curve `choice` (see [`tone_blit_source`]).
+    pub fn new(scene: &SceneView, choice: f32) -> ToneEnd {
+        let device = scene.device;
+        let layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tone step"),
+            entries: &[
+                texture(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D2,
+                ),
+                sampler(1, wgpu::SamplerBindingType::Filtering),
+            ],
+        });
+        let pipeline = full_screen_pipeline(device, "tone step", &tone_blit_source(choice), &layout, scene.target_format);
+        let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tone step"),
+            ..Default::default()
+        });
+        ToneEnd {
+            layout,
+            pipeline,
+            sampler,
+        }
+    }
+
+    /// Tones `source` (a picture of the scene's size) into `target`, the whole picture.
+    pub fn run(
+        &self,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+    ) {
+        let group = scene.device.counted_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tone step"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(source),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
 
 /// A look at a term, for a test: the debug view `post 1` tints the result, `post 2` shows the linear
 /// depth over 10000 units as grey.
@@ -1107,6 +1187,10 @@ pub struct PostView {
     pool: Vec<Pooled>,
     /// The linear depth of the game.
     depth: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// `lastshader` of the first shader: the picture clamped to 0..1 in [`LASTSHADER_FORMAT`], the
+    /// tone step of "mge" (W766 commit 5). The float scene can hold values above 1 (the glows add),
+    /// which the 8-bit back buffer of the old build cut.
+    lastshader: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// The variables of the frame and the terms of the depth frame.
     uniforms: wgpu::Buffer,
     depth_uniform: wgpu::Buffer,
@@ -1117,14 +1201,19 @@ pub struct PostView {
     /// buffer of another. A buffer is written before its pass in every run.
     infos: std::collections::HashMap<String, Vec<wgpu::Buffer>>,
     /// The groups of the chain, each kept while what it binds stays the same: the depth frame,
-    /// the frame, each pass by the name of its shader and its number (as `infos`), and the blit.
+    /// the frame, each pass by the name of its shader and its number (as `infos`), the blit, and
+    /// the copy of the picture into `lastshader`.
     depth_group: KeptGroup,
     frame_group: KeptGroup,
     pass_groups: std::collections::HashMap<String, Vec<KeptGroup>>,
     blit_group: KeptGroup,
+    lastshader_group: KeptGroup,
     /// This view measures the adaptation point (the main view); the others read its point.
     owns_hdr: bool,
     hdr: Option<Hdr>,
+    /// The main view: its picture is the final picture, which the copy into `lastshader` tones in
+    /// a global mode ([`lastshader_tone`]). False for a place.
+    main: bool,
 }
 
 impl PostView {
@@ -1147,7 +1236,9 @@ impl PostView {
         view
     }
 
-    fn new(device: &wgpu::Device, owns_hdr: bool) -> PostView {
+    /// `main`: the state of the main view, which measures the adaptation point and has the final
+    /// picture; false for a place.
+    fn new(device: &wgpu::Device, main: bool) -> PostView {
         let uniforms = device.counted_buffer(&wgpu::BufferDescriptor {
             label: Some("post"),
             size: size_of::<Variables>() as u64,
@@ -1170,6 +1261,7 @@ impl PostView {
             size: (0, 0),
             pool: Vec::new(),
             depth: None,
+            lastshader: None,
             uniforms,
             depth_uniform,
             light_info,
@@ -1178,8 +1270,10 @@ impl PostView {
             frame_group: KeptGroup::default(),
             pass_groups: std::collections::HashMap::new(),
             blit_group: KeptGroup::default(),
-            owns_hdr,
+            lastshader_group: KeptGroup::default(),
+            owns_hdr: main,
             hdr: None,
+            main,
         }
     }
 
@@ -1188,15 +1282,15 @@ impl PostView {
         self.hdr.as_ref().map_or([1.0; 4], |hdr| hdr.point)
     }
 
-    /// The bytes of GPU memory of the textures of this view: the pool, the depth frame and the
-    /// measure (a texture of 512 x 512 pixels with its levels).
+    /// The bytes of GPU memory of the textures of this view: the pool, the depth frame,
+    /// `lastshader` and the measure (a texture of 512 x 512 pixels with its levels).
     pub fn bytes(&self) -> u64 {
         self.bytes_at(self.size)
     }
 
     /// The bytes of GPU memory that the textures of this view would take for a picture of `size`:
-    /// the pool classes it has, the depth frame if it has one, and the measure. The size rule of
-    /// the views of their own uses the main view's number at another view's size.
+    /// the pool classes it has, the depth frame and `lastshader` if it has them, and the measure.
+    /// The size rule of the views of their own uses the main view's number at another view's size.
     pub fn bytes_at(&self, size: (u32, u32)) -> u64 {
         let pool: u64 = self
             .pool
@@ -1208,14 +1302,18 @@ impl PostView {
             })
             .sum();
         let depth = self.depth.as_ref().map_or(0, |_| u64::from(size.0) * u64::from(size.1) * 4);
+        let lastshader = self
+            .lastshader
+            .as_ref()
+            .map_or(0, |_| u64::from(size.0) * u64::from(size.1) * 8);
         let hdr = self.hdr.as_ref().map_or(0, |_| 512 * 512 * 4 * 4 / 3);
-        pool + depth + hdr
+        pool + depth + lastshader + hdr
     }
 
     /// A bound for the bytes of the textures of a view of `size` when no view has a pool to count
-    /// from: the depth frame, and three textures of the picture's size at half float.
+    /// from: the depth frame, `lastshader`, and three textures of the picture's size at half float.
     pub fn bytes_bound(size: (u32, u32)) -> u64 {
-        u64::from(size.0) * u64::from(size.1) * (4 + 3 * 8)
+        u64::from(size.0) * u64::from(size.1) * (4 + 8 + 3 * 8)
     }
 
     /// True when the depth frame and the pool are made for a picture of `size`: a run of the post
@@ -1224,7 +1322,8 @@ impl PostView {
         self.size == size && self.depth.is_some()
     }
 
-    /// The depth texture for the size of the picture; the pool starts again at a new size.
+    /// The depth texture and `lastshader` for the size of the picture; the pool starts again at a
+    /// new size.
     fn size_textures(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         if self.size == size && self.depth.is_some() {
             return;
@@ -1235,9 +1334,13 @@ impl PostView {
         self.frame_group = KeptGroup::default();
         self.pass_groups.clear();
         self.blit_group = KeptGroup::default();
+        self.lastshader_group = KeptGroup::default();
         let depth = make_texture(device, size, wgpu::TextureFormat::R32Float);
         let view = depth.counted_view(&Default::default());
         self.depth = Some((depth, view));
+        let lastshader = make_texture(device, size, LASTSHADER_FORMAT);
+        let view = lastshader.counted_view(&Default::default());
+        self.lastshader = Some((lastshader, view));
     }
 
     /// The pool texture for a pass: one of its class that is not in use, or a new one.
@@ -1303,9 +1406,15 @@ pub struct Post {
     black: wgpu::TextureView,
     depth_pipeline: wgpu::RenderPipeline,
     depth_layout: wgpu::BindGroupLayout,
-    /// The copy of an 8-bit result into the frame, and of a 16-bit result with the dither.
+    /// The copy of the result into the frame, clamped to 0..1 by the store of "mge" in every
+    /// mode (W766 commit 5): a last pass in 16-bit floats can give more than 1, and the user
+    /// interface of the game blends over the result. The output pass dithers once at the end.
     blit_pipeline: wgpu::RenderPipeline,
-    dithered_blit_pipeline: wgpu::RenderPipeline,
+    /// The copy of the picture into `lastshader` ([`PostView::lastshader`]), clamped as the blit.
+    lastshader_pipeline: wgpu::RenderPipeline,
+    /// The copy into `lastshader` of a place, when it differs from the main view's: in a global
+    /// mode, with the store of "mge" and no tone step ([`lastshader_tone`]).
+    place_lastshader_pipeline: Option<wgpu::RenderPipeline>,
     blit_layout: wgpu::BindGroupLayout,
     /// The term of the debug view `post` (0: off): [`Post::set_debug`].
     debug: f32,
@@ -1334,13 +1443,16 @@ impl Post {
     /// Makes the chain from the names of the settings. A name is a WGSL file
     /// (`shaders/XEshaders/<name>.wgsl`, see [`Definition::of_file`]), of our package or of a
     /// mod; a name with no file, and a file that does not compile, is reported and skipped. `waves` is the 3D wave texture of the water; `read` gives the
-    /// bytes of a file under `Data Files`; `hdr_reaction` is `render.hdr_reaction_time`.
+    /// bytes of a file under `Data Files`; `hdr_reaction` is `render.hdr_reaction_time`. `tone`
+    /// is the curve of the tone step at the end in a global mode (W766 commit 6), which the copy
+    /// into `lastshader` applies; None in "mge".
     pub fn new(
         scene: &SceneView,
         chain: &[String],
         waves: wgpu::TextureView,
         read: &dyn Fn(&str) -> Option<Vec<u8>>,
         hdr_reaction: f32,
+        tone: Option<f32>,
     ) -> Post {
         let device = scene.device;
         // The groups of the shaders (`COMMON`): 0 the frame, 1 the shader, 2 the pass.
@@ -1392,6 +1504,8 @@ impl Post {
                     count: None,
                 },
                 uniform(10, wgpu::ShaderStages::FRAGMENT),
+                // `hdrframe`, the float scene before the tone step (W766 commit 7).
+                colour(11),
             ],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
@@ -1512,13 +1626,23 @@ impl Post {
         });
         let blit_pipeline =
             full_screen_pipeline(device, "post blit", &stored_blit_source(), &blit_layout, scene.target_format);
-        let dithered_blit_pipeline = full_screen_pipeline(
+        let lastshader_pipeline = full_screen_pipeline(
             device,
-            "post dithered blit",
-            DITHERED_BLIT_SHADER,
+            "post lastshader",
+            &lastshader_source(lastshader_tone(true, tone)),
             &blit_layout,
-            scene.target_format,
+            LASTSHADER_FORMAT,
         );
+        // A place has a copy of its own only when it differs from the main view's: in a global mode.
+        let place_lastshader_pipeline = (lastshader_tone(false, tone) != lastshader_tone(true, tone)).then(|| {
+            full_screen_pipeline(
+                device,
+                "post lastshader of a place",
+                &lastshader_source(lastshader_tone(false, tone)),
+                &blit_layout,
+                LASTSHADER_FORMAT,
+            )
+        });
         let debug = 0.0f32;
         let debug_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post debug"),
@@ -1581,7 +1705,8 @@ impl Post {
             depth_pipeline,
             depth_layout,
             blit_pipeline,
-            dithered_blit_pipeline,
+            lastshader_pipeline,
+            place_lastshader_pipeline,
             blit_layout,
             debug,
             debug_pipeline,
@@ -1904,6 +2029,49 @@ impl Post {
         }
         let device = scene.device;
         view.size_textures(device, scene.target_size);
+        // The picture clamped to 0..1 into `lastshader`, the tone step of "mge" (W766 commit 5), or
+        // in a global mode the main view's picture toned by the tone step at the end (commit 6;
+        // a place keeps the clamp, `lastshader_tone`). The measure and the first shader read it, as
+        // they read the 8-bit picture before.
+        let lastshader = view.lastshader.as_ref().expect("size_textures makes it").1.clone();
+        {
+            let stamps = scene.commands.stamps();
+            let at = stamps.begin(
+                encoder,
+                "post: the picture into lastshader",
+                nirender_wgpu::stamps::StampKind::Detail,
+            );
+            let group = view.lastshader_group.get(
+                device,
+                &wgpu::BindGroupDescriptor {
+                    label: Some("post lastshader"),
+                    layout: &self.blit_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(picture),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.samplers[0]),
+                        },
+                    ],
+                },
+            );
+            let mut pass = full_screen_pass(encoder, &lastshader, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            let pipeline = match (&self.place_lastshader_pipeline, view.main) {
+                (Some(place), false) => place,
+                _ => &self.lastshader_pipeline,
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            stamps.end(encoder, at);
+        }
+        // `hdrframe`: the scene's copy of the picture, before the tone step (W766 commit 7).
+        let hdrframe = picture;
+        let picture = &lastshader;
         // The adaptation point of the frame, from the picture before the chain: the main view
         // measures it, a view of its own reads the main view's.
         let mut variables = *variables;
@@ -2043,6 +2211,10 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 10,
                         resource: view.light_info.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::TextureView(hdrframe),
                     },
                 ],
             },
@@ -2198,17 +2370,17 @@ impl Post {
                 },
             );
             let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
-            pass.set_pipeline(if view.pool[index].half_float {
-                &self.dithered_blit_pipeline
-            } else {
-                &self.blit_pipeline
-            });
+            pass.set_pipeline(&self.blit_pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
         Ok(())
     }
 }
+
+/// The format of `lastshader` of the first shader ([`PostView::lastshader`]) in every mode (W766
+/// commit 5): the chain sees no 8-bit step before it.
+const LASTSHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A texture that a pass draws into and a shader reads.
 fn make_texture(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -2331,16 +2503,45 @@ mod shader_tests {
     use super::*;
 
     /// The shaders of the chain itself compile as the device checks them: the depth frame,
-    /// the blit of a picture, its form with the store of "mge" and its dithered form, and the debug
-    /// tint.
+    /// the blit of a picture, its form with the store of "mge", and the debug tint.
     #[test]
     fn the_shaders_of_the_chain_are_valid() {
         let check = crate::renderer::shader_check::check;
         check("post depth", &format!("{}{DEPTH_SHADER}", nirender_wgpu::depth::wgsl())).unwrap();
         check("post hdr", BLIT_SHADER).unwrap();
         check("post blit", &stored_blit_source()).unwrap();
-        check("post dithered blit", DITHERED_BLIT_SHADER).unwrap();
         check("post debug", &debug_blit_source()).unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        stored("post blit", &stored_blit_source(), "fs");
+        stored("post debug", &debug_blit_source(), "fs");
+    }
+
+    /// The tone step at the end (W766 commit 6) compiles for the two global curves. The copy into
+    /// `lastshader` has the store of "mge" in "mge" and the tone step in a global mode, with the
+    /// curve of the mode.
+    #[test]
+    fn the_tone_step_at_the_end_is_valid_and_takes_the_curve_of_the_mode() {
+        let check = crate::renderer::shader_check::check;
+        for choice in [1.0, 2.0, 3.0] {
+            let source = tone_blit_source(choice);
+            check("tone step", &source).unwrap();
+            assert_eq!(source.matches(&format!("const TONE_CHOICE: f32 = {choice:?};")).count(), 1);
+            assert_eq!(source.matches("tone_step(TONE_CHOICE, c.rgb)").count(), 1);
+            assert_eq!(lastshader_source(Some(choice)), source);
+        }
+        assert_eq!(lastshader_source(None), stored_blit_source());
+    }
+
+    /// Each picture is toned once (W766 commit 6). In a global mode the main view's copy into
+    /// `lastshader` takes the tone step and a place's copy takes the store of "mge" (the main
+    /// view tones a mirror when it shows it). In "mge" both take the store of "mge".
+    #[test]
+    fn the_main_view_tones_its_lastshader_and_a_place_does_not() {
+        for (tone, main) in [(None, None), (Some(1.0), Some(1.0)), (Some(2.0), Some(2.0))] {
+            assert_eq!(lastshader_tone(true, tone), main, "main view, {tone:?}");
+            assert_eq!(lastshader_tone(false, tone), None, "place, {tone:?}");
+        }
+        assert_eq!(lastshader_source(lastshader_tone(false, Some(1.0))), stored_blit_source());
     }
 }
 
@@ -3097,16 +3298,17 @@ mod tests {
     /// 8 bits (a multiply by 255, `fract`, `floor`, `%`), each read (W660, verdicts 807 4.2 and
     /// 812 4.2): none stores data there. CRT, Disorient and deband_fogaware make noise,
     /// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the two fog
-    /// boxes, Eternal Shine and Point Glow add their own ordered dither, jop_lut and XERO-lut find
-    /// the slice of a colour table, Cinematic Bokeh DoF finds the place of a tap, SSAO S_A finds
-    /// the texel of a depth read (W753), and underwaterdust repeats space into the cells of its
-    /// dust.
-    const LAST_PASS_FORMS_READ: [&str; 15] = [
+    /// boxes add their own ordered dither (ports of other authors' files keep it), Point Glow calls
+    /// its setting `near_floor` (no `floor`), jop_lut and XERO-lut find the slice of a colour
+    /// table, Cinematic Bokeh DoF finds the place of a tap, SSAO S_A finds the texel of a depth
+    /// read (W753), and underwaterdust repeats space into the cells of its dust. Eternal Shine and
+    /// Point Glow have no dither of their own since W766 commit 5: their input is the float scene,
+    /// and the output pass dithers once at the end.
+    const LAST_PASS_FORMS_READ: [&str; 14] = [
         "CRT",
         "CRT Zoomed Out",
         "Cinematic Bokeh DoF",
         "Disorient",
-        "Eternal Shine",
         "Invisibility",
         "Point Glow",
         "SSAO S_A",
@@ -3195,145 +3397,6 @@ mod tests {
             found, LAST_PASS_FORMS_READ,
             "a last pass with a form that can pack data: read it, then name it in LAST_PASS_FORMS_READ"
         );
-    }
-
-    /// Stores `value` in each colour and 0.6 in alpha, with the dither, into an 8-bit target of 64
-    /// by 64 pixels on the GPU, and gives the pixels.
-    fn dithered_constant(value: f32) -> Vec<[u8; 4]> {
-        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
-        let size = 64;
-        let target = device.counted_texture(&wgpu::TextureDescriptor {
-            label: Some("test dither"),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let source = format!(
-            "{}
-@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {{
-    return vec4f(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1), 0.0, 1.0);
-}}
-@fragment fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {{
-    return mge_xe_dither(vec4f(vec3f({value:.9}), 0.6), position);
-}}
-",
-            dither_wgsl!()
-        );
-        let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("test dither"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-        let pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("test dither"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let row = size * 4;
-        let readback = device.counted_buffer(&wgpu::BufferDescriptor {
-            label: Some("test dither"),
-            size: u64::from(row * size),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let target_view = target.counted_view(&Default::default());
-        let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("test dither"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Default::default(),
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&pipeline);
-            pass.draw(0..3, 0..1);
-        }
-        encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            target.size(),
-        );
-        queue.submit([encoder.finish()]);
-        readback
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |result| result.expect("the map"));
-        device.poll(wgpu::PollType::wait_indefinitely()).expect("the poll");
-        let bytes = readback.slice(..).get_mapped_range().expect("the mapped range");
-        bytes.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
-    }
-
-    /// The dither on the GPU (W660): a value a quarter of a level above 100 stores as 100 or 101
-    /// only, with about a quarter of the pixels at 101, and three quarters above gives about three
-    /// quarters at 101; a whole level stores as 99 or 100 only, with few pixels at 99 (the GPU rounds
-    /// a value near half a level not exactly: 174 of 4096 pixels on the probe of 2026-11-25); alpha
-    /// keeps its value. The pattern is the same at each run. Needs a GPU:
-    /// `cargo test -p mgeHost64 --release -- --ignored the_dither`.
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn the_dither_moves_a_store_by_less_than_a_level() {
-        for (above, low, high) in [(0.25, 0.18, 0.32), (0.75, 0.68, 0.82)] {
-            let pixels = dithered_constant((100.0 + above) / 255.0);
-            assert!(
-                pixels
-                    .iter()
-                    .all(|p| p[..3].iter().all(|&c| c == 100 || c == 101) && p[3] == 153),
-                "only 100 and 101, alpha 153"
-            );
-            let share = pixels.iter().filter(|p| p[0] == 101).count() as f64 / pixels.len() as f64;
-            println!("{above} of a level above 100: {share:.3} of the pixels at 101");
-            assert!((low..=high).contains(&share), "{share} at 101 for {above} above");
-            assert_eq!(pixels, dithered_constant((100.0 + above) / 255.0), "the same pattern again");
-        }
-        let whole = dithered_constant(100.0 / 255.0);
-        assert!(
-            whole
-                .iter()
-                .all(|p| p[..3].iter().all(|&c| c == 99 || c == 100) && p[3] == 153),
-            "a whole level: only 99 and 100, alpha 153"
-        );
-        let share = whole.iter().filter(|p| p[0] == 99).count() as f64 / whole.len() as f64;
-        println!("a whole level: {share:.3} of the pixels at 99");
-        assert!(share <= 0.1, "{share} at 99 for a whole level");
     }
 }
 

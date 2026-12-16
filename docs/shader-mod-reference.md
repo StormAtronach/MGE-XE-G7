@@ -145,6 +145,7 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `watertexture` | `texture_3d<f32>` | The wave texture, from `textures/MGE/water_NRM.dds` (its first level only). The water uses red and green as the slope of the waves in x and y (0.5 is flat), blue as the light of the caustics, and alpha as the height. The water reads the third coordinate as `0.4 * time`. Without the file, every pixel is (0.5, 0.5, 1, 1), to within 8-bit precision. |
 | `tex1` to `tex10` | `texture_2d<f32>` | The files of the key `texture`. They are white when the header names no file, and black when the renderer cannot read the file. A `.tga` file has one mip level. |
 | `lastshader` | `texture_2d<f32>` | The picture before this shader. |
+| `hdrframe` | `texture_2d<f32>` | The scene before the tone step. In the main view it is in 16-bit floats. In a global tone mode it keeps the light above 1, and `lastshader` holds the toned picture. In `mge` both hold values in 0 to 1. The values are display (gamma) values, not linear light: `pow(c, 2.2)` gives linear light. A view of its own (a place) gives its own picture, in 0 to 1. Use it for an effect that needs the real highlights, such as a bloom. It is the same in every shader of the chain. |
 | `lastpass` | `texture_2d<f32>` | The result of the pass before. In the first pass, it is the picture. |
 | `pass0` to `pass7` | `texture_2d<f32>` | The results of the shader's first eight passes. They are white until they are drawn. |
 | `point_clamp`, `point_wrap`, `point_mirror` | `sampler` | These read the nearest pixel. Outside 0 to 1, they repeat the edge, repeat the texture, or mirror it. |
@@ -765,7 +766,7 @@ shared names, and a prefix makes a clash with them less likely.
 
 Post shaders. Each shader is joined with the common part and its own variable functions:
 
-- Values and textures: `u`, `depthframe`, `watertexture`, `frame_lights`, `frame_light_info`,
+- Values and textures: `u`, `depthframe`, `hdrframe`, `watertexture`, `frame_lights`, `frame_light_info`,
   `modv`, `tex1` to `tex10`, `pass_info`, `lastshader`, `lastpass` and `pass0` to `pass7`.
 - Samplers: `point_clamp`, `point_wrap`, `point_mirror`, `linear_clamp`, `linear_wrap` and
   `linear_mirror`.

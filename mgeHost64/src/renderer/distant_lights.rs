@@ -54,6 +54,20 @@ use nirender_wgpu::wgpu;
 /// The values of a source in the list of the glows: two rows of four numbers.
 const GLOW_WORDS: u64 = 8;
 
+/// The blend of the glows: they add to the picture, One with One. The clamp of the float scene
+/// reads it before their draws (W766).
+pub(super) const GLOW_BLEND: wgpu::BlendState = {
+    let add = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState { color: add, alpha: add }
+};
+
+/// The blend of the smoke: wgpu's alpha blend over the picture.
+pub(super) const SMOKE_BLEND: wgpu::BlendState = wgpu::BlendState::ALPHA_BLENDING;
+
 /// What the file has.
 struct LightsFile {
     /// The sources of every block, one block after the other, as the file has them, 32 bytes
@@ -506,23 +520,25 @@ struct CullUniforms {
     counts: [u32; 4],
 }
 
-/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store of
-/// "mge" (`nirender_wgpu::store_wgsl`, W766).
+/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store that
+/// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
+/// commit 6; the store of "mge" in "mge"): a glow is a light.
 pub(super) fn glow_source() -> String {
     format!(
         "{}{FOG_LEFT}{GLOW_SHADER}{}",
         super::view::wgsl(),
-        nirender_wgpu::store_wgsl()
+        nirender_wgpu::store_keeping_wgsl()
     )
 }
 
-/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store of
-/// "mge" (`nirender_wgpu::store_wgsl`, W766).
+/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store that
+/// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
+/// commit 6): the smoke is lit by the sun and the ambient light, as the other lit draws.
 pub(super) fn smoke_source() -> String {
     format!(
         "{}{FOG_LEFT}{SMOKE_SHADER}{}",
         super::view::wgsl(),
-        nirender_wgpu::store_wgsl()
+        nirender_wgpu::store_keeping_wgsl()
     )
 }
 
@@ -712,15 +728,8 @@ impl Kind {
     /// The points are added to the picture; the smoke is blended over it.
     fn blend(self) -> wgpu::BlendState {
         match self {
-            Kind::Points => {
-                let add = wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                };
-                wgpu::BlendState { color: add, alpha: add }
-            }
-            Kind::Smoke => wgpu::BlendState::ALPHA_BLENDING,
+            Kind::Points => GLOW_BLEND,
+            Kind::Smoke => SMOKE_BLEND,
         }
     }
 }
@@ -1260,7 +1269,11 @@ fn make_sprites(
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
-                compilation_options: Default::default(),
+                // The tone mode of the session for the store (W766 commit 6).
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format: scene.target_format,
                     blend: Some(blend),
@@ -1407,6 +1420,9 @@ mod tests {
         check("distant lights, glows", &glow_source()).unwrap();
         check("distant lights, smoke cull", SMOKE_CULL_SHADER).unwrap();
         check("distant lights, smoke", &smoke_source()).unwrap();
+        let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
+        stored("distant lights, glows", &glow_source(), "fs");
+        stored("distant lights, smoke", &smoke_source(), "fs");
     }
 
     /// Each override constant of a cull shader gets its value from the pipeline: an override

@@ -315,7 +315,11 @@ impl PlanePipelines {
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(super::core_files::STORED_FS),
-                    compilation_options: Default::default(),
+                    // The tone mode of the session for the store (W766 commit 6).
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,
                         blend: None,
@@ -1522,6 +1526,78 @@ mod tests {
     use super::*;
     use crate::renderer::core_mods::{self, CoreMods};
 
+    /// W766 commit 6 (the Architect's condition 2): each module whose store keeps its values
+    /// above 1 in a global tone mode (the design's 3.2 list and item 6 of the brief: the distant
+    /// land, the distant statics, the grass, the water plane, the water volume, and the distant
+    /// lights' glows and smoke), and the blend, whose output is scene light (the Architect's ruling
+    /// of 2026-12-14), has the keeping store once. With its constant processed for the
+    /// entry of its fragment stage, false and true, the branch of the lower bound in
+    /// `mge_xe_store` is off and on. nirender's GPU test gives the store's numbers.
+    #[test]
+    fn the_listed_modules_keep_values_above_1_only_in_a_global_mode() {
+        use nirender_wgpu::wgpu::naga::{self, Expression, Literal, Statement};
+        let built_in = CoreMods::built_in();
+        let keeping = nirender_wgpu::store_keeping_wgsl();
+        let wrapped = super::super::core_files::STORED_FS;
+        for (name, source, entry) in [
+            ("distant land", super::super::land_source(), wrapped),
+            ("distant statics", super::super::statics::shader_source(), wrapped),
+            (
+                "grass",
+                super::super::statics::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+                wrapped,
+            ),
+            ("water plane", plane_source(built_in.water_hooks()), wrapped),
+            ("water volume", volume::standard_source(built_in.shadow_hooks()), wrapped),
+            ("distant glows", super::super::distant_lights::glow_source(), "fs"),
+            ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
+            ("blend", super::super::blend::shader(), "fs"),
+        ] {
+            assert_eq!(source.matches(keeping.as_str()).count(), 1, "{name}: the keeping store once");
+            let module = naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|error| panic!("{name}: {}", error.emit_to_string(&source)));
+            let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            for keeps in [false, true] {
+                let constants: naga::back::PipelineConstants =
+                    [(nirender_wgpu::KEEPS_ABOVE_1.to_string(), f64::from(u8::from(keeps)))]
+                        .into_iter()
+                        .collect();
+                let stage_entry = Some((naga::ShaderStage::Fragment, entry));
+                let (processed, _) =
+                    naga::back::pipeline_constants::process_overrides(&module, &info, stage_entry, &constants)
+                        .unwrap_or_else(|error| panic!("{name}, {keeps}: {error:?}"));
+                let store = processed
+                    .functions
+                    .iter()
+                    .map(|(_, function)| function)
+                    .find(|function| function.name.as_deref() == Some("mge_xe_store"))
+                    .unwrap_or_else(|| panic!("{name}: no mge_xe_store"));
+                // The first branch of the store is the lower bound's.
+                let condition = store
+                    .body
+                    .iter()
+                    .find_map(|statement| match statement {
+                        Statement::If { condition, .. } => Some(*condition),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{name}: the store has no branch"));
+                let value = match &store.expressions[condition] {
+                    Expression::Literal(Literal::Bool(value)) => *value,
+                    Expression::Constant(constant) => {
+                        match &processed.global_expressions[processed.constants[*constant].init] {
+                            Expression::Literal(Literal::Bool(value)) => *value,
+                            other => panic!("{name}, {keeps}: the constant is {other:?}"),
+                        }
+                    }
+                    other => panic!("{name}, {keeps}: the branch's condition is {other:?}"),
+                };
+                assert_eq!(value, keeps, "{name}: the lower bound alone with the constant {keeps}");
+            }
+        }
+    }
+
     /// W641: the sky's world change for a camera at height e is the mirror about z = e: a point
     /// at the camera's height stays, and a point 100 above it goes to 100 below it; x and y stay.
     /// The null: the water's mirror at another level moves the point at the camera's height.
@@ -1688,6 +1764,17 @@ mod tests {
         assert_eq!(
             core_mods::library_differences(core_mods::WATER_LIBRARY, &source),
             Vec::<String>::new()
+        );
+    }
+
+    /// The plane's entry returns its pixel with the colour of the store of "mge" (W766).
+    #[test]
+    fn the_plane_returns_through_the_store() {
+        let source = plane_source(CoreMods::built_in().water_hooks());
+        crate::renderer::shader_check::assert_entry_returns_through_the_store(
+            "water plane",
+            &source,
+            crate::renderer::core_files::STORED_FS,
         );
     }
 

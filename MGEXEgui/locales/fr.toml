@@ -148,6 +148,7 @@ tone_curve_tip = "La courbe appliquée aux couleurs éclairées par le shader pa
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Aucune"
+tone_curve_agx = "AgX"
 
 [distant.automatic]
 title = "Distances automatiques"

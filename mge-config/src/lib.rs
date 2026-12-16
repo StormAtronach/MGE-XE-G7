@@ -495,17 +495,18 @@ mod tests {
         }
     }
 
-    /// W765: the default document has `render.tone_curve = "mge"`; the other two values read as
-    /// theirs; a value that is not known and a file without the key read as Mge, the first with
-    /// a warning of its path.
+    /// W765 and W766: the default document has `render.tone_curve = "mge"`; the other three
+    /// values read as theirs; a value that is not known and a file without the key read as Mge,
+    /// the first with a warning of its path.
     #[test]
-    fn tone_curve_reads_its_three_values_and_defaults_one_not_known() {
+    fn tone_curve_reads_its_four_values_and_defaults_one_not_known() {
         let default_line = "tone_curve = \"mge\"";
         assert!(DEFAULT_DOCUMENT.contains(default_line));
         for (written, read) in [
             (Some("mge"), ToneCurve::Mge),
             (Some("khronos_pbr_neutral"), ToneCurve::KhronosPbrNeutral),
             (Some("none"), ToneCurve::None),
+            (Some("agx"), ToneCurve::Agx),
             (Some("no_such_curve"), ToneCurve::Mge),
             (None, ToneCurve::Mge),
         ] {

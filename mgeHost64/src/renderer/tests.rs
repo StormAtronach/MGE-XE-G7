@@ -255,6 +255,7 @@ mod shader_tests {
     fn the_land_shaders_are_valid() {
         let land = land_source();
         shader_check::check("distant land", &land).unwrap();
+        shader_check::assert_entry_returns_through_the_store("distant land", &land, core_files::STORED_FS);
         let shadow = land_shadow_source();
         shader_check::check("distant land shadow", &shadow).unwrap();
     }
@@ -2191,6 +2192,7 @@ mod set_free_tests {
             frame: 0,
             view_key: nirender_wgpu::ViewKey::MAIN,
             samples: 1,
+            tone_at_end: false,
             view: [0.0; 16],
             projection: [0.0; 16],
             eye: [0.0; 3],
@@ -2337,6 +2339,7 @@ mod interior_start_tests {
             frame: 0,
             view_key: nirender_wgpu::ViewKey::MAIN,
             samples: 1,
+            tone_at_end: false,
             view: [0.0; 16],
             projection: [0.0; 16],
             eye: [0.0; 3],
@@ -2436,6 +2439,7 @@ mod frame_value_tests {
                 frame: 0,
                 view_key: nirender_wgpu::ViewKey::MAIN,
                 samples: 1,
+                tone_at_end: false,
                 view: [0.0; 16],
                 projection: [0.0; 16],
                 eye: [0.0; 3],
@@ -3187,6 +3191,169 @@ mod frame_value_tests {
                 }
             }
         }
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// `run_post` gives false when the chain gave an error (W766 commit 6, the Reviewer's C3 of
+    /// verdict 1154): the chain wrote nothing, so the callers tone or copy the picture. The frame
+    /// has the inputs of the chain (a record) and a post state, but the chain has no shader and the
+    /// scene no copy of the picture: `Post::run` gives an error before its first pass.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn run_post_gives_false_when_the_chain_gave_an_error() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        scene.projection = GAME_PROJECTION;
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-run-post");
+        feed(&mut land, &day_record());
+        post_values(&land, &scene);
+        let waves = water::flat_wave_texture(&scene);
+        land.post = Some(Post::new(&scene, &[], waves, &|_| None, 1.0, None));
+        let target = gpu.device.counted_texture(&wgpu::TextureDescriptor {
+            label: Some("run post test"),
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: scene.target_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = target.counted_view(&Default::default());
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        assert!(!land.run_post(&scene, &mut encoder, &view), "a chain that gave an error ran");
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// `hdrframe` (W766 commit 7, the design's 3.3): a shader of the chain reads the float scene
+    /// before the tone step, with its light above 1, where `lastshader` has it clamped to 1. The
+    /// scene's copy holds 2.0 in red. The test shader writes `hdrframe` / 4 into red and
+    /// `lastshader` / 4 into green: 0.5 and 0.25 in the 8-bit target. The null: `hdrframe` bound
+    /// to `lastshader` gives 0.25 in red.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_shader_of_the_chain_reads_the_light_above_1_in_hdrframe() {
+        const FILE: &str = "//! interface: mge-xe-wgsl 1
+//! passes: main
+//! category: tone
+
+@fragment fn main(in: Quad) -> @location(0) vec4f {
+    let scene = textureSampleLevel(hdrframe, point_clamp, in.tex, 0.0).r;
+    let clamped = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0).r;
+    return vec4f(scene / 4.0, clamped / 4.0, 0.0, 1.0);
+}
+";
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let (width, height) = (64u32, 64u32);
+        let texture = |format, usage| {
+            gpu.device.counted_texture(&wgpu::TextureDescriptor {
+                label: Some("hdrframe test"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        // The scene's copy of the picture: (2, 0.5, 0, 1) in each pixel.
+        let picture = texture(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        let texel: Vec<u8> = [2.0f32, 0.5, 0.0, 1.0]
+            .into_iter()
+            .flat_map(|value| half::f16::from_f32(value).to_le_bytes())
+            .collect();
+        gpu.queue.write_texture(
+            picture.as_image_copy(),
+            &texel.repeat((width * height) as usize),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 8),
+                rows_per_image: Some(height),
+            },
+            picture.size(),
+        );
+        let picture_view = picture.counted_view(&Default::default());
+        let depth = texture(
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        let depth_view = depth.counted_view(&Default::default());
+        let target = texture(
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let target_view = target.counted_view(&Default::default());
+        let mut scene = gpu.scene();
+        assert_eq!(scene.target_format, target.format(), "the target has the scene's format");
+        scene.projection = GAME_PROJECTION;
+        scene.picture = Some(&picture_view);
+        scene.depth = Some(&depth_view);
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-hdrframe");
+        feed(&mut land, &day_record());
+        post_values(&land, &scene);
+        let waves = water::flat_wave_texture(&scene);
+        let read = |path: &str| (path == "shaders/XEshaders/w766 hdrframe.wgsl").then(|| FILE.as_bytes().to_vec());
+        land.post = Some(Post::new(&scene, &["w766 hdrframe".to_string()], waves, &read, 1.0, None));
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        assert!(land.run_post(&scene, &mut encoder, &target_view), "the chain ran");
+        let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
+            label: Some("hdrframe test read"),
+            size: u64::from(width * height * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+            },
+            target.size(),
+        );
+        gpu.queue.submit([encoder.finish()]);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.expect("the readback maps"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the device waits");
+        let bytes = readback.slice(..).get_mapped_range().expect("the readback").to_vec();
+        // Bgra8Unorm: blue, green, red, alpha. 0.5 is 127.5 levels and 0.25 is 63.75.
+        let wrong: Vec<[u8; 4]> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|[_, green, red, _]| !(127..=128).contains(red) || !(63..=64).contains(green))
+            .copied()
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{} pixels without hdrframe / 4 in red and lastshader / 4 in green; the first (BGRA) {:?}",
+            wrong.len(),
+            wrong.first()
+        );
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -4093,8 +4260,180 @@ mod tone_curve_tests {
         color.map(|v| v + (new_peak - v) * g)
     }
 
+    /// The CPU's copy of `tone_step` of [`TONE_CURVES`], in f64, with its `TONE_EXPOSURE` of 1.
+    fn tone_step(choice: f32, c: [f64; 3]) -> [f64; 3] {
+        tone_step_with(choice, c, AGX_OUTSET)
+    }
+
+    /// [`tone_step`] with the outset matrix `outset` of AgX (the null puts the identity there).
+    fn tone_step_with(choice: f32, c: [f64; 3], outset: [[f64; 3]; 3]) -> [f64; 3] {
+        let linear = c.map(|v| v.max(0.0).powf(2.2));
+        let toned = if choice < 1.5 {
+            pbr_neutral(linear)
+        } else if choice > 2.5 {
+            agx(linear, outset)
+        } else {
+            linear
+        };
+        toned.map(|v| v.max(0.0).powf(1.0 / 2.2).clamp(0.0, 1.0))
+    }
+
+    /// A matrix of 3 x 3 given column by column, as `mat3x3f`, times `v`.
+    fn times(columns: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|row| (0..3).map(|column| columns[column][row] * v[column]).sum())
+    }
+
+    /// The outset matrix of `tone_agx`, column by column.
+    const AGX_OUTSET: [[f64; 3]; 3] = [
+        [1.1271005818144368, -0.1413297634984383, -0.14132976349843826],
+        [-0.11060664309660323, 1.157823702216272, -0.11060664309660294],
+        [-0.016493938717834573, -0.016493938717834257, 1.2519364065950405],
+    ];
+
+    /// The CPU's copy of `tone_agx` of [`TONE_CURVES`], in f64, with the outset matrix `outset`.
+    fn agx(linear: [f64; 3], outset: [[f64; 3]; 3]) -> [f64; 3] {
+        let srgb_to_rec2020 = [[0.6274, 0.0691, 0.0164], [0.3293, 0.9195, 0.0880], [0.0433, 0.0113, 0.8956]];
+        let rec2020_to_srgb = [
+            [1.6605, -0.1246, -0.0182],
+            [-0.5876, 1.1329, -0.1006],
+            [-0.0728, -0.0083, 1.1187],
+        ];
+        let inset = [
+            [0.856627153315983, 0.137318972929847, 0.11189821299995],
+            [0.0951212405381588, 0.761241990602591, 0.0767994186031903],
+            [0.0482516061458583, 0.101439036467562, 0.811302368396859],
+        ];
+        let (min_ev, max_ev) = (-12.47393, 4.026069);
+        let v = times(inset, times(srgb_to_rec2020, linear.map(|x| x.max(0.0))));
+        let v = v.map(|x| ((x.max(1e-10).log2() - min_ev) / (max_ev - min_ev)).clamp(0.0, 1.0));
+        let v = v.map(|x| {
+            -17.86 * x.powi(7) + 78.01 * x.powi(6) - 126.7 * x.powi(5) + 92.06 * x.powi(4) - 28.72 * x.powi(3)
+                + 4.361 * x.powi(2)
+                - 0.1718 * x
+                + 0.002857
+        });
+        let v = times(outset, v).map(|x| x.max(0.0).powf(2.2));
+        times(rec2020_to_srgb, v).map(|x| x.clamp(0.0, 1.0))
+    }
+
     fn near(out: [f64; 3], expected: [f64; 3]) -> bool {
         out.iter().zip(expected).all(|(v, e)| (v - e).abs() < 1e-6)
+    }
+
+    /// The tone step at the end of a global mode (W766 commit 6) at the greys 0, 0.5, 1, 2 and 4
+    /// and at two colours, against numbers that a separate Python script worked out from
+    /// pbrNeutral.glsl of the Khronos reference. A value below 0 counts as 0; the result is from
+    /// 0 to 1. The null: Khronos PBR Neutral and no curve differ at 0.5, 1 and 2.
+    #[test]
+    fn the_tone_step_at_the_end_gives_its_numbers() {
+        assert_eq!(TONE_CURVES.matches("const TONE_EXPOSURE: f32 = 1.0;").count(), 1);
+        let greys = [0.0, 0.5, 1.0, 2.0, 4.0];
+        let numbers = [
+            (ToneCurve::KhronosPbrNeutral, [0.0, 0.455910, 0.938215, 0.993486, 0.998725]),
+            (ToneCurve::None, [0.0, 0.5, 1.0, 1.0, 1.0]),
+        ];
+        for (curve, expected) in numbers {
+            for (grey, number) in greys.into_iter().zip(expected) {
+                let out = tone_step(tone_curve_value(curve), [grey; 3]);
+                assert!(near(out, [number; 3]), "{curve:?} at {grey}: {out:?}, not {number}");
+            }
+        }
+
+        let neutral = tone_curve_value(ToneCurve::KhronosPbrNeutral);
+        let none = tone_curve_value(ToneCurve::None);
+        let out = tone_step(neutral, [2.0, 1.0, 0.3]);
+        assert!(near(out, [0.993486, 0.715721, 0.619031]), "{out:?}");
+        let out = tone_step(neutral, [-0.5, 0.5, 3.0]);
+        assert!(near(out, [0.793921, 0.798476, 0.997548]), "{out:?}");
+        let out = tone_step(none, [-0.5, 0.5, 3.0]);
+        assert!(near(out, [0.0, 0.5, 1.0]), "{out:?}");
+
+        for grey in [0.5, 1.0, 2.0] {
+            let toned = tone_step(neutral, [grey; 3])[0];
+            let plain = tone_step(none, [grey; 3])[0];
+            assert!((toned - plain).abs() > 0.005, "at {grey}: {toned} and {plain}");
+        }
+    }
+
+    /// `extension_finish` gives the curve in "mge" only: the one call of `tone_curve` is behind
+    /// `!MGE_XE_TONE_AT_END`, and a global mode passes the shaded colour on (W766 commit 6).
+    #[test]
+    fn the_draws_take_the_curve_in_the_mode_mge_only() {
+        let call =
+            format!("if !MGE_XE_TONE_AT_END {{\n            lit = tone_curve(frame.values[{TONE_CURVE_SLOT}].x, shaded);");
+        assert_eq!(DRAW_SHADER.matches(call.as_str()).count(), 1);
+        assert_eq!(DRAW_SHADER.matches("var lit = shaded;").count(), 1);
+    }
+
+    /// The tone step "agx" (W766 commit 8) at the greys 0, 0.18, 0.5, 1, 2, 4 and 16 and at two
+    /// colours with one channel high, against numbers that a separate Python script worked out
+    /// in float64 from the formulas of Filament's ToneMapper.cpp and three.js's order
+    /// (agx_numbers.py of the commit's checks), within 1e-5. The null: the outset matrix replaced
+    /// with the identity changes the two colours.
+    #[test]
+    fn the_tone_step_agx_gives_its_numbers() {
+        let agx_choice = tone_curve_value(ToneCurve::Agx);
+        let numbers: [([f64; 3], [f64; 3]); 9] = [
+            ([0.0; 3], [0.002857, 0.002857, 0.002857]),
+            ([0.18; 3], [0.176043, 0.176018, 0.176022]),
+            ([0.5; 3], [0.531134, 0.531084, 0.531079]),
+            ([1.0; 3], [0.782497, 0.782441, 0.782420]),
+            ([2.0; 3], [0.937433, 0.937382, 0.937346]),
+            ([4.0; 3], [0.982102, 0.982057, 0.982012]),
+            ([16.0; 3], [0.982102, 0.982057, 0.982012]),
+            ([2.0, 1.0, 0.3], [0.979037, 0.806867, 0.654890]),
+            ([0.2, 0.5, 4.0], [0.816768, 0.891768, 1.0]),
+        ];
+        for (colour, expected) in numbers {
+            let out = tone_step(agx_choice, colour);
+            let close = out.iter().zip(expected).all(|(v, e)| (v - e).abs() < 1e-5);
+            assert!(close, "agx at {colour:?}: {out:?}, not {expected:?}");
+        }
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        for colour in [[2.0, 1.0, 0.3], [0.2, 0.5, 4.0]] {
+            let out = tone_step(agx_choice, colour);
+            let null = tone_step_with(agx_choice, colour, identity);
+            let moved = out.iter().zip(null).any(|(v, n)| (v - n).abs() > 1e-3);
+            assert!(moved, "the identity outset at {colour:?}: {null:?} against {out:?}");
+        }
+    }
+
+    /// The mode of the session: the three global modes tone at the end with their curve, "mge"
+    /// does not.
+    #[test]
+    fn the_global_modes_tone_at_the_end() {
+        assert!(!tones_at_end(ToneCurve::Mge));
+        assert!(tones_at_end(ToneCurve::KhronosPbrNeutral));
+        assert!(tones_at_end(ToneCurve::None));
+        assert!(tones_at_end(ToneCurve::Agx));
+    }
+
+    /// A frame without the chain: in a global mode the post call reads the picture (not the
+    /// depth) for the tone step at the end, with the curve of the mode; in "mge" it reads nothing
+    /// and has no tone step.
+    #[test]
+    fn a_frame_without_the_chain_reads_the_picture_in_a_global_mode_only() {
+        let (mut land, root) = super::set_free_tests::land_with_no_data("w766-tone-reads");
+        land.answers = FrameAnswers::World(WorldAnswers {
+            chain: Some("no shader"),
+            sea_caustics: None,
+        });
+        land.menu_keeping = false;
+        let picture_only = Reads {
+            picture: true,
+            depth: false,
+        };
+        for (curve, reads, tone) in [
+            (ToneCurve::Mge, Reads::NONE, None),
+            (ToneCurve::KhronosPbrNeutral, picture_only, Some(1.0)),
+            (ToneCurve::None, picture_only, Some(2.0)),
+            (ToneCurve::Agx, picture_only, Some(3.0)),
+        ] {
+            land.tone_curve = curve;
+            assert_eq!(land.reads(ReadingCall::Post), reads, "{curve:?}");
+            assert_eq!(land.end_tone(), tone, "{curve:?}");
+        }
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// The three curves at the greys 0, 0.5, 1, 2.2 and 3 and at one colour, against numbers
@@ -4140,14 +4479,14 @@ mod tone_curve_tests {
         assert!(draw_shader_text("", None).contains(TONE_CURVES));
     }
 
-    /// The GPU's `tone_curve` ([`TONE_CURVES`]) gives the CPU's copy for the three curves, at the
-    /// greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a twentieth of a level
-    /// of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
+    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies for the four
+    /// values, at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
+    /// twentieth of a level of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
     #[test]
     #[ignore = "needs a GPU"]
     fn the_gpu_and_the_cpu_give_one_tone_curve() {
         let mut cases: Vec<[f32; 4]> = Vec::new();
-        for curve in [ToneCurve::Mge, ToneCurve::KhronosPbrNeutral, ToneCurve::None] {
+        for curve in [ToneCurve::Mge, ToneCurve::KhronosPbrNeutral, ToneCurve::None, ToneCurve::Agx] {
             let choice = tone_curve_value(curve);
             for step in 0..=60 {
                 let grey = step as f32 * 0.05;
@@ -4164,7 +4503,8 @@ mod tone_curve_tests {
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
     if id.x >= arrayLength(&cases) {{ return; }}
     let c = cases[id.x];
-    curves[id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+    curves[2u * id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+    curves[2u * id.x + 1u] = vec4f(tone_step(c.w, c.xyz), 0.0);
 }}"
         );
 
@@ -4186,18 +4526,27 @@ mod tone_curve_tests {
             compilation_options: Default::default(),
             cache: None,
         });
+        // Two results for each case: the curve, then the step.
         let bytes = (cases.len() * size_of::<[f32; 4]>()) as u64;
-        let buffer = |label: &str, usage: wgpu::BufferUsages| {
+        let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.counted_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: bytes,
+                size,
                 usage,
                 mapped_at_creation: false,
             })
         };
-        let input = buffer("cases", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
-        let output = buffer("curves", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
-        let readback = buffer("readback", wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let input = buffer("cases", bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let output = buffer(
+            "curves",
+            2 * bytes,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = buffer(
+            "readback",
+            2 * bytes,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
         queue.write_buffer(&input, 0, bytemuck::cast_slice(&cases));
         let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tone curve test"),
@@ -4220,7 +4569,7 @@ mod tone_curve_tests {
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups((cases.len() as u32).div_ceil(64), 1, 1);
         }
-        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, bytes);
+        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 2 * bytes);
         queue.submit([encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).expect("the readback");
@@ -4228,12 +4577,17 @@ mod tone_curve_tests {
         let gpu: Vec<[f32; 4]> = bytemuck::cast_slice(&mapped[..]).to_vec();
 
         let mut largest = 0.0f64;
-        for (case, gpu) in cases.iter().zip(&gpu) {
-            let cpu = tone_curve(case[3], [case[0], case[1], case[2]].map(f64::from));
-            for (gpu, cpu) in gpu.iter().zip(cpu) {
-                let difference = (f64::from(*gpu) - cpu).abs();
-                largest = largest.max(difference);
-                assert!(difference <= 1e-4, "case {case:?}: GPU {gpu}, CPU {cpu}");
+        for (case, gpu) in cases.iter().zip(gpu.chunks_exact(2)) {
+            let colour = [case[0], case[1], case[2]].map(f64::from);
+            for (name, gpu, cpu) in [
+                ("curve", gpu[0], tone_curve(case[3], colour)),
+                ("step", gpu[1], tone_step(case[3], colour)),
+            ] {
+                for (gpu, cpu) in gpu.iter().zip(cpu) {
+                    let difference = (f64::from(*gpu) - cpu).abs();
+                    largest = largest.max(difference);
+                    assert!(difference <= 1e-4, "{name}, case {case:?}: GPU {gpu}, CPU {cpu}");
+                }
             }
         }
         println!(

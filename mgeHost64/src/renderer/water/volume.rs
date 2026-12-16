@@ -490,6 +490,9 @@ pub(super) struct Volumes {
     depth_format: wgpu::TextureFormat,
     /// The samples of the game pass. Every pipeline here draws into that pass.
     multisample: wgpu::MultisampleState,
+    /// The tone mode of the session (`SceneView::tone_at_end`, W766 commit 6): the constant of the
+    /// store of the colour entries (`nirender_wgpu::keeps_above_1_constant`).
+    tone_at_end: bool,
     /// The near surfaces and the far water drawn since the start.
     pub drawn: u64,
     pub far_drawn: u64,
@@ -685,6 +688,7 @@ impl Volumes {
             target_format: scene.target_format,
             depth_format: scene.depth_format,
             multisample: scene.multisample(false),
+            tone_at_end: scene.tone_at_end,
             drawn: 0,
             far_drawn: 0,
         }
@@ -939,8 +943,9 @@ impl Volumes {
             self.depth_format,
             self.multisample,
         );
+        let keeps = (nirender_wgpu::KEEPS_ABOVE_1, f64::from(u8::from(self.tone_at_end)));
         let make = |module: &wgpu::ShaderModule| {
-            Self::make_pipeline(device, key, module, &layout, target_format, depth_format, multisample)
+            Self::make_pipeline(device, key, module, &layout, target_format, depth_format, multisample, keeps)
         };
         // The first pipeline of the standard shader is the first build of its home (W317), under
         // the guard of the core mods, with the shadow hooks of the session now. The module of the
@@ -1003,6 +1008,7 @@ impl Volumes {
         target_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         multisample: wgpu::MultisampleState,
+        keeps: (&'static str, f64),
     ) -> wgpu::RenderPipeline {
         {
             let _long = nirender_wgpu::LongStep::begin();
@@ -1043,7 +1049,11 @@ impl Volumes {
                     fragment: Some(wgpu::FragmentState {
                         module,
                         entry_point: Some(crate::renderer::core_files::STORED_FS),
-                        compilation_options: Default::default(),
+                        // The tone mode of the session for the store (W766 commit 6).
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &[keeps],
+                            ..Default::default()
+                        },
                         targets: &[Some(wgpu::ColorTargetState {
                             format: target_format,
                             blend: None,
@@ -1171,7 +1181,11 @@ impl Volumes {
                     } else {
                         crate::renderer::core_files::STORED_FS
                     }),
-                    compilation_options: Default::default(),
+                    // The tone mode of the session for the store (W766 commit 6).
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[keeps],
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format: target_format,
                         blend: None,
@@ -1344,6 +1358,7 @@ impl Volumes {
                     shader,
                     debug: self.debug,
                 };
+                debug_assert_eq!(scene.tone_at_end, self.tone_at_end, "one tone mode in a session");
                 pass.set_pipeline(self.pipeline(scene.device, key));
                 // A water shader of a mod has the base texture of the baked mesh.
                 let mesh = match (&water.texture, shader) {
@@ -1419,6 +1434,7 @@ impl Volumes {
                     shader,
                     debug: self.debug,
                 };
+                debug_assert_eq!(scene.tone_at_end, self.tone_at_end, "one tone mode in a session");
                 pass.set_pipeline(self.pipeline(scene.device, key));
                 let mesh = if shader == 0 {
                     self.plain_mesh.clone()
@@ -1614,6 +1630,11 @@ mod tests {
         for entry in ["vs", "vs_far", crate::renderer::core_files::STORED_FS, "fs_depth"] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
+        crate::renderer::shader_check::assert_entry_returns_through_the_store(
+            "water volume",
+            &shader(),
+            crate::renderer::core_files::STORED_FS,
+        );
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the shader of the surfaces

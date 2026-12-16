@@ -148,6 +148,7 @@ tone_curve_tip = "Krzywa stosowana do kolorów oświetlanych przez shader na pik
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Brak"
+tone_curve_agx = "AgX"
 
 [distant.automatic]
 title = "Automatyczne odległości"

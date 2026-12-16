@@ -1262,6 +1262,7 @@ mod tests {
         let check = crate::renderer::shader_check::check;
         check("shadow blur", crate::renderer::core_files::SHADOWMAP.part("blur")).unwrap();
         check("shadow debug", &super::debug_source()).unwrap();
+        crate::renderer::shader_check::assert_entry_returns_through_the_store("shadow debug", &super::debug_source(), "fs");
     }
 
     /// The shadow map keeps the depth bits of the frame's format and drops the stencil. A format

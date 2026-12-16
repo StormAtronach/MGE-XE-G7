@@ -75,15 +75,17 @@ fn blend_distance(depth_texture: texture_depth_2d, at: vec2i, depth_of: vec2f, s
 }
 ";
 
-/// The shader of the blend. Its colour goes through the store of "mge" (W766): the copy `before`
-/// of a float scene can hold values above 1.
-fn shader() -> String {
+/// The shader of the blend. Its colour goes through the store of the tone mode (W766): the copy
+/// `before` of a float scene can hold values above 1, which the store of "mge" clamps to 1 and
+/// a global mode keeps, as the scene light it is (the Architect's ruling of 2026-12-14). The
+/// pipeline sets the constant of the store ([`nirender_wgpu::keeps_above_1_constant`]).
+pub(super) fn shader() -> String {
     format!(
         "{}{}{}{}",
         nirender_wgpu::depth::wgsl(),
         SHADER,
         DISTANCE,
-        nirender_wgpu::store_wgsl()
+        nirender_wgpu::store_keeping_wgsl()
     )
 }
 
@@ -156,7 +158,10 @@ impl Blend {
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format: scene.target_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -234,5 +239,6 @@ mod tests {
     #[test]
     fn the_shader_is_valid() {
         crate::renderer::shader_check::check("blend", &super::shader()).unwrap();
+        crate::renderer::shader_check::assert_entry_returns_through_the_store("blend", &super::shader(), "fs");
     }
 }
