@@ -466,6 +466,8 @@ modding_expand = "Моддинг >>>"
 available = "Доступные шейдеры"
 active = "Активные шейдеры"
 double_click_hint = "Дважды кликните для добавления или удаления шейдеров из активного списка."
+move_blocked = "The game puts the %{first} shaders before the %{second} shaders, so these two cannot change places."
+move_blocked_adjust = "The game puts %{first} before %{second} by their priority_adjust, so these two cannot change places."
 
 quality_preset_tip = "Заменяет активную цепочку выбранным набором. Ручные изменения отображаются как Особый."
 exposure_time_tip = "Задаёт, за сколько секунд HDR подстраивает экспозицию камеры после изменения яркости сцены."

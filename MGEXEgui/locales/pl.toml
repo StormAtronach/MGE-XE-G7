@@ -466,6 +466,8 @@ modding_expand = "Modowanie >>>"
 available = "Dostępne shadery"
 active = "Aktywne shadery"
 double_click_hint = "Kliknij podwójnie aby dodać lub usunąć shader z aktywnej listy."
+move_blocked = "The game puts the %{first} shaders before the %{second} shaders, so these two cannot change places."
+move_blocked_adjust = "The game puts %{first} before %{second} by their priority_adjust, so these two cannot change places."
 
 quality_preset_tip = "Zastępuje aktywny łańcuch wybranym ustawieniem. Ręczne zmiany są pokazywane jako Własne."
 exposure_time_tip = "Ustawia, ile sekund HDR dostosowuje ekspozycję kamery po zmianie jasności sceny."

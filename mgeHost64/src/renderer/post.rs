@@ -1765,25 +1765,13 @@ impl Post {
     }
 
     /// Puts the shaders in the order of MGE XE (`PostShaders::orderShaders`): by the
-    /// category, stable in the order that they came in. A shader without a category stays
-    /// where that order has it: it takes the place of the shader with a category before
-    /// it, or of the first such shader.
+    /// category, stable in the order that they came in. The rule is
+    /// [`post_header::chain_priorities`], which the GUI also uses for its list.
     fn order(&mut self) {
-        const NO_CATEGORY: i64 = 6_000_000;
         self.chain.sort_by_key(|c| c.sequence);
-        let mut last = self
-            .chain
-            .iter()
-            .map(|c| c.own_priority)
-            .find(|priority| *priority != NO_CATEGORY)
-            .unwrap_or(NO_CATEGORY);
-        for shader in self.chain.iter_mut() {
-            if shader.own_priority == NO_CATEGORY {
-                shader.priority = last;
-            } else {
-                shader.priority = shader.own_priority;
-                last = shader.priority;
-            }
+        let own: Vec<i64> = self.chain.iter().map(|c| c.own_priority).collect();
+        for (shader, priority) in self.chain.iter_mut().zip(post_header::chain_priorities(&own)) {
+            shader.priority = priority;
         }
         self.chain.sort_by_key(|c| c.priority);
         println!(

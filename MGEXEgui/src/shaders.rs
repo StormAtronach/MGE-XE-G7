@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
-use mge_config::post_header::{self, Header};
+use mge_config::post_header::{self, Header, NO_CATEGORY};
 
 /// The folder of the post shaders, in the game folder.
 const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
@@ -52,7 +52,7 @@ impl ShaderInfo {
     /// keeps its place behind the one before it. With a `priority_adjust`, a shader without a
     /// category is sorted too.
     fn is_uncategorized(&self) -> bool {
-        self.priority == Header::default().priority()
+        self.priority == NO_CATEGORY
     }
 }
 
@@ -73,6 +73,19 @@ pub fn chain_problems(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderP
     chain
         .iter()
         .filter_map(|name| Some((name.clone(), read_header(root, name).err()?)))
+        .collect()
+}
+
+/// The shaders of `chain` whose files the game reads, by name. As [`chain_problems`], this reads
+/// their files, and it does not use the catalog. The window uses it for the names that the
+/// catalog does not list, to put them in the order of the game.
+pub fn chain_shaders(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderInfo> {
+    chain
+        .iter()
+        .filter_map(|name| {
+            let header = read_header(root, name).ok()?;
+            Some((name.clone(), ShaderInfo::new(name.clone(), Ok(header))))
+        })
         .collect()
 }
 
@@ -143,6 +156,11 @@ impl ShaderCatalog {
     /// A `name` that is not in the catalog is not added. Entries of `active` that
     /// are not in the catalog stay in their order, and the search for the
     /// position skips them.
+    ///
+    /// When `active` is in the order of the game, the result is too: [`Self::sort_chain`] leaves
+    /// it as it is. A push and then [`Self::sort_chain`] gives the game's order as well, but it
+    /// moves a shader without a category at the start of the chain behind a new shader of a lower
+    /// priority. This insert leaves such entries in their places (W699).
     pub fn insert_sorted(&self, active: &mut Vec<String>, name: &str) {
         if active.iter().any(|entry| entry == name) {
             return;
@@ -169,6 +187,51 @@ impl ShaderCatalog {
             }
         }
         active.insert(insert_at, name.to_owned());
+    }
+
+    /// The shader of the chain entry `name`: from the catalog, else from `others`
+    /// ([`chain_shaders`]).
+    fn chain_shader<'a>(&'a self, name: &str, others: &'a BTreeMap<String, ShaderInfo>) -> Option<&'a ShaderInfo> {
+        self.get(name).or_else(|| others.get(name))
+    }
+
+    /// Puts `active` in the order that the game uses for it ([`post_header::chain_priorities`]).
+    /// An entry with no shader (no file, or a header that the game does not accept) does not
+    /// load in the game; here it has no category, so it stays behind the entry before it.
+    pub fn sort_chain(&self, active: &mut Vec<String>, others: &BTreeMap<String, ShaderInfo>) {
+        let own: Vec<i64> = active
+            .iter()
+            .map(|name| self.chain_shader(name, others).map_or(NO_CATEGORY, |shader| shader.priority))
+            .collect();
+        let priorities = post_header::chain_priorities(&own);
+        let mut order: Vec<usize> = (0..active.len()).collect();
+        order.sort_by_key(|&index| priorities[index]);
+        *active = order.into_iter().map(|index| active[index].clone()).collect();
+    }
+
+    /// Why the entries `upper` and `upper + 1` of `active` cannot change places: the game would
+    /// sort them back. The result is the categories of the two entries, in their order in
+    /// `active`; `None` when the swap keeps the game's order. `active` is in the game's order.
+    pub fn swap_blocker<'a>(
+        &'a self,
+        active: &[String],
+        upper: usize,
+        others: &'a BTreeMap<String, ShaderInfo>,
+    ) -> Option<(&'a str, &'a str)> {
+        let lower = upper + 1;
+        if lower >= active.len() {
+            return None;
+        }
+        let mut swapped = active.to_vec();
+        swapped.swap(upper, lower);
+        let mut sorted = swapped.clone();
+        self.sort_chain(&mut sorted, others);
+        if sorted == swapped {
+            return None;
+        }
+
+        let category = |name: &str| self.chain_shader(name, others).map_or("", |shader| shader.category.as_str());
+        Some((category(&active[upper]), category(&active[lower])))
     }
 
     /// The chain a quality preset produces, in sorted order.
@@ -818,6 +881,92 @@ mod tests {
         for (index, (_, names)) in PRESETS.iter().enumerate() {
             assert_eq!(catalog.preset_chain(index), *names, "preset {index}");
         }
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    /// W805: the sort gives the order that the renderer uses, with the same rule
+    /// ([`post_header::chain_priorities`]); the chains of the presets are in that order already.
+    #[test]
+    fn the_sort_gives_the_order_of_the_game() {
+        let catalog = stock_catalog();
+        let none = BTreeMap::new();
+
+        let mut active = names(&["Eye Adaptation (HDR)", "Bloom Fine", "Sunshafts", "SSAO Fast"]);
+        catalog.sort_chain(&mut active, &none);
+        assert_eq!(active, ["SSAO Fast", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]);
+
+        // The helper's side: a stable sort of the chain by chain_priorities over the priorities
+        // of the files, as Post::order does.
+        let chain = names(&["Bloom Fine", "Depth of Field", "Sunshafts", "SSAO Fast", "Underwater Effects"]);
+        let own: Vec<i64> = chain.iter().map(|name| catalog.get(name).unwrap().priority).collect();
+        let priorities = post_header::chain_priorities(&own);
+        let mut helper: Vec<(i64, &String)> = priorities.into_iter().zip(&chain).collect();
+        helper.sort_by_key(|(priority, _)| *priority);
+        let mut sorted = chain.clone();
+        catalog.sort_chain(&mut sorted, &none);
+        assert_eq!(sorted, helper.into_iter().map(|(_, name)| name.clone()).collect::<Vec<_>>());
+
+        for (index, (_, preset)) in PRESETS.iter().enumerate() {
+            let mut chain = catalog.preset_chain(index);
+            catalog.sort_chain(&mut chain, &none);
+            assert_eq!(chain, *preset, "preset {index}");
+        }
+    }
+
+    /// W805: an entry that the catalog does not list sorts by the shader of `others` (a file that
+    /// the game reads, in a subfolder); with none, it stays behind the entry before it. On a
+    /// chain in the game's order, the sort keeps the result of `insert_sorted`.
+    #[test]
+    fn the_sort_reads_names_outside_the_catalog_from_others() {
+        let catalog = stock_catalog();
+        let none = BTreeMap::new();
+
+        let mut active = names(&["Eye Adaptation (HDR)", "No File", "Sunshafts"]);
+        catalog.sort_chain(&mut active, &none);
+        assert_eq!(active, ["Sunshafts", "Eye Adaptation (HDR)", "No File"]);
+
+        let others = BTreeMap::from([("sub/Lens".to_owned(), shader("sub/Lens", "//! category: lens\n"))]);
+        let mut active = names(&["Eye Adaptation (HDR)", "sub/Lens", "Sunshafts"]);
+        catalog.sort_chain(&mut active, &others);
+        assert_eq!(active, ["Sunshafts", "sub/Lens", "Eye Adaptation (HDR)"]);
+
+        let mut active = names(&["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]);
+        for name in ["Bloom Fine", "SSAO Fast"] {
+            catalog.insert_sorted(&mut active, name);
+        }
+        let inserted = active.clone();
+        catalog.sort_chain(&mut active, &none);
+        assert_eq!(active, inserted);
+    }
+
+    /// W805: Move up and Move down can swap two shaders only where the game keeps the order: two
+    /// shaders of the same priority, or a shader without a category and any other.
+    #[test]
+    fn a_swap_is_blocked_where_the_game_sorts_back() {
+        let catalog = ShaderCatalog {
+            shaders: vec![
+                shader("Scene A", "//! category: scene\n"),
+                shader("Scene B", "//! category: scene\n"),
+                shader("Scene C", "//! category: scene\n//! priority_adjust: 5\n"),
+                shader("Lens", "//! category: lens\n"),
+                shader("Plain", ""),
+            ],
+            fx_only: Vec::new(),
+        };
+        let none = BTreeMap::new();
+        let active = names(&["Scene A", "Scene B", "Scene C", "Plain", "Lens"]);
+
+        assert_eq!(catalog.swap_blocker(&active, 0, &none), None);
+        assert_eq!(catalog.swap_blocker(&active, 1, &none), Some(("scene", "scene")));
+        assert_eq!(catalog.swap_blocker(&active, 2, &none), None);
+        assert_eq!(catalog.swap_blocker(&active, 3, &none), None);
+        assert_eq!(catalog.swap_blocker(&active, 4, &none), None);
+
+        let active = names(&["Scene A", "Lens"]);
+        assert_eq!(catalog.swap_blocker(&active, 0, &none), Some(("scene", "lens")));
     }
 
     #[test]
