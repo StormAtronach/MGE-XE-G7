@@ -1649,16 +1649,245 @@ mod gpu_tests {
     /// The size of the test map.
     const SIZE: u32 = 64;
 
-    /// A test: the caster, a rectangle of the map from x = -1 to `caster_right` (the place of
-    /// the map, -1 to 1) at the clip depth `caster_depth`, drawn with the unclipped depth or not;
-    /// the receivers, in the place of the map (x and y -1 to 1, the depth 0 to 1); and the
-    /// sampler: None for the helper's, or one of the test with that compare (a null).
+    /// A test: the caster; the receivers, in the place of the map (x and y -1 to 1, the depth 0
+    /// to 1); and the sampler: None for the helper's, or one of the test with that compare (a
+    /// null).
     struct Setup {
-        caster_right: f32,
-        caster_depth: f32,
-        unclipped: bool,
+        caster: Caster,
         points: Vec<[f32; 3]>,
         compare: Option<wgpu::CompareFunction>,
+    }
+
+    /// The caster of a test.
+    enum Caster {
+        /// A rectangle of the map from x = -1 to `right` (the place of the map, -1 to 1) at the
+        /// clip depth `depth`, drawn with the unclipped depth or not.
+        Rectangle { right: f32, depth: f32, unclipped: bool },
+        /// A quad of the distant statics over the whole map at the depth 0.5, drawn by their
+        /// caster (`statics::shadow_source`, its fragment stage `fs`). Its texture is opaque on
+        /// its left half and cut out (alpha 0) on its right half; its instance has the alpha test
+        /// on or off.
+        Statics { alpha_test: bool },
+    }
+
+    /// A caster ready to draw: its pipeline, its groups by their numbers, and its vertices.
+    struct CasterDraw {
+        pipeline: wgpu::RenderPipeline,
+        groups: Vec<wgpu::BindGroup>,
+        vertices: Option<wgpu::Buffer>,
+    }
+
+    impl CasterDraw {
+        fn draw(&self, pass: &mut wgpu::RenderPass) {
+            pass.set_pipeline(&self.pipeline);
+            for (index, group) in self.groups.iter().enumerate() {
+                pass.set_bind_group(index as u32, group, &[]);
+            }
+            if let Some(vertices) = &self.vertices {
+                pass.set_vertex_buffer(0, vertices.slice(..));
+            }
+            pass.draw(0..6, 0..1);
+        }
+    }
+
+    /// The pipeline and the resources of `caster`.
+    fn caster_draw(device: &wgpu::Device, queue: &wgpu::Queue, caster: &Caster) -> CasterDraw {
+        match *caster {
+            Caster::Rectangle { right, depth, unclipped } => {
+                let text = caster_source(right, depth);
+                let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("test caster"),
+                    source: wgpu::ShaderSource::Wgsl(text.as_str().into()),
+                });
+                let pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("test caster"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        unclipped_depth: unclipped,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(caster_depth()),
+                    multisample: Default::default(),
+                    fragment: None,
+                    multiview_mask: None,
+                    cache: None,
+                });
+                CasterDraw {
+                    pipeline,
+                    groups: Vec::new(),
+                    vertices: None,
+                }
+            }
+            Caster::Statics { alpha_test } => statics_caster(device, queue, alpha_test),
+        }
+    }
+
+    /// The quad of [`Caster::Statics`]: the shader of the distant statics' caster with the
+    /// vertices and the instance of one place in one vertex buffer (32-bit floats in place of
+    /// the packed formats: the shader sees the same values). The view's matrix relative to the
+    /// eye is the identity and the eye is at 0, so a world position is its clip position.
+    fn statics_caster(device: &wgpu::Device, queue: &wgpu::Queue, alpha_test: bool) -> CasterDraw {
+        let text = crate::renderer::statics::shadow_source();
+        let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test statics caster"),
+            source: wgpu::ShaderSource::Wgsl(text.as_str().into()),
+        });
+        // In of the part statics: position (w the palette entry 0), normal, colour, coordinate,
+        // the four columns of the world matrix, and subset (x the palette start, y the alpha
+        // test, z no scroll).
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x2,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
+        ];
+        let pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test statics caster"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 34 * 4,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(caster_depth()),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let flag = if alpha_test { 1.0 } else { 0.0 };
+        let corners = [
+            [-1.0f32, -1.0],
+            [1.0, -1.0],
+            [-1.0, 1.0],
+            [1.0, -1.0],
+            [1.0, 1.0],
+            [-1.0, 1.0],
+        ];
+        let mut vertices: Vec<f32> = Vec::new();
+        for [x, y] in corners {
+            vertices.extend([x, y, 0.5, 0.0]);
+            vertices.extend([0.0, 0.0, 1.0, 0.0]);
+            vertices.extend([1.0; 4]);
+            // The coordinate 0 to 1 across the quad, a little inside 1 so that fract keeps it.
+            vertices.extend([(x + 1.0) * 0.4999, (1.0 - y) * 0.4999]);
+            vertices.extend([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+            vertices.extend([0.0, flag, 0.0, 0.0]);
+        }
+        let vertex_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("test statics caster"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+
+        // The view: 336 bytes (struct View of XE Common.wgsl), `relative` at 256 the identity.
+        let mut view = [0.0f32; 84];
+        for i in 0..4 {
+            view[64 + 5 * i] = 1.0;
+        }
+        let view_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("test statics caster view"),
+            contents: bytemuck::cast_slice(&view),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let set_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("test statics caster set"),
+            contents: bytemuck::cast_slice(&[0.0f32; 8]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        // The palette entry: the whole texture (bounds.zx 0, bounds.yw 1).
+        let palette_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("test statics caster palette"),
+            contents: bytemuck::cast_slice(&[0.0f32, 1.0, 0.0, 1.0]),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        // 2 x 1 texels: opaque on the left, cut out on the right.
+        let texture = device.counted_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("test statics caster texture"),
+                size: wgpu::Extent3d {
+                    width: 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[255, 255, 255, 255, 255, 255, 255, 0],
+        );
+        let texture_view = texture.counted_view(&Default::default());
+        let sampler = device.counted_sampler(&wgpu::SamplerDescriptor::default());
+        let group = |index: u32, entries: &[wgpu::BindGroupEntry]| {
+            device.counted_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("test statics caster"),
+                layout: &pipeline.get_bind_group_layout(index),
+                entries,
+            })
+        };
+        let groups = vec![
+            group(
+                0,
+                &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: view_buffer.as_entire_binding(),
+                }],
+            ),
+            group(
+                1,
+                &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: set_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: palette_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            ),
+            group(
+                2,
+                &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&texture_view),
+                }],
+            ),
+        ];
+        CasterDraw {
+            pipeline,
+            groups,
+            vertices: Some(vertex_buffer),
+        }
     }
 
     /// The caster, with no fragment stage.
@@ -1738,30 +1967,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let caster_text = caster_source(setup.caster_right, setup.caster_depth);
-        let caster_module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("test caster"),
-            source: wgpu::ShaderSource::Wgsl(caster_text.as_str().into()),
-        });
-        let caster = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("test caster"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &caster_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState {
-                unclipped_depth: setup.unclipped,
-                ..Default::default()
-            },
-            depth_stencil: Some(caster_depth()),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+        let caster = caster_draw(device, queue, &setup.caster);
 
         // The receivers: one pixel for each point.
         let count = setup.points.len() as u32;
@@ -1856,8 +2062,7 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&caster);
-            pass.draw(0..6, 0..1);
+            caster.draw(&mut pass);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1935,9 +2140,11 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
             shadowed as f32
         }));
         let setup = |compare| Setup {
-            caster_right: 0.0,
-            caster_depth: 0.5,
-            unclipped: false,
+            caster: Caster::Rectangle {
+                right: 0.0,
+                depth: 0.5,
+                unclipped: false,
+            },
             points: points.clone(),
             compare,
         };
@@ -1984,9 +2191,11 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
         };
         let run = |caster_depth: f32, receiver: [f32; 3], unclipped: bool| {
             let setup = Setup {
-                caster_right: 1.0,
-                caster_depth,
-                unclipped,
+                caster: Caster::Rectangle {
+                    right: 1.0,
+                    depth: caster_depth,
+                    unclipped,
+                },
                 points: vec![receiver],
                 compare: None,
             };
@@ -2011,5 +2220,31 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
         let null = run(caster, receiver, false);
         println!("the null (clipped depth): {null}");
         assert!(null < 1e-3, "the null casts: {null}");
+    }
+
+    /// The alpha test of the distant statics' caster (the Reviewer's A3, in place of a table cast,
+    /// which has no GPU test kit): the quad of [`Caster::Statics`] shadows the receivers behind its
+    /// opaque half and not those behind its cut-out half. The null: with the alpha test of its
+    /// instance off, the cut-out half casts too. Needs a GPU:
+    /// `cargo test -p mgeHost64 -- --ignored the_cut_out_part --test-threads=1`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_cut_out_part_of_an_alpha_tested_caster_casts_no_shadow() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let (device, queue) = device();
+        // Behind the opaque half, and behind the cut-out half.
+        let points = vec![[-0.5, 0.0, 0.9], [0.5, 0.0, 0.9]];
+        let setup = |alpha_test| Setup {
+            caster: Caster::Statics { alpha_test },
+            points: points.clone(),
+            compare: None,
+        };
+        let tested = amounts(&device, &queue, &setup(true));
+        println!("the alpha test on: {tested:?}");
+        assert!((tested[0] - 1.0).abs() < 1e-3, "the opaque half: {}", tested[0]);
+        assert!(tested[1] < 1e-3, "the cut-out half: {}", tested[1]);
+        let untested = amounts(&device, &queue, &setup(false));
+        println!("the alpha test off (null): {untested:?}");
+        assert!((untested[1] - 1.0).abs() < 1e-3, "the null does not cast: {}", untested[1]);
     }
 }
