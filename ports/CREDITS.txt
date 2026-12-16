@@ -1,0 +1,32 @@
+The packs in this folder port the MGE XE shaders of the mods below to the wgpu renderer of MGE XE G7. The authors of those mods and shaders made the originals: the effects, their design and their numbers are their work.
+
+Each pack is for use with its mod. If you made one of these mods or shaders and want its pack changed or taken out, open an issue in the MGE XE G7 repository, and we do it.
+
+Each line names the pack, the mod, its authors, the authors of its shaders where they differ, and its page on Nexus Mods (nexusmods.com/morrowind/mods/<id>). "Its page" means that no file on our side names the author: the mod's page does.
+
+Ashfall - wgpu shaders: Ashfall, by Merlord. Nexus Mods 49057.
+CRT Shader - wgpu shaders: CRT Shader; its page names the authors, and the shader comes from one made for the Windows Terminal. Nexus Mods 54602.
+Darker Nights - wgpu shaders: the shader "Darker Nights", a file of MGE XE v0.20.0 that MGE XE removed. Its file names no author.
+Enhanced Water Shader - wgpu shaders: Enhanced Water Shader, by Krokantor, updated for MGE XE 0.13.0 by Hrnchamd, with code credited to vtastek, phal, harnlarnm and abot. Nexus Mods 49964.
+Eternal Shine - wgpu shaders: Eternal Shine; its page names the authors. Its shader credits iq for the sphere fog density. Nexus Mods 53722.
+Heat Haze - wgpu shaders: Heat Haze - A MGE XE Shader Mod, by vtastek and tewlwolow; the shader by vtastek. Nexus Mods 48973.
+Inspect It - wgpu shaders: Inspect It, by longod; its Bokeh shader is Depth of Field by Knu, tweaked by peachykeen, with the focus and strength variables of Inspect It. Nexus Mods 54636.
+Joy of Painting - wgpu shaders: Joy of Painting, by Merlord; the painting shaders by Dexter. Nexus Mods 53036.
+Kogoruhn Expanded - wgpu shaders: Kogoruhn Expanded, by Team Drama Kwama (Greatness7, Remiros, PhDinSorcery and Meriyal); the shader by Vtastek. Nexus Mods 46098.
+MM - Enhanced Invisibility - wgpu shaders: MM - Enhanced Invisibility, by OperatorJack, Kurpulio and Vtastek; the shader by Vtastek. Nexus Mods 47565.
+Magicka Expanded - wgpu shaders: Magicka Expanded, by OperatorJack and RedFurryDemon. Nexus Mods 47111.
+Modern Lockpicking (MWSE) - wgpu shaders: Modern Lockpicking (MWSE); its page names the authors. Its Bokeh shader is the one of Inspect It (Depth of Field by Knu, tweaked by peachykeen, with the focus and strength variables of Inspect It). Nexus Mods 59374.
+Morrowind Graphics Guide Shaders - wgpu shaders: Morrowind Graphics Guide Shaders, by DassiD; the shaders by peachykeen and Sarafan, Knu, haasn and JPulowski, and Jukka Korhonen and Avery Lee, with credits to Hrnchamd and phal. Nexus Mods 46158.
+Outlander Configuration - wgpu shaders: the configuration mod of the Outlander mod list; the shaders by vtastek, the bokeh depth of field from an original by Martins Upitis.
+Pixel Shader Style Water for MGE XE - wgpu shaders: Pixel Shader Style Water for MGE XE, by Hrnchamd. Nexus Mods 50044.
+Remiros Groundcover - wgpu shaders: the looks of the grass of Remiros' Groundcover, by Remiros, with the grass shaders by Vtastek and help from Greatness7. Remiros approved this port. Nexus Mods 46733.
+STEP Shaders Compilation - wgpu shaders: STEP Shaders Compilation, by DassiD; the shaders by peachykeen, Knu, phal, shadeMe and Hrnchamd, with thanks to Vtastek, Ket Golosov and Abot. Nexus Mods 45257.
+Skoomaesthesia - wgpu shaders: Skoomaesthesia, by Merlord and XeroFoxx; the shader by XeroFoxx and Vtastek. Nexus Mods 49920.
+True Water - Flow Map - wgpu shaders: the True Water showcase "Flow Map", by StormAtronach.
+True Water - Odai - wgpu shaders: the True Water showcase "Odai", by StormAtronach; the foam from the water shader of tuxalin (MIT, its notice in tw_foam.wgsl).
+Ultra Bloom - wgpu shaders: Ultra Bloom; its page names the authors. Its page says that it is based on specialprocess.fx by Vtastek, and its LUT shader is by XeroFoxx. Nexus Mods 57438.
+Underwater Dust - wgpu shaders: Underwater dust raymarching, by vtastek (MIT, with vtastek's agreement; LICENSE.txt in the pack).
+Vapourmist - wgpu shaders: Vapourmist, by tewlwolow; the fog shader adapted to MGE XE by G7 and Safebox, and modified by tewlwolow. Nexus Mods 50517.
+Watch the Skies (older, Morrowind Refreshed) - wgpu shaders: the older Watch the Skies of the Morrowind Refreshed mod list, by tewlwolow; the sun shafts by phal with tweaks by Hrnchamd, and the clouds by Dexter (vtastek), edited by tewlwolow. Nexus Mods 48636.
+Watch the Skies - wgpu shaders: Watch the Skies, by tewlwolow; the clouds by Dexter (vtastek), edited by tewlwolow, with thanks to Hrnchamd. Nexus Mods 48636.
+zesterer's shader ports - wgpu shaders: no mod. Our own code, written from descriptions of the techniques of zesterer's mods, not from their code (NOTE.txt in the pack).
