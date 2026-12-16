@@ -180,6 +180,13 @@ const SETTINGS_ID: u32 = 4;
 /// A command for a parameter of the renderer, from `nirender.tune` of the plugin: see
 /// [`tunables::Tunables::command`].
 const TUNE_ID: u32 = 5;
+
+/// The seconds of the tune word `test stall <s>`, 1 to 60; `None` for another text.
+fn test_stall_seconds(text: &str) -> Option<u32> {
+    let seconds = text.strip_prefix("test stall")?.trim().parse::<u32>().ok()?;
+    (1..=60).contains(&seconds).then_some(seconds)
+}
+
 /// The looks of the slots of water volumes (`WaterLooks::sendToRenderer`): a state that the
 /// stream keeps, so a capture file has it.
 const WATER_LOOKS_ID: u32 = 6;
@@ -1335,6 +1342,13 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
+    /// `test panic` of `nirender.tune`: the end of the next frame panics, the test of a crash of
+    /// the helper and of the plugin's restart (W849; the exit code 0xc0000409).
+    test_panic: bool,
+    /// `test stall <s>` of `nirender.tune`: the end of the next frame sleeps that many seconds,
+    /// 1 to 60, the test of a stall (W849): 8 s passes the watchdog's 5 s, and it ends the
+    /// helper with the code 30.
+    test_stall: Option<u32>,
     /// What the host still makes, from its last `host_readiness`: ARRIVED waits for it (W640 part 3).
     readiness: HostReadiness,
     /// The times of the conditions of the wait that runs, for the line of its ARRIVED.
@@ -2055,6 +2069,8 @@ impl DistantLand {
             gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
+            test_panic: false,
+            test_stall: None,
             readiness: HostReadiness::default(),
             arrival_times: arrival::Times::default(),
             volume_reflect_cells: settings.water.volume_reflection_cells,
@@ -4307,6 +4323,16 @@ impl Extension for DistantLand {
             );
             nirender_wgpu::gpu::test_loss(scene.device);
         }
+        if let Some(seconds) = self.test_stall.take() {
+            println!(
+                "test: the end of frame {} sleeps {seconds} s for the test of a stall",
+                scene.frame
+            );
+            std::thread::sleep(std::time::Duration::from_secs(u64::from(seconds)));
+        }
+        if std::mem::take(&mut self.test_panic) {
+            panic!("test: a panic at the end of frame {} for the test of a crash", scene.frame);
+        }
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
             self.finish_load(scene);
@@ -4459,6 +4485,17 @@ impl Extension for DistantLand {
                 }
                 Ok("gpu lose device now") => {
                     self.lose_device_now = true;
+                    return;
+                }
+                Ok("test panic") => {
+                    self.test_panic = true;
+                    return;
+                }
+                Ok(text) if text.starts_with("test stall") => {
+                    match test_stall_seconds(text) {
+                        Some(seconds) => self.test_stall = Some(seconds),
+                        None => println!("tune: {text}: not test stall <seconds>, 1 to 60"),
+                    }
                     return;
                 }
                 _ => {}
