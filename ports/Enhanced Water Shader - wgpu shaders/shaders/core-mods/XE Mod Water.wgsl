@@ -124,7 +124,12 @@ fn mod_foam(world: vec3f, fog: vec4f, depth_scale: f32) -> vec2f {
     let edge_factor = mod_pow(depth_scale, 25.0);
     let away = edge_factor - 0.5;
     var edge = clamp(-5.0 * away * away + 1.0, 0.0, 1.0) * 0.5;
-    var wave = clamp((height_now - wave_low) / (wave_high - wave_low), 0.0, 1.0);
+    // Without the dynamic waves the wave height is 0 and the plane is flat: no foam on the
+    // waves (the .fx divides by 0 there and puts the foam on all of the water; W875).
+    var wave = 0.0;
+    if wave_height > 0.0 {
+        wave = clamp((height_now - wave_low) / (wave_high - wave_low), 0.0, 1.0);
+    }
     if edge_mult > 1.0 - edge {
         edge *= edge_mult;
     } else {
