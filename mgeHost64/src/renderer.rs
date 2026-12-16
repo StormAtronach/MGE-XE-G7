@@ -1202,9 +1202,6 @@ pub struct DistantLand {
     light_settings: Option<lamp_values::LightSettings>,
     /// The game's light records from record 13 ([`LIGHT_RECORDS_ID`]), once they came.
     light_records: Option<Arc<lamp_values::LightRecords>>,
-    /// The line that compares the game's light records with the lights file is still to
-    /// write: it waits for the file.
-    light_records_line_due: bool,
     /// The extension ids without a reader in this build that came: each is in the log once.
     unknown_ids: Vec<u32>,
     /// The ids whose first refused record is in the log, and the refused records counted.
@@ -1989,7 +1986,6 @@ impl DistantLand {
             hello: None,
             light_settings: None,
             light_records: None,
-            light_records_line_due: false,
             unknown_ids: Vec::new(),
             refused_ids: Vec::new(),
             extension_refused: 0,
@@ -2269,13 +2265,6 @@ impl DistantLand {
             }
         }
         self.lit_block = self.lamp_rebuilds.lit_block(block);
-        if self.light_records_line_due {
-            let file = self.lights.as_ref().and_then(distant_lights::DistantLights::file_records);
-            if let (Some(records), Some(file)) = (self.light_records.as_deref(), file) {
-                println!("{}", records.describe_against_file(file));
-                self.light_records_line_due = false;
-            }
-        }
         views.refresh(scene.device, binding);
         if let Some(statics) = self.statics.as_mut() {
             statics.set_views(views);
@@ -4460,12 +4449,8 @@ impl Extension for DistantLand {
                 // records are in the log once.
                 Some(records) => {
                     if self.light_records.as_deref() != Some(&records) {
-                        println!(
-                            "{}",
-                            records.describe(self.light_records.as_deref(), bytes.len(), start.elapsed())
-                        );
+                        println!("{}", records.describe(bytes.len(), start.elapsed()));
                         self.light_records = Some(Arc::new(records));
-                        self.light_records_line_due = true;
                         // The lamps take the new values.
                         self.lamp_rebuilds.inputs_changed();
                     }

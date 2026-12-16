@@ -6,7 +6,6 @@
 //! by the engine's rule ([`LightSettings::terms`]). The design: the Architect's page
 //! `distant-lights-from-fork-2026-11-12.md`, section 2.2.
 
-use super::distant_lights::FileLampRecord;
 use distantland::mge_xe::lights::{Key, key};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -181,19 +180,6 @@ pub struct LightRecords {
     records: BTreeMap<Key, LightRecord>,
 }
 
-/// The difference between the game's light records and the records of the lights file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FileDifference {
-    /// The records of the file's lamps.
-    pub records: usize,
-    /// Those that the game holds with another radius or another colour.
-    pub changed: usize,
-    /// The lamps of the changed records.
-    pub changed_lamps: u64,
-    /// The records of the file's lamps that the game does not have.
-    pub missing: usize,
-}
-
 impl LightRecords {
     /// Reads record 13: the version (1), the number of records, then for each record its
     /// radius, its colour (4 bytes), its flags, the length of its id, and the id padded to 4
@@ -230,61 +216,14 @@ impl LightRecords {
         self.records.get(id)
     }
 
-    /// The number of records that `previous` does not have with the same values, and of the
-    /// records of `previous` that are gone.
-    pub fn changed_since(&self, previous: &LightRecords) -> usize {
-        let changed = self
-            .records
-            .iter()
-            .filter(|(id, record)| previous.records.get(*id) != Some(record))
-            .count();
-        let gone = previous.records.keys().filter(|id| !self.records.contains_key(*id)).count();
-        changed + gone
-    }
-
-    /// The records of the file's lamps against the game's: how many the game holds with
-    /// another radius or colour, and how many it does not have.
-    pub fn difference_from_file(&self, file: &[FileLampRecord]) -> FileDifference {
-        let mut difference = FileDifference {
-            records: file.len(),
-            ..FileDifference::default()
-        };
-        for record in file {
-            match self.get(&record.id) {
-                None => difference.missing += 1,
-                Some(game) => {
-                    if game.radius as f32 != record.radius || game.color[..3] != record.color {
-                        difference.changed += 1;
-                        difference.changed_lamps += u64::from(record.lamps);
-                    }
-                }
-            }
-        }
-        difference
-    }
-
-    /// The line of the log for a new record 13: the count, what changed since `previous`, the
-    /// length of the record and the time that its read took.
-    pub fn describe(&self, previous: Option<&LightRecords>, bytes: usize, read: Duration) -> String {
-        let mut line = format!("light records: {} records of the game", self.count());
-        if let Some(previous) = previous {
-            let _ = write!(line, ", {} changed since the last record", self.changed_since(previous));
-        }
-        let _ = write!(line, "; {bytes} bytes, read in {:.3} ms", read.as_secs_f64() * 1000.0);
-        line
-    }
-
-    /// The line of the log that compares the game's records with the lights file.
-    pub fn describe_against_file(&self, file: &[FileLampRecord]) -> String {
-        let difference = self.difference_from_file(file);
-        let mut line = format!(
-            "light records: of the {} records of the file's exterior lamps, the game holds {} with another radius or colour ({} lamps)",
-            difference.records, difference.changed, difference.changed_lamps
-        );
-        if difference.missing != 0 {
-            let _ = write!(line, "; warning: {} are not in the game's records", difference.missing);
-        }
-        line
+    /// The line of the log for a new record 13: the count, the length of the record and the
+    /// time that its read took.
+    pub fn describe(&self, bytes: usize, read: Duration) -> String {
+        format!(
+            "light records: {} records of the game; {bytes} bytes, read in {:.3} ms",
+            self.count(),
+            read.as_secs_f64() * 1000.0
+        )
     }
 }
 
@@ -316,7 +255,7 @@ mod tests {
     }
 
     /// An id is the game's own bytes. An id with bytes over 127 is a record as any other, and
-    /// the record of the lights file with the same bytes finds it.
+    /// the key of the same bytes finds it.
     #[test]
     fn an_id_with_bytes_over_127_is_a_record_as_any_other() {
         let bytes = light_records_of_bytes(&[
@@ -328,15 +267,7 @@ mod tests {
         assert_eq!(records.get(&key(b"LAMPE_\xe9T\xe9")).map(|record| record.radius), Some(300));
         // 0xC9 is the letter of 0xE9 in the other case in WINDOWS-1252: another key.
         assert_eq!(records.get(&key(b"lampe_\xc9t\xc9")), None);
-
-        let file = [FileLampRecord {
-            id: key(b"Lampe_\xe9t\xe9"),
-            radius: 300.0,
-            color: [1, 2, 3],
-            lamps: 7,
-        }];
-        let difference = records.difference_from_file(&file);
-        assert_eq!((difference.changed, difference.missing), (0, 0));
+        assert_eq!(records.get(&key(b"Lampe_\xe9t\xe9")).map(|record| record.radius), Some(300));
     }
 
     /// Each byte from 0 to 255 as the id of a record 13 is a record, found by the key of that byte.
@@ -397,63 +328,15 @@ mod tests {
     }
 
     #[test]
-    fn the_changes_since_the_last_record_count_new_changed_and_gone_records() {
-        let before = LightRecords::read(&light_records(&[
-            ("a", 100, [1, 1, 1, 0], 0),
-            ("b", 200, [2, 2, 2, 0], 0),
-            ("c", 300, [3, 3, 3, 0], 0),
-        ]))
-        .unwrap();
+    fn the_record_13_line_names_the_count_and_the_bytes() {
         let after = LightRecords::read(&light_records(&[
             ("a", 100, [1, 1, 1, 0], 0),
             ("b", 250, [2, 2, 2, 0], 0),
             ("d", 400, [4, 4, 4, 0], 0),
         ]))
         .unwrap();
-        // b changed, d is new, c is gone.
-        assert_eq!(after.changed_since(&before), 3);
-        assert_eq!(after.changed_since(&after), 0);
-        let line = after.describe(Some(&before), 96, Duration::from_micros(250));
-        assert!(line.starts_with("light records: 3 records of the game, 3 changed since the last record; 96 bytes"));
-        assert!(!after.describe(None, 96, Duration::ZERO).contains("changed"));
-    }
-
-    #[test]
-    fn the_difference_from_the_file_counts_radius_and_colour_not_flags() {
-        let game = LightRecords::read(&light_records(&[
-            ("same", 350, [240, 135, 50, 0], 0x13),
-            ("radius", 256, [240, 135, 50, 0], 0x13),
-            ("colour", 350, [10, 20, 30, 0], 0x13),
-            ("flags", 350, [240, 135, 50, 9], 0x51),
-        ]))
-        .unwrap();
-        let file = |id: &str, lamps| FileLampRecord {
-            id: key(id.as_bytes()),
-            radius: 350.0,
-            color: [240, 135, 50],
-            lamps,
-        };
-        let records = [
-            file("same", 4),
-            file("radius", 126),
-            file("colour", 3),
-            file("flags", 5),
-            file("gone", 2),
-        ];
-        assert_eq!(
-            game.difference_from_file(&records),
-            FileDifference {
-                records: 5,
-                changed: 2,
-                changed_lamps: 129,
-                missing: 1
-            }
-        );
-        let line = game.describe_against_file(&records);
-        assert!(line.contains("of the 5 records of the file's exterior lamps, the game holds 2 with another radius or"));
-        assert!(line.contains("(129 lamps)"));
-        assert!(line.ends_with("warning: 1 are not in the game's records"));
-        assert!(!game.describe_against_file(&records[..4]).contains("warning"));
+        let line = after.describe(96, Duration::from_micros(250));
+        assert_eq!(line, "light records: 3 records of the game; 96 bytes, read in 0.250 ms");
     }
 
     fn words(values: &[u32]) -> Vec<u8> {
