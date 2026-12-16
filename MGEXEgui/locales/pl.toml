@@ -215,7 +215,7 @@ messages = "Wiadomości na ekranie"
 message_duration = "Czas trwania wiadomości"
 
 disable_mge_tip = "Wyłącza renderowanie i funkcje MGE XE, zachowując skonfigurowany tryb wyświetlania."
-disable_mwse_tip = "Wyłącza wbudowaną integrację MWSE i komendy rozszerzeń MGE XE."
+disable_mwse_tip = "The game starts without MWSE and without MGE XE, because the renderer of MGE XE needs MWSE. Lua mods do not run."
 skip_intro_tip = "Pomija oba filmy początkowe przy uruchamianiu Morrowinda."
 pause_menus_tip = "Buforuje tło menu zamiast ciągle renderować grę za menu."
 crosshair_autohide_tip = "Ukrywa celownik do chwili wskazania obiektu, rzucania zaklęcia lub celowania pociskiem."
@@ -234,7 +234,7 @@ hit_fader = "Efekt otrzymywanych obrażeń"
 yes_to_all_tip = "Dodaje opcję Tak dla wszystkich do obsługiwanych potwierdzeń. Zapisuje AllowYesToAll w Morrowind.ini."
 thread_loading_tip = "Pozwala Morrowindowi ładować komórki w osobnym wątku. Zapisuje odwróconą wartość DontThreadLoad."
 subtitles_tip = "Wyświetla wypowiadane dialogi jako napisy przez Morrowind.ini."
-screenshots_tip = "Włącza własne zrzuty Morrowinda. Zrzuty MGE XE konfiguruje się na karcie Grafika."
+screenshots_tip = "Enables Morrowind's own screenshot setting. The settings below are MGE XE's screenshots."
 actor_shadows_tip = "Włącza wysokiej jakości cienie postaci Morrowinda."
 disable_audio_tip = "Wyłącza większość dźwięków Morrowinda; muzyka pozostaje aktywna."
 hit_fader_tip = "Pokazuje czerwone przyciemnienie ekranu po otrzymaniu obrażeń."
@@ -769,15 +769,15 @@ clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmia
 
 [instructions.getting_started]
 title = "Pierwsze kroki"
-graphics = "1. Wybierz opcje wyświetlania i jakości obrazu na karcie Grafika."
+graphics = "1. Choose the display and image-quality options on the Display page."
 generate = "2. Wygeneruj odległy teren na karcie Odległy teren i poczekaj na zakończenie."
 adjust = "3. Dostosuj renderowanie odległe, mgłę, wodę i oświetlenie do własnych upodobań."
-save = "4. Zapisz ustawienia, uruchom Morrowind i dostrój za pomocą funkcji ponownego ładowania MGE XE na żywo."
+save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
 title = "Shadery"
 management = "Narzędzie konfiguracyjne zarządza aktywnym łańcuchem."
-runtime = "Kompilacja i podgląd odbywają się teraz w Morrowind. Komunikaty w czasie wykonywania zgłaszają błędy kompilatora, a ponowne ładowanie na żywo zapewnia dokładny podgląd w silniku."
+runtime = "The game compiles the shaders. In the game, the MGE XE options (in the mod configuration menu) can load a shader again when you save its file. They show the error of a shader that does not compile."
 
 [instructions.troubleshooting]
 title = "Rozwiązywanie problemów"
@@ -858,7 +858,7 @@ lost = "Niezapisane zmiany zostaną utracone. %{changes}"
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
 disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
-disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+disable_mwse_line = "The game starts without MWSE and without MGE XE. Lua mods do not run."
 
 [input.game]
 title = "In the game"

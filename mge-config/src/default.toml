@@ -77,7 +77,7 @@ mip_budget_ms = 0.5
 [runtime]
 # Disable MGE XE rendering and forward Direct3D 8 directly to the system DLL.
 disabled = false
-# Disable built-in MWSE loading and integration.
+# Start the game without MWSE. MGE XE then does not run either, because its renderer needs MWSE.
 mwse_disabled = false
 # The graphics API of the wgpu renderer: auto (the first choice for the machine), vulkan,
 # or dx12. Read by numidium.exe when it starts; nirender-host.log names the one in use.

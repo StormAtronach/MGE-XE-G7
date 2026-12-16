@@ -64,10 +64,10 @@ return {
 	["WeatherOffset"] = "Pourcentage décalage",
 	["WindSectionTitle"] = "Facteur vitesse vent pour animation de l'herbe",
 
-	["LightingPerPixelMode"] = "Shader d'éclairage par pixel *",
+	["LightingPerPixelMode"] = "Shader d'éclairage par pixel",
 	["LightingSun"] = "Soleil",
 	["LightingAmbient"] = "Ambiante",
-	["LightingCaveat"] = "* Ne fonctionnera pas correctement si l'éclairage par pixel n'est pas d'abord configuré dans MGEXEgui.exe.",
+	["LightingCaveat"] = "Standard is the lighting of the game. Per-pixel lights each pixel. Per-pixel in interiors does so only in interior cells.",
 
 	["ppl_0"] = "Standard",
 	["ppl_1"] = "Par pixel",

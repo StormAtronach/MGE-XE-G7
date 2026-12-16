@@ -215,7 +215,7 @@ messages = "Messages à l'écran"
 message_duration = "Durée du message"
 
 disable_mge_tip = "Désactive le rendu et les fonctions de MGE XE tout en conservant le mode d'affichage configuré."
-disable_mwse_tip = "Désactive l'intégration MWSE intégrée à MGE XE et ses commandes d'extension."
+disable_mwse_tip = "The game starts without MWSE and without MGE XE, because the renderer of MGE XE needs MWSE. Lua mods do not run."
 skip_intro_tip = "Ignore les deux vidéos d'ouverture au démarrage de Morrowind."
 pause_menus_tip = "Met en cache l'arrière-plan des menus au lieu de rendre continuellement le jeu derrière eux."
 crosshair_autohide_tip = "Masque le réticule jusqu'à ce que vous visiez un objet, lanciez un sort ou utilisiez un projectile."
@@ -234,7 +234,7 @@ hit_fader = "Écran rouge lors des dégâts reçus"
 yes_to_all_tip = "Ajoute un choix Oui pour tout aux confirmations compatibles. Écrit AllowYesToAll dans Morrowind.ini."
 thread_loading_tip = "Permet à Morrowind de charger les cellules dans un thread séparé. Écrit la valeur inversée DontThreadLoad."
 subtitles_tip = "Affiche les dialogues parlés sous forme de sous-titres via Morrowind.ini."
-screenshots_tip = "Active le réglage de capture de Morrowind. Les captures MGE XE se configurent dans l'onglet Graphismes."
+screenshots_tip = "Enables Morrowind's own screenshot setting. The settings below are MGE XE's screenshots."
 actor_shadows_tip = "Active les ombres détaillées des acteurs de Morrowind."
 disable_audio_tip = "Désactive la majorité des sons de Morrowind ; la musique reste active."
 hit_fader_tip = "Affiche le voile rouge de Morrowind lorsque le personnage subit des dégâts."
@@ -769,15 +769,15 @@ clear_unknown_tip = "Laisse les paramètres du générateur de paysages distants
 
 [instructions.getting_started]
 title = "Commencer"
-graphics = "1. Choisissez les options d'affichage et de qualité d'image dans l'onglet Graphiques."
+graphics = "1. Choose the display and image-quality options on the Display page."
 generate = "2. Générez les paysages distants depuis l’onglet Paysages distants et attendez la fin de l’opération."
 adjust = "3. Ajustez le rendu distant, le brouillard, l'eau et l'éclairage selon vos goûts."
-save = "4. Enregistrez les paramètres, lancez Morrowind et réglez à l'aide du rechargement en direct MGE XE."
+save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
 title = "Shaders"
 management = "L'utilitaire de configuration gère la chaîne active."
-runtime = "La compilation et l'aperçu s'effectuent désormais dans Morrowind. Les messages d'exécution signalent les erreurs du compilateur et le rechargement en direct donne un aperçu précis dans le moteur."
+runtime = "The game compiles the shaders. In the game, the MGE XE options (in the mod configuration menu) can load a shader again when you save its file. They show the error of a shader that does not compile."
 
 [instructions.troubleshooting]
 title = "Dépannage"
@@ -858,7 +858,7 @@ lost = "Les modifications non enregistrées seront perdues. %{changes}"
 [input.turn_off]
 title = "Turn off MGE XE or MWSE"
 disable_mge_line = "The game starts without Numidium and the other features of MGE XE."
-disable_mwse_line = "The game starts without MWSE: Lua mods do not run."
+disable_mwse_line = "The game starts without MWSE and without MGE XE. Lua mods do not run."
 
 [input.game]
 title = "In the game"

@@ -51,7 +51,7 @@ return {
 	["farStaticEnd"] = "Odległe obiekty",
 	["veryFarStaticEnd"] = "Bardzo odległe obiekty",
 	["aboveWaterFogStart"] = "Mgła ponad wodą start",
-	["aboveWaterFogEnd"] = "Mgła pod wodą koniec",
+	["aboveWaterFogEnd"] = "Mgła nad wodą koniec",
 	["belowWaterFogStart"] = "Mgła pod wodą start",
 	["belowWaterFogEnd"] = "Mgła pod wodą koniec",
 	["interiorFogStart"] = "Odległa mgła wnętrz start",
@@ -64,10 +64,10 @@ return {
 	["WeatherOffset"] = "Offset %",
 	["WindSectionTitle"] = "Mnożnik szybkości wiatru dla animacji trawy",
 
-	["LightingPerPixelMode"] = "Tryb Per-pixel lighting*",
+	["LightingPerPixelMode"] = "Tryb Per-pixel lighting",
 	["LightingSun"] = "Słońce",
 	["LightingAmbient"] = "Atmosfera",
-	["LightingCaveat"] = "* Ta opcja nie działa bez wcześniejszego włączenia per-pixel lighting w MGE XE Config.",
+	["LightingCaveat"] = "Standard is the lighting of the game. Per-pixel lights each pixel. Per-pixel in interiors does so only in interior cells.",
 
 	["ppl_0"] = "Standardowe",
 	["ppl_1"] = "Per-pixel",
