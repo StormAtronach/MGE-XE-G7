@@ -456,10 +456,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   player's change of cell): that needed event counts as refused after MWSE took it, for a
   test of the switch to the game without MGE XE's renderer and of the give-back to MWSE
   (MWSE.log). It can only turn the renderer off; mgeXE.log has the line of its use.
-- `MGE_XE_SLOW_STEP=<seconds>`: one step of the helper's frame thread sleeps that long inside a
-  long-step guard, then 600 ms more outside it in the same step, 300 frames after the loads ended,
-  for a test of the long limits: 12 goes on, and 40 ends at the watchdog's 30 s with the exit code
-  30. The log has its `step time:` line.
 - `MGE_XE_GPU_TIME=1` (the helper): GPU time stamps of the parts of the frame, live and in a
   replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. In a
   replay only, MGE XE also times its work before the frame, in the line `gpu of the parts before

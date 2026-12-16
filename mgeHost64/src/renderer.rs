@@ -1344,8 +1344,6 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
-    /// `MGE_XE_SLOW_STEP=<seconds>`: one slow step, the test of the long limits.
-    slow_step: Option<SlowStep>,
     /// `MGE_XE_LOAD_WATCH=1`, the host's switch: the `load watch:` lines of a wait
     /// ([`load_watch`]).
     load_watch: bool,
@@ -2094,13 +2092,6 @@ impl DistantLand {
             gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
-            slow_step: nirender_wgpu::switches::parsed("MGE_XE_SLOW_STEP", "a number of seconds", |seconds| {
-                seconds.parse().ok()
-            })
-            .map(|seconds| SlowStep {
-                seconds,
-                quiet_frames: 0,
-            }),
             load_watch: nirender_wgpu::switches::on("MGE_XE_LOAD_WATCH") == Some(true),
             arrival_watch: None,
             watch_until: None,
@@ -2669,29 +2660,6 @@ fn image_texture(scene: &SceneView, name: &str, bytes: &[u8]) -> Result<wgpu::Te
         &pixels,
     );
     Ok(texture.counted_view(&Default::default()))
-}
-
-/// The frames without a load before the slow step of [`SlowStep`]: the watchdog's flag of the
-/// load, which follows at a frame's end, is off by then, so the test shows the guard alone.
-const SLOW_STEP_QUIET_FRAMES: u32 = 300;
-/// The rest of the slow step's step, after its guard: over two looks of the watchdog (250 ms
-/// apart), so that the watchdog looks at the step after the guard's drop. Without the restart
-/// of the step's clock at the drop, that look is a stall.
-const SLOW_STEP_REST: Duration = Duration::from_millis(600);
-
-/// `MGE_XE_SLOW_STEP=<seconds>`: one long step of that many seconds, inside the guard of [`timed`],
-/// after the loads ended: the test of the long limits of the watchdog and the plugin.
-struct SlowStep {
-    seconds: u64,
-    quiet_frames: u32,
-}
-
-impl SlowStep {
-    /// One frame's end: the seconds when the step is due. A load starts the count again.
-    fn due(&mut self, loading: bool) -> Option<u64> {
-        self.quiet_frames = if loading { 0 } else { self.quiet_frames + 1 };
-        (self.quiet_frames >= SLOW_STEP_QUIET_FRAMES).then_some(self.seconds)
-    }
 }
 
 /// Does `work`, the GPU objects of a load or the pipelines of a part, as a long step: a slow PC
@@ -4366,14 +4334,6 @@ impl Extension for DistantLand {
     /// list of stage pipelines ([`arrival`]). A wait needs two world frames: the
     /// first one asks for the statics of the new place.
     fn messages(&mut self) -> Vec<(u32, Vec<u8>)> {
-        let loading = self.loading();
-        if let Some(seconds) = self.slow_step.as_mut().and_then(|slow| slow.due(loading)) {
-            self.slow_step = None;
-            timed("the slow step of MGE_XE_SLOW_STEP", || {
-                thread::sleep(Duration::from_secs(seconds))
-            });
-            thread::sleep(SLOW_STEP_REST);
-        }
         let statics_loaded = self.statics.as_ref().is_none_or(|statics| statics.load_ended());
         let say = |reason: u32, serial: u32| {
             (
