@@ -25,6 +25,9 @@ public:
     static void orderShaders();
     // The wgpu renderer mode: sends the state of each shader that changed to the renderer.
     static void sendShaderStates();
+    // The wgpu renderer mode: a new helper took over after a failure (W849). Each shader that
+    // has values sends its state again at the next sendShaderStates. Returns their number.
+    static unsigned markAllChanged();
     // The wgpu renderer mode: one object for each shader of the chain of the settings, so
     // that a mod finds them (mge.shaders.find, the old script calls). The renderer in the
     // helper runs the chain itself; a record goes to it when a mod changes a shader.
