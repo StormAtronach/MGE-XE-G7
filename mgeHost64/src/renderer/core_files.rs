@@ -664,8 +664,9 @@ mod tests {
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the
-        // engine and the colour of the water with its weight in the library.
-        assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9ab5_ca36_6540_b980);
+        // engine and the colour of the water with its weight in the library. W814: a comment of
+        // the sun's colour no longer names the removed multipliers.
+        assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9672_cfff_3a82_4187);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
         assert_eq!(fnv(STATICS.part("statics")), 0xd610_2e67_f8b2_85a8);

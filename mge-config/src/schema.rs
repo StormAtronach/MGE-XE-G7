@@ -57,7 +57,6 @@ pub struct Settings {
     pub runtime: RuntimeSettings,
     pub distant_land: DistantLandSettings,
     pub views: ViewsSettings,
-    pub lighting: LightingSettings,
     pub shaders: ShaderSettings,
     pub input: InputSettings,
     pub gui: GuiSettings,
@@ -72,7 +71,6 @@ impl Default for Settings {
             runtime: RuntimeSettings::default(),
             distant_land: DistantLandSettings::default(),
             views: ViewsSettings::default(),
-            lighting: LightingSettings::default(),
             shaders: ShaderSettings::default(),
             input: InputSettings::default(),
             gui: GuiSettings::default(),
@@ -913,72 +911,6 @@ impl WeatherSet {
     }
 
     pub fn as_mut_array(&mut self) -> [&mut WeatherSettings; 10] {
-        [
-            &mut self.clear,
-            &mut self.cloudy,
-            &mut self.foggy,
-            &mut self.overcast,
-            &mut self.rain,
-            &mut self.thunderstorm,
-            &mut self.ashstorm,
-            &mut self.blight,
-            &mut self.snow,
-            &mut self.blizzard,
-        ]
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WeatherLighting {
-    pub sun: f32,
-    pub ambient: f32,
-}
-
-impl Default for WeatherLighting {
-    fn default() -> Self {
-        Self { sun: 1.0, ambient: 1.0 }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LightingSettings {
-    pub weather: LightingWeatherSet,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LightingWeatherSet {
-    pub clear: WeatherLighting,
-    pub cloudy: WeatherLighting,
-    pub foggy: WeatherLighting,
-    pub overcast: WeatherLighting,
-    pub rain: WeatherLighting,
-    pub thunderstorm: WeatherLighting,
-    pub ashstorm: WeatherLighting,
-    pub blight: WeatherLighting,
-    pub snow: WeatherLighting,
-    pub blizzard: WeatherLighting,
-}
-
-impl LightingWeatherSet {
-    pub fn as_array(&self) -> [&WeatherLighting; 10] {
-        [
-            &self.clear,
-            &self.cloudy,
-            &self.foggy,
-            &self.overcast,
-            &self.rain,
-            &self.thunderstorm,
-            &self.ashstorm,
-            &self.blight,
-            &self.snow,
-            &self.blizzard,
-        ]
-    }
-
-    pub fn as_mut_array(&mut self) -> [&mut WeatherLighting; 10] {
         [
             &mut self.clear,
             &mut self.cloudy,

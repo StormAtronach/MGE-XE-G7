@@ -129,12 +129,7 @@ per_pixel = "Shader d'éclairage par pixel"
 always = "Toujours"
 interiors_only = "Intérieurs uniquement"
 light_fade = "Fondu des lumières ponctuelles"
-settings = "Paramètres d’éclairage…"
-dialog_title = "Réglages de l'éclairage par pixel"
-sun_multiplier = "Luminosité du soleil"
-ambient_multiplier = "Luminosité ambiante"
-reset_tip = "Réinitialise tous les paramètres d'éclairage à leurs valeurs par défaut."
-needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
+needs_distant_land = "The sun shadows need distant land."
 
 solar_shadows_tip = "Active les ombres dynamiques projetées par le soleil."
 shadow_detail_tip = "Sélectionne une carte d'ombres solaires de 1024 ou 2048 pixels. Disponible lorsque les ombres solaires sont activées."
@@ -147,11 +142,6 @@ tone_curve_tip = "La courbe appliquée aux couleurs éclairées par le shader pa
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "Aucune"
-settings_tip = "Modifie les multiplicateurs de luminosité du soleil et de l'ambiance par météo utilisés par l'éclairage par pixel."
-sun_multiplier_tip = "Multiplie la luminosité du soleil pour chaque météo lorsque l'éclairage par pixel est actif."
-ambient_multiplier_tip = "Multiplie la luminosité ambiante pour chaque météo lorsque l'éclairage par pixel est actif."
-save_tip = "Garde les réglages de lumière et ferme la fenêtre. Enregistrer les écrit dans mgeXE.toml."
-cancel_tip = "Ferme la fenêtre sans appliquer les modifications d'éclairage."
 
 [distant.automatic]
 title = "Distances automatiques"
@@ -836,7 +826,6 @@ file_missing_invalid = "le fichier est manquant ou invalide"
 morrowind_ini_missing_owned = "%{path} est manquant ; MGE XE ne créera pas de fichier INI appartenant au jeu"
 display_mode_applied = "Mode d'affichage appliqué. Enregistrez les paramètres pour écrire le registre."
 weather_applied = "Paramètres météo appliqués."
-lighting_applied = "Paramètres d'éclairage appliqués."
 
 [facts]
 next_start = "Les modifications prennent effet au prochain démarrage du jeu."

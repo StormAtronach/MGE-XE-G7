@@ -82,32 +82,24 @@ where
     }
 }
 
-/// The five per-weather scalars reachable from the runtime binding table. Weather paths are
+/// The three per-weather scalars reachable from the runtime binding table. Weather paths are
 /// the only binding paths with a variable segment, so they are parsed rather than matched.
 enum WeatherField {
     Wind,
     FogRatio,
     FogOffset,
-    Sun,
-    Ambient,
 }
 
-/// Splits `distant_land.weather.<name>.<field>` or `lighting.weather.<name>.<field>` into the
-/// index of `<name>` in [`WEATHER_NAMES`] and the field it selects. The two prefixes own
-/// disjoint field names, so a mismatched pair such as `lighting.weather.clear.wind` is rejected.
+/// Splits `distant_land.weather.<name>.<field>` into the index of `<name>` in
+/// [`WEATHER_NAMES`] and the field it selects.
 fn parse_weather_path(path: &str) -> Option<(usize, WeatherField)> {
-    let (rest, distant) = match path.strip_prefix("distant_land.weather.") {
-        Some(rest) => (rest, true),
-        None => (path.strip_prefix("lighting.weather.")?, false),
-    };
+    let rest = path.strip_prefix("distant_land.weather.")?;
     let (name, field) = rest.split_once('.')?;
     let index = WEATHER_NAMES.iter().position(|candidate| *candidate == name)?;
-    let field = match (distant, field) {
-        (true, "wind") => WeatherField::Wind,
-        (true, "fog_ratio") => WeatherField::FogRatio,
-        (true, "fog_offset") => WeatherField::FogOffset,
-        (false, "sun") => WeatherField::Sun,
-        (false, "ambient") => WeatherField::Ambient,
+    let field = match field {
+        "wind" => WeatherField::Wind,
+        "fog_ratio" => WeatherField::FogRatio,
+        "fog_offset" => WeatherField::FogOffset,
         _ => return None,
     };
     Some((index, field))
@@ -227,8 +219,6 @@ impl Settings {
             WeatherField::Wind => self.distant_land.weather.as_array()[index].wind,
             WeatherField::FogRatio => self.distant_land.weather.as_array()[index].fog_ratio,
             WeatherField::FogOffset => self.distant_land.weather.as_array()[index].fog_offset,
-            WeatherField::Sun => self.lighting.weather.as_array()[index].sun,
-            WeatherField::Ambient => self.lighting.weather.as_array()[index].ambient,
         };
         Some(value.into())
     }
@@ -375,8 +365,6 @@ impl Settings {
             WeatherField::Wind => self.distant_land.weather.as_mut_array()[index].wind = value,
             WeatherField::FogRatio => self.distant_land.weather.as_mut_array()[index].fog_ratio = value,
             WeatherField::FogOffset => self.distant_land.weather.as_mut_array()[index].fog_offset = value,
-            WeatherField::Sun => self.lighting.weather.as_mut_array()[index].sun = value,
-            WeatherField::Ambient => self.lighting.weather.as_mut_array()[index].ambient = value,
         }
         Ok(())
     }

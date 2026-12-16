@@ -121,7 +121,7 @@ volume_reflection_tip = "Sets how far from the camera, in cells, a distant water
 title = "Lighting and shadows"
 solar_shadows = "Dynamic solar shadows"
 solar_shadows_tip = "Enables dynamic shadows cast by the sun."
-needs_distant_land = "The sun shadows and the light settings of the weathers need distant land."
+needs_distant_land = "The sun shadows need distant land."
 medium_detail = "Medium detail"
 high_detail = "High detail"
 shadow_detail_tip = "Selects a 1024 or 2048 pixel sun shadow map. Available when solar shadows are enabled."
@@ -138,16 +138,6 @@ tone_curve_tip = "The curve applied to colours lit by the per-pixel shader, befo
 tone_curve_mge = "MGE XE"
 tone_curve_khronos = "Khronos PBR Neutral"
 tone_curve_none = "None"
-settings = "Light settings…"
-settings_tip = "Edits weather-specific sun and ambient brightness multipliers used by per-pixel lighting."
-dialog_title = "Per-pixel Lighting Settings"
-sun_multiplier = "Sun brightness multiplier"
-sun_multiplier_tip = "Multiplies sunlight brightness for each weather when per-pixel lighting is active."
-ambient_multiplier = "Ambient brightness multiplier"
-ambient_multiplier_tip = "Multiplies ambient light brightness for each weather when per-pixel lighting is active."
-reset_tip = "Resets all light settings to their default values."
-save_tip = "Keeps the light settings and closes the window. Save writes them to mgeXE.toml."
-cancel_tip = "Closes the window without applying changed light settings."
 
 [distant.automatic]
 title = "Automatic distances"
@@ -884,7 +874,6 @@ file_missing_invalid = "the file is missing or invalid"
 morrowind_ini_missing_owned = "%{path} is missing. MGE XE will not create a game-owned INI file"
 display_mode_applied = "Display mode applied. Save settings to write the registry."
 weather_applied = "Weather settings applied."
-lighting_applied = "Lighting settings applied."
 
 [facts]
 next_start = "Changes act at the next start of the game."

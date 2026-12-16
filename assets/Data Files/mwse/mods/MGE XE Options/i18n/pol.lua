@@ -65,7 +65,6 @@ return {
 	["WindSectionTitle"] = "Mnożnik szybkości wiatru dla animacji trawy",
 
 	["LightingPerPixelMode"] = "Tryb Per-pixel lighting*",
-	["LightingSectionTitle"] = "Mnożniki świateł",
 	["LightingSun"] = "Słońce",
 	["LightingAmbient"] = "Atmosfera",
 	["LightingCaveat"] = "* Ta opcja nie działa bez wcześniejszego włączenia per-pixel lighting w MGE XE Config.",

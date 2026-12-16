@@ -82,7 +82,7 @@ local function cameraAxis(axis)
 	}
 end
 
--- A field of a weather's table of the mge API (getDistantFog, getWind, getPerPixelLighting).
+-- A field of a weather's table of the mge API (getDistantFog, getWind).
 local function weather(getName, setName, field)
 	return {
 		get = function(id) return mge.weather[getName](id)[field] end,
@@ -262,14 +262,6 @@ local rows = {
 				drawNextFrame()
 			end,
 		} },
-	{ key = "lighting.weather.*.sun", page = "light", control = "slider",
-		min = 0.0, max = 10.0, step = 0.05, decimals = 2,
-		label = "WeatherSun", help = "WeatherLightHelp",
-		binding = weather("getPerPixelLighting", "setPerPixelLighting", "sun") },
-	{ key = "lighting.weather.*.ambient", page = "light", control = "slider",
-		min = 0.0, max = 10.0, step = 0.05, decimals = 2,
-		label = "WeatherAmbient", help = "WeatherLightHelp",
-		binding = weather("getPerPixelLighting", "setPerPixelLighting", "ambient") },
 
 	-- Effects
 	{ key = "render.enable_shaders", page = "effects", common = true, control = "onoff",

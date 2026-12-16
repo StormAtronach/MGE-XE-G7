@@ -625,8 +625,6 @@ fn an_original_lamp_is_packed_as_a_near_light_of_its_record() {
         let color = [1.0, 200.0 / 255.0, 100.0 / 255.0];
         let mut near = [near_light(&settings, 450, color)];
         let per_pixel = super::super::PerPixel {
-            sun: 1.0,
-            ambient: 1.0,
             fade: 1.75,
             original: true,
             bright: false,

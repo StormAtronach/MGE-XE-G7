@@ -92,7 +92,8 @@ What you cannot infer from the field names:
 - `lightPosition` is structure-of-arrays: `[3][32]`, i.e. 32 X then 32 Y then 32 Z.
   Every other light array is array-of-structs. Getting this wrong produces plausible
   but wrong lighting rather than an obvious failure.
-- `sceneAmbient` and `sunDiffuse` arrive pre-scaled by MGE's ambient/sun multipliers.
+- `sceneAmbient` and `sunDiffuse` are the game's values. Before W814 they arrived scaled by
+  MGE's per-weather ambient and sun multipliers, which W814 removed.
 - `lightFalloffConstant` is a single global, not per-light; only the quadratic term is
   per-light, because that is how Morrowind's own falloff model is shaped.
 - `lightSlotCount` must be exactly the packed count and must be 0 for unlit draws.
