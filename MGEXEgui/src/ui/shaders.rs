@@ -18,7 +18,7 @@ use crate::{
     app::GuiApp,
     last_start::LastStart,
     shaders::{
-        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderInfo, ShaderProblem, chain_problems, chain_shaders,
+        CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderInfo, ShaderProblem, SwapBlock, chain_problems, chain_shaders,
         effect_selections, matching_preset, preset_labels,
     },
     style,
@@ -553,25 +553,24 @@ fn move_button(
 ) -> bool {
     let row_h = ui.spacing().interact_size.y;
     let blocker = upper.and_then(|upper| {
-        let categories = catalog.swap_blocker(&state.active, upper, &state.others)?;
-        Some((upper, categories))
+        let block = catalog.swap_blocker(&state.active, upper, &state.others)?;
+        Some((upper, block))
     });
     let response = ui.add_enabled(
         upper.is_some() && blocker.is_none(),
         Button::new(label).min_size(vec2(BTN_W, row_h)),
     );
-    let Some((upper, (first, second))) = blocker else {
+    let Some((upper, block)) = blocker else {
         return response.clicked();
     };
 
-    let reason = if first == second {
-        t!(
+    let reason = match block {
+        SwapBlock::Categories(first, second) => t!("shaders.setup.move_blocked", first = first, second = second),
+        SwapBlock::Adjust => t!(
             "shaders.setup.move_blocked_adjust",
             first = state.active[upper],
             second = state.active[upper + 1]
-        )
-    } else {
-        t!("shaders.setup.move_blocked", first = first, second = second)
+        ),
     };
     response.on_disabled_hover_text(reason);
     false

@@ -25,8 +25,20 @@ pub struct ShaderInfo {
     pub category: String,
     /// The place in the order of the chain, as the game computes it ([`Header::priority`]).
     pub priority: i64,
+    /// The `priority_adjust` of the header, a part of `priority`.
+    pub priority_adjust: i64,
     /// A shader with a problem is listed, but it cannot be added to the chain.
     pub problem: Option<ShaderProblem>,
+}
+
+/// Why Move up or Move down cannot swap two entries ([`ShaderCatalog::swap_blocker`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SwapBlock<'a> {
+    /// The game sorts the two by their categories, in this order. Neither has a
+    /// `priority_adjust`.
+    Categories(&'a str, &'a str),
+    /// A `priority_adjust` is a part of the order of the two, so their categories do not explain it.
+    Adjust,
 }
 
 impl ShaderInfo {
@@ -44,6 +56,7 @@ impl ShaderInfo {
             name,
             category: category.to_owned(),
             priority: header.priority(),
+            priority_adjust: header.priority_adjust,
             problem,
         }
     }
@@ -210,14 +223,14 @@ impl ShaderCatalog {
     }
 
     /// Why the entries `upper` and `upper + 1` of `active` cannot change places: the game would
-    /// sort them back. The result is the categories of the two entries, in their order in
-    /// `active`; `None` when the swap keeps the game's order. `active` is in the game's order.
+    /// sort them back. `None` when the swap keeps the game's order. `active` is in the game's
+    /// order.
     pub fn swap_blocker<'a>(
         &'a self,
         active: &[String],
         upper: usize,
         others: &'a BTreeMap<String, ShaderInfo>,
-    ) -> Option<(&'a str, &'a str)> {
+    ) -> Option<SwapBlock<'a>> {
         let lower = upper + 1;
         if lower >= active.len() {
             return None;
@@ -230,8 +243,13 @@ impl ShaderCatalog {
             return None;
         }
 
-        let category = |name: &str| self.chain_shader(name, others).map_or("", |shader| shader.category.as_str());
-        Some((category(&active[upper]), category(&active[lower])))
+        let shader = |name: &str| self.chain_shader(name, others);
+        match (shader(&active[upper]), shader(&active[lower])) {
+            (Some(first), Some(second)) if first.priority_adjust == 0 && second.priority_adjust == 0 => {
+                Some(SwapBlock::Categories(&first.category, &second.category))
+            }
+            _ => Some(SwapBlock::Adjust),
+        }
     }
 
     /// The chain a quality preset produces, in sorted order.
@@ -953,6 +971,8 @@ mod tests {
                 shader("Scene C", "//! category: scene\n//! priority_adjust: 5\n"),
                 shader("Lens", "//! category: lens\n"),
                 shader("Plain", ""),
+                shader("Scene Late", "//! category: scene\n//! priority_adjust: 2500000\n"),
+                shader("Plain Early", "//! priority_adjust: -2000000\n"),
             ],
             fx_only: Vec::new(),
         };
@@ -960,13 +980,23 @@ mod tests {
         let active = names(&["Scene A", "Scene B", "Scene C", "Plain", "Lens"]);
 
         assert_eq!(catalog.swap_blocker(&active, 0, &none), None);
-        assert_eq!(catalog.swap_blocker(&active, 1, &none), Some(("scene", "scene")));
+        assert_eq!(catalog.swap_blocker(&active, 1, &none), Some(SwapBlock::Adjust));
         assert_eq!(catalog.swap_blocker(&active, 2, &none), None);
         assert_eq!(catalog.swap_blocker(&active, 3, &none), None);
         assert_eq!(catalog.swap_blocker(&active, 4, &none), None);
 
         let active = names(&["Scene A", "Lens"]);
-        assert_eq!(catalog.swap_blocker(&active, 0, &none), Some(("scene", "lens")));
+        assert_eq!(
+            catalog.swap_blocker(&active, 0, &none),
+            Some(SwapBlock::Categories("scene", "lens"))
+        );
+
+        // Verdict 1244 f1 C1: an adjust puts a scene shader after a lens shader, and a shader with
+        // no category before the lens and after it; the categories do not explain these blocks.
+        let active = names(&["Lens", "Scene Late"]);
+        assert_eq!(catalog.swap_blocker(&active, 0, &none), Some(SwapBlock::Adjust));
+        let active = names(&["Lens", "Plain Early"]);
+        assert_eq!(catalog.swap_blocker(&active, 0, &none), Some(SwapBlock::Adjust));
     }
 
     #[test]
