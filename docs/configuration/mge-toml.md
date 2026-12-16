@@ -380,6 +380,18 @@ off costs nothing. A change takes effect when the game starts.
   weather, on surfaces that face up. As for the water of the cell, the pattern fades with
   the distance of the camera.
 
+Three settings choose what casts sun shadows. They have no obsolete INI predecessor. Each is
+`true` by default. Only the wgpu renderer reads them. The Direct3D 9 renderer ignores them.
+The setup program and the in-game menu set them. A change in the in-game menu takes effect
+in the next frame. When all three are `false`, the renderer makes no sun shadow map, as with
+`distant_land.shadows.enabled = false`.
+
+- `distant_land.shadows.cast_characters`: the characters and the loose objects cast shadows.
+- `distant_land.shadows.cast_objects`: the other objects of the game and the distant statics
+  cast shadows.
+- `distant_land.shadows.cast_terrain`: the distant terrain casts shadows. Its meshes cover the
+  loaded cells too; the game's own land shapes do not cast.
+
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
 weather to drive the per-weather wind factors. It uses the same units as those

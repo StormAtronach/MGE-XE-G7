@@ -312,6 +312,19 @@ fn lighting_and_shadows_card(
             if let Some(response) = shadow_combo {
                 tooltip(response, t!("distant.lighting.shadow_detail_tip"));
             }
+            // The classes that cast sun shadows. With the three off, the renderer makes no
+            // shadow map.
+            ui.add_enabled_ui(enablement.sun_shadows, |ui| {
+                let shadows = &mut settings.shadows;
+                let casters = [
+                    (&mut shadows.cast_characters, "distant.lighting.cast_characters"),
+                    (&mut shadows.cast_objects, "distant.lighting.cast_objects"),
+                    (&mut shadows.cast_terrain, "distant.lighting.cast_terrain"),
+                ];
+                for (on, label) in casters {
+                    tooltip(ui.checkbox(on, t!(label)), t!(format!("{label}_tip")));
+                }
+            });
         });
         if !enablement.distant_land {
             style::hint(ui, t!("distant.lighting.needs_distant_land").as_ref());

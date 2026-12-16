@@ -241,6 +241,13 @@ interior_wind = 0.075
 enabled = true
 # Shadow map width and height in pixels, from 1024 to 2048.
 map_resolution = 2048
+# The characters and the loose objects cast shadows. When the three cast switches
+# are off, the sun shadow map is not drawn.
+cast_characters = true
+# The other objects and the distant statics cast shadows.
+cast_objects = true
+# The distant terrain casts shadows, also in the loaded cells.
+cast_terrain = true
 
 # Terrain horizon culling. Distances in this section are in game units.
 [distant_land.horizon]

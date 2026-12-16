@@ -190,6 +190,19 @@ struct ConfigurationStruct {
         bool Caustics;
     } WaterVolume;
 
+    // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the
+    // same layout reason as Horizon. Only the wgpu helper reads them, through the settings
+    // record (Deviceless::sendSettings). When all three are off, the helper makes no shadow map.
+    struct {
+        // The characters and the loose objects: class 0 of the table.
+        bool Characters;
+        // The other objects of the game and the distant statics.
+        bool Objects;
+        // The distant terrain. Its meshes cover the loaded cells too; the game's own land
+        // shapes do not cast.
+        bool Terrain;
+    } ShadowCasters;
+
     struct {
         char Macros[4096];
         char Triggers[4096];

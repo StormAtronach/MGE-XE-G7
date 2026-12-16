@@ -141,6 +141,21 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     ),
     row("distant_land.shadows.map_resolution", "setting.shadow_detail", LightAndShadow),
     row(
+        "distant_land.shadows.cast_characters",
+        "distant.lighting.cast_characters",
+        LightAndShadow,
+    ),
+    row(
+        "distant_land.shadows.cast_objects",
+        "distant.lighting.cast_objects",
+        LightAndShadow,
+    ),
+    row(
+        "distant_land.shadows.cast_terrain",
+        "distant.lighting.cast_terrain",
+        LightAndShadow,
+    ),
+    row(
         "distant_land.per_pixel_lighting",
         "distant.lighting.per_pixel",
         LightAndShadow,

@@ -782,6 +782,13 @@ impl Default for GrassSettings {
 pub struct ShadowSettings {
     pub enabled: bool,
     pub map_resolution: u32,
+    /// The characters and the loose objects cast sun shadows.
+    pub cast_characters: bool,
+    /// The other objects of the game and the distant statics cast sun shadows.
+    pub cast_objects: bool,
+    /// The distant terrain casts sun shadows. Its meshes cover the loaded cells too; the
+    /// game's own land shapes do not cast.
+    pub cast_terrain: bool,
 }
 
 impl Default for ShadowSettings {
@@ -789,6 +796,9 @@ impl Default for ShadowSettings {
         Self {
             enabled: true,
             map_resolution: 2048,
+            cast_characters: true,
+            cast_objects: true,
+            cast_terrain: true,
         }
     }
 }

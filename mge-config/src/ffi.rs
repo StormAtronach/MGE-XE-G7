@@ -308,17 +308,26 @@ pub unsafe fn auto_distance_state(document: *const FfiDocument, out_enabled: *mu
 pub const MENU_SETTING_CUSTOM_CAMERA: u32 = 0;
 /// The id of `distant_land.grass.interior_wind` in the same pair.
 pub const MENU_SETTING_INTERIOR_WIND: u32 = 1;
+/// The id of `distant_land.shadows.cast_characters` in the same pair.
+pub const MENU_SETTING_SHADOW_CAST_CHARACTERS: u32 = 2;
+/// The id of `distant_land.shadows.cast_objects` in the same pair.
+pub const MENU_SETTING_SHADOW_CAST_OBJECTS: u32 = 3;
+/// The id of `distant_land.shadows.cast_terrain` in the same pair.
+pub const MENU_SETTING_SHADOW_CAST_TERRAIN: u32 = 4;
 
 /// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
-/// 1 for the custom camera (on for any value but 0), the interior grass wind clamped to its
-/// schema range. `None` for an unknown id or a value that is not a number; the setting then
-/// keeps its value.
+/// 1 for the custom camera and the three shadow cast switches (on for any value but 0), the
+/// interior grass wind clamped to its schema range. `None` for an unknown id or a value that is
+/// not a number; the setting then keeps its value.
 pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
     if value.is_nan() {
         return None;
     }
     match id {
-        MENU_SETTING_CUSTOM_CAMERA => Some(if value != 0.0 { 1.0 } else { 0.0 }),
+        MENU_SETTING_CUSTOM_CAMERA
+        | MENU_SETTING_SHADOW_CAST_CHARACTERS
+        | MENU_SETTING_SHADOW_CAST_OBJECTS
+        | MENU_SETTING_SHADOW_CAST_TERRAIN => Some(if value != 0.0 { 1.0 } else { 0.0 }),
         MENU_SETTING_INTERIOR_WIND => {
             let (min, max) = crate::GRASS_INTERIOR_WIND_RANGE;
             Some(value.clamp(min, max))

@@ -76,6 +76,8 @@ use nirender_wgpu::wgpu;
 /// The skips of the post chain and of the views of their own that more than one place gives.
 const NO_POST: Skip = "no post state";
 const NO_STATICS: Skip = "no distant statics";
+const NO_OBJECT_CASTS: Skip = "cast_objects is off";
+const NO_TABLE_CASTS: Skip = "cast_characters and cast_objects are off";
 const SIZE_RULE: Skip = "refused by the size rule of the views of their own";
 const OUT_OF_MEMORY: Skip = "out of memory";
 const NOT_IN_OPTIONS: Skip = "not in the options of the view";
@@ -104,6 +106,8 @@ mod part {
     pub const DYNAMIC_WAVES: &str = "dynamic waves";
     pub const STATICS: &str = "distant statics";
     pub const SHADOW_STATICS: &str = "distant statics: the shadow layers";
+    /// The game's objects and characters of the helper's table in the shadow layers (W437).
+    pub const SHADOW_TABLE: &str = "the game's casters: the shadow layers";
     pub const MIRROR_STATICS: &str = "distant statics: the reflection";
     pub const MIRROR_LAND: &str = "distant land: the reflection";
     /// The game's draws of the glare of the sun (class 8), which go when a post shader draws its
@@ -199,9 +203,9 @@ const VIS_GROUPS_ID: u32 = 8;
 
 /// The settings record of MGE XE (`Deviceless::sendSettings`): the feature flags
 /// (`Configuration.MGEFlags`), the lighting mode, the HDR reaction speed, the distances of
-/// the distant land, the water numbers and the interior fog end, as a mod can change them
-/// while the game runs. The renderer starts with the values of mgeXE.toml and takes the
-/// record over them. 4 bytes for each member, as in mged3d8device.cpp.
+/// the distant land, the water numbers, the interior fog end and the shadow casters, as a mod
+/// can change them while the game runs. The renderer starts with the values of mgeXE.toml and
+/// takes the record over them. 4 bytes for each member, as in mged3d8device.cpp.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Settings {
@@ -224,12 +228,70 @@ pub struct Settings {
     pub interior_fog_end: f32,
     /// The debug views of a run ([`debug_view::SETTINGS_DEBUG_LIGHT`]).
     pub debug: u32,
+    /// Version 3: the classes that cast sun shadows, [`SHADOW_CASTS_CHARACTERS`],
+    /// [`SHADOW_CASTS_OBJECTS`] and [`SHADOW_CASTS_TERRAIN`]
+    /// (`distant_land.shadows.cast_*`).
+    pub shadow_casters: u32,
+}
+
+/// [`Settings::shadow_casters`]: the table's class 0, the characters and the loose objects.
+pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
+/// [`Settings::shadow_casters`]: the other objects of the game and the distant statics.
+pub const SHADOW_CASTS_OBJECTS: u32 = 2;
+/// [`Settings::shadow_casters`]: the distant terrain. Its meshes cover the loaded cells too;
+/// the table's land shapes do not cast.
+pub const SHADOW_CASTS_TERRAIN: u32 = 4;
+/// [`Settings::shadow_casters`]: each class casts.
+pub const SHADOW_CASTS_ALL: u32 = SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS | SHADOW_CASTS_TERRAIN;
+
+/// The classes of the helper's table that cast for a mask of [`Settings::shadow_casters`]:
+/// MGE_LINK_CLASS_UNKNOWN (0) for the characters and the loose objects, MGE_LINK_CLASS_OBJECT
+/// (12) for the objects. The table's land (MGE_LINK_CLASS_LANDSCAPE, 11) does not cast: the
+/// distant terrain meshes cover the loaded cells.
+fn table_cast_classes(mask: u32) -> u32 {
+    let class = |bit: u32, class: u32| if mask & bit != 0 { 1 << class } else { 0 };
+    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12)
+}
+
+/// The casters of one shadow map by cascade, for the line of the first map after a change of
+/// the cast switches: each switch shows in its counts.
+#[derive(Default)]
+struct CastersLine {
+    /// The distant terrain meshes (`cast_terrain`).
+    terrain: [u32; shadow::CASCADES],
+    /// The draws of the distant statics (`cast_objects`).
+    statics: [u32; shadow::CASCADES],
+    /// The table's slots of class 0 (`cast_characters`) and of class 12 (`cast_objects`).
+    characters: [u32; shadow::CASCADES],
+    objects: [u32; shadow::CASCADES],
+}
+
+impl CastersLine {
+    fn line(&self) -> String {
+        let cascades: Vec<String> = (0..shadow::CASCADES)
+            .map(|c| {
+                format!(
+                    "cascade {c}: {} terrain meshes, {} distant static draws, {} characters, {} objects",
+                    self.terrain[c], self.statics[c], self.characters[c], self.objects[c]
+                )
+            })
+            .collect();
+        format!("shadow casters, the first map after the change: {}", cascades.join("; "))
+    }
+}
+
+/// The cast mask of the three `distant_land.shadows.cast_*` keys of mgeXE.toml.
+fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
+    let bit = |on: bool, mask: u32| if on { mask } else { 0 };
+    bit(shadows.cast_characters, SHADOW_CASTS_CHARACTERS)
+        | bit(shadows.cast_objects, SHADOW_CASTS_OBJECTS)
+        | bit(shadows.cast_terrain, SHADOW_CASTS_TERRAIN)
 }
 
 impl Settings {
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -355,7 +417,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 6;
+const EXTENSION_FORMAT: u32 = 7;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -528,7 +590,7 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
         }
         // The version, the ui flag; the path to the end.
         PICTURE_ID => 8,
-        // The 14 words of its version; another version needs its version word only.
+        // The 15 words of its version; another version needs its version word only.
         SETTINGS_ID => {
             if word(0) == Settings::VERSION as usize {
                 size_of::<Settings>()
@@ -1266,6 +1328,14 @@ pub struct DistantLand {
     shadow: Option<Shadow>,
     shadow_in_frame: bool,
     shadows_enabled: bool,
+    /// The classes that cast sun shadows ([`Settings::shadow_casters`]). With none, the frame
+    /// has no shadow map.
+    shadow_casters: u32,
+    /// The table's casts into the cascades in the session (W437), for the line at the end.
+    table_casts: shadow::TableCasts,
+    /// The cast switches changed: the next shadow map writes its casters in a line
+    /// ([`CastersLine`]).
+    casters_to_report: bool,
     shadow_resolution: u32,
     /// The anisotropic filter of the settings (`graphics.anisotropy`): 1 is none.
     anisotropy: u16,
@@ -2024,6 +2094,9 @@ impl DistantLand {
             shadow: None,
             shadow_in_frame: false,
             shadows_enabled: settings.shadows.enabled,
+            shadow_casters: shadow_casters_of(&settings.shadows),
+            table_casts: shadow::TableCasts::default(),
+            casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
             anisotropy: document.settings().graphics.anisotropy.runtime_value() as u16,
             sky_map_filter: match document.settings().graphics.sky_map_filter {
@@ -2333,6 +2406,7 @@ impl DistantLand {
 
 impl Drop for DistantLand {
     fn drop(&mut self) {
+        println!("{}", self.table_casts.line());
         println!(
             "distant land: {} terrain mesh draws, fog distances {}",
             self.meshes_drawn,
@@ -4514,7 +4588,8 @@ impl Extension for DistantLand {
                 println!("{}", self.debug_view.tune(text.trim()));
                 return;
             }
-            // `statics report <label>`: the work of the distant statics since the last report.
+            // `statics report <label>`: the work of the distant statics since the last report, and
+            // the table's casts since then (W437 8.1: the casts and the slots left out at a spot).
             if let Some(label) = core::str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| text.trim().strip_prefix("statics report"))
@@ -4522,6 +4597,7 @@ impl Extension for DistantLand {
                 if let Some(statics) = self.statics.as_mut() {
                     statics.report(label.trim());
                 }
+                println!("statics report {}: {}", label.trim(), self.table_casts.report_line());
                 return;
             }
             // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
@@ -4775,7 +4851,9 @@ impl Extension for DistantLand {
                 eye: eye_range,
                 fog_end,
             }];
-            if let Some(shadow) = self.shadow.as_ref().filter(|_| self.shadow_in_frame) {
+            // The shadow sets: the distant statics cast with the game's objects.
+            let statics_cast = self.shadow_in_frame && self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
+            if let Some(shadow) = self.shadow.as_ref().filter(|_| statics_cast) {
                 for (cascade, viewproj) in shadow.viewproj.iter().enumerate() {
                     sets.push(statics::CullSet {
                         set: statics::SHADOW_SETS[cascade],
@@ -4799,6 +4877,13 @@ impl Extension for DistantLand {
             }
             statics.set_waiting(self.arrival.is_some());
             statics.set_far_level(self.tunables.get(tunables::SHADOW_FAR_LEVEL).round().max(0.0) as u32);
+            // The cells whose shapes the helper's table casts (W437 8.1): the shadow sets count
+            // their distant statics, and skip them with the test switch. They skip those of the
+            // marked cells (W437 (e')) when the table casts both of its classes.
+            let loaded = self.environment.map_or([0.0; 4], |e| e.loaded_cells());
+            let table_casts_all = table_cast_classes(self.shadow_casters) == table_cast_classes(SHADOW_CASTS_ALL);
+            let marks = replay.marked_cells().filter(|_| table_casts_all && statics::use_map_marks());
+            statics.set_loaded_cells(statics::LoadedCells::new(loaded, statics::skip_loaded_statics()).with_marks(marks));
             pass_report::note_result(part::STATICS_CULL, statics.prepare(scene, &sets));
         } else {
             pass_report::note_skipped(part::STATICS_CULL, "no distant statics");
@@ -4870,7 +4955,11 @@ impl Extension for DistantLand {
             });
             let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
-            // square of the atlas.
+            // square of the atlas. The switches of `distant_land.shadows` choose the casters.
+            let terrain_casts = self.shadow_casters & SHADOW_CASTS_TERRAIN != 0;
+            let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
+            let table_classes = table_cast_classes(self.shadow_casters);
+            let mut casters = CastersLine::default();
             for cascade in 0..shadow::CASCADES {
                 let mut pass = shadow.begin(&mut encoder);
                 let viewproj = shadow.viewproj[cascade];
@@ -4883,7 +4972,7 @@ impl Extension for DistantLand {
                 let layer_planes = crate::renderer::planes(&viewproj);
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
-                if !scene.interior {
+                if !scene.interior && terrain_casts {
                     pass.set_pipeline(&gpu.shadow_pipeline);
                     pass.set_bind_group(0, views.group(view::SHADOW[cascade]), &[]);
                     for mesh in &gpu.meshes {
@@ -4893,25 +4982,54 @@ impl Extension for DistantLand {
                         if !inside {
                             continue;
                         }
+                        casters.terrain[cascade] += 1;
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indexes.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                     }
                 }
-                if let Some(statics) = self.statics.as_mut() {
-                    let layer_frame = statics::Frame {
-                        eye: [eye[0], eye[1], eye[2], 0.0],
-                        planes: layer_planes,
-                        fog_end: 1.0e9,
-                        time: game_time(self.environment, self.started),
-                    };
-                    let drawn = statics.draw(scene, &mut pass, &layer_frame, statics::SHADOW_SETS[cascade]);
-                    pass_report::note_result(part::SHADOW_STATICS, drawn);
+                match self.statics.as_mut() {
+                    Some(_) if !objects_cast => pass_report::note_skipped(part::SHADOW_STATICS, NO_OBJECT_CASTS),
+                    Some(statics) => {
+                        let layer_frame = statics::Frame {
+                            eye: [eye[0], eye[1], eye[2], 0.0],
+                            planes: layer_planes,
+                            fog_end: 1.0e9,
+                            time: game_time(self.environment, self.started),
+                        };
+                        let drawn = statics.draw(scene, &mut pass, &layer_frame, statics::SHADOW_SETS[cascade]);
+                        casters.statics[cascade] = drawn.unwrap_or(0);
+                        pass_report::note_result(part::SHADOW_STATICS, drawn);
+                    }
+                    None => pass_report::note_skipped(part::SHADOW_STATICS, NO_STATICS),
+                }
+                // The game's objects and characters from the helper's table (W437), into the same
+                // pass. A skinned shape has the pose of this frame only within the reach of the
+                // plugin's animation policy `shadows`: it casts only in the cascades inside it.
+                if table_classes == 0 {
+                    pass_report::note_skipped(part::SHADOW_TABLE, NO_TABLE_CASTS);
                 } else {
-                    pass_report::note_skipped(part::SHADOW_STATICS, NO_STATICS);
+                    let cast = nirender_wgpu::TableCast {
+                        view_projection: shadow.cascades.world[cascade],
+                        scale: shadow::ESM_SCALE,
+                        color_format: shadow::CAST_FORMAT,
+                        depth_format: Shadow::depth_format(scene.depth_format),
+                        classes: table_classes,
+                        skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
+                        eye: scene.eye,
+                        reach: shadow::ANIMATION_REACH,
+                    };
+                    let count = replay.cast_table(&mut pass, &cast);
+                    self.table_casts.note(cascade, &count);
+                    casters.characters[cascade] = count.characters;
+                    casters.objects[cascade] = count.objects;
+                    pass_report::note_ran(part::SHADOW_TABLE);
                 }
                 drop(pass);
                 shadow.blur(&mut encoder, cascade);
+            }
+            if std::mem::take(&mut self.casters_to_report) {
+                println!("{}", casters.line());
             }
             scene.commands.stamps().end(&mut encoder, at);
             scene.commands.defer(encoder.finish());
@@ -5821,6 +5939,9 @@ impl DistantLand {
         if !self.shadows_enabled {
             return Some("the shadows are off");
         }
+        if self.shadow_casters & SHADOW_CASTS_ALL == 0 {
+            return Some("no class casts shadows");
+        }
         if self.shadow_day > 0.0 {
             None
         } else {
@@ -5956,6 +6077,7 @@ impl DistantLand {
     fn note_shadow_skipped(reason: Skip) {
         pass_report::note_skipped(part::SHADOW_MAP, reason);
         pass_report::note_skipped(part::SHADOW_STATICS, reason);
+        pass_report::note_skipped(part::SHADOW_TABLE, reason);
     }
 
     /// No reflection of the water in the frame, for `reason`.
@@ -6532,8 +6654,8 @@ impl DistantLand {
     /// ends of the static tiers. The distant land stays off when its data was not loaded
     /// at the start. The sizes of the static tiers are for the load only, as on Direct3D 9
     /// (`classifyStaticComponent` runs when the statics load). The dynamic waves, their
-    /// wave height, the strength of the caustics and the interior fog end (where the water
-    /// plane ends in an interior and under the water) are followed too.
+    /// wave height, the strength of the caustics, the interior fog end (where the water
+    /// plane ends in an interior and under the water) and the shadow casters are followed too.
     fn apply_settings(&mut self) {
         let Some(settings) = self.settings else { return };
         if self.settings_applied == Some(settings) {
@@ -6548,6 +6670,7 @@ impl DistantLand {
         self.enabled = on(USE_DISTANT_LAND) && loaded;
         self.water_on = on(USE_DISTANT_LAND) || on(USE_DISTANT_WATER);
         self.shadows_enabled = on(USE_SHADOWS);
+        self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
         self.post_enabled = on(USE_HW_SHADER);
         self.per_pixel.0 = on(USE_FFESHADER);
         self.per_pixel.1 = settings.per_pixel_mode == 1;
@@ -6608,6 +6731,16 @@ impl DistantLand {
         }
         if before.map_or(true, |b| b.hdr_reaction_speed != settings.hdr_reaction_speed) {
             changes.push(format!("HDR reaction {} s", settings.hdr_reaction_speed));
+        }
+        if before.is_none_or(|b| b.shadow_casters != settings.shadow_casters) {
+            self.casters_to_report = true;
+            let state = |bit: u32| if settings.shadow_casters & bit != 0 { "on" } else { "off" };
+            changes.push(format!(
+                "shadow casters: characters {}, objects {}, terrain {}",
+                state(SHADOW_CASTS_CHARACTERS),
+                state(SHADOW_CASTS_OBJECTS),
+                state(SHADOW_CASTS_TERRAIN)
+            ));
         }
         if before.is_some_and(|b| {
             (b.water_caustics, b.water_wave_height) != (settings.water_caustics, settings.water_wave_height)

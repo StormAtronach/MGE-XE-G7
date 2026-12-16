@@ -453,6 +453,16 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   Without the switch the call does no hashing.
 - `MGE_XE_DISTANT_LAND_DIR=<folder>`: the distant land of another folder, for a replay or a
   test.
+- `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1`: a test switch (W437 8.1). The sets of the shadow map
+  skip the distant statics in the cells that the game has loaded, whose own shapes the helper's
+  table casts. Without it they cast there too, and the statics report counts them ("in the
+  loaded cells"). For an A/B of the GPU time of that double cast; not for play.
+- `MGE_XE_SHADOW_MAP_MARKS=0`: the sets of the shadow map keep the distant statics in the
+  marked cells (W437 (e')). A cell is marked when its map tile recorded every shape of the game
+  that casts in it; the table casts those shapes, so by default the sets skip each place that
+  lies inside one marked cell, with the margin of the map camera's view at its top. The skip
+  needs both table casts on (`cast_characters` and `cast_objects`). The statics report counts
+  the skipped places ("skipped in the marked cells").
 - `MGE_XE_GAME_DIR=<folder>`: the folder of the game (its Data Files and archives), for a
   replay where the distant land is elsewhere.
 - `numidium.exe --distant-land-key --config <mgeXE.toml>`: prints the key of a distant land

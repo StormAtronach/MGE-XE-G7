@@ -429,6 +429,37 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The three shadow cast switches are on by default. Each one goes through the bindings
+    /// and the file alone.
+    #[test]
+    fn shadow_cast_switches_round_trip_through_toml_and_bindings() {
+        const KEYS: [&str; 3] = [
+            "distant_land.shadows.cast_characters",
+            "distant_land.shadows.cast_objects",
+            "distant_land.shadows.cast_terrain",
+        ];
+        let root = test_root("shadow-cast-switches");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, DEFAULT_DOCUMENT).unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        for key in KEYS {
+            assert_eq!(document.get_number(key), Some(1.0), "{key}");
+        }
+
+        document.set_number("distant_land.shadows.cast_objects", 0.0).unwrap();
+        document.save().unwrap();
+        let reloaded = ConfigDocument::open(&path);
+        let shadows = &reloaded.settings().distant_land.shadows;
+        assert!(shadows.cast_characters);
+        assert!(!shadows.cast_objects);
+        assert!(shadows.cast_terrain);
+        assert!(shadows.enabled);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// W563: the default document has `render.table_order = "grouped"`; "engine" reads as
     /// Engine; a value that is not known reads as the default, with a warning of its path.
     #[test]
@@ -1546,10 +1577,22 @@ function = 3
         assert_eq!(menu_setting_value(WIND, f32::NEG_INFINITY), Some(min));
         assert_eq!(menu_setting_value(WIND, f32::INFINITY), Some(max));
 
+        // Each shadow cast switch is on for any value but 0.
+        for id in [
+            ffi::MENU_SETTING_SHADOW_CAST_CHARACTERS,
+            ffi::MENU_SETTING_SHADOW_CAST_OBJECTS,
+            ffi::MENU_SETTING_SHADOW_CAST_TERRAIN,
+        ] {
+            assert_eq!(menu_setting_value(id, 0.0), Some(0.0), "id {id}");
+            assert_eq!(menu_setting_value(id, 1.0), Some(1.0), "id {id}");
+            assert_eq!(menu_setting_value(id, 0.25), Some(1.0), "id {id}");
+            assert_eq!(menu_setting_value(id, f32::NAN), None, "id {id}");
+        }
+
         // A value that is not a number and an unknown id change nothing.
         assert_eq!(menu_setting_value(CAMERA, f32::NAN), None);
         assert_eq!(menu_setting_value(WIND, f32::NAN), None);
-        assert_eq!(menu_setting_value(2, 0.5), None);
+        assert_eq!(menu_setting_value(5, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 
