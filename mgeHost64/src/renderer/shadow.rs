@@ -666,7 +666,6 @@ impl Shadow {
     /// blur texture, along y from the blur texture into the cascade's square of the atlas.
     pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
         for step in 0..2 {
-            nirender_wgpu::gpu::note_inner_pass("shadow blur");
             let (target, load) = if step == 0 {
                 (&self.blur_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK))
             } else {

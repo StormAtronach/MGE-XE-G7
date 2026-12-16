@@ -1201,9 +1201,6 @@ pub struct DistantLand {
     light_settings: Option<lamp_values::LightSettings>,
     /// The game's light records from record 13 ([`LIGHT_RECORDS_ID`]), once they came.
     light_records: Option<Arc<lamp_values::LightRecords>>,
-    /// The line that compares the game's light records with the lights file is still to
-    /// write: it waits for the file.
-    light_records_line_due: bool,
     /// The extension ids without a reader in this build that came: each is in the log once.
     unknown_ids: Vec<u32>,
     /// The ids whose first refused record is in the log, and the refused records counted.
@@ -1394,8 +1391,6 @@ pub struct DistantLand {
     meshes_drawn: u64,
     /// The views of their own with the land and the statics of the full tier.
     tier_views: view::TierViews,
-    /// The wind and the time that the environment records carried, for the report.
-    environment_watch: view::EnvironmentWatch,
     /// The state of the post chain for the main view (with the HDR measure), and for each place of
     /// the full tier (without it). A place's state lives as long as the view that holds the place
     /// (`note_place_holder`).
@@ -1988,7 +1983,6 @@ impl DistantLand {
             hello: None,
             light_settings: None,
             light_records: None,
-            light_records_line_due: false,
             unknown_ids: Vec::new(),
             refused_ids: Vec::new(),
             extension_refused: 0,
@@ -2085,7 +2079,6 @@ impl DistantLand {
             started: Instant::now(),
             meshes_drawn: 0,
             tier_views: view::TierViews::new(full_tier_max),
-            environment_watch: view::EnvironmentWatch::default(),
             post_main: None,
             post_places: Vec::new(),
             views_budget_sample: None,
@@ -2206,7 +2199,7 @@ impl DistantLand {
         if let Some(lights) = self.lights.as_mut()
             && lights.poll(scene, &views.layout, self.synchronous)
         {
-            self.lamp_rebuilds.inputs_changed(self.frames_seen);
+            self.lamp_rebuilds.inputs_changed();
         }
         let blocks = self.lights.as_ref().and_then(distant_lights::DistantLights::file_lamps);
         if let (Some(blocks), Some(block)) = (blocks, block.clone()) {
@@ -2238,10 +2231,7 @@ impl DistantLand {
         }
         // A finished rebuild: its list and grid go into the buffers, the frame thread's only part.
         // The old ones draw until then. A replay waits for it, as for its loads.
-        match self
-            .lamp_rebuilds
-            .finished(self.synchronous, self.frames_seen, block.as_ref())
-        {
+        match self.lamp_rebuilds.finished(self.synchronous, block.as_ref()) {
             None => {}
             Some(lamp_grid::Finished::Failed(key)) => println!(
                 "distant lamps: the worker ended without the list and the grid ({})",
@@ -2251,39 +2241,26 @@ impl DistantLand {
                 "distant lamps: the list and the grid of {} are dropped: the cell's block is another",
                 lamp_grid::block_name(&key.block)
             ),
-            Some(lamp_grid::Finished::HandOver(lamp_grid::HandOver { made, delay })) => {
-                let start = Instant::now();
+            Some(lamp_grid::Finished::HandOver(made)) => {
                 let new_buffers = binding.set(scene.device, scene.queue, &made.grid);
-                let frame_ms = start.elapsed().as_secs_f64() * 1000.0;
-                let waited = match delay {
-                    Some((ms, frames)) => format!("; {ms:.3} ms and {frames} frames after the change of its inputs"),
-                    None => String::new(),
-                };
-                println!("{}", made.values.describe());
+                if made.not_found != 0 {
+                    println!(
+                        "distant lamps: warning: {} lamps have no light record in the game; they keep the values of the lights file",
+                        made.not_found
+                    );
+                }
                 println!(
-                    "{}; made on a worker in {:.3} ms: the game's values {:.3}, the lamps {:.3}, the list and the grid {:.3}; the frame thread {frame_ms:.3} ms for the buffers ({}){waited}",
+                    "{}; the buffers: {}",
                     made.grid.report.describe(),
-                    made.worker_ms(),
-                    made.values_ms,
-                    made.lamps_ms,
-                    made.grid_ms,
                     if new_buffers {
                         "new buffers"
                     } else {
                         "written into the buffers"
                     }
                 );
-                self.lamp_rebuilds.counts.note(frame_ms, made.worker_ms(), delay);
             }
         }
         self.lit_block = self.lamp_rebuilds.lit_block(block);
-        if self.light_records_line_due {
-            let file = self.lights.as_ref().and_then(distant_lights::DistantLights::file_records);
-            if let (Some(records), Some(file)) = (self.light_records.as_deref(), file) {
-                println!("{}", records.describe_against_file(file));
-                self.light_records_line_due = false;
-            }
-        }
         views.refresh(scene.device, binding);
         if let Some(statics) = self.statics.as_mut() {
             statics.set_views(views);
@@ -2346,7 +2323,6 @@ impl DistantLand {
 
 impl Drop for DistantLand {
     fn drop(&mut self) {
-        println!("{}", self.lamp_rebuilds.counts.line());
         println!(
             "distant land: {} terrain mesh draws, fog distances {}",
             self.meshes_drawn,
@@ -2356,8 +2332,6 @@ impl Drop for DistantLand {
                 "from mgeXE.toml"
             }
         );
-        println!("distant land: {}", self.tier_views.line());
-        println!("distant land: {}", self.environment_watch.line());
         println!("distant land: {}", self.tier_views.post_line());
         let places = self.tier_views.places().min(self.post_places.len());
         let (own, spares) = self.post_places.split_at(places);
@@ -2381,9 +2355,6 @@ impl Drop for DistantLand {
             self.water.as_ref().map_or(0, |w| w.volumes_drawn()),
             self.water.as_ref().map_or(0, |w| w.far_drawn())
         );
-        if let Some(ripples) = self.ripples.as_ref() {
-            println!("dynamic waves: {} steps, {} drops", ripples.steps, ripples.drops_made);
-        }
         println!(
             "post: {} shaders run, the depth frame in {} frames",
             self.post.as_ref().map_or(0, |p| p.shaders_run),
@@ -4467,14 +4438,10 @@ impl Extension for DistantLand {
                 // records are in the log once.
                 Some(records) => {
                     if self.light_records.as_deref() != Some(&records) {
-                        println!(
-                            "{}",
-                            records.describe(self.light_records.as_deref(), bytes.len(), start.elapsed())
-                        );
+                        println!("{}", records.describe(bytes.len(), start.elapsed()));
                         self.light_records = Some(Arc::new(records));
-                        self.light_records_line_due = true;
                         // The lamps take the new values.
-                        self.lamp_rebuilds.inputs_changed(self.frames_seen);
+                        self.lamp_rebuilds.inputs_changed();
                     }
                 }
                 None => println!(
@@ -4630,12 +4597,6 @@ impl Extension for DistantLand {
             // starts. The record can come in a loading screen, which has no world frame.
             if environment.flags & 256 != 0 && self.prefetch.is_none() {
                 self.start_arrival(0);
-            }
-            if self.environment_watch.note(environment.time, environment.wind) {
-                println!(
-                    "environment: simulation time {:.1} s, wind ({:.2}, {:.2})",
-                    environment.time, environment.wind[0], environment.wind[1]
-                );
             }
             self.environment = Some(environment);
         } else if id == ENVIRONMENT_ID && !self.environment_version_logged {
@@ -5122,7 +5083,6 @@ impl Extension for DistantLand {
             return false;
         }
         if plan.orthographic {
-            self.tier_views.orthographic += 1;
             Self::note_view_skipped(parts, ORTHOGRAPHIC);
             return false;
         }
@@ -5138,14 +5098,12 @@ impl Extension for DistantLand {
         let k = match claimed {
             Ok(k) => k,
             Err(reason) => {
-                self.tier_views.unserved += u64::from(not_ready.is_some());
                 Self::note_view_skipped(parts, reason);
                 return false;
             }
         };
         self.note_place_holder(k, scene.view_key.slot);
         if let Err(reason) = self.ensure_view_groups(scene, k) {
-            self.tier_views.unserved += 1;
             Self::note_view_skipped(parts, reason);
             return false;
         }
@@ -5207,7 +5165,6 @@ impl Extension for DistantLand {
                 pass.push_debug_group("distant land (view of its own)");
                 let drawn = gpu.draw_meshes(scene, pass, view_group, &planes);
                 pass.pop_debug_group();
-                self.tier_views.land_draws += drawn;
                 drew |= drawn > 0;
                 pass_report::note_ran(part::TERRAIN);
             }
@@ -5242,12 +5199,10 @@ impl Extension for DistantLand {
                         );
                         pass.pop_debug_group();
                         let calls = pass_report::note_result(part::STATICS, drawn).unwrap_or(0);
-                        self.tier_views.static_calls += u64::from(calls);
                         drew |= calls > 0;
                     }
                     Err(reason) => {
                         pass_report::note_skipped(part::STATICS, reason);
-                        self.tier_views.unserved += 1;
                     }
                 }
             } else {
@@ -5265,7 +5220,6 @@ impl Extension for DistantLand {
                 let glowed = lights.draw(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
                 pass.pop_debug_group();
                 pass_report::note_result(part::GLOWS, glowed);
-                self.tier_views.glow_calls += 1;
                 drew = true;
             } else {
                 pass_report::note_skipped(part::GLOW_CULL, part::NO_LIGHTS);
@@ -5344,10 +5298,8 @@ impl Extension for DistantLand {
             return;
         };
         pass.push_debug_group("grass (view of its own)");
-        let did = statics.draw_grass_view(scene, pass, &frame, k);
+        statics.draw_grass_view(scene, pass, &frame, k);
         pass.pop_debug_group();
-        self.tier_views.grass_calls += u64::from(did.drawn > 0);
-        self.tier_views.grass_places += did.drawn as u64;
     }
 
     /// The post chain on the picture of a place of the full tier that has the option `shaders`
@@ -6736,7 +6688,6 @@ impl DistantLand {
     fn free_sets(&mut self, set: usize) {
         self.release_parts(set);
         self.views_budget_sample = None;
-        self.tier_views.sets_freed += 1;
         self.tier_views.freed();
     }
 

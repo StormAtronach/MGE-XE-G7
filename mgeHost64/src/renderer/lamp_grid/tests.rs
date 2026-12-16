@@ -132,7 +132,7 @@ fn file_lamps() -> FileLamps {
 fn the_game_record_replaces_a_lamps_radius_and_colour() {
     let file = file_lamps();
     let records = record_13(&[("Light_Com_Lantern", 256, [180, 120, 60, 0], 8)]);
-    let (lamps, values) = file.with_game_values(Some(&records));
+    let (lamps, not_found) = file.with_game_values(Some(&records));
     assert_eq!(lamps.len(), 5);
     assert_eq!(lamps[0].radius, 256.0);
     assert_eq!(lamps[0].color, [180, 120, 60]);
@@ -140,11 +140,7 @@ fn the_game_record_replaces_a_lamps_radius_and_colour() {
     assert_eq!(lamps[0].position, file.lamps[0].position);
     // The records that the game does not have keep the file's values.
     assert_eq!(lamps[1..], file.lamps[1..]);
-    assert!(values.applied);
-    assert_eq!((values.changed, values.dropped, values.not_found), (1, 0, 4));
-    let line = values.describe();
-    assert!(line.contains("light_com_lantern: radius 128 to 256"), "{line}");
-    assert!(line.contains("warning:"), "{line}");
+    assert_eq!(not_found, 4);
 }
 
 /// A record that is negative, off by default, black or without a radius drops its lamps.
@@ -157,33 +153,9 @@ fn a_record_without_a_light_drops_its_lamps() {
         ("light_black", 128, [0, 0, 0, 255], 0),
         ("light_mod", 0, [255, 200, 100, 0], 0),
     ]);
-    let (lamps, values) = file_lamps().with_game_values(Some(&records));
+    let (lamps, not_found) = file_lamps().with_game_values(Some(&records));
     assert_eq!(lamps, file_lamps().lamps[..1]);
-    assert_eq!((values.changed, values.dropped, values.not_found), (0, 4, 0));
-    assert!(!values.describe().contains("warning:"));
-}
-
-#[test]
-fn the_counts_of_the_rebuilds_give_the_mean_and_the_longest() {
-    let mut counts = RebuildCounts::default();
-    assert!(counts.line().starts_with("distant lamps: 0 rebuilds"), "{}", counts.line());
-    counts.note(0.5, 8.0, Some((20.0, 1)));
-    counts.note(0.25, 6.0, None);
-    counts.taken_over = 3;
-    let line = counts.line();
-    assert!(line.contains("2 rebuilds"), "{line}");
-    assert!(
-        line.contains("frame thread's time in them: mean 0.375 ms, longest 0.500 ms"),
-        "{line}"
-    );
-    assert!(line.contains("the worker's: mean 7.000 ms, longest 8.000 ms"), "{line}");
-    // The delay is of the rebuilds that a change waited for only.
-    assert!(
-        line.contains("(1 changes; at the start with the wait for the light settings and a cell with lamps): mean 20.000 ms and 1.0 frames, longest 20.000 ms and 1 frames"),
-        "{line}"
-    );
-    assert!(line.contains("3 changes followed by a newer one"), "{line}");
-    assert!(line.contains("0 rebuilds of another block dropped"), "{line}");
+    assert_eq!(not_found, 0);
 }
 
 fn lamp_key(inputs: u64) -> LampKey {
@@ -210,7 +182,7 @@ fn the_worker_makes_the_grid_of_its_key() {
     };
     assert_eq!(made_for, lamp_key(7));
     assert!(builder.running().is_none());
-    let (lamps, values) = file.with_game_values(Some(&records));
+    let (lamps, not_found) = file.with_game_values(Some(&records));
     let inline = build_original(gpu_lamps(&lamps, &outlander_test(), FADED), 48, false);
     // The lists of a grid sit in the order of a hash map; their lamps do not.
     assert_eq!(made.grid.lamps, inline.lamps);
@@ -219,14 +191,12 @@ fn the_worker_makes_the_grid_of_its_key() {
         let [x, y, _] = lamp.position;
         assert_eq!(lamps_at(&made.grid, x, y), lamps_at(&inline, x, y));
     }
-    assert_eq!(made.values, values);
-    assert!(made.worker_ms() >= 0.0);
+    assert_eq!(made.not_found, not_found);
 }
 
 /// A newer change of the inputs while a rebuild runs: it waits; the rebuild of the older
 /// inputs is handed over, then the newest starts, and the grid in use at the end is the
-/// newest one's. The older change counts as followed by a newer one. A change of the block
-/// takes the same path.
+/// newest one's. A change of the block takes the same path.
 #[test]
 fn a_change_during_a_rebuild_is_made_after_it_with_the_newest_inputs() {
     let file = Arc::new(file_lamps());
@@ -235,26 +205,23 @@ fn a_change_during_a_rebuild_is_made_after_it_with_the_newest_inputs() {
     let end = |radius: u32| end_of(radius as f32, outlander_test().terms(radius, false), 1.75);
     let mut rebuilds = LampRebuilds::default();
 
-    rebuilds.inputs_changed(0);
+    rebuilds.inputs_changed();
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, record(256)));
     // The second record comes while the first rebuild runs: no second rebuild starts.
-    rebuilds.inputs_changed(1);
+    rebuilds.inputs_changed();
     assert!(!rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, record(512)));
 
     let hand_over = |finished: Option<Finished>| match finished {
         Some(Finished::HandOver(hand_over)) => hand_over,
         _ => panic!("no hand-over"),
     };
-    let older = hand_over(rebuilds.finished(true, 2, Some(&EXTERIOR_KEY)));
-    assert_eq!(older.made.grid.lamps[0].end, end(256));
-    assert_eq!(older.delay, None);
+    let older = hand_over(rebuilds.finished(true, Some(&EXTERIOR_KEY)));
+    assert_eq!(older.grid.lamps[0].end, end(256));
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, record(512)));
-    let newer = hand_over(rebuilds.finished(true, 3, Some(&EXTERIOR_KEY)));
-    assert_eq!(newer.made.grid.lamps[0].end, end(512));
-    assert_eq!(newer.delay.map(|(_, frames)| frames), Some(2));
+    let newer = hand_over(rebuilds.finished(true, Some(&EXTERIOR_KEY)));
+    assert_eq!(newer.grid.lamps[0].end, end(512));
     // The grid in use is the newest one's: nothing more to make.
     assert!(!rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, record(512)));
-    assert_eq!(rebuilds.counts.taken_over, 1);
     assert!(rebuilds.lit(Some(&EXTERIOR_KEY)));
 }
 
@@ -269,7 +236,7 @@ fn a_failed_rebuild_keeps_the_grid_in_use_and_does_not_start_again() {
     let mut rebuilds = LampRebuilds::default();
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 1, Some(&EXTERIOR_KEY)),
+        rebuilds.finished(true, Some(&EXTERIOR_KEY)),
         Some(Finished::HandOver(_))
     ));
 
@@ -281,23 +248,22 @@ fn a_failed_rebuild_keeps_the_grid_in_use_and_does_not_start_again() {
         block: interior.clone(),
         inputs: 0,
     };
-    assert!(matches!(rebuilds.take(Err(failed), 2, Some(&interior)), Finished::Failed(_)));
+    assert!(matches!(rebuilds.take(Err(failed), Some(&interior)), Finished::Failed(_)));
     assert!(!rebuilds.lit(Some(&interior)));
     assert!(rebuilds.lit(Some(&EXTERIOR_KEY)));
     assert!(!rebuilds.want(outlander_test(), FADED, interior.clone(), lamps, None));
 
     // New inputs start it again, and then its lamps light.
-    rebuilds.inputs_changed(3);
+    rebuilds.inputs_changed();
     assert!(rebuilds.want(outlander_test(), FADED, interior.clone(), lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 4, Some(&interior)),
+        rebuilds.finished(true, Some(&interior)),
         Some(Finished::HandOver(_))
     ));
     assert!(rebuilds.lit(Some(&interior)));
 }
 
-/// A change of the block while a rebuild runs: the rebuild of the old block is dropped and
-/// counted, and from the change until the grid of the new block is in use no lamp lights.
+/// A change of the block while a rebuild runs: the rebuild of the old block is dropped, and from the change until the grid of the new block is in use no lamp lights.
 #[test]
 fn the_lamps_of_another_block_do_not_light_the_cell() {
     let file = Arc::new(file_lamps());
@@ -307,7 +273,7 @@ fn the_lamps_of_another_block_do_not_light_the_cell() {
     assert!(!rebuilds.lit(Some(&EXTERIOR_KEY)));
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 1, Some(&EXTERIOR_KEY)),
+        rebuilds.finished(true, Some(&EXTERIOR_KEY)),
         Some(Finished::HandOver(_))
     ));
     assert!(rebuilds.lit(Some(&EXTERIOR_KEY)));
@@ -316,20 +282,19 @@ fn the_lamps_of_another_block_do_not_light_the_cell() {
 
     // Another change in the exterior, then the player goes into an interior like an
     // exterior while its rebuild runs.
-    rebuilds.inputs_changed(2);
+    rebuilds.inputs_changed();
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, None));
     assert!(!rebuilds.lit(Some(&interior)));
     assert!(!rebuilds.want(outlander_test(), FADED, interior.clone(), lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 3, Some(&interior)),
+        rebuilds.finished(true, Some(&interior)),
         Some(Finished::OtherBlock(_))
     ));
-    assert_eq!(rebuilds.counts.other_block, 1);
     assert!(!rebuilds.lit(Some(&interior)));
     // The rebuild of the interior's block, then its lamps light.
     assert!(rebuilds.want(outlander_test(), FADED, interior.clone(), lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 4, Some(&interior)),
+        rebuilds.finished(true, Some(&interior)),
         Some(Finished::HandOver(_))
     ));
     assert!(rebuilds.lit(Some(&interior)));
@@ -351,7 +316,7 @@ fn the_glows_and_the_lamps_light_with_one_block() {
     let mut rebuilds = LampRebuilds::default();
     assert!(rebuilds.want(outlander_test(), FADED, EXTERIOR_KEY, lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 1, Some(&EXTERIOR_KEY)),
+        rebuilds.finished(true, Some(&EXTERIOR_KEY)),
         Some(Finished::HandOver(_))
     ));
 
@@ -368,12 +333,13 @@ fn the_glows_and_the_lamps_light_with_one_block() {
     );
     assert!(rebuilds.want(outlander_test(), FADED, interior.clone(), lamps, None));
     assert!(matches!(
-        rebuilds.finished(true, 2, Some(&interior)),
+        rebuilds.finished(true, Some(&interior)),
         Some(Finished::HandOver(_))
     ));
     assert_eq!(rebuilds.lit_block(like), Some(interior));
 
     // No name, or not like an exterior: no block, so no glows and no light.
+    assert_eq!(lamp_block_key(true, true, &[0; 64]), None);
     assert_eq!(rebuilds.lit_block(lamp_block_key(true, true, &[0; 64])), None);
     assert_eq!(rebuilds.lit_block(lamp_block_key(true, false, &name)), None);
 }
@@ -396,16 +362,14 @@ fn an_interior_like_an_exterior_takes_the_block_of_its_name() {
 }
 
 /// Before the game has its records, d3d8.dll sends record 13 with a count of 0 (8 bytes):
-/// every lamp keeps the file's values, and none is changed or dropped.
+/// every lamp keeps the file's values, and none counts as not found.
 #[test]
 fn a_record_13_with_no_records_keeps_the_files_values() {
     let file = file_lamps();
     for records in [None, Some(record_13(&[]))] {
-        let (lamps, values) = file.with_game_values(records.as_ref());
+        let (lamps, not_found) = file.with_game_values(records.as_ref());
         assert_eq!(lamps, file.lamps);
-        assert!(!values.applied);
-        assert_eq!((values.changed, values.dropped, values.not_found), (0, 0, 0));
-        assert!(values.describe().contains("no light records of the game yet"));
+        assert_eq!(not_found, 0);
     }
 }
 
