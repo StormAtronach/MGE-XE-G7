@@ -667,9 +667,10 @@ mod tests {
         // engine and the colour of the water with its weight in the library.
         assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9ab5_ca36_6540_b980);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
-        assert_eq!(fnv(STATICS.part("statics")), 0x69a9_edab_d438_69b5);
+        // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
+        assert_eq!(fnv(STATICS.part("statics")), 0xd610_2e67_f8b2_85a8);
         // W811: the 4-texture ground blend behind land.range.y.
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x8611_aafe_491a_0aac);
+        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x5351_2516_3629_8b76);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         assert_eq!(fnv(COMMON.part("view")), 0x3c1f_60c5_8e41_40d5);
