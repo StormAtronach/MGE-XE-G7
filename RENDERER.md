@@ -398,19 +398,8 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   drawn, for a replay that tests one suspect at a time. `glows` leaves out the glows of the
   distant lights; `lamps` leaves out the light of the distant lamps on the land and the
   distant statics; `smoke` leaves out the distant smoke. While the game runs, `nirender.tune("skip water,grass")` changes the set,
-  `nirender.tune("skip none")` leaves nothing out, and `nirender.tune("reset skip")` gives
-  back the switch's set. `nirender.tune("a2c off")` (or `on`) turns the alpha to coverage of
-  the grass and the distant statics off or on; `nirender.tune("reset a2c")` gives back the
-  setting "transparency antialiasing". A change comes in at the end of the frame;
-  `reset all` resets both. Nothing is saved, and the debug overlay (F10) shows a set or a
-  value that differs from its start.
-- `nirender.tune("nocull bands,view")`, while the game runs: the distant statics of the main
-  view are drawn without those tests of their cull, to see whether a missing static is a
-  fault of the cull. `bands`: the end of the band of its tier and of the fog; `view`: the
-  planes of the view; `handoff`: the handoff to the game's near scene (the distant static
-  then draws over the game's own). `nocull none` and `reset nocull` run every test again. A
-  static whose subset is not loaded, or whose group a quest hides, stays out. The mirror and
-  the shadow map keep their cull. The statics report counts what was cut and why.
+  and `nirender.tune("skip none")` leaves nothing out. A change comes in at the end of the
+  frame. Nothing is saved, and the debug overlay (F10) shows a set that differs from its start.
 - `MGE_XE_LAND_BLEND=0` or `1`: the 4-texture ground blend of W811 off or on, over the setting
   `distant_land.land_blend`; `0` is the null arm of its tests. `MGE_XE_LAND_BLEND_LINEAR=1`: the
   blend adds the 4 textures in linear light, not in the values of the scene, for the owner's pick

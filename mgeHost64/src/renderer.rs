@@ -1223,7 +1223,7 @@ pub struct DistantLand {
     changed: Option<&'static str>,
     /// The parameters that a person can change while the game runs (tunables.rs).
     tunables: tunables::Tunables,
-    /// The parts left out for a test and the alpha to coverage, changed by a tune (live_parts.rs).
+    /// The parts left out for a test, changed by a tune (live_parts.rs).
     live_parts: live_parts::LiveParts,
     /// The last settings record of MGE XE, and the one that the renderer follows.
     settings: Option<Settings>,
@@ -3899,19 +3899,6 @@ impl Extension for DistantLand {
         if let Some(statics) = self.statics.as_mut() {
             statics.finish_load(scene);
         }
-        // A tune's alpha to coverage, due since the end of the last frame: the pipelines of the pass of the game, with
-        // the main view's samples, before the first draw that uses them.
-        if let Some(coverage) = self.live_parts.take_coverage() {
-            if let Some(statics) = self.statics.as_mut() {
-                statics.set_alpha_to_coverage(scene, coverage);
-            }
-            self.changed = self.changed.or(Some(live_parts::CHANGE));
-        }
-        // The tests of the cull that the main view's statics leave out (the tune `nocull`); they
-        // change only at the end of a frame.
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_no_cull(self.live_parts.nocull());
-        }
         self.apply_settings();
         self.reject_unknown_statics();
         self.cell_facts(scene);
@@ -4438,10 +4425,6 @@ impl Extension for DistantLand {
             SKIP_NOW.store(set, std::sync::atomic::Ordering::Relaxed);
             self.changed = Some(live_parts::CHANGE);
         }
-        // New tests of the cull: the next frame can draw places that need buffers.
-        if self.live_parts.take_nocull_change() {
-            self.changed = Some(live_parts::CHANGE);
-        }
         // The Lua shapes of this frame only go, and those whose seconds have passed.
         self.lua_shapes.end_frame(game_time(self.environment, self.started));
         change
@@ -4569,31 +4552,6 @@ impl Extension for DistantLand {
                 }
                 _ => {}
             }
-            // `crash panic` and `crash fault`: a panic, or an access violation, of this program
-            // on purpose, for a test of its crash data (the backtrace, the minidump, the logs
-            // kept). `crash stall` holds the frame thread for 60 s: the test of the watchdog,
-            // or of the plugin's own limit with `MGE_XE_WATCHDOG=0`. `crash panic hold` is the
-            // panic with its dump held for good (`nirender_wgpu::hold_next_dump`): the test of
-            // the plugin's limit on a dump that hangs. The plugin takes `crash panic plugin`
-            // the same way.
-            if let Some(kind) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("crash "))
-            {
-                match kind.trim() {
-                    "panic" => panic!("a panic asked by nirender.tune"),
-                    "panic hold" => {
-                        nirender_wgpu::hold_next_dump();
-                        panic!("a panic asked by nirender.tune, its dump held");
-                    }
-                    // SAFETY: the write goes to an address that no page holds: the access
-                    // violation that the command asks for, and nothing else.
-                    "fault" => unsafe { core::ptr::write_volatile(0x10 as *mut u32, 0) },
-                    "stall" => std::thread::sleep(Duration::from_secs(60)),
-                    other => println!("tune: crash {other}: not panic, panic hold, fault or stall"),
-                }
-                return;
-            }
             // `lights world` or `lights engine`: the lights of a lit draw of the world, for an
             // A/B inside one run (`FrameParameters::world_lights`).
             if let Some(mode) = core::str::from_utf8(bytes)
@@ -4627,25 +4585,11 @@ impl Extension for DistantLand {
                 }
                 return;
             }
-            // `grass report <x> <y> <radius>`: the grass places near a point, by model.
-            if let Some(rest) = core::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.trim().strip_prefix("grass report"))
-            {
-                let numbers: Vec<f32> = rest.split_whitespace().filter_map(|word| word.parse().ok()).collect();
-                if let (Some(statics), [x, y, radius]) = (self.statics.as_ref(), numbers.as_slice()) {
-                    statics.grass_report(*x, *y, *radius);
-                }
-                return;
-            }
-            // `skip ...`, `a2c ...` and their resets: the parts left out for a test, from the end of this frame
-            // (live_parts.rs). `reset all` goes on to the parameters too.
+            // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
             let text = core::str::from_utf8(bytes).unwrap_or_default();
             if let Some(line) = self.live_parts.command(text) {
                 println!("tune: {line}");
-                if text.trim() != "reset all" {
-                    return;
-                }
+                return;
             }
             // A command for a parameter, as a text. It changes a value of this run only.
             if let Some(line) = core::str::from_utf8(bytes).ok().and_then(|text| self.tunables.command(text)) {
@@ -4806,13 +4750,6 @@ impl Extension for DistantLand {
         };
         // The eye with the view range of the game, as the statics and the glows take it.
         let eye_range = [eye[0], eye[1], eye[2], view_range];
-        // The same for the main view's distant statics; 0 in w, as a set without the handoff has
-        // it, leaves out their handoff to the near scene (the tune `nocull handoff`).
-        let statics_eye = if self.live_parts.nocull() & live_parts::NOCULL_HANDOFF != 0 {
-            [eye[0], eye[1], eye[2], 0.0]
-        } else {
-            eye_range
-        };
         let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
         let land = LandUniforms {
             terrain: gpu.terrain,
@@ -4916,7 +4853,7 @@ impl Extension for DistantLand {
             let mut sets = vec![statics::CullSet {
                 set: 0,
                 planes,
-                eye: statics_eye,
+                eye: eye_range,
                 fog_end,
             }];
             if let Some(shadow) = self.shadow.as_ref().filter(|_| self.shadow_in_frame) {
@@ -5183,7 +5120,7 @@ impl Extension for DistantLand {
             pass_report::note_skipped(part::STATICS, "left out by MGE_XE_SKIP");
         } else if let Some(statics) = self.statics.as_mut() {
             let frame = statics::Frame {
-                eye: statics_eye,
+                eye: eye_range,
                 planes,
                 fog_end: self.environment.map_or(self.settings_fog.1, |e| e.fog_end),
                 time: game_time(self.environment, self.started),
