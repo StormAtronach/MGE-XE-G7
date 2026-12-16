@@ -384,7 +384,7 @@ fn sun_basis(light_vec: [f32; 3]) -> [[f64; 3]; 3] {
 }
 
 /// The grid of the snap's anchor, in world units: the cascades snap to whole texels from the
-/// eye rounded to this grid ([`snap_anchor`]). When the sun turns by an angle a, the texel grid
+/// eye rounded to this grid ([`Snap::anchor`]). When the sun turns by an angle a, the texel grid
 /// moves under a world point by its distance from the anchor times a. From the world's origin,
 /// about 25000 units from Balmora, that is about 0.9 units in each frame at the timescale 30
 /// and 60 frames a second: more than half a texel of cascade 0, so the shadow's edges change
