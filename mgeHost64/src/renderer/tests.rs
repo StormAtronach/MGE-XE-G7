@@ -1856,6 +1856,29 @@ mod extension_record_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The test words of a crash and of a stall (W849) take the path of `gpu lose device`.
+    #[test]
+    fn the_test_words_of_a_crash_and_a_stall_set_their_flags() {
+        let root = std::env::temp_dir().join(format!("mge-ext-test-words-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        let mut land = DistantLand::start(&root, false);
+        land.data(TUNE_ID, b" test panic ");
+        assert!(std::mem::take(&mut land.test_panic));
+        land.data(TUNE_ID, b"test stall 8");
+        assert_eq!(land.test_stall.take(), Some(8));
+        // Outside 1 to 60, or no number: no stall.
+        for word in [&b"test stall 0"[..], b"test stall 61", b"test stall", b"test stall x"] {
+            land.data(TUNE_ID, word);
+            assert_eq!(land.test_stall, None, "{}", String::from_utf8_lossy(word));
+        }
+        assert!(!land.test_panic && !land.lose_device && !land.lose_device_now);
+        drop(land);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(test_stall_seconds("test stall 60"), Some(60));
+        assert_eq!(test_stall_seconds("test stalls 5"), None);
+    }
+
     #[test]
     fn the_water_of_a_reload_gets_the_dry_spaces_that_the_last_water_took() {
         let root = std::env::temp_dir().join(format!("mge-ext-reload-water-{}", std::process::id()));
