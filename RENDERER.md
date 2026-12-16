@@ -199,7 +199,12 @@ This section gives the checks behind them.
   works as on Direct3D 9: in a menu the picture of the world stays still, and the renderer
   does less work, until a click.
 - For mod authors: the event `distantLandReady` tells when the distant land is loaded and
-  when it is there around the camera after a load or a teleport.
+  when it is there around the camera after a load or a teleport. `e.reason` is "loaded" once,
+  when the distant land of the session is loaded, and "arrived" after a game load or a jump of
+  the camera of more than 2 cells, when the distant statics around the camera are there, or
+  after a wait of 10 s. The mod `MGE XE Options`, which comes with MGE XE, triggers the event.
+  A "loaded" before a mod registers its handler is not given again. The event is MGE XE's: the
+  MWSE documentation has no entry for it.
 - For mod authors: a view that a mod draws itself (a camera into a `niRenderedTexture`, as a
   mirror, or a second camera into the screen) can get parts of MGE XE with
   `mge.camera.setViewOptions(key, options, flags)` (MGE XE API version 4, in the `MWSE.dll` of

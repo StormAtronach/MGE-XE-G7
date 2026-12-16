@@ -10,12 +10,12 @@ Darker Nights - wgpu shaders: the shader "Darker Nights", a file of MGE XE v0.20
 Enhanced Water Shader - wgpu shaders: Enhanced Water Shader, by Krokantor, updated for MGE XE 0.13.0 by Hrnchamd, with code credited to vtastek, phal, harnlarnm and abot. Nexus Mods 49964.
 Eternal Shine - wgpu shaders: Eternal Shine; its page names the authors. Its shader credits iq for the sphere fog density. Nexus Mods 53722.
 Heat Haze - wgpu shaders: Heat Haze - A MGE XE Shader Mod, by vtastek and tewlwolow; the shader by vtastek. Nexus Mods 48973.
-Inspect It - wgpu shaders: Inspect It, by longod; its Bokeh shader is Depth of Field by Knu, tweaked by peachykeen. Nexus Mods 54636.
+Inspect It - wgpu shaders: Inspect It, by longod; its Bokeh shader is Depth of Field by Knu, tweaked by peachykeen, with the focus and strength variables of Inspect It. Nexus Mods 54636.
 Joy of Painting - wgpu shaders: Joy of Painting, by Merlord; the painting shaders by Dexter. Nexus Mods 53036.
 Kogoruhn Expanded - wgpu shaders: Kogoruhn Expanded, by Team Drama Kwama (Greatness7, Remiros, PhDinSorcery and Meriyal); the shader by Vtastek. Nexus Mods 46098.
 MM - Enhanced Invisibility - wgpu shaders: MM - Enhanced Invisibility, by OperatorJack, Kurpulio and Vtastek; the shader by Vtastek. Nexus Mods 47565.
 Magicka Expanded - wgpu shaders: Magicka Expanded, by OperatorJack and RedFurryDemon. Nexus Mods 47111.
-Modern Lockpicking (MWSE) - wgpu shaders: Modern Lockpicking (MWSE); its page names the authors. Its Bokeh shader is the one of Inspect It (Depth of Field by Knu, tweaked by peachykeen). Nexus Mods 59374.
+Modern Lockpicking (MWSE) - wgpu shaders: Modern Lockpicking (MWSE); its page names the authors. Its Bokeh shader is the one of Inspect It (Depth of Field by Knu, tweaked by peachykeen, with the focus and strength variables of Inspect It). Nexus Mods 59374.
 Morrowind Graphics Guide Shaders - wgpu shaders: Morrowind Graphics Guide Shaders, by DassiD; the shaders by peachykeen and Sarafan, Knu, haasn and JPulowski, and Jukka Korhonen and Avery Lee, with credits to Hrnchamd and phal. Nexus Mods 46158.
 Outlander Configuration - wgpu shaders: the configuration mod of the Outlander mod list; the shaders by vtastek, the bokeh depth of field from an original by Martins Upitis.
 Pixel Shader Style Water for MGE XE - wgpu shaders: Pixel Shader Style Water for MGE XE, by Hrnchamd. Nexus Mods 50044.

@@ -6,7 +6,9 @@ version 2, the licence of MGE XE G7. Its text follows.
 
 Each pack's own LICENSE or NOTE file stays in the pack and applies to its part:
 Underwater Dust - wgpu shaders/LICENSE.txt (MIT), the MIT notice of tuxalin's foam in
-True Water - Odai - wgpu shaders/shaders/water/tw_foam.wgsl, and the NOTE.txt files of
+True Water - Odai - wgpu shaders/shaders/water/tw_foam.wgsl, the MIT notice of longod's
+Inspect It (LICENSE-InspectIt.txt in the packs Inspect It and Modern Lockpicking (MWSE),
+for Inspect It's changes to their Bokeh shader), and the NOTE.txt files of
 Remiros Groundcover and of zesterer's shader ports.
 
 CREDITS.txt in this folder names the source mods and their authors.

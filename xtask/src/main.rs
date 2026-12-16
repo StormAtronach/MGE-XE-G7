@@ -1103,8 +1103,8 @@ mod tests {
         );
     }
 
-    /// The credits name each pack of the repo once and no other; a missing or extra line is
-    /// named.
+    /// The credits name each pack of the repo and no other; a missing line, and a line that
+    /// names no pack, are named. A second line for one pack is not found.
     #[test]
     fn the_credits_name_each_pack() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

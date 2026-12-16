@@ -21,8 +21,8 @@ It does not work with OpenMW.
 
 ## What's different from MGE XE 0.19.1
 
-The primary expected difference is **performance**. Adding new visuals or features was not the initial goal, but some snuck in and
-are detailed below.
+The primary expected difference is **performance**. Adding new visuals or
+features was not the initial goal, but some snuck in and are detailed below.
 
 The majority of changes are oriented around one goal: **reducing draw calls**.
 
