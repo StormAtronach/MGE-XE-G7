@@ -1,27 +1,35 @@
-//! The shadow map of MGE XE: an atlas of four cascades (`R16Float`, 2 x res by 2 x res) with
-//! the depth of the distant terrain and the distant statics from the sun. The cascades are
+//! The sun's shadow map of MGE XE: a depth texture with one layer for each of the four
+//! cascades ([`MAP_FORMAT`], res by res), with the depth from the sun of the distant terrain,
+//! the distant statics and the game's objects and characters. The receivers compare their depth
+//! with it through a comparison sampler and filter the result (percentage-closer filtering,
+//! `XE Mod Shadow.wgsl`; W874 and W876, the owner's decision of 2026-12-16). The cascades are
 //! W437's (`moreFPS/docs/Numidium Project/designs/w437-stable-cascades-2026-11-24.md`): each
-//! covers the bounding sphere of its slice of the camera's view, snapped to whole texels of
-//! the sun's view from the world's origin, so the shadow's edges stay in place when the camera
-//! moves. The casters, the depth and the blur are those of `renderShadowMap` of the Direct3D 9
-//! path (`XE Shadowmap.fx`; the port specification `moreFPS/docs/plans/
-//! mge-xe-shadow-port-spec.md`). This module has the resources, the matrices, the clear and the
-//! blur, and a debug view; the casters are drawn by the terrain and the statics modules into
-//! the passes that this module starts.
+//! covers the bounding sphere of its slice of the camera's view, snapped to whole texels of the
+//! sun's view ([`Snap`]), so the shadow's edges stay in place when the camera moves. The
+//! casters are those of `renderShadowMap` of the Direct3D 9 path (`XE Shadowmap.fx`; the port
+//! specification `moreFPS/docs/plans/mge-xe-shadow-port-spec.md`). This module has the
+//! resources, the matrices, the pass of each cascade and its copy into the map, and a debug
+//! view; the casters are drawn by the terrain and the statics modules into the passes that this
+//! module starts.
+//!
+//! The depth direction and the compare, for the casters and the receivers: the depth is 0 at
+//! the sun side of a cascade's range and 1 at its far end ([`cascade_matrix`]). The casters
+//! keep the least depth ([`caster_depth`]: `LessEqual`, the map cleared to 1). A receiver is lit
+//! where its depth is less than or equal to the map's: its comparison sampler has the compare
+//! `LessEqual` (`nirender_wgpu::shadow_compare_sampler`).
 
 use nirender_wgpu::objects::{Create, CreateView};
 use std::rc::Rc;
 
 use nirender_wgpu::{SceneView, wgpu};
 
-use super::core_files::SHADOWMAP;
 use super::debug_view::DebugView;
 
 /// The constants of `XE Mod Shadow Data.fx`: the built-in values of a core mod's
-/// `XE Mod Shadow Data.wgsl` (`core_mods::ShadowValues`). `ESM_SCALE` matches the map's format.
+/// `XE Mod Shadow Data.wgsl` (`core_mods::ShadowValues`). `ESM_C` and `ESM_BIAS` are those of
+/// the exponential map of the Direct3D 9 path: the depth map does not use them.
 pub const ESM_C: f32 = 60.0;
 pub const ESM_BIAS: f32 = 2e-3 * ESM_C;
-pub const ESM_SCALE: f32 = 32768.0;
 pub const SHADE: f32 = 0.4;
 pub const SHADE_COLOR: [f32; 3] = [1.0, 0.97, 0.81];
 
@@ -46,19 +54,53 @@ pub fn light_vector(sun_direction: Option<[f32; 3]>) -> Option<[f32; 3]> {
 /// The depth range of a shadow view in units.
 const ZRANGE: f32 = 8192.0;
 
+/// The format of the shadow map and of the casters' depth: 16 bits (the owner's choice,
+/// 2026-12-16). A step is the cascade's depth range / 65535: about 0.15 to 0.6 world units.
+pub const MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
+
+/// The binding of the shadow map in a receiver's group: a depth array of the cascades, which
+/// the receiver reads with a comparison sampler.
+pub const MAP_BINDING: wgpu::BindingType = wgpu::BindingType::Texture {
+    sample_type: wgpu::TextureSampleType::Depth,
+    view_dimension: wgpu::TextureViewDimension::D2Array,
+    multisampled: false,
+};
+
+/// The depth bias of the casters (OpenMW's polygon offset: factor 1.1, units 4). The constant
+/// is in steps of the map (1 / 65536 of the range for a unorm format): 4 steps are 0.6 to 2.4
+/// world units. The slope part is 1.1 times the depth slope of the triangle. The clamp limits
+/// the bias of a triangle that the sun grazes to 1 / 2000 of the range (5 to 20 world units),
+/// so its shadow keeps its contact with the ground. wgpu takes a bias only on a pipeline of
+/// triangles: every caster pipeline draws triangle lists.
+pub const CASTER_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 4,
+    slope_scale: 1.1,
+    clamp: 0.0005,
+};
+
+/// The depth state of each caster pipeline: [`MAP_FORMAT`], the least depth kept (the
+/// direction of the module's doc), and [`CASTER_BIAS`].
+pub fn caster_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: MAP_FORMAT,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: Default::default(),
+        bias: CASTER_BIAS,
+    }
+}
+
 const DEBUG_SHADER: &str = "
-@group(0) @binding(0) var<uniform> u: vec4f;
-@group(0) @binding(1) var source: texture_2d<f32>;
-@group(0) @binding(2) var source_sampler: sampler;
+@group(0) @binding(0) var map: texture_depth_2d_array;
 
 struct Out {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
 }
 
-// The lower left part of the picture: the atlas of the four cascades at a quarter of the
-// width and an eighth of the height (the place of the atlas of the two layers, so the square
-// atlas shows squeezed).
+// The lower left part of the picture: the four cascades at a quarter of the width and an
+// eighth of the height (the place of the atlas of the two layers before the cascades, so the
+// squares show squeezed).
 @vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
     var out: Out;
     let corner = vec2f(f32(index & 1u), f32(index >> 1u));
@@ -67,8 +109,13 @@ struct Out {
     return out;
 }
 
+// The depth of the map: cascade i in the square (i mod 2, i div 2), as the atlas had them.
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-    let d = textureSample(source, source_sampler, in.uv).r / u.x;
+    let size = textureDimensions(map);
+    let square = min(vec2u(in.uv * 2.0), vec2u(1u));
+    let cascade = square.x + 2u * square.y;
+    let texel = min(vec2u((in.uv * 2.0 - vec2f(square)) * vec2f(size)), size - 1u);
+    let d = textureLoad(map, texel, cascade, 0);
     return mge_xe_store(vec4f(d, d, d, 1.0));
 }
 ";
@@ -78,8 +125,8 @@ fn debug_source() -> String {
     format!("{DEBUG_SHADER}{}", nirender_wgpu::store_wgsl())
 }
 
-/// A pipeline of the blur or of the debug view: a strip with no vertex buffer, the group of
-/// `layout`, and no blend. `samples`: the sample count of the pass the pipeline draws into.
+/// The pipeline of the debug view: a strip with no vertex buffer, the group of `layout`, and
+/// no blend. `samples`: the sample count of the pass the pipeline draws into.
 fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -132,72 +179,53 @@ fn pipeline(
     })
 }
 
-/// A uniform buffer of 4 values for a group of the blur or of the debug view.
-fn uniform(device: &wgpu::Device, values: [f32; 4]) -> wgpu::Buffer {
-    device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("shadow"),
-        contents: bytemuck::cast_slice(&values),
-        usage: wgpu::BufferUsages::UNIFORM,
-    })
-}
-
-/// A group of `layout`: the uniform, the texture `view` and the sampler.
-fn group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
-    uniform: &wgpu::Buffer,
-    view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.counted_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("shadow"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
-    })
-}
-
-/// The parts of the debug view `shadow-map`, which draws the atlas small over the frame. Only
+/// The parts of the debug view `shadow-map`, which draws the map small over the frame. Only
 /// [`Shadow::set_debug`] makes them, while the view is on.
 struct DebugAtlas {
     pipeline: wgpu::RenderPipeline,
     /// The sample count of [`DebugAtlas::pipeline`]: that of the frame when it was made.
     samples: u32,
     group: wgpu::BindGroup,
-    /// The uniform of the group, kept alive with it.
-    _uniform: wgpu::Buffer,
+}
+
+/// The filter of the receivers (the tunables `shadow.bias`, `shadow.normal_offset` and
+/// `shadow.kernel`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Filter {
+    /// The receiver bias toward the sun, in world units.
+    pub bias: f32,
+    /// The normal offset, in texels of the cascade (`shadow_cascade_amount` of the shader).
+    pub normal_offset: f32,
+    /// The kernel: 1 one compare, 3 the 3 x 3 compares.
+    pub kernel: f32,
+}
+
+impl Default for Filter {
+    fn default() -> Filter {
+        Filter {
+            bias: 1.0,
+            normal_offset: 1.0,
+            kernel: 3.0,
+        }
+    }
 }
 
 pub struct Shadow {
     pub resolution: u32,
-    /// The atlas of the four cascades, 2 x res by 2 x res: cascade i in the square
-    /// (i mod 2, i div 2).
-    pub atlas_view: Rc<wgpu::TextureView>,
-    /// The depth from the sun of the cascade being drawn (res by res), before its blur.
+    /// The shadow map: one layer for each cascade, res by res, as an array for the receivers.
+    pub map_view: Rc<wgpu::TextureView>,
+    map: wgpu::Texture,
+    /// The depth of the casters of the cascade being drawn, which goes into its layer of the
+    /// map after them ([`Shadow::store`]). The casters have a texture of their own: the table
+    /// casts bind the group of the game's frame, and that group holds the map.
+    cast: wgpu::Texture,
     cast_view: wgpu::TextureView,
-    blur_view: wgpu::TextureView,
-    depth_view: wgpu::TextureView,
-    blur_pipeline: wgpu::RenderPipeline,
-    /// The blur along x (the cast texture into the blur texture) and along y (the blur texture
-    /// into the square of a cascade).
-    blur_groups: [wgpu::BindGroup; 2],
-    /// The uniforms of the blur groups, kept alive with them.
-    _blur_uniforms: [wgpu::Buffer; 2],
-    /// The layout and the sampler of the blur groups, for the group of [`Shadow::debug`].
-    layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    /// The layout of the group of [`Shadow::debug`].
+    debug_layout: wgpu::BindGroupLayout,
+    /// The filter of the receivers.
+    filter: Filter,
+    /// The casters' depth is unclipped ([`unclipped_depth`]).
+    pub unclipped: bool,
     /// The debug view `shadow-map`: its parts while it is on.
     debug: Option<DebugAtlas>,
     /// The cascades of this frame.
@@ -219,18 +247,33 @@ pub struct Receiver {
     pub ends: [f32; CASCADES],
     /// The depth ranges of the cascades / [`DEPTH_UNIT`].
     pub ranges: [f32; CASCADES],
+    /// The size of a texel of each cascade in world units.
+    pub texels: [f32; CASCADES],
     /// The view axis of the camera (w 0).
     pub axis: [f32; 4],
 }
 
 /// The number of cascades of the map. Cascade i has the square (i mod 2, i div 2) of the atlas.
 pub const CASCADES: usize = 4;
-/// The reach of a cascade's depth range toward the sun, past its sphere: the casters that far
-/// from the sphere shadow it.
+/// The reach of a cascade's depth range toward the sun, past its sphere, when the casters'
+/// depth is clipped: the casters that far from the sphere shadow it. With the unclipped depth
+/// the range is the sphere's diameter only: a caster nearer to the sun gets the depth 0.
 const REACH: f64 = ZRANGE as f64;
-/// The depth unit of the ESM values: the depth range of a layer before the cascades (16384
-/// units). A cascade's depth goes into this unit, so `esm_c` and `esm_bias` keep their meaning
-/// in the world in every cascade.
+
+/// The switch that forces the clipped depth of the casters on a device that has the unclipped
+/// one: `MGE_XE_SHADOW_CLIPPED=1`, for a test of that path.
+const CLIPPED_SWITCH: &str = "MGE_XE_SHADOW_CLIPPED";
+
+/// The casters of the shadow map take the unclipped depth (`PrimitiveState::unclipped_depth`):
+/// the device has `DEPTH_CLIP_CONTROL`, and [`CLIPPED_SWITCH`] is not 1. Then a cascade's depth
+/// range fits its sphere, and its steps of 16 bits are finer ([`Fit`]).
+pub fn unclipped_depth(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL)
+        && std::env::var(CLIPPED_SWITCH).map_or(true, |value| value.trim() != "1")
+}
+
+/// The depth unit of the receivers: the depth range of a layer before the cascades (16384
+/// units). The receiver bias and the cascades' depth ranges go to the shaders in this unit.
 pub const DEPTH_UNIT: f32 = 2.0 * ZRANGE;
 /// The last part of each slice: there a pixel blends its cascade's shadow with the next one's,
 /// and in the last slice the shadow fades out. The shader has the same number
@@ -344,29 +387,66 @@ fn sun_basis(light_vec: [f32; 3]) -> [[f64; 3]; 3] {
 /// of the eye's way.
 pub const ANCHOR_GRID: f64 = 4096.0;
 
-/// The anchor of the snap for an eye at `eye`: the eye rounded to `grid`; the world's origin
-/// for a grid of 0 (the tunable `shadow.anchor` at 0, as before).
-pub fn snap_anchor(eye: [f32; 3], grid: f64) -> [f64; 3] {
-    if grid <= 0.0 {
-        return [0.0; 3];
+/// How the cascades snap to the texels of the sun's view (the tunable `shadow.snap`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Snap {
+    /// No snap: the centre stays where the sphere has it (as OpenMW).
+    None,
+    /// To whole texels from the world's origin (before W876).
+    Origin,
+    /// To whole texels from the eye rounded to [`ANCHOR_GRID`].
+    Anchor,
+}
+
+impl Snap {
+    /// The snap of the tunable's value: 0 none, 1 the world's origin, 2 the anchor.
+    pub fn of_tunable(value: f32) -> Snap {
+        match value.round() as i32 {
+            0 => Snap::None,
+            1 => Snap::Origin,
+            _ => Snap::Anchor,
+        }
     }
-    eye.map(|v| (v as f64 / grid).round() * grid)
+
+    /// The point that an eye at `eye` snaps from: the eye rounded to [`ANCHOR_GRID`], the
+    /// world's origin, or none.
+    pub fn anchor(self, eye: [f32; 3]) -> Option<[f64; 3]> {
+        match self {
+            Snap::None => None,
+            Snap::Origin => Some([0.0; 3]),
+            Snap::Anchor => Some(eye.map(|v| (v as f64 / ANCHOR_GRID).round() * ANCHOR_GRID)),
+        }
+    }
 }
 
 /// The world matrix of a cascade, with the layout of Direct3D: the sun's view of the square of
 /// 2 x `radius` around `centre`, with the centre moved to the nearest whole texel of the sun's
-/// basis from `anchor` ([`ANCHOR_GRID`]). So a fixed world point keeps its place in its texel
-/// when the camera moves. The depth goes from 0, `REACH` past the sphere toward the sun, to 1 at
-/// the far side of the sphere.
-pub fn cascade_matrix(centre: [f64; 3], radius: f64, light_vec: [f32; 3], resolution: u32, anchor: [f64; 3]) -> [f64; 16] {
+/// basis from `anchor` ([`Snap`]), or not moved without one. With an anchor, a fixed world
+/// point keeps its place in its texel when the camera moves. The depth goes from 0,
+/// `toward_sun` past the sphere toward the sun, to 1 at the far side of the sphere.
+pub fn cascade_matrix(
+    centre: [f64; 3],
+    radius: f64,
+    light_vec: [f32; 3],
+    resolution: u32,
+    anchor: Option<[f64; 3]>,
+    toward_sun: f64,
+) -> [f64; 16] {
     let [x, y, forward] = sun_basis(light_vec);
     let texel = 2.0 * radius / resolution as f64;
     let snap = |v: f64| (v / texel).round() * texel;
-    let from_anchor: [f64; 3] = core::array::from_fn(|i| centre[i] - anchor[i]);
-    let centre_x = dot64(anchor, x) + snap(dot64(from_anchor, x));
-    let centre_y = dot64(anchor, y) + snap(dot64(from_anchor, y));
-    let range = 2.0 * radius + REACH;
-    let near = dot64(centre, forward) - radius - REACH;
+    let (centre_x, centre_y) = match anchor {
+        Some(anchor) => {
+            let from_anchor: [f64; 3] = core::array::from_fn(|i| centre[i] - anchor[i]);
+            (
+                dot64(anchor, x) + snap(dot64(from_anchor, x)),
+                dot64(anchor, y) + snap(dot64(from_anchor, y)),
+            )
+        }
+        None => (dot64(centre, x), dot64(centre, y)),
+    };
+    let range = 2.0 * radius + toward_sun;
+    let near = dot64(centre, forward) - radius - toward_sun;
     let mut m = [0.0; 16];
     for i in 0..3 {
         m[i * 4] = x[i] / radius;
@@ -380,21 +460,41 @@ pub fn cascade_matrix(centre: [f64; 3], radius: f64, light_vec: [f32; 3], resolu
     m
 }
 
+/// How the cascades fit the sun's view: the snap, and the depth range for the unclipped or
+/// the clipped depth of the casters ([`unclipped_depth`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub snap: Snap,
+    pub unclipped: bool,
+}
+
+impl Fit {
+    /// How far the depth range reaches toward the sun past the sphere: 0 with the unclipped
+    /// depth, [`REACH`] with the clipped one.
+    fn toward_sun(self) -> f64 {
+        if self.unclipped { 0.0 } else { REACH }
+    }
+}
+
 /// The cascades of a frame.
 #[derive(Clone, Default)]
 pub struct Cascades {
     /// The far ends of the slices along the view axis.
     pub ends: [f32; CASCADES],
-    /// The depth range of each cascade in units: the sphere's diameter and the reach.
+    /// The depth range of each cascade in units: the sphere's diameter, and the reach toward
+    /// the sun with the clipped depth ([`Fit`]).
     pub ranges: [f32; CASCADES],
+    /// The size of a texel of each cascade in world units: the sphere's diameter / the
+    /// resolution.
+    pub texels: [f32; CASCADES],
     /// The world matrices.
     pub world: [[f64; 16]; CASCADES],
 }
 
 impl Cascades {
     /// The cascades of a camera at `eye` with the view axis `eye_vec` and the half-angle
-    /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`. They snap from
-    /// the eye rounded to `anchor_grid` ([`snap_anchor`]).
+    /// tangents `tan`, to the reach of the receivers, for the sun's `light_vec`, with the fit
+    /// `fit`.
     pub fn new(
         eye: [f32; 3],
         eye_vec: [f32; 3],
@@ -402,15 +502,17 @@ impl Cascades {
         reach: f32,
         light_vec: [f32; 3],
         resolution: u32,
-        anchor_grid: f64,
+        fit: Fit,
     ) -> Self {
         let ends = slice_ends(reach);
         let spheres = Self::spheres(eye, eye_vec, tan, &ends);
-        let anchor = snap_anchor(eye, anchor_grid);
+        let anchor = fit.snap.anchor(eye);
+        let toward_sun = fit.toward_sun();
         Cascades {
             ends,
-            ranges: spheres.map(|(_, radius)| (2.0 * radius + REACH) as f32),
-            world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution, anchor)),
+            ranges: spheres.map(|(_, radius)| (2.0 * radius + toward_sun) as f32),
+            texels: spheres.map(|(_, radius)| (2.0 * radius / resolution as f64) as f32),
+            world: spheres.map(|(centre, radius)| cascade_matrix(centre, radius, light_vec, resolution, anchor, toward_sun)),
         }
     }
 
@@ -438,21 +540,6 @@ pub fn cascade_of(z: f32, ends: &[f32; CASCADES]) -> (usize, f32) {
         }
     }
     (CASCADES, 1.0)
-}
-
-/// The step of the f16 map at the far end of a cascade's depth range, in the depth unit: the
-/// receivers add it to the bias, so the rounding of the map does not shadow a lit surface.
-#[cfg(test)]
-pub fn depth_step(range: f32) -> f32 {
-    range / 2048.0 / DEPTH_UNIT
-}
-
-/// The depth difference of a cascade in the depth unit, as the receivers make it: the map's
-/// depth less the pixel's, both fractions of the cascade's depth range, times the range, plus
-/// the cascade's f16 step. The shader does the same (`shadow_cascade_amount`).
-#[cfg(test)]
-pub fn delta_in_unit(map_depth: f32, pixel_depth: f32, range: f32) -> f32 {
-    (map_depth - pixel_depth) * range / DEPTH_UNIT + depth_step(range)
 }
 
 /// The inverse of a matrix with the layout of Direct3D, in f64 (the identity when there is none).
@@ -509,124 +596,69 @@ fn multiply64(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
 pub const ANIMATION_REACH: f32 = 4000.0;
 
 impl Shadow {
-    /// The depth format of the shadow map for a frame whose depth has the format `frame_depth`:
-    /// the same depth bits with no stencil, as the shadow map uses no stencil. The pipelines that
-    /// draw into the map take this format too.
-    pub fn depth_format(frame_depth: wgpu::TextureFormat) -> wgpu::TextureFormat {
-        match frame_depth {
-            wgpu::TextureFormat::Depth32FloatStencil8 => wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureFormat::Depth24PlusStencil8 => wgpu::TextureFormat::Depth24Plus,
-            other => other,
-        }
-    }
-
     pub fn new(scene: &SceneView, resolution: u32) -> Shadow {
         let device = scene.device;
-        // The atlas is two cascades wide and high: each at most half of the largest texture of
-        // the GPU.
-        let resolution = resolution.clamp(256, 4096).min(device.limits().max_texture_dimension_2d / 2);
-        let target = |label, format, usage, size: u32| {
+        let resolution = resolution.clamp(256, 4096).min(device.limits().max_texture_dimension_2d);
+        let target = |label, usage, layers: u32| {
             device.counted_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
-                    width: size,
-                    height: size,
-                    depth_or_array_layers: 1,
+                    width: resolution,
+                    height: resolution,
+                    depth_or_array_layers: layers,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format,
+                format: MAP_FORMAT,
                 usage,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
         };
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let atlas = target("shadow atlas", wgpu::TextureFormat::R16Float, usage, 2 * resolution);
-        let cast = target("shadow cast", CAST_FORMAT, usage, resolution);
-        let blur = target("shadow blur", wgpu::TextureFormat::R16Float, usage, resolution);
-        let depth_view = target(
-            "shadow depth",
-            Shadow::depth_format(scene.depth_format),
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-            resolution,
-        )
-        .counted_view(&Default::default());
-        let atlas_view = Rc::new(atlas.counted_view(&Default::default()));
-        let cast_view = cast.counted_view(&Default::default());
-        let blur_view = blur.counted_view(&Default::default());
-        let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow blur"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        // The blur draws into the atlas (1 sample).
-        let blur_pipeline = pipeline(
-            device,
-            &layout,
-            "shadow blur",
-            SHADOWMAP.part("blur"),
-            wgpu::TextureFormat::R16Float,
-            None,
+        let map = target(
+            "shadow map",
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            CASCADES as u32,
+        );
+        let cast = target(
+            "shadow cast",
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             1,
         );
-        // The blur steps in texels as the layers had them (shadowRcpRes of the Direct3D 9 path,
-        // 1 / res on both axes of an atlas 2 res wide): 2 texels along x, 1 along y.
-        let rcp = 1.0 / resolution as f32;
-        let blur_uniforms = [
-            uniform(device, [2.0 * rcp, 0.0, 0.0, 0.0]),
-            uniform(device, [0.0, rcp, 0.0, 0.0]),
-        ];
-        // Along x: the cast texture into the blur texture. Along y: into the cascade's square.
-        let blur_groups = [
-            group(device, &layout, &sampler, &blur_uniforms[0], &cast_view),
-            group(device, &layout, &sampler, &blur_uniforms[1], &blur_view),
-        ];
+        let map_view = Rc::new(map.counted_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        }));
+        let cast_view = cast.counted_view(&Default::default());
+        let debug_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow debug"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: MAP_BINDING,
+                count: None,
+            }],
+        });
+        let unclipped = unclipped_depth(device);
+        if unclipped {
+            println!(
+                "shadow: the casters' depth is unclipped (DEPTH_CLIP_CONTROL): the depth range of a cascade is its sphere"
+            );
+        } else {
+            println!(
+                "shadow: the casters' depth is clipped (the device lacks DEPTH_CLIP_CONTROL, or {CLIPPED_SWITCH}=1): the depth range of a cascade reaches {REACH} units toward the sun"
+            );
+        }
         Shadow {
             resolution,
-            atlas_view,
+            map_view,
+            map,
+            cast,
             cast_view,
-            blur_view,
-            depth_view,
-            blur_pipeline,
-            blur_groups,
-            _blur_uniforms: blur_uniforms,
-            layout,
-            sampler,
+            debug_layout,
+            filter: Filter::default(),
+            unclipped,
             debug: None,
             cascades: Cascades::default(),
             viewproj: [[0.0; 16]; CASCADES],
@@ -635,9 +667,9 @@ impl Shadow {
     }
 
     /// The cascades of a frame: the camera at `eye` with the view axis `eye_vec`, its
-    /// projection (the half angles of its view), the draw distance, the game's view range, and
-    /// the sun's light. The cascades end at the reach of the receivers ([`receiver_reach`]); a
-    /// change of the reach gives one log line.
+    /// projection (the half angles of its view), the draw distance, the game's view range, the
+    /// sun's light and the snap. The cascades end at the reach of the receivers
+    /// ([`receiver_reach`]); a change of the reach gives one log line.
     pub fn set_frame(
         &mut self,
         eye: [f32; 3],
@@ -646,7 +678,7 @@ impl Shadow {
         draw_distance: f32,
         near_view_range: f32,
         light_vec: [f32; 3],
-        anchor_grid: f64,
+        snap: Snap,
     ) {
         let reach = receiver_reach(draw_distance, near_view_range);
         if reach != self.reach {
@@ -656,33 +688,41 @@ impl Shadow {
             self.reach = reach;
         }
         let tan = [1.0 / projection[0].abs().max(1e-6), 1.0 / projection[5].abs().max(1e-6)];
-        self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, anchor_grid);
+        let fit = Fit {
+            snap,
+            unclipped: self.unclipped,
+        };
+        self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, fit);
         self.viewproj = self.cascades.world.map(|world| world.map(|v| v as f32));
     }
 
-    /// Starts the pass of the casters of a cascade: the cast texture cleared to [`ESM_SCALE`],
-    /// the depth to 1. The caller draws the casters, ends the pass, and then calls `blur`.
+    /// The filter of the receivers from this frame on.
+    pub fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+    }
+
+    /// The values of the filter for the shaders (`shadow_receiver_bias`, `shadow_normal_offset`,
+    /// `shadow_kernel` and `shadow_texel` of the core-mod library): the receiver bias in the
+    /// depth unit, the normal offset in texels, the kernel, and 1 over the resolution.
+    pub fn filter_values(&self) -> [f32; 4] {
+        [
+            self.filter.bias / DEPTH_UNIT,
+            self.filter.normal_offset,
+            self.filter.kernel,
+            1.0 / self.resolution as f32,
+        ]
+    }
+
+    /// Starts the pass of the casters of a cascade: the depth cleared to 1 (the far end), with
+    /// no colour. The caller draws the casters, ends the pass, and then calls `store`.
     pub fn begin(&mut self, encoder: &mut wgpu::CommandEncoder) -> wgpu::RenderPass<'static> {
         nirender_wgpu::gpu::note_other_pass(super::part::SHADOW_MAP);
         encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow map"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.cast_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: ESM_SCALE as f64,
-                            g: 0.0,
-                            b: 0.0,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.cast_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -696,41 +736,26 @@ impl Shadow {
             .forget_lifetime()
     }
 
-    /// The two blurs of a cascade, after its casters: along x from the cast texture into the
-    /// blur texture, along y from the blur texture into the cascade's square of the atlas.
-    pub fn blur(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
-        for step in 0..2 {
-            let (target, load) = if step == 0 {
-                (&self.blur_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK))
-            } else {
-                (&*self.atlas_view, wgpu::LoadOp::Load)
-            };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("shadow blur"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if step == 1 {
-                let res = self.resolution;
-                let (x, y) = ((cascade as u32 % 2) * res, (cascade as u32 / 2) * res);
-                pass.set_viewport(x as f32, y as f32, res as f32, res as f32, 0.0, 1.0);
-                pass.set_scissor_rect(x, y, res, res);
-            }
-            pass.set_pipeline(&self.blur_pipeline);
-            pass.set_bind_group(0, &self.blur_groups[step], &[]);
-            pass.draw(0..3, 0..1);
-        }
+    /// The depth of a cascade's casters into its layer of the map, after its pass.
+    pub fn store(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
+        encoder.copy_texture_to_texture(
+            self.cast.as_image_copy(),
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.map,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: cascade as u32,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: self.resolution,
+                height: self.resolution,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     /// The shadow map's debug view as the frame's view has it. The view of the cascades is a
@@ -756,11 +781,18 @@ impl Shadow {
             bias: Default::default(),
         };
         let source = debug_source();
-        let atlas_uniform = uniform(device, [ESM_SCALE, 0.0, 0.0, 0.0]);
+        let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow debug"),
+            layout: &self.debug_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&self.map_view),
+            }],
+        });
         self.debug = Some(DebugAtlas {
             pipeline: pipeline(
                 device,
-                &self.layout,
+                &self.debug_layout,
                 "shadow debug",
                 &source,
                 scene.target_format,
@@ -768,15 +800,14 @@ impl Shadow {
                 scene.samples,
             ),
             samples: scene.samples,
-            group: group(device, &self.layout, &self.sampler, &atlas_uniform, &self.atlas_view),
-            _uniform: atlas_uniform,
+            group,
         });
     }
 
-    /// The atlas in the lower left of the picture, for a test, while the debug view is on.
+    /// The map in the lower left of the picture, for a test, while the debug view is on.
     /// `samples`: the sample count of the frame (`SceneView::samples` of the main view), not
     /// of the pass. A frame whose count is not the one the pipeline was made with gets no
-    /// atlas. The check does not see a pass of its own count, such as a rendered picture.
+    /// map. The check does not see a pass of its own count, such as a rendered picture.
     pub fn draw_debug(&self, pass: &mut wgpu::RenderPass<'static>, samples: u32) {
         let Some(debug) = self.debug.as_ref().filter(|debug| debug.samples == samples) else {
             return;
@@ -800,16 +831,18 @@ impl Shadow {
             matrices,
             ends: self.cascades.ends,
             ranges: self.cascades.ranges.map(|range| range / DEPTH_UNIT),
+            texels: self.cascades.texels,
             axis: [axis[0], axis[1], axis[2], 0.0],
         }
     }
 
     /// The values of the frame for the shader functions of the draws of the game: the
     /// matrices from the view space of the game to cascades 0 and 1 (rows 0 to 7, the rows of
-    /// Direct3D), the values of the shadow (`shadow_values`, the built-in ones or those of a
-    /// core mod; row 8 and 9), the visibility of the sun and 1 when the camera is above the sea
-    /// (row 10), the matrices of cascades 2 and 3 (rows 13 to 20), the far ends of the slices
-    /// (row 21) and the depth ranges / [`DEPTH_UNIT`] (row 22). Rows 11, 12 and 23 (the tone
+    /// Direct3D), the values of the filter (row 8, [`Shadow::filter_values`]), the shade of
+    /// `shadow_values` (the built-in one or that of a core mod; row 9), the visibility of the
+    /// sun and 1 when the camera is above the sea (row 10), the matrices of cascades 2 and 3
+    /// (rows 13 to 20), the far ends of the slices (row 21), the depth ranges / [`DEPTH_UNIT`]
+    /// (row 22) and the sizes of the texels (row [`TEXEL_ROW`]). Rows 11, 12 and 23 (the tone
     /// curve) are the renderer's.
     pub fn frame_values(
         &self,
@@ -827,11 +860,12 @@ impl Shadow {
                 values[first + row] = core::array::from_fn(|c| to_shadow[row * 4 + c] as f32);
             }
         }
-        values[8] = shadow_values.esm(1.0 / self.resolution as f32);
+        values[8] = self.filter_values();
         values[9] = shadow_values.shade();
         values[10] = [sun_vis, if above_sea { 1.0 } else { 0.0 }, 0.0, 0.0];
         values[21] = self.cascades.ends;
         values[22] = self.cascades.ranges.map(|range| range / DEPTH_UNIT);
+        values[TEXEL_ROW] = self.cascades.texels;
         values
     }
 }
@@ -840,8 +874,9 @@ impl Shadow {
 /// shader): rows 8 to 12 keep the places they had before the cascades.
 const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
 
-/// The format of the cast texture: the casters' values before the blur.
-pub const CAST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// The row of the frame values with the size of a texel of each cascade in world units
+/// (`shadow_texel_size` of the world shader).
+pub const TEXEL_ROW: usize = 24;
 
 /// The casts of the helper's table into the cascades ([`nirender_wgpu::Replay::cast_table`],
 /// W437): those of the session, for the log line at its end, and those since the last
@@ -950,10 +985,82 @@ impl CastSums {
 #[cfg(test)]
 mod tests {
     use super::{
-        ANCHOR_GRID, BAND, CASCADES, Cascades, DEPTH_UNIT, ESM_BIAS, ESM_C, ESM_SCALE, Shadow, cascade_of, delta_in_unit,
-        depth_step, light_vector, receiver_reach, slice_ends, slice_sphere, sun_light,
+        BAND, CASCADES, CASTER_BIAS, Cascades, DEPTH_UNIT, Filter, Fit, MAP_FORMAT, Snap, cascade_of, light_vector,
+        receiver_reach, slice_ends, slice_sphere, sun_light,
     };
     use nirender_wgpu::wgpu::TextureFormat;
+
+    impl Fit {
+        /// The fit of a test with the clipped depth.
+        pub(super) fn clipped(snap: Snap) -> Fit {
+            Fit { snap, unclipped: false }
+        }
+    }
+
+    /// The tent of the receivers' filter (`mod_tent_cdf` of `XE Mod Shadow.wgsl`): the part of
+    /// the tent of half width 1.5 texels and area 1 left of `x`.
+    pub(super) fn tent_cdf(x: f64) -> f64 {
+        let t = x.clamp(-1.5, 1.5);
+        if t <= 0.0 {
+            (t + 1.5) * (t + 1.5) / 4.5
+        } else {
+            1.0 - (1.5 - t) * (1.5 - t) / 4.5
+        }
+    }
+
+    /// The two bilinear taps of the tent at `u` on one axis (`mod_tent_taps`): their places
+    /// and their weights.
+    fn tent_taps(u: f64) -> [f64; 4] {
+        let k = (u - 1.5).floor();
+        let w: [f64; 4] = core::array::from_fn(|i| tent_cdf(k + i as f64 + 1.0 - u) - tent_cdf(k + i as f64 - u));
+        let (a, b) = (w[0] + w[1], w[2] + w[3]);
+        [k + 0.5 + w[1] / a.max(1e-6), k + 2.5 + w[3] / b.max(1e-6), a, b]
+    }
+
+    /// The 2 x 2 bilinear taps of the filter give the tent of 3 x 3 single compares of the texels
+    /// (A1): on a step edge on one axis and on a corner of two, at places across the edge in
+    /// steps of 1/8 texel. The weights sum to 1. A bilinear tap reads the texels on each side of
+    /// its place with the fraction between their middles, as the hardware does.
+    #[test]
+    fn the_four_taps_give_the_tent_of_single_compares() {
+        let lit = |k: i64, edge: i64| if k < edge { 0.0 } else { 1.0 };
+        let bilinear = |p: f64, edge: i64| {
+            let left = (p - 0.5).floor();
+            let f = p - 0.5 - left;
+            (1.0 - f) * lit(left as i64, edge) + f * lit(left as i64 + 1, edge)
+        };
+        let direct = |u: f64, edge: i64| -> f64 {
+            let first = u.floor() as i64 - 3;
+            (first..first + 7)
+                .map(|k| (tent_cdf(k as f64 + 1.0 - u) - tent_cdf(k as f64 - u)) * lit(k, edge))
+                .sum()
+        };
+        let by_taps = |u: f64, edge: i64| {
+            let [a, b, wa, wb] = tent_taps(u);
+            wa * bilinear(a, edge) + wb * bilinear(b, edge)
+        };
+        let edge = 10;
+        for step in 0..=48 {
+            let u = 7.0 + step as f64 / 8.0;
+            let [_, _, wa, wb] = tent_taps(u);
+            assert!((wa + wb - 1.0).abs() < 1e-9, "u {u}: the weights sum to {}", wa + wb);
+            let (one, taps) = (direct(u, edge), by_taps(u, edge));
+            assert!((one - taps).abs() < 1e-9, "u {u}: the tent {one}, the taps {taps}");
+            // A corner: lit only where both axes are lit; the 2 x 2 taps of the separable tent.
+            let v = 13.0 - step as f64 / 8.0;
+            let [ax, bx, wax, wbx] = tent_taps(u);
+            let [ay, by, way, wby] = tent_taps(v);
+            let corner = wax * way * bilinear(ax, edge) * bilinear(ay, edge)
+                + wbx * way * bilinear(bx, edge) * bilinear(ay, edge)
+                + wax * wby * bilinear(ax, edge) * bilinear(by, edge)
+                + wbx * wby * bilinear(bx, edge) * bilinear(by, edge);
+            let wanted = direct(u, edge) * direct(v, edge);
+            assert!(
+                (corner - wanted).abs() < 1e-9,
+                "u {u} v {v}: the tent {wanted}, the taps {corner}"
+            );
+        }
+    }
 
     /// The half-angle tangents of the default view: 75 degrees across, 16:9.
     fn default_tan() -> [f32; 2] {
@@ -965,7 +1072,7 @@ mod tests {
     const DRAW_DISTANCE: f32 = 7.0 * 8192.0;
 
     /// A point in the map of a world matrix: x and y from -1 to 1 over the map, and the depth.
-    fn project64(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
+    pub(super) fn project64(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
         [0, 1, 2].map(|c| p[0] * m[c] + p[1] * m[4 + c] + p[2] * m[8 + c] + m[12 + c])
     }
 
@@ -1077,9 +1184,17 @@ mod tests {
             let angle = 0.8 + 3.6e-5 * step as f64;
             light_vector(Some([(angle.cos() * 0.6) as f32, 0.3, (-angle.sin()) as f32])).unwrap()
         };
-        let largest_move = |grid: f64| {
+        let largest_move = |snap: Snap| {
             let place = |step: usize| {
-                let cascades = Cascades::new(eye, [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, sun(step), 2048, grid);
+                let cascades = Cascades::new(
+                    eye,
+                    [0.0, 1.0, 0.0],
+                    default_tan(),
+                    DRAW_DISTANCE,
+                    sun(step),
+                    2048,
+                    Fit::clipped(snap),
+                );
                 let p = project64(&cascades.world[0], point);
                 [0, 1].map(|axis| (p[axis] + 1.0) * 0.5 * 2048.0)
             };
@@ -1094,8 +1209,8 @@ mod tests {
                 })
                 .fold(0.0, f64::max)
         };
-        let near = largest_move(ANCHOR_GRID);
-        let origin = largest_move(0.0);
+        let near = largest_move(Snap::Anchor);
+        let origin = largest_move(Snap::Origin);
         assert!(near < 0.15, "near the eye: {near}");
         assert!(origin > 0.3, "the world's origin: {origin}");
     }
@@ -1114,20 +1229,35 @@ mod tests {
         let eye_at = |step: usize| [32864.0 + step as f32, -107932.0 + 0.5 * step as f32, 1835.0];
         // From the world's origin, and from the anchor near the eye (the eye stays in one cell of
         // its grid over the 64 steps).
-        for grid in [0.0, ANCHOR_GRID] {
+        for snap in [Snap::Origin, Snap::Anchor] {
             for cascade in 0..CASCADES {
-                let first = Cascades::new(eye_at(0), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048, grid);
+                let first = Cascades::new(
+                    eye_at(0),
+                    [0.0, 1.0, 0.0],
+                    default_tan(),
+                    DRAW_DISTANCE,
+                    light,
+                    2048,
+                    Fit::clipped(snap),
+                );
                 let start = project64(&first.world[cascade], point);
                 for step in 1..=64 {
-                    let cascades =
-                        Cascades::new(eye_at(step), [0.0, 1.0, 0.0], default_tan(), DRAW_DISTANCE, light, 2048, grid);
+                    let cascades = Cascades::new(
+                        eye_at(step),
+                        [0.0, 1.0, 0.0],
+                        default_tan(),
+                        DRAW_DISTANCE,
+                        light,
+                        2048,
+                        Fit::clipped(snap),
+                    );
                     let moved = project64(&cascades.world[cascade], point);
                     for axis in 0..2 {
                         let (a, b) = (place(start[axis]), place(moved[axis]));
                         let difference = (a - b).abs().min(1.0 - (a - b).abs());
                         assert!(
                             difference < 1e-6,
-                            "grid {grid} cascade {cascade} step {step} axis {axis}: {a} {b}"
+                            "{snap:?} cascade {cascade} step {step} axis {axis}: {a} {b}"
                         );
                     }
                 }
@@ -1186,7 +1316,7 @@ mod tests {
                 DRAW_DISTANCE,
                 light,
                 2048,
-                0.0,
+                Fit::clipped(Snap::Origin),
             );
             for world in cascades.world {
                 assert!(world.iter().all(|v| v.is_finite()), "{light:?}");
@@ -1196,43 +1326,6 @@ mod tests {
                 assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9, "{light:?}");
                 assert!(b[2] > a[2], "{light:?}");
             }
-        }
-    }
-
-    /// The value of the f16 map nearest to `v`.
-    fn f16_round(v: f32) -> f32 {
-        if v <= 0.0 { 0.0 } else { half::f16::from_f32(v).to_f32() }
-    }
-
-    /// The ESM in world units: a caster 100 units above a receiver toward the sun gives the
-    /// same depth difference in each cascade, in the depth unit, within the cascade's f16
-    /// step, and so the same amount of `shadow_esm`.
-    #[test]
-    fn a_caster_gives_the_same_shadow_in_every_cascade() {
-        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
-        let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
-        let cascades = Cascades::new(eye, eye_vec, default_tan(), DRAW_DISTANCE, light, 2048, 0.0);
-        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
-        let esm = |dz: f32| 1.0 - (ESM_C * dz + ESM_BIAS).exp().clamp(0.0, 1.0);
-        let exact = -100.0 / DEPTH_UNIT;
-        for cascade in 0..CASCADES {
-            let (receiver, _) = spheres[cascade];
-            let caster: [f64; 3] = core::array::from_fn(|c| receiver[c] - 100.0 * light[c] as f64);
-            let world = &cascades.world[cascade];
-            let (pixel, map) = (project64(world, receiver)[2] as f32, project64(world, caster)[2] as f32);
-            let range = cascades.ranges[cascade];
-            let stored = f16_round(map * ESM_SCALE) / ESM_SCALE;
-            let dz = delta_in_unit(stored, pixel, range);
-            let step = depth_step(range);
-            assert!((dz - (exact + step)).abs() <= step, "cascade {cascade}: {dz} {exact} {step}");
-            let (low, high) = (esm(exact), esm(exact + 2.0 * step));
-            let amount = esm(dz);
-            assert!(
-                amount <= low + 1e-6 && amount >= high - 1e-6,
-                "cascade {cascade}: {amount} {low} {high}"
-            );
-            assert!(amount > 0.0, "cascade {cascade}: {amount}");
-            println!("cascade {cascade}: dz {dz}, step {step}, amount {amount}");
         }
     }
 
@@ -1262,7 +1355,7 @@ mod tests {
             for (eye, axis) in poses {
                 for sun in suns {
                     let light = light_vector(Some(sun)).unwrap();
-                    let cascades = Cascades::new(eye, axis, tan, DRAW_DISTANCE, light, 2048, 0.0);
+                    let cascades = Cascades::new(eye, axis, tan, DRAW_DISTANCE, light, 2048, Fit::clipped(Snap::Origin));
                     for cascade in 0..CASCADES {
                         let near = if cascade == 0 { 0.0 } else { ends[cascade - 1] as f64 };
                         let mut corners =
@@ -1322,7 +1415,16 @@ mod tests {
         let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
         let ends = |draw_distance: f32, range: f32| {
             let reach = receiver_reach(draw_distance, range);
-            Cascades::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], default_tan(), reach, light, 2048, 0.0).ends
+            Cascades::new(
+                [0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                default_tan(),
+                reach,
+                light,
+                2048,
+                Fit::clipped(Snap::Origin),
+            )
+            .ends
         };
         let stage1 = ends(DRAW_DISTANCE, 7168.0);
         for (end, wanted) in stage1.iter().zip([1000.0, 1928.0, 3718.0, 7168.0]) {
@@ -1334,32 +1436,113 @@ mod tests {
         assert_eq!(receiver_reach(DRAW_DISTANCE, 7168.0), 7168.0);
     }
 
-    /// The shaders of the shadow map compile as the device checks them: the blur of the map,
-    /// and the debug view of its atlas.
+    /// The shader of the debug view of the map compiles as the device checks it.
     #[test]
     fn the_shaders_of_the_shadow_map_are_valid() {
         let check = crate::renderer::shader_check::check;
-        check("shadow blur", crate::renderer::core_files::SHADOWMAP.part("blur")).unwrap();
         check("shadow debug", &super::debug_source()).unwrap();
         crate::renderer::shader_check::assert_entry_returns_through_the_store("shadow debug", &super::debug_source(), "fs");
     }
 
-    /// The shadow map keeps the depth bits of the frame's format and drops the stencil. A format
-    /// with no stencil stays as it is.
+    /// The map is a depth of 16 bits with no stencil (it can be copied into a layer), and the
+    /// casters' depth state has it, the least depth kept, and the bias with a clamp (C1).
     #[test]
-    fn the_shadow_depth_has_no_stencil() {
-        assert_eq!(
-            Shadow::depth_format(TextureFormat::Depth32FloatStencil8),
-            TextureFormat::Depth32Float
+    fn the_map_is_a_depth_of_16_bits_and_the_casters_have_a_clamped_bias() {
+        assert_eq!(MAP_FORMAT, TextureFormat::Depth16Unorm);
+        assert!(MAP_FORMAT.has_depth_aspect() && !MAP_FORMAT.has_stencil_aspect());
+        let depth = super::caster_depth();
+        assert_eq!(depth.format, MAP_FORMAT);
+        assert_eq!(depth.depth_compare, Some(nirender_wgpu::wgpu::CompareFunction::LessEqual));
+        assert_eq!(depth.bias, CASTER_BIAS);
+        assert!(CASTER_BIAS.constant > 0 && CASTER_BIAS.slope_scale > 0.0 && CASTER_BIAS.clamp > 0.0);
+    }
+
+    /// The value of the map of 16 bits nearest to `depth`.
+    fn unorm16(depth: f64) -> f64 {
+        (depth.clamp(0.0, 1.0) * 65535.0).round() / 65535.0
+    }
+
+    /// The depth map in world units, in each cascade, with the casters' constant bias and the
+    /// receivers' filter of the start: a caster 10 units above a receiver toward the sun shadows
+    /// it, and a surface at the caster's own place does not shadow itself (no acne from the
+    /// rounding of 16 bits). The compare is that of the shaders: lit where the receiver's depth
+    /// is at most the map's. A surface that faces the sun has no slope bias.
+    #[test]
+    fn a_caster_shadows_a_receiver_10_units_below_it_and_not_itself_in_every_cascade() {
+        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
+        let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
+        let cascades = Cascades::new(
+            eye,
+            eye_vec,
+            default_tan(),
+            DRAW_DISTANCE,
+            light,
+            2048,
+            Fit::clipped(Snap::Anchor),
         );
-        assert_eq!(
-            Shadow::depth_format(TextureFormat::Depth24PlusStencil8),
-            TextureFormat::Depth24Plus
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        let bias = (Filter::default().bias / DEPTH_UNIT) as f64;
+        for cascade in 0..CASCADES {
+            let world = &cascades.world[cascade];
+            let range = (cascades.ranges[cascade] / DEPTH_UNIT) as f64;
+            let stored = |p: [f64; 3]| unorm16(project64(world, p)[2]) + CASTER_BIAS.constant as f64 / 65536.0;
+            let depth = |p: [f64; 3]| (project64(world, p)[2] - bias / range).min(1.0);
+            let (receiver, _) = spheres[cascade];
+            let caster: [f64; 3] = core::array::from_fn(|c| receiver[c] - 10.0 * light[c] as f64);
+            assert!(
+                depth(receiver) > stored(caster),
+                "cascade {cascade}: no shadow 10 units below"
+            );
+            assert!(
+                depth(receiver) <= stored(receiver),
+                "cascade {cascade}: the surface shadows itself"
+            );
+        }
+    }
+
+    /// With no snap, the centre of a cascade is the centre of its sphere: the point projects to
+    /// the middle of the map.
+    #[test]
+    fn with_no_snap_the_sphere_is_in_the_middle_of_the_map() {
+        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
+        let (eye, eye_vec) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0]);
+        let cascades = Cascades::new(
+            eye,
+            eye_vec,
+            default_tan(),
+            DRAW_DISTANCE,
+            light,
+            2048,
+            Fit::clipped(Snap::None),
         );
-        assert_eq!(Shadow::depth_format(TextureFormat::Depth32Float), TextureFormat::Depth32Float);
-        for frame in [TextureFormat::Depth32FloatStencil8, TextureFormat::Depth24PlusStencil8] {
-            assert!(!Shadow::depth_format(frame).has_stencil_aspect(), "{frame:?}");
-            assert!(Shadow::depth_format(frame).has_depth_aspect(), "{frame:?}");
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        for cascade in 0..CASCADES {
+            let p = project64(&cascades.world[cascade], spheres[cascade].0);
+            assert!(p[0].abs() < 1e-9 && p[1].abs() < 1e-9, "cascade {cascade}: {p:?}");
+        }
+        assert_eq!(Snap::of_tunable(0.0), Snap::None);
+        assert_eq!(Snap::of_tunable(1.0), Snap::Origin);
+        assert_eq!(Snap::of_tunable(2.0), Snap::Anchor);
+    }
+
+    /// A texel of a cascade in world units is the sphere's diameter over the resolution.
+    #[test]
+    fn the_texel_of_a_cascade_is_its_diameter_over_the_resolution() {
+        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
+        let (eye, eye_vec) = ([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let cascades = Cascades::new(
+            eye,
+            eye_vec,
+            default_tan(),
+            DRAW_DISTANCE,
+            light,
+            2048,
+            Fit::clipped(Snap::Anchor),
+        );
+        let spheres = Cascades::spheres(eye, eye_vec, default_tan(), &cascades.ends);
+        for cascade in 0..CASCADES {
+            let wanted = 2.0 * spheres[cascade].1 / 2048.0;
+            assert!((cascades.texels[cascade] as f64 - wanted).abs() < 1e-3, "cascade {cascade}");
         }
     }
 
@@ -1448,5 +1631,385 @@ mod table_cast_tests {
         );
         // A report with no cast since the last one.
         assert!(casts.report_line().starts_with("table casts: cascade 0: 0 casts"));
+    }
+}
+
+/// The depth and the compare on the GPU (the Reviewer's C3, A1 and A2): a caster drawn with the
+/// casters' depth state into a map of [`MAP_FORMAT`], read through the receivers' code
+/// (`shadow_filter` and `shadow_cascade_amount` of `XE Mod Shadow.wgsl`) and the comparison
+/// sampler of the helper.
+#[cfg(test)]
+mod gpu_tests {
+    use super::tests::tent_cdf;
+    use super::{Cascades, DEPTH_UNIT, Filter, Fit, MAP_FORMAT, Snap, caster_depth, light_vector};
+    use crate::renderer::core_files::SHADOW;
+    use nirender_wgpu::objects::{Create, CreateView};
+    use nirender_wgpu::wgpu;
+
+    /// The size of the test map.
+    const SIZE: u32 = 64;
+
+    /// A test: the caster, a rectangle of the map from x = -1 to `caster_right` (the place of
+    /// the map, -1 to 1) at the clip depth `caster_depth`, drawn with the unclipped depth or not;
+    /// the receivers, in the place of the map (x and y -1 to 1, the depth 0 to 1); and the
+    /// sampler: None for the helper's, or one of the test with that compare (a null).
+    struct Setup {
+        caster_right: f32,
+        caster_depth: f32,
+        unclipped: bool,
+        points: Vec<[f32; 3]>,
+        compare: Option<wgpu::CompareFunction>,
+    }
+
+    /// The caster, with no fragment stage.
+    fn caster_source(right: f32, depth: f32) -> String {
+        format!(
+            "
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {{
+    var corners = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f({right:?}, -1.0), vec2f(-1.0, 1.0), vec2f({right:?}, -1.0), vec2f({right:?}, 1.0), vec2f(-1.0, 1.0));
+    return vec4f(corners[index], {depth:?}, 1.0);
+}}
+"
+        )
+    }
+
+    /// The library of the shadow hooks for the test: the point is already in the place of the
+    /// map, the range is 1, and no normal offset.
+    fn receiver_source(points: &[[f32; 3]], bias: f32) -> String {
+        let points: Vec<String> = points.iter().map(|[x, y, z]| format!("vec3f({x:?}, {y:?}, {z:?})")).collect();
+        format!(
+            "
+@group(0) @binding(0) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(1) var shadow_sampler: sampler_comparison;
+fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {{
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, depth);
+}}
+fn shadow_texel() -> f32 {{ return 1.0 / {SIZE}.0; }}
+fn shadow_kernel() -> f32 {{ return 3.0; }}
+fn shadow_normal_offset() -> f32 {{ return 0.0; }}
+fn shadow_receiver_bias() -> f32 {{ return {bias:?}; }}
+fn shadow_texel_size(cascade: u32) -> f32 {{ return 1.0; }}
+fn shadow_depth_range(cascade: u32) -> f32 {{ return 1.0; }}
+fn shadow_slice_end(cascade: u32) -> f32 {{ return 1.0; }}
+fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
+{}{}
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {{
+    return vec4f(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1), 0.0, 1.0);
+}}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {{
+    var points = array<vec3f, {}>({});
+    let p = points[u32(at.x)];
+    return vec4f(shadow_cascade_amount(0u, vec4f(p, 1.0), vec4f(0.0)), 0.0, 0.0, 1.0);
+}}
+",
+            SHADOW.part("shadow_filter"),
+            SHADOW.part("cascades"),
+            points.len(),
+            points.join(", ")
+        )
+    }
+
+    /// A device with the unclipped depth when the adapter has it.
+    fn device() -> (wgpu::Device, wgpu::Queue) {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: adapter.features() & wgpu::Features::DEPTH_CLIP_CONTROL,
+            ..Default::default()
+        };
+        pollster::block_on(adapter.request_device(&descriptor)).expect("a device")
+    }
+
+    /// The shadow amount of each receiver of `setup`.
+    fn amounts(device: &wgpu::Device, queue: &wgpu::Queue, setup: &Setup) -> Vec<f32> {
+        let map = device.counted_texture(&wgpu::TextureDescriptor {
+            label: Some("test shadow map"),
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: MAP_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let caster_text = caster_source(setup.caster_right, setup.caster_depth);
+        let caster_module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test caster"),
+            source: wgpu::ShaderSource::Wgsl(caster_text.as_str().into()),
+        });
+        let caster = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test caster"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &caster_module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                unclipped_depth: setup.unclipped,
+                ..Default::default()
+            },
+            depth_stencil: Some(caster_depth()),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // The receivers: one pixel for each point.
+        let count = setup.points.len() as u32;
+        let target = device.counted_texture(&wgpu::TextureDescriptor {
+            label: Some("test receivers"),
+            size: wgpu::Extent3d {
+                width: count,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let source = receiver_source(&setup.points, Filter::default().bias / DEPTH_UNIT);
+        let receiver_module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test receivers"),
+            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+        });
+        let receiver = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test receivers"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &receiver_module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &receiver_module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba32Float.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = match setup.compare {
+            None => nirender_wgpu::shadow_compare_sampler(device),
+            Some(compare) => device.counted_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                compare: Some(compare),
+                ..Default::default()
+            }),
+        };
+        let map_view = map.counted_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let group = device.counted_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("test receivers"),
+            layout: &receiver.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&map_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+
+        let readback = device.counted_buffer(&wgpu::BufferDescriptor {
+            label: Some("test receivers"),
+            size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let attachment_view = map.counted_view(&Default::default());
+        let target_view = target.counted_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test caster"),
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &attachment_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&caster);
+            pass.draw(0..6, 0..1);
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test receivers"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Default::default(),
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&receiver);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                    rows_per_image: None,
+                },
+            },
+            target.size(),
+        );
+        queue.submit([encoder.finish()]);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |result| result.expect("the map"));
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("the poll");
+        let bytes = readback.slice(..).get_mapped_range().expect("the mapped range");
+        let floats: &[f32] = bytemuck::cast_slice(&bytes);
+        floats.chunks(4).take(count as usize).map(|pixel| pixel[0]).collect()
+    }
+
+    /// The receivers of the direction test, and the amount that each must get. The caster covers
+    /// the left half (x < 0) at the depth 0.5.
+    const DIRECTION: [([f32; 3], f32); 5] = [
+        // Behind the caster, 0.001 of the range from it (65 steps of the map): the contact.
+        ([-0.5, 0.0, 0.501], 1.0),
+        // Far behind the caster.
+        ([-0.5, 0.0, 0.9], 1.0),
+        // The caster's own surface: no acne.
+        ([-0.5, 0.0, 0.5], 0.0),
+        // The lit half, far and near.
+        ([0.5, 0.0, 0.9], 0.0),
+        ([0.5, 0.0, 0.1], 0.0),
+    ];
+
+    /// The places of the edge test, in texels from the caster's edge (texel 32 of 64).
+    const EDGE: [f64; 9] = [-1.6, -1.3, -0.7, -0.2, 0.0, 0.3, 0.5, 0.9, 1.4];
+
+    /// The caster shadows the points behind it from 0.001 of the range on (the contact), the
+    /// caster's own surface and the lit half get no shadow (C3). At the caster's edge the amount is
+    /// the tent of 3 x 3 single compares of the texels (A1), within the steps of the hardware's
+    /// bilinear weights. The null: the same with the compare reversed (`GreaterEqual`) fails, so
+    /// the test sees the direction. Needs a GPU:
+    /// `cargo test -p mgeHost64 -- --ignored the_depth_compare --test-threads=1`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_depth_compare_shadows_behind_the_caster_and_not_its_surface() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let (device, queue) = device();
+        let edge_points = EDGE.map(|d| [(2.0 * (32.0 + d) / SIZE as f64 - 1.0) as f32, 0.0, 0.9]);
+        let mut points: Vec<[f32; 3]> = DIRECTION.iter().map(|(p, _)| *p).collect();
+        points.extend(edge_points);
+        let mut wanted: Vec<f32> = DIRECTION.iter().map(|(_, amount)| *amount).collect();
+        // The tent of single compares: the texels left of 32 are behind the caster.
+        wanted.extend(EDGE.map(|d| {
+            let u = 32.0 + d;
+            let shadowed: f64 = (20..32).map(|k| tent_cdf(k as f64 + 1.0 - u) - tent_cdf(k as f64 - u)).sum();
+            shadowed as f32
+        }));
+        let setup = |compare| Setup {
+            caster_right: 0.0,
+            caster_depth: 0.5,
+            unclipped: false,
+            points: points.clone(),
+            compare,
+        };
+
+        let got = amounts(&device, &queue, &setup(None));
+        println!("wanted: {wanted:?}");
+        println!("the helper's sampler: {got:?}");
+        for (index, (got, wanted)) in got.iter().zip(&wanted).enumerate() {
+            let tolerance = if index < DIRECTION.len() { 1e-3 } else { 0.02 };
+            assert!((got - wanted).abs() < tolerance, "point {index}: {got}, not {wanted}");
+        }
+
+        let reversed = amounts(&device, &queue, &setup(Some(wgpu::CompareFunction::GreaterEqual)));
+        println!("the compare reversed (null): {reversed:?}");
+        assert!(reversed[0] < 0.5 && reversed[3] > 0.5, "the null does not fail: {reversed:?}");
+    }
+
+    /// A caster 500 units nearer to the sun than the sphere of cascade 0 shadows the sphere's
+    /// middle on both paths: with the unclipped depth (its depth below 0 is clamped to 0) and with
+    /// the clipped depth (the range reaches 8192 units toward the sun), from the real matrices of
+    /// the cascades (A2). The null: on the unclipped path's matrices, a caster drawn with the
+    /// clipped depth is cut away and casts nothing. The unclipped path needs an adapter with
+    /// `DEPTH_CLIP_CONTROL`; the test names it when it lacks it. Needs a GPU:
+    /// `cargo test -p mgeHost64 -- --ignored a_caster_nearer --test-threads=1`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_caster_nearer_to_the_sun_than_the_near_plane_casts_on_both_paths() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let (device, queue) = device();
+        let has_unclipped = device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        println!("the device has DEPTH_CLIP_CONTROL: {has_unclipped}");
+        let light = light_vector(Some([-0.416, 0.546, -0.728])).unwrap();
+        let (eye, eye_vec, tan) = ([32864.0, -107932.0, 1835.0], [0.0, 1.0, 0.0], [0.767, 0.431]);
+        let place = |unclipped: bool| {
+            let fit = Fit {
+                snap: Snap::Anchor,
+                unclipped,
+            };
+            let cascades = Cascades::new(eye, eye_vec, tan, 7168.0, light, 2048, fit);
+            let (centre, radius) = Cascades::spheres(eye, eye_vec, tan, &cascades.ends)[0];
+            let caster: [f64; 3] = core::array::from_fn(|c| centre[c] - (radius + 500.0) * light[c] as f64);
+            let project = |p: [f64; 3]| super::tests::project64(&cascades.world[0], p);
+            (project(caster)[2] as f32, project(centre).map(|v| v as f32))
+        };
+        let run = |caster_depth: f32, receiver: [f32; 3], unclipped: bool| {
+            let setup = Setup {
+                caster_right: 1.0,
+                caster_depth,
+                unclipped,
+                points: vec![receiver],
+                compare: None,
+            };
+            amounts(&device, &queue, &setup)[0]
+        };
+
+        let (caster, receiver) = place(false);
+        println!("clipped: the caster's depth {caster}, the receiver {receiver:?}");
+        assert!(caster > 0.0, "the clipped range does not reach the caster: {caster}");
+        let clipped = run(caster, receiver, false);
+        assert!((clipped - 1.0).abs() < 1e-3, "clipped: {clipped}");
+
+        if !has_unclipped {
+            println!("the unclipped path did not run: the adapter lacks DEPTH_CLIP_CONTROL");
+            return;
+        }
+        let (caster, receiver) = place(true);
+        println!("unclipped: the caster's depth {caster}, the receiver {receiver:?}");
+        assert!(caster < 0.0, "the caster is not nearer than the near plane: {caster}");
+        let unclipped = run(caster, receiver, true);
+        assert!((unclipped - 1.0).abs() < 1e-3, "unclipped: {unclipped}");
+        let null = run(caster, receiver, false);
+        println!("the null (clipped depth): {null}");
+        assert!(null < 1e-3, "the null casts: {null}");
     }
 }

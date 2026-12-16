@@ -1,25 +1,59 @@
-//! part: shadow_esm
+//! part: shadow_filter
 
-// shadowESM: the shadow amount of a pixel behind the map by `dz` (a negative number).
-fn shadow_esm(dz: f32) -> f32 {
-    let esm = shadow_esm_values();
-    return 1.0 - clamp(exp(esm.x * dz + esm.y), 0.0, 1.0);
+// The shadow amount, 0 to 1, of a receiver at `uv` (0 to 1 over the cascade) with the depth
+// `depth` in a cascade: percentage-closer filtering. Each `shadow_map_compare` is one compare
+// of the hardware with a bilinear filter of 2 x 2 texels. The filter is a tent of 3 x 3 texels
+// (half width 1.5 texels on each axis, area 1) over the compares of the texels: 2 x 2
+// bilinear taps, whose places and weights come from the place of `uv` in its texel
+// (`mod_tent_taps`), give it exactly. With `shadow_kernel()` 1, one tap only (as OpenMW).
+fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {
+    if shadow_kernel() < 2.0 {
+        return 1.0 - shadow_map_compare(cascade, uv, depth);
+    }
+    let texel = shadow_texel();
+    let x = mod_tent_taps(uv.x / texel);
+    let y = mod_tent_taps(uv.y / texel);
+    var lit = x.z * y.z * shadow_map_compare(cascade, vec2f(x.x, y.x) * texel, depth);
+    lit += x.w * y.z * shadow_map_compare(cascade, vec2f(x.y, y.x) * texel, depth);
+    lit += x.z * y.w * shadow_map_compare(cascade, vec2f(x.x, y.y) * texel, depth);
+    lit += x.w * y.w * shadow_map_compare(cascade, vec2f(x.y, y.y) * texel, depth);
+    return 1.0 - lit;
+}
+
+// The part of the tent (half width 1.5, area 1) left of `x`, in texels from its middle.
+fn mod_tent_cdf(x: f32) -> f32 {
+    let t = clamp(x, -1.5, 1.5);
+    if t <= 0.0 {
+        return (t + 1.5) * (t + 1.5) / 4.5;
+    }
+    return 1.0 - (1.5 - t) * (1.5 - t) / 4.5;
+}
+
+// The two bilinear taps on one axis of the tent at `u` (in texels; texel k covers k to k + 1):
+// the places of the two taps (x, y, in texels) and their weights (z, w; the sum is 1). The tent
+// covers the texels k0 to k0 + 3 with k0 = floor(u - 1.5), each with the weight of the tent over
+// it. The first tap reads k0 and k0 + 1 with the fraction of their weights between their
+// middles, the second k0 + 2 and k0 + 3.
+fn mod_tent_taps(u: f32) -> vec4f {
+    let k = floor(u - 1.5);
+    let w0 = mod_tent_cdf(k + 1.0 - u) - mod_tent_cdf(k - u);
+    let w1 = mod_tent_cdf(k + 2.0 - u) - mod_tent_cdf(k + 1.0 - u);
+    let w2 = mod_tent_cdf(k + 3.0 - u) - mod_tent_cdf(k + 2.0 - u);
+    let w3 = mod_tent_cdf(k + 4.0 - u) - mod_tent_cdf(k + 3.0 - u);
+    let a = w0 + w1;
+    let b = w2 + w3;
+    return vec4f(k + 0.5 + w1 / max(a, 1e-6), k + 2.5 + w3 / max(b, 1e-6), a, b);
 }
 //! part: cascades
 
 // The shadow of the cascades of the map (not a hook; each home of the shadow hooks gets it). A
 // pixel takes the cascade of its distance along the view axis; over the last 10 % of a slice
-// it blends with the next cascade, and the last cascade fades out to the draw distance. The
-// depth difference goes into the unit of 16384 world units with the cascade's depth range,
-// and one f16 step of the cascade is added to the bias. `shadow_esm` gives the amount.
-
-// The place in the atlas of `uv` (0 to 1 over a cascade): the cascade's square, half a texel
-// inside its edges, so that the filter takes no texel of another cascade.
-fn shadow_atlas_uv(cascade: u32, uv: vec2f) -> vec2f {
-    let half = 0.5 * shadow_texel();
-    let square = vec2f(f32(cascade % 2u), f32(cascade / 2u));
-    return 0.5 * (square + clamp(uv, vec2f(half), vec2f(1.0 - half)));
-}
+// it blends with the next cascade, and the last cascade fades out to the draw distance.
+//
+// The depth of the map (`shadow.rs`, `cascade_matrix`): 0 at the sun side of a cascade's
+// range, 1 at its far end. The casters keep the least depth (the compare LessEqual). A
+// receiver is lit where its depth is less than or equal to the map's depth: the comparison
+// sampler of each home has the compare LessEqual, and `shadow_map_compare` gives 1 there.
 
 // The cascade of a pixel at the distance `z` along the view axis (4 past the last slice), and
 // the weight of the next cascade in it, 0 before the band at the end of the slice and 1 at
@@ -38,28 +72,33 @@ fn shadow_cascade_of(z: f32) -> vec2f {
 }
 
 // The shadow amount, 0 to 1, of the receiver's point `p` in a cascade; 0 past the last.
-fn shadow_cascade_amount(cascade: u32, p: vec4f) -> f32 {
+//
+// The normal offset (against acne on surfaces that face away from the sun): the point moves
+// along `n` by k x t x f, with k `shadow_normal_offset()` (in texels), t the size of a texel of
+// the cascade in world units (`shadow_texel_size`), and f = 1 - clamp(dot(N, L), 0, 1) for the
+// unit normal N and the unit vector L to the sun. The home gives `n` = N x f in the space of
+// `p` (w 0), or 0 where it has no normal. Then the receiver bias `shadow_receiver_bias()` (in
+// the unit of 16384 world units) moves the depth toward the sun.
+fn shadow_cascade_amount(cascade: u32, p: vec4f, n: vec4f) -> f32 {
     if cascade >= 4u {
         return 0.0;
     }
-    let s = shadow_place(cascade, p);
+    let offset = shadow_normal_offset() * shadow_texel_size(cascade);
+    let s = shadow_place(cascade, p + offset * vec4f(n.xyz, 0.0));
     let uv = vec2f(0.5 + 0.5 * s.x, 0.5 - 0.5 * s.y);
-    let range = shadow_depth_range(cascade);
-    let dz = (shadow_map_depth(cascade, uv) / shadow_esm_scale() - s.z) * range + range / 2048.0;
-    if dz < 0.0 {
-        return shadow_esm(dz);
-    }
-    return 0.0;
+    // A point past the far end of the range compares as at the far end: lit where no caster is.
+    let depth = min(s.z - shadow_receiver_bias() / shadow_depth_range(cascade), 1.0);
+    return shadow_filter(cascade, uv, depth);
 }
 
 // The shadow amount, 0 to 1, of a pixel at the distance `z` along the view axis, at the
-// receiver's point `p`.
-fn shadow_of_cascades(z: f32, p: vec4f) -> f32 {
+// receiver's point `p` with the normal offset `n` (`shadow_cascade_amount`).
+fn shadow_of_cascades(z: f32, p: vec4f, n: vec4f) -> f32 {
     let choice = shadow_cascade_of(z);
     let cascade = u32(choice.x);
-    var v = shadow_cascade_amount(cascade, p);
+    var v = shadow_cascade_amount(cascade, p, n);
     if choice.y > 0.0 {
-        v = mix(v, shadow_cascade_amount(cascade + 1u, p), choice.y);
+        v = mix(v, shadow_cascade_amount(cascade + 1u, p, n), choice.y);
     }
     return v;
 }

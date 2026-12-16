@@ -7,9 +7,10 @@ files. It reads `XE Mod <name>.wgsl` files from the same folder. Such a file rep
 functions of the renderer's shaders (the hooks). The renderer keeps everything else: the
 passes, the bindings, the entry points and the code around the hooks.
 
-This page describes interface 1 (`mge-xe-core 1`). The source is
-`mgeHost64/src/renderer/core_mods.rs`. Interface 1 has the shadow hooks, the water hooks, the
-clouds hook, the particle hook, the grass hooks and the caustics hooks.
+This page describes interface 2 (`mge-xe-core 2`). The source is
+`mgeHost64/src/renderer/core_mods.rs`. Interface 2 has the shadow hooks, the water hooks, the
+clouds hook, the particle hook, the grass hooks and the caustics hooks. Interface 2 changed
+only the shadow hooks (W874): a file of interface 1 for the other hooks still loads.
 [shader-mod-reference.md](shader-mod-reference.md) lists the hooks and what they can call in
 short form.
 
@@ -18,7 +19,8 @@ short form.
 - **The folder and the name.** `Data Files/shaders/core-mods/XE Mod <name>.wgsl`, with the
   same name as the `.fx` file of Direct3D 9. A mod can also have the `.fx` file beside it, for
   an older MGE XE on Direct3D 9. This MGE XE does not read the `.fx`.
-- **The header.** The file starts with the line `//! interface: mge-xe-core 1`. A file
+- **The header.** The file starts with the line `//! interface: mge-xe-core 2`. A file with
+  `mge-xe-core 1` also loads, except an `XE Mod Shadow.wgsl` (see the shadow hooks). A file
   without this line, or with another number, is not used. All the `//!` lines of a file come
   first. Blank lines before and between them are allowed. A `//!` line after the first line
   that is not a `//!` line or blank drops the file, and the log names that line. A `//`
@@ -26,7 +28,7 @@ short form.
   the file. A UTF-8 byte order
   mark at the start of a file is removed before the file is read.
 - **Hooks only.** A file holds only:
-  - hook functions, with the exact signature of interface 1;
+  - hook functions, with the exact signature of the interface;
   - functions, constants and structs of its own, whose names start with `mod_`.
 
   A file has no binding, no entry point, no override and no variable outside a function.
@@ -51,10 +53,10 @@ short form.
 
 At its start the renderer writes one line for each event:
 
-- `core mods: XE Mod Shadow.wgsl (shadow_esm) (interface mge-xe-core 1)`: the
+- `core mods: XE Mod Shadow.wgsl (shadow_filter) (interface mge-xe-core 2)`: the
   files in use, with the hooks that each file defines; a values file shows its values line, as
   in `XE Mod Shadow Data.wgsl (shade = 0.5)`;
-- `core mods: none used (Data Files/shaders/core-mods, interface mge-xe-core 1)`: no file is
+- `core mods: none used (Data Files/shaders/core-mods, interface mge-xe-core 2)`: no file is
   in use;
 - `core mod: XE Mod <name>.wgsl: <reason>; the built-in shadow is used`: a shadow file that
   is dropped, and why (the shader check's error text, or the rule it breaks). When both shadow
@@ -152,69 +154,78 @@ this way.
 
 ## The contract
 
-- An addition to the library, or a new hook, keeps interface 1. A file that does not define
+- An addition to the library, or a new hook, keeps the interface number. A file that does not define
   a new hook keeps its built-in. The additions so far: the hook `water_vertex`, the struct
   `WaterVertex`, and the water library functions `wave_level_at`, `water_level`,
   `water_near_fog` and `water_dynamic_waves` (W576); the caustics hooks with the struct
   `CausticsPixel` and their library (W788).
 - A change to a hook's signature, a change to an interface struct, or the removal of a library
   function raises the interface number.
-- A file for interface 1 stops working when the number goes up. Its log line says so, and its
-  hooks take the built-ins.
+- When the number goes up, a file of the older number stops working where its hooks
+  changed. Its log line says so, and its hooks take the built-ins. Interface 2 (W874) changed
+  the shadow hooks and the shadow library: the depth map with a compare replaced the
+  exponential shadow map. A Shadow file of interface 1 stops working; the other files of
+  interface 1 keep working.
 
 ## The shadow hooks: `XE Mod Shadow.wgsl`
 
 The homes of the shadow hooks: the draws of the game (the world shader), the grass, and the
 surfaces of the water volumes.
 
-The shadow map has four cascades (W437). A pixel takes the cascade of its distance along the
-view axis; over the last 10 % of a cascade's slice it blends with the next cascade, and the last
-cascade fades out to the draw distance. Each home gets this choice from the renderer (the part
-`cascades` of `shaders/core/XE Mod Shadow.wgsl`, not a hook). It gives the depth difference in
-the unit of 16384 world units, with one f16 step of the cascade added to the bias, and calls
-`shadow_esm`.
+The shadow map is a depth map with four cascades, one array layer for each. Each layer has 16
+bits of depth. A shader reads it through a comparison sampler with a bilinear filter (W874). A
+pixel takes the cascade of its distance along the view axis; over the last 10 % of a cascade's
+slice it blends with the next cascade, and the last cascade fades out to the draw distance. Each
+home gets this choice from the renderer (the part `cascades` of `shaders/core/XE Mod
+Shadow.wgsl`, not a hook). Before the call of the hook, the renderer moves the point along its
+normal by `shadow_normal_offset()` texels of the cascade, more where the surface faces away from
+the sun, and moves its depth toward the sun by `shadow_receiver_bias()`. Then it calls
+`shadow_filter`.
 
 | Hook | Signature | What it gives | Direct3D 9 function |
 | --- | --- | --- | --- |
-| `shadow_esm` | `fn shadow_esm(dz: f32) -> f32` | The shadow amount, 0 to 1, for a negative `dz` (in the unit of 16384 world units). The renderer scales it by the sun's light, and the blend and the fade of the cascades act on it. | `shadowESM` |
+| `shadow_filter` | `fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` | The shadow amount, 0 (lit) to 1 (in shadow), of a receiver at `uv` of the cascade (0 to 1) with the depth `depth` (0 at the sun side of the cascade, 1 at its far end). The renderer scales it by the sun's light, and the blend and the fade of the cascades act on it. | the filter of `shadowESM` |
 
-The hook `shadow_delta` of the two layers (`shadowDeltaZ`) is not called by the cascades. A
-`XE Mod Shadow.wgsl` that defines it is dropped with its `XE Mod Shadow Data.wgsl`, and the log
-gives the reason. The change to the interface `mge-xe-core 2` (W437 item 5) gives its new form
-for one cascade. A `XE Mod Shadow.wgsl` with only `shadow_esm` loads.
+The built-in `shadow_filter` is percentage-closer filtering: a tent filter of 3 x 3 texels,
+made from 4 bilinear compares. With `shadow_kernel()` 1 it makes one compare. Its helpers are
+`mod_tent_cdf` and `mod_tent_taps`, so a copy of the built-in is a valid file.
 
 The library of the shadow hooks:
 
 | Function | What it gives |
 | --- | --- |
-| `shadow_map_depth(cascade: u32, uv: vec2f) -> f32` | The shadow map at level 0. `cascade` is 0 to 3; `uv` is 0 to 1 over the cascade. |
+| `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` | One compare of the map with a bilinear filter of 2 x 2 texels: 1 where `depth` is at or before the depth in the map (lit), 0 behind it. `cascade` is 0 to 3; `uv` is 0 to 1 over the cascade. |
 | `shadow_texel() -> f32` | 1 over the resolution of a cascade. |
-| `shadow_esm_scale() -> f32` | The scale of the map's stored depth. |
-| `shadow_esm_values() -> vec2f` | `esm_c` and `esm_bias` of `XE Mod Shadow Data` (x and y). |
+| `shadow_kernel() -> f32` | The setting `shadow.kernel`: 3 for the tent, 1 for one compare. |
+| `shadow_normal_offset() -> f32` | The setting `shadow.normal_offset`, in texels of the cascade. |
+| `shadow_receiver_bias() -> f32` | The setting `shadow.bias`, divided by 16384 world units. |
+| `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of the cascade, in world units. |
 | `shadow_depth_range(cascade: u32) -> f32` | The cascade's depth range / 16384. |
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of the cascade's slice along the view axis, in world units. |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The home's point `p` in the cascade: x and y -1 to 1 over the cascade, the depth 0 to 1 over its range. |
 
-The built-in `shadow_esm` gives `1 - clamp(exp(esm_c * dz + esm_bias), 0, 1)`.
-
-An example file that gives the shadows a sharper edge (a larger exponent):
+An example file that gives the shadows a harder edge (2 x 2 texels, one compare):
 
 ```wgsl
-//! interface: mge-xe-core 1
+//! interface: mge-xe-core 2
 
-fn shadow_esm(dz: f32) -> f32 {
-    let esm = shadow_esm_values();
-    return 1.0 - clamp(exp(1.5 * esm.x * dz + esm.y), 0.0, 1.0);
+fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {
+    return 1.0 - shadow_map_compare(cascade, uv, depth);
 }
 ```
+
+An `XE Mod Shadow.wgsl` of interface 1 (`mge-xe-core 1`, the hook `shadow_esm` of the
+exponential shadow map) is not used: the log gives the reason, and its `XE Mod Shadow
+Data.wgsl` is dropped with it. Interface 1 had no depth map with a compare, so its shadow
+hooks have no form in interface 2.
 
 ## The shadow values: `XE Mod Shadow Data.wgsl`
 
 This file has no code. It has the interface line and one `values` line:
 
 ```wgsl
-//! interface: mge-xe-core 1
-//! values: shade = 0.4, shade_color = 1.0 0.97 0.81, esm_c = 60, esm_bias = 0.12
+//! interface: mge-xe-core 2
+//! values: shade = 0.4, shade_color = 1.0 0.97 0.81
 ```
 
 You can leave out any key; a key you leave out keeps its built-in value.
@@ -223,8 +234,11 @@ You can leave out any key; a key you leave out keeps its built-in value.
 | --- | --- | --- | --- |
 | `shade` | 1 | 0.4 | How much a shadow reduces the light. The Direct3D 9 file recommends 0.25 to 0.5. |
 | `shade_color` | 3 | 1.0 0.97 0.81 | How much the shadow affects each colour channel (red, green, blue). |
-| `esm_c` | 1 | 60 | The ESM exponent. Higher gives less fade near the caster, but less soft shadows. Float accuracy limits it to about 88. |
-| `esm_bias` | 1 | 0.12 | The ESM bias. It stops blurred depth from pushing a surface through an object. |
+| `esm_c` | 1 | 60 | Interface 1 only: the ESM exponent. The renderer checks it and does not use it. |
+| `esm_bias` | 1 | 0.12 | Interface 1 only: the ESM bias. The renderer checks it and does not use it. |
+
+A file of interface 1 with `esm_c` or `esm_bias` still loads. Its log line ends with `; esm_c
+and esm_bias are not used`.
 
 The renderer checks that each key is known, has its count of numbers, that each number is
 finite, and that each value is in its range:
@@ -238,8 +252,7 @@ finite, and that each value is in its range:
 
 A value out of its range drops the file, and `XE Mod Shadow.wgsl` with it. The log line names
 the key, the value and the range, for example `the value esm_c = 88.5 is out of its range:
-above 0, at most 88`. The renderer does not clamp a value. The scale of the map's depth is not
-a key: it matches the map's format.
+above 0, at most 88`. The renderer does not clamp a value.
 
 ## The water hooks: `XE Mod Water.wgsl`
 
@@ -342,7 +355,7 @@ units), adds the ripples with `ripples_on`, and gives the normal. An example fil
 waves (half the slope of the built-in):
 
 ```wgsl
-//! interface: mge-xe-core 1
+//! interface: mge-xe-core 2
 
 fn water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f {
     let t = 0.4 * water_time();
@@ -403,7 +416,7 @@ the vertex times the texture. `cloud_texture` reads the texture's largest level,
 are equal only where the texture is not made smaller.
 
 ```wgsl
-//! interface: mge-xe-core 1
+//! interface: mge-xe-core 2
 fn clouds_color(p: CloudPixel) -> vec4f {
     return p.color * cloud_texture(p.texcoords);
 }
@@ -468,7 +481,7 @@ An example: round particles with a soft edge, and a slow flicker. Each part scal
 or the alpha by a factor of at most 1, so it has the same shape in each lighting mode.
 
 ```wgsl
-//! interface: mge-xe-core 1
+//! interface: mge-xe-core 2
 
 // 1 at the centre of the particle, 0 at its edge, with a soft rim.
 fn mod_round(texcoords: vec2f) -> f32 {
@@ -577,7 +590,7 @@ A sample that makes the water under the sea a little bluer with the depth, and k
 built-in caustics:
 
 ```wgsl
-//! interface: mge-xe-core 1
+//! interface: mge-xe-core 2
 
 fn caustics_factor(p: CausticsPixel) -> vec3f {
     let depth = max(-p.under.z, 0.0);

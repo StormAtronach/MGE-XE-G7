@@ -167,13 +167,40 @@ most = 2.0
 step = 1.0
 
 [[parameter]]
-name = "shadow.anchor"
-label = "Shadow: smooth when the sun turns"
-about = "1: the shadow map snaps to its texels from a point near the camera, so the shadow moves smoothly when the sun turns. 0: it snaps from the world's origin, and the shadow's edges flicker when the sun turns."
+name = "shadow.snap"
+label = "Shadow: texel snap"
+about = "2: the shadow map snaps to its texels from a point near the camera, so the shadow moves smoothly when the sun turns and stays still when the camera moves. 1: it snaps from the world's origin, and the shadow's edges flicker when the sun turns. 0: no snap, and the shadow's edges flicker when the camera moves."
+start = 2.0
+least = 0.0
+most = 2.0
+step = 1.0
+
+[[parameter]]
+name = "shadow.bias"
+label = "Shadow: receiver bias"
+about = "The distance in world units that a surface moves toward the sun before it is compared with the shadow map. More removes acne (stripes of shadow on lit surfaces) and moves the shadow away from the foot of its caster."
 start = 1.0
 least = 0.0
-most = 1.0
-step = 1.0
+most = 16.0
+step = 0.25
+
+[[parameter]]
+name = "shadow.normal_offset"
+label = "Shadow: normal offset"
+about = "The distance in texels of the shadow map that a surface moves along its normal before it is compared, more on surfaces that face away from the sun. More removes acne on steep surfaces."
+start = 1.0
+least = 0.0
+most = 4.0
+step = 0.25
+
+[[parameter]]
+name = "shadow.kernel"
+label = "Shadow: soft edge"
+about = "3: the edge of the shadow is the tent filter of 3 x 3 texels (4 bilinear compares). 1: one bilinear compare, a harder edge."
+start = 3.0
+least = 1.0
+most = 3.0
+step = 2.0
 
 [[parameter]]
 name = "grass.shadow"

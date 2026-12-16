@@ -539,7 +539,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             "//! interface: mge-xe-core 1\nfn mod_nothing() -> f32 { return 1.0; }\n",
             "//! interface: mge-xe-core 1\nfn particle_color(p: ParticlePixel) -> vec3f { return p.color.rgb; }\n",
             "//! interface: mge-xe-core 1\nfn helper(p: ParticlePixel) -> vec4f { return p.color; }\n",
-            "//! interface: mge-xe-core 2\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
+            "//! interface: mge-xe-core 3\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
             "fn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
         ] {
             assert!(particle_mods(file).particle_hooks().is_none(), "{file}");
@@ -577,10 +577,9 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             (home.check)(hooks.shadow_hooks()).unwrap_or_else(|problem| panic!("{}: {problem}", home.name));
         }
         let source = world_source(hooks.shadow_hooks(), None);
-        assert_eq!(source.matches("fn shadow_delta(").count(), 0);
-        assert_eq!(source.matches("fn shadow_esm(").count(), 1);
+        assert_eq!(source.matches("fn shadow_filter(").count(), 1);
         assert_eq!(source.matches("fn shadow_of_cascades(").count(), 1);
-        assert!(!DRAW_SHADER.contains("fn shadow_esm(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
+        assert!(!DRAW_SHADER.contains("fn shadow_filter(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the draw part calls it in

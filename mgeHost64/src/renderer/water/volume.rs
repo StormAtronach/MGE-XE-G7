@@ -236,11 +236,10 @@ pub struct VolumeLook {
 /// The light of the frame on the surfaces: each part is on when its setting is on and the
 /// frame has it.
 pub struct VolumeLight<'a> {
-    /// The shadow map of the frame (`shadow.rs`): the atlas, the values of its cascades from a
-    /// position less the eye, and 1 over the resolution of a cascade.
-    pub shadow: Option<(&'a wgpu::TextureView, crate::renderer::shadow::Receiver, f32)>,
-    /// The values of the shadow: the built-in ones or those of a core mod.
-    pub shadow_values: crate::renderer::core_mods::ShadowValues,
+    /// The shadow map of the frame (`shadow.rs`): the depth array of the cascades, the values
+    /// of its cascades from a position less the eye, and the values of the filter
+    /// (`Shadow::filter_values`).
+    pub shadow: Option<(&'a wgpu::TextureView, crate::renderer::shadow::Receiver, [f32; 4])>,
     /// The lights of the frame for each pixel.
     pub lights: Option<&'a FrameLights<'a>>,
     /// The strength of the caustics under the surfaces (`water::caustic_strength`); 0 for none.
@@ -257,7 +256,8 @@ struct Lighting {
     cascade_ends: [f32; 4],
     cascade_ranges: [f32; 4],
     view_axis: [f32; 4],
-    esm: [f32; 4],
+    filter: [f32; 4],
+    cascade_texels: [f32; 4],
     sun: [f32; 4],
     origin: [f32; 4],
 }
@@ -481,10 +481,12 @@ pub(super) struct Volumes {
     /// Zeros for the inputs that a vertex does not have.
     defaults: wgpu::Buffer,
     /// The light of the frame ([`VolumeLight`]) in the water group: its values, and what the
-    /// group has in place of a part that the frame does not have: a texture of one texel, and
-    /// empty lights and clusters.
+    /// group has in place of a part that the frame does not have: a map of one texel at depth
+    /// 1, and empty lights and clusters.
     lighting: wgpu::Buffer,
-    no_shadow: wgpu::TextureView,
+    no_shadow: std::rc::Rc<wgpu::TextureView>,
+    /// The comparison sampler of the shadow map.
+    shadow_sampler: wgpu::Sampler,
     no_lights: [wgpu::Buffer; 4],
     target_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
@@ -585,28 +587,7 @@ impl Volumes {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let no_shadow = device
-            .counted_texture_with_data(
-                scene.queue,
-                &wgpu::TextureDescriptor {
-                    label: Some("water volume no shadow"),
-                    size: wgpu::Extent3d {
-                        width: 1,
-                        height: 1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::R16Float,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                },
-                wgpu::util::TextureDataOrder::MipMajor,
-                &[0u8; 2],
-            )
-            .counted_view(&Default::default());
+        let no_shadow = nirender_wgpu::no_shadow_map(device, scene.queue);
         // A light of zeros, clusters that are off, one empty cluster and one index.
         let zeros = |label, size: usize, usage| {
             device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -684,6 +665,7 @@ impl Volumes {
             defaults,
             lighting,
             no_shadow,
+            shadow_sampler: nirender_wgpu::shadow_compare_sampler(device),
             no_lights,
             target_format: scene.target_format,
             depth_format: scene.depth_format,
@@ -695,8 +677,8 @@ impl Volumes {
     }
 
     /// The entries of the light of the frame in the layout of the water group: bindings 11 to
-    /// 16, for the fragments.
-    pub fn light_layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+    /// 17, for the fragments.
+    pub fn light_layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -715,37 +697,31 @@ impl Volumes {
         };
         [
             entry(11, uniform),
-            entry(
-                12,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
+            entry(12, crate::renderer::shadow::MAP_BINDING),
             entry(13, storage),
             entry(14, uniform),
             entry(15, storage),
             entry(16, storage),
+            entry(17, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
         ]
     }
 
     /// The entries of the light of the frame in the water group (`light_layout_entries`).
     /// With a light, its values are written; without one (the plane, which reads none of it),
-    /// the group has the texture of one texel and the empty lights.
-    pub fn light_entries<'a>(&'a self, scene: &SceneView, light: Option<&VolumeLight<'a>>) -> [wgpu::BindGroupEntry<'a>; 6] {
+    /// the group has the map of one texel and the empty lights.
+    pub fn light_entries<'a>(&'a self, scene: &SceneView, light: Option<&VolumeLight<'a>>) -> [wgpu::BindGroupEntry<'a>; 7] {
         let [no_lights, no_clusters, no_table, no_indexes] = &self.no_lights;
-        let (atlas, buffers) = match light {
+        let (map, buffers) = match light {
             Some(light) => {
                 self.write_light(scene, light);
                 (
-                    light.shadow.map_or(&self.no_shadow, |(atlas, ..)| atlas),
+                    light.shadow.map_or(&*self.no_shadow, |(map, ..)| map),
                     light.lights.map_or([no_lights, no_clusters, no_table, no_indexes], |l| {
                         [l.lights, l.clusters, l.table, l.indexes]
                     }),
                 )
             }
-            None => (&self.no_shadow, [no_lights, no_clusters, no_table, no_indexes]),
+            None => (&*self.no_shadow, [no_lights, no_clusters, no_table, no_indexes]),
         };
         [
             wgpu::BindGroupEntry {
@@ -754,7 +730,7 @@ impl Volumes {
             },
             wgpu::BindGroupEntry {
                 binding: 12,
-                resource: wgpu::BindingResource::TextureView(atlas),
+                resource: wgpu::BindingResource::TextureView(map),
             },
             wgpu::BindGroupEntry {
                 binding: 13,
@@ -772,6 +748,10 @@ impl Volumes {
                 binding: 16,
                 resource: buffers[3].as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 17,
+                resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
+            },
         ]
     }
 
@@ -779,12 +759,13 @@ impl Volumes {
     fn write_light(&self, scene: &SceneView, light: &VolumeLight) {
         let mut values = <Lighting as bytemuck::Zeroable>::zeroed();
         let mut bits = 0;
-        if let Some((_, cascades, rcp)) = light.shadow {
+        if let Some((_, cascades, filter)) = light.shadow {
             values.shadow = cascades.matrices;
             values.cascade_ends = cascades.ends;
             values.cascade_ranges = cascades.ranges;
             values.view_axis = cascades.axis;
-            values.esm = light.shadow_values.esm(rcp);
+            values.filter = filter;
+            values.cascade_texels = cascades.texels;
             bits |= 1;
         }
         if let Some(lights) = light.lights {

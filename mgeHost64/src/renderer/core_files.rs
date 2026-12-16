@@ -68,13 +68,12 @@ macro_rules! core_file {
 /// `GrassInstVS` and `GrassPS` of `XE Mod Grass.fx`, with the looks of Remiros' Groundcover.
 pub(crate) static GRASS: CoreFile = core_file!("XE Mod Grass.wgsl", &[]);
 
-/// The built-in of the shadow hook `shadow_esm` (`XE Mod Shadow.fx`), and the shadow of the
-/// cascades that each home of the shadow hooks gets (`cascades`, not a hook).
-pub(crate) static SHADOW: CoreFile = core_file!("XE Mod Shadow.wgsl", &["shadow_esm", "cascades"]);
+/// The built-in of the shadow hook `shadow_filter` (the filter of `XE Mod Shadow.fx`), and the
+/// shadow of the cascades that each home of the shadow hooks gets (`cascades`, not a hook).
+pub(crate) static SHADOW: CoreFile = core_file!("XE Mod Shadow.wgsl", &["shadow_filter", "cascades"]);
 
-/// The shadow map (`XE Shadowmap.fx`): the blur, and the casters of the land and of the
-/// distant statics.
-pub(crate) static SHADOWMAP: CoreFile = core_file!("XE Shadowmap.wgsl", &["blur", "land", "statics"]);
+/// The shadow map (`XE Shadowmap.fx`): the casters of the land and of the distant statics.
+pub(crate) static SHADOWMAP: CoreFile = core_file!("XE Shadowmap.wgsl", &["land", "statics"]);
 
 /// The water (`XE Mod Water.fx` and `XE Water Shaders.fx`): the shading that each surface of
 /// water shares, the caustics function, the built-ins of the water hooks, the plane, and a level
@@ -656,12 +655,13 @@ mod tests {
     #[test]
     fn the_texts_are_those_of_the_old_constants() {
         // W666: the looks of Remiros' Groundcover left the grass for the grass hooks.
-        assert_eq!(fnv(GRASS.text()), 0xad42_ba42_c90b_252c);
-        assert_eq!(fnv(SHADOW.part("cascades")), 0xc7bd_ee3e_9854_62c5);
-        assert_eq!(fnv(SHADOW.part("shadow_esm")), 0x2b40_758d_3635_aadf);
-        assert_eq!(fnv(SHADOWMAP.part("blur")), 0x43b7_4db6_2d00_892d);
-        assert_eq!(fnv(SHADOWMAP.part("land")), 0x1b2f_cbb0_6159_7102);
-        assert_eq!(fnv(SHADOWMAP.part("statics")), 0xbbf3_bfe5_8a90_495b);
+        assert_eq!(fnv(GRASS.text()), 0x7e80_a6a7_a5c5_4491);
+        // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
+        // the depth-only casters; the grass and the water volumes read the map with the filter.
+        assert_eq!(fnv(SHADOW.part("cascades")), 0x2f78_4c5c_e084_c35e);
+        assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x5256_eb42_48af_bf7b);
+        assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
+        assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
         // W299: the last level of the reflection is `water.projection.w`, not 5.0.
         // W341 C4: the water, the sky and the fog call the one formula of the scattering.
         assert_eq!(fnv(WATER.part("common")), 0x4f07_85e3_a4e9_b887);
@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(fnv(WATER.part("plane")), 0xa3ad_fab8_e938_8210);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0xd03b_f973_198b_6830);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x9d3d_5fdf_887a_c08a);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the

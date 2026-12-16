@@ -60,9 +60,15 @@ pub const GRASS_SHADOW: &str = "grass.shadow";
 /// The least level of detail of the distant statics that cast in the last cascade of the
 /// shadow map: 2 the coarsest, 0 the level of the distance only (W437 step 2).
 pub const SHADOW_FAR_LEVEL: &str = "shadow.far_level";
-/// The anchor of the shadow map's texel snap: 1 the eye rounded to [`super::shadow::ANCHOR_GRID`],
-/// so the shadow moves smoothly when the sun turns; 0 the world's origin (as before).
-pub const SHADOW_ANCHOR: &str = "shadow.anchor";
+/// The texel snap of the shadow map ([`super::shadow::Snap::of_tunable`]): 2 from the eye
+/// rounded to [`super::shadow::ANCHOR_GRID`], 1 from the world's origin, 0 none.
+pub const SHADOW_SNAP: &str = "shadow.snap";
+/// The receiver bias of the shadow map toward the sun, in world units.
+pub const SHADOW_BIAS: &str = "shadow.bias";
+/// The normal offset of the shadow's receivers, in texels of their cascade.
+pub const SHADOW_NORMAL_OFFSET: &str = "shadow.normal_offset";
+/// The filter of the shadow's edge: 3 the tent of 3 x 3 texels, 1 one compare.
+pub const SHADOW_KERNEL: &str = "shadow.kernel";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -232,6 +238,11 @@ mod tests {
             POINT_GLASS,
             STATICS_MARGIN,
             GRASS_SHADOW,
+            SHADOW_FAR_LEVEL,
+            SHADOW_SNAP,
+            SHADOW_BIAS,
+            SHADOW_NORMAL_OFFSET,
+            SHADOW_KERNEL,
             PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,

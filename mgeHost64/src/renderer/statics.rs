@@ -1564,15 +1564,16 @@ struct Gpu {
     /// [`tier_set`] less [`FIXED_SETS`]), made when a call first needs it; `None` while it is
     /// not made, or after it was freed.
     grass_sets: Vec<Option<GrassSet>>,
-    /// The texture of one texel that stands for the shadow map in the group of a view of its own.
+    /// The map of one texel at depth 1 that stands for the shadow map in the group of a view of
+    /// its own (`nirender_wgpu::no_shadow_map`).
     grass_no_shadow: std::rc::Rc<wgpu::TextureView>,
     grass_group: wgpu::BindGroup,
     grass_layout: wgpu::BindGroupLayout,
     grass_sampler: wgpu::Sampler,
     grass_shadow_sampler: wgpu::Sampler,
-    /// The shadow map in `grass_group`: a texture of one texel until the first frame with a
+    /// The shadow map in `grass_group`: the map of one texel until the first frame with a
     /// shadow map.
-    grass_atlas: std::rc::Rc<wgpu::TextureView>,
+    grass_map: std::rc::Rc<wgpu::TextureView>,
     grass_uniforms: wgpu::Buffer,
     grass_records: wgpu::Buffer,
 }
@@ -1652,11 +1653,12 @@ pub struct GrassFrame {
 /// The shadow map for the grass of a frame (`renderGrassInst` of the Direct3D 9 path).
 #[derive(Clone)]
 pub struct GrassShadow {
-    pub atlas: std::rc::Rc<wgpu::TextureView>,
+    /// The shadow map: a depth array of the cascades.
+    pub map: std::rc::Rc<wgpu::TextureView>,
     /// The values of the cascades for the grass, from a position less the eye.
     pub cascades: super::shadow::Receiver,
-    /// 1 over the resolution of a cascade.
-    pub rcp: f32,
+    /// The values of the filter (`Shadow::filter_values`).
+    pub filter: [f32; 4],
     /// The visibility of the sun, for the light that `shadowSunEstimate` gives.
     pub sun_vis: f32,
     /// The day of the hour (1 less the night): the shadow fades out through dusk and in
@@ -1685,8 +1687,10 @@ struct GrassUniforms {
     cascade_ends: [f32; 4],
     cascade_ranges: [f32; 4],
     view_axis: [f32; 4],
-    /// `ESM_c`, `ESM_bias`, `ESM_scale`, 1 over the resolution of a cascade.
-    esm: [f32; 4],
+    /// The values of the filter (`Shadow::filter_values`), and the size of a texel of each
+    /// cascade in world units.
+    filter: [f32; 4],
+    cascade_texels: [f32; 4],
     /// `shadecolor`, and `shade` of `shadowSunEstimate`.
     shade: [f32; 4],
     /// x: 1 with a shadow map. y: the light of the sun for `shadowSunEstimate` (the luminance
@@ -3196,16 +3200,16 @@ impl Statics {
         let main = matches!(target, GrassTarget::Main);
         // The shadow map is made once in a session: the group takes it at its first frame.
         if let (Some(shadow), Some(gpu), true) = (frame.shadow.as_ref(), self.gpu.as_mut(), main) {
-            if !std::rc::Rc::ptr_eq(&gpu.grass_atlas, &shadow.atlas) {
+            if !std::rc::Rc::ptr_eq(&gpu.grass_map, &shadow.map) {
                 gpu.grass_group = make_grass_group(
                     scene.device,
                     &gpu.grass_layout,
                     &gpu.grass_uniforms,
                     &gpu.grass_sampler,
-                    &shadow.atlas,
+                    &shadow.map,
                     &gpu.grass_shadow_sampler,
                 );
-                gpu.grass_atlas = shadow.atlas.clone();
+                gpu.grass_map = shadow.map.clone();
             }
         }
         let (Some(catalog), Some(gpu)) = (self.catalog.clone(), self.gpu.as_ref()) else {
@@ -3304,9 +3308,8 @@ impl Statics {
             cascade_ends: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.ends),
             cascade_ranges: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.ranges),
             view_axis: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.axis),
-            esm: frame
-                .shadow_values
-                .esm(frame.shadow.as_ref().map_or(0.0, |shadow| shadow.rcp)),
+            filter: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.filter),
+            cascade_texels: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.texels),
             shade: frame.shadow_values.shade(),
             shadow: frame.shadow.as_ref().map_or([0.0; 4], |shadow| {
                 let c = frame.sun_color;
@@ -4787,25 +4790,17 @@ fn make_gpu(
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: None,
+            unclipped_depth: super::shadow::unclipped_depth(device),
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: super::shadow::Shadow::depth_format(scene.depth_format),
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
+        depth_stencil: Some(super::shadow::caster_depth()),
         multisample: Default::default(),
+        // The alpha test of a caster; no colour.
         fragment: Some(wgpu::FragmentState {
             module: &shadow_module,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::R16Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[],
         }),
         multiview_mask: None,
         cache: None,
@@ -4894,48 +4889,21 @@ fn make_gpu(
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
+                ty: super::shadow::MAP_BINDING,
                 count: None,
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 3,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
         ],
     });
     // The shadow map is made at the first frame with shadows; until then the group has a
-    // texture of one texel in its place (the shader reads no shadow without a map).
-    let grass_shadow_sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
-        label: Some("grass, the shadow map"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
-    });
-    let no_shadow = std::rc::Rc::new(
-        device
-            .counted_texture(&wgpu::TextureDescriptor {
-                label: Some("grass, no shadow map"),
-                size: wgpu::Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R16Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .counted_view(&Default::default()),
-    );
+    // map of one texel at depth 1 in its place (the shader reads no shadow without a map).
+    let grass_shadow_sampler = nirender_wgpu::shadow_compare_sampler(device);
+    let no_shadow = nirender_wgpu::no_shadow_map(device, scene.queue);
     let grass_group = make_grass_group(
         device,
         &grass_layout,
@@ -4991,7 +4959,7 @@ fn make_gpu(
         grass_layout,
         grass_sampler: sampler,
         grass_shadow_sampler,
-        grass_atlas: no_shadow,
+        grass_map: no_shadow,
         grass_uniforms,
         grass_records,
     }
@@ -5192,14 +5160,14 @@ fn grass_pipeline_of(
 }
 
 /// The frame group of the grass: its uniforms, the sampler of its textures, and the shadow
-/// map.
+/// map with its comparison sampler.
 fn make_grass_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniforms: &wgpu::Buffer,
     sampler: &wgpu::Sampler,
-    atlas: &wgpu::TextureView,
-    atlas_sampler: &wgpu::Sampler,
+    map: &wgpu::TextureView,
+    map_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.counted_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("grass"),
@@ -5215,11 +5183,11 @@ fn make_grass_group(
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::TextureView(atlas),
+                resource: wgpu::BindingResource::TextureView(map),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::Sampler(atlas_sampler),
+                resource: wgpu::BindingResource::Sampler(map_sampler),
             },
         ],
     })

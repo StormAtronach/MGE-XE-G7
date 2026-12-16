@@ -1197,6 +1197,7 @@ impl Water {
                     light_entries[3].clone(),
                     light_entries[4].clone(),
                     light_entries[5].clone(),
+                    light_entries[6].clone(),
                 ],
             },
         );

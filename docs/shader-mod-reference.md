@@ -392,7 +392,7 @@ From `XE Mod Water Volume.wgsl`:
 | `light_strength(light: Light, distance: f32, direction: vec3f) -> f32` | The strength of a point or spot light at a distance. `direction` goes from the place to the light. |
 | `point_lights(place: vec3f, eye_vec: vec3f, normal: vec3f, face: vec3f, pixel: vec2f, view_z: f32) -> Lit` | The light of the lamps and fires at a place. `pixel` and `view_z` are the pixel and its view depth. It is 0 when the lights on water volumes are off. |
 | `glow_colour(tint: vec3f) -> vec3f` | The `tint`, or a water blue when it is black. |
-| `shadow_map_depth`, `shadow_texel`, `shadow_esm_scale`, `shadow_esm_values`, `shadow_depth_range`, `shadow_slice_end`, `shadow_place` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. |
+| `shadow_map_compare`, `shadow_texel`, `shadow_kernel`, `shadow_normal_offset`, `shadow_receiver_bias`, `shadow_texel_size`, `shadow_depth_range`, `shadow_slice_end`, `shadow_place` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. |
 
 `Lit` has these fields: `glint: vec3f` (the lights in the ripples) and `glow: vec3f` (their
 light in the water).
@@ -402,11 +402,10 @@ nirender:
 
 | Function | Description |
 | --- | --- |
-| `shadow_esm(dz: f32) -> f32` | The shadow hook: the built-in one, or the one of a [core mod](#shadow). |
-| `shadow_atlas_uv(cascade: u32, uv: vec2f) -> vec2f` | The place in the shadow map's texture for a place in a cascade. Both are 0 to 1. |
+| `shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` | The shadow hook: the built-in one, or the one of a [core mod](#shadow). |
 | `shadow_cascade_of(z: f32) -> vec2f` | For a distance along the view axis: the cascade (x, or 4 past the last one), and the weight of the next cascade (y, 0 to 1). |
-| `shadow_cascade_amount(cascade: u32, p: vec4f) -> f32` | The shadow in one cascade, 0 to 1. `p` is the point for `shadow_place`. |
-| `shadow_of_cascades(z: f32, p: vec4f) -> f32` | The shadow, 0 to 1, at a distance `z` along the view axis. |
+| `shadow_cascade_amount(cascade: u32, p: vec4f, n: vec4f) -> f32` | The shadow in one cascade, 0 to 1. `p` is the point for `shadow_place`. `n` is the normal offset in the space of `p` (w 0): the unit normal times 1 less its light from the sun, or 0 where there is no normal. |
+| `shadow_of_cascades(z: f32, p: vec4f, n: vec4f) -> f32` | The shadow, 0 to 1, at a distance `z` along the view axis. |
 | `fog_view_on() -> bool` | True while the debug view `fog` is on. |
 | `air_scattering(direction: vec3f, depth: f32, sun: vec3f, sky: vec3f, outscatter: vec3f, inscatter: vec3f, altitude: vec3f) -> vec3f` | The light that the air adds in a direction. `depth` is the depth of the air, 0 to 1, with 1 for the sky. Test first that the scattering is on (`u.sky.w > 0.5`). |
 | `clip_with(relative: mat4x4f, world: vec3f) -> vec4f` | The clip position of a place in the world. The matrix must be relative to the camera. |
@@ -516,7 +515,8 @@ The textures and samplers:
 | `depth` | `texture_depth_2d` | The depth of what the game drew. Use `distance_at`. |
 | `land_depth` | `texture_depth_2d` | The depth of the distant land. Use `land_distance_at`. |
 | `mirror_depth` | `texture_depth_2d` | The depth of the reflection. Use `mirror_way`. |
-| `shadow_atlas` | `texture_2d<f32>` | The shadow map. Use the shadow functions. |
+| `shadow_map` | `texture_depth_2d_array` | The shadow map, one layer for each cascade. Use the shadow functions. |
+| `shadow_sampler` | `sampler_comparison` | The compare of the shadow map (bilinear, LessEqual). |
 | `clamp_sampler` | `sampler` | Mixes the nearest pixels and mip levels, and repeats the edge. |
 | `wave_sampler` | `sampler` | Mixes the nearest pixels, and repeats the texture. |
 
@@ -539,11 +539,12 @@ the parts of the shared shaders that each section names. The guide is
 ### The files
 
 A mod can give these files in `Data Files/shaders/core-mods`. Each starts with the line
-`//! interface: mge-xe-core 1`.
+`//! interface: mge-xe-core 2`. A file with `mge-xe-core 1` also loads, except
+`XE Mod Shadow.wgsl`.
 
 | File | What it can have |
 | --- | --- |
-| `XE Mod Shadow.wgsl` | The hook `shadow_esm`. A file that defines `shadow_delta` is dropped. |
+| `XE Mod Shadow.wgsl` | The hook `shadow_filter`. A file of interface 1 is dropped. |
 | `XE Mod Shadow Data.wgsl` | No code, only the line `//! values: ...`. |
 | `XE Mod Water.wgsl` | The hooks `water_vertex`, `water_normal`, `water_color` and `underwater_color`. |
 | `XE Mod Sky.wgsl` | The hook `clouds_color`. |
@@ -570,19 +571,21 @@ MGE XE's per-weather multipliers of them are removed (W814).
 ### Shadow
 
 The hook runs in three shaders: the one for the game's draws (the world shader), the grass,
-and the water volumes. The built-in hook is the part `shadow_esm` of
-`shaders/core/XE Mod Shadow.wgsl`.
+and the water volumes. The built-in hook is the part `shadow_filter` of
+`shaders/core/XE Mod Shadow.wgsl`: a tent filter of 3 x 3 texels from 4 bilinear compares.
 
 | Hook | Description |
 | --- | --- |
-| `shadow_esm(dz: f32) -> f32` | The shadow, 0 to 1. `dz` is below 0. It is how far the place is behind the shadow map, and 1 is 16384 world units. The hook runs in the pixel stage for each cascade that the pixel uses, at most two, and only when `dz` is below 0. |
+| `shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` | The shadow, 0 (lit) to 1. `uv` is the place in the cascade, 0 to 1. `depth` is the depth of the place in the cascade, 0 at the sun side and 1 at the far end, with the receiver bias in it. The hook runs in the pixel stage for each cascade that the pixel uses, at most two. |
 
 | Library | Description |
 | --- | --- |
-| `shadow_map_depth(cascade: u32, uv: vec2f) -> f32` | The stored depth of a cascade (0 to 3), at level 0. `uv` is 0 to 1 over the cascade. |
+| `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` | One compare of a cascade (0 to 3) with a bilinear filter of 2 x 2 texels: 1 where `depth` is at or before the depth in the map, 0 behind it. `uv` is 0 to 1 over the cascade. |
 | `shadow_texel() -> f32` | 1 over the resolution of a cascade. |
-| `shadow_esm_scale() -> f32` | The scale of the stored depth. |
-| `shadow_esm_values() -> vec2f` | `esm_c` (x) and `esm_bias` (y). |
+| `shadow_kernel() -> f32` | 3 for the tent filter, 1 for one compare (the setting `shadow.kernel`). |
+| `shadow_normal_offset() -> f32` | The normal offset, in texels (the setting `shadow.normal_offset`). |
+| `shadow_receiver_bias() -> f32` | The receiver bias, divided by 16384 world units (the setting `shadow.bias`). |
+| `shadow_texel_size(cascade: u32) -> f32` | The size of a texel of a cascade, in world units. |
 | `shadow_depth_range(cascade: u32) -> f32` | The depth range of a cascade, divided by 16384. |
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of a cascade along the view axis, in world units. |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The place of a point in a cascade. x and y are -1 to 1, and z is the depth, 0 to 1. Each shader has its own kind of point, and the hook does not get it. |
@@ -594,8 +597,8 @@ that is not here, a wrong number of values, or a value out of range drops both s
 | --- | --- | --- | --- | --- |
 | `shade` | 1 | 0.4 | 0.01 or more | How much a shadow reduces the light. |
 | `shade_color` | 3 | 1.0 0.97 0.81 | 0 to 1 each | How much the shadow changes red, green and blue. |
-| `esm_c` | 1 | 60 | more than 0, at most 88 | The exponent of the shadow. |
-| `esm_bias` | 1 | 0.12 | any number | The bias of the shadow. |
+| `esm_c` | 1 | 60 | more than 0, at most 88 | Interface 1 only. It is checked and not used. |
+| `esm_bias` | 1 | 0.12 | any number | Interface 1 only. It is checked and not used. |
 
 ### Water
 
@@ -788,7 +791,7 @@ Water shaders. Each shader is joined with the shared code in the sections above:
 - Values: `u`, `water`, `s`, `lighting`, `lights`, `clusters`, `cluster_table`,
   `cluster_indexes`, `lamp_values`, `lamps` and `lamp_grid`.
 - Textures and samplers: `reflection`, `clamp_sampler`, `waves`, `wave_sampler`, `picture`,
-  `depth`, `rain`, `player_waves`, `mirror_depth`, `land_depth`, `shadow_atlas`, `mesh0`,
+  `depth`, `rain`, `player_waves`, `mirror_depth`, `land_depth`, `shadow_map`, `shadow_sampler`, `mesh0`,
   `mesh1` and `mesh_sampler`.
 - Constants: `WATER_DEBUG` and `DEPTH_REVERSED`. No name can contain `LIGHT_REACH_MAX`.
 - Structs: `View`, `Water`, `Surface`, `Light`, `Clusters`, `Lighting`, `Lit`, `Lamp`,

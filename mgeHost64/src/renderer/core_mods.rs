@@ -4,7 +4,7 @@
 //! Direct3D 9. The design: `moreFPS/docs/Numidium Project/designs/core-mod-hooks-2026-11-10.md`.
 //!
 //! The files are read when the helper starts, and again at each `mge.reloadDistantLand()`. A
-//! file starts with the line `//! interface: mge-xe-core 1`. It holds only hook functions with
+//! file starts with the line `//! interface: mge-xe-core 2`. It holds only hook functions with
 //! their exact signatures, and helpers, constants and structs of its own whose names start
 //! with `mod_`: no binding, no entry point, no variable outside a function. A hook may call
 //! the library of its file: the functions that every home of the hook (each shader that calls
@@ -18,29 +18,35 @@
 //! replays of the baseline gate set it, so the accepted pictures do not depend on what is
 //! installed.
 //!
-//! The hooks of interface 1 in this module:
+//! The hooks of interface 2 in this module. A file of interface 1 (`mge-xe-core 1`) still
+//! loads, except a Shadow file: the hook `shadow_esm` of interface 1 belonged to the
+//! exponential shadow map, and interface 2 has a depth map with a comparison sampler in its
+//! place (W874). Such a Shadow file is dropped with its Shadow Data file, and the log gives the
+//! reason.
 //!
-//! - `XE Mod Shadow`: `fn shadow_esm(dz: f32) -> f32` (`shadowESM`: the shadow amount, 0 to
-//!   1, of a negative `dz`, in the unit of 16384 world units). Its homes: the draws of the game
-//!   (the world shader), the grass, the surfaces of the water volumes. Each home also gets the
-//!   shadow of the cascades (`cascades` of `XE Mod Shadow.wgsl`, not a hook), which chooses
-//!   the cascade of a pixel and calls `shadow_esm`. The library: `shadow_map_depth(cascade:
-//!   u32, uv: vec2f) -> f32` (the map at level 0, cascade 0 to 3, `uv` 0 to 1 over the
-//!   cascade), `shadow_texel() -> f32` (1 over the resolution of a cascade),
-//!   `shadow_esm_scale() -> f32` (the scale of the map's depth), `shadow_esm_values() ->
-//!   vec2f` (`esm_c` and `esm_bias` of `XE Mod Shadow Data`), `shadow_depth_range(cascade:
-//!   u32) -> f32` (the cascade's depth range / 16384), `shadow_slice_end(cascade: u32) -> f32`
-//!   (the far end of the cascade's slice along the view axis) and `shadow_place(cascade: u32,
-//!   p: vec4f) -> vec3f` (the home's point `p` in the cascade: x and y -1 to 1, the depth 0
-//!   to 1).
-//!   The hook `shadow_delta` of interface 1 (two layers) is not called by the cascades. A file
-//!   that defines it is dropped with its `XE Mod Shadow Data` file, and the log gives the
-//!   reason; the change to interface 2 gives its new form (W437 item 5).
+//! - `XE Mod Shadow`: `fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32` (the
+//!   shadow amount, 0 lit to 1 in shadow, of a receiver at the depth `depth` at `uv` of the
+//!   cascade). Its homes: the draws of the game (the world shader), the grass, the surfaces of
+//!   the water volumes. Each home also gets the shadow of the cascades (`cascades` of `XE Mod
+//!   Shadow.wgsl`, not a hook): it chooses the cascade of a pixel, moves the point by the normal
+//!   offset and the depth by the receiver bias, and calls `shadow_filter`. The built-in is the
+//!   tent of 3 x 3 texels from 4 bilinear compares. The library:
+//!   `shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32` (one bilinear compare of
+//!   the map: 1 where `depth` is at or before the map's depth, that is lit, and 0 behind it;
+//!   cascade 0 to 3, `uv` 0 to 1 over the cascade, the depth 0 at the sun side to 1),
+//!   `shadow_texel() -> f32` (1 over the resolution of a cascade), `shadow_kernel() -> f32` (3
+//!   the tent, 1 one compare: the tunable `shadow.kernel`), `shadow_normal_offset() -> f32` (in
+//!   texels), `shadow_receiver_bias() -> f32` (in the unit of 16384 world units),
+//!   `shadow_texel_size(cascade: u32) -> f32` (a texel of the cascade in world units),
+//!   `shadow_depth_range(cascade: u32) -> f32` (the cascade's depth range / 16384),
+//!   `shadow_slice_end(cascade: u32) -> f32` (the far end of the cascade's slice along the view
+//!   axis) and `shadow_place(cascade: u32, p: vec4f) -> vec3f` (the home's point `p` in the
+//!   cascade: x and y -1 to 1, the depth 0 to 1).
 //! - `XE Mod Shadow Data`: no code, the line `//! values: shade = 0.4, shade_color = 1.0 0.97
-//!   0.81, esm_c = 60, esm_bias = 0.12` (each key may be left out). The scale of the map's depth
-//!   stays out: it matches the map's format. A value out of its range drops the file and the
-//!   Shadow file with it: `shade` 0.01 or more, each number of `shade_color` 0 to 1, `esm_c`
-//!   above 0 and at most 88, `esm_bias` any number.
+//!   0.81` (each key may be left out). A value out of its range drops the file and the Shadow
+//!   file with it: `shade` 0.01 or more, each number of `shade_color` 0 to 1. The keys `esm_c`
+//!   (above 0, at most 88) and `esm_bias` of interface 1 are still read and checked, and not
+//!   used: the log says so.
 //! - `XE Mod Water`: `fn water_vertex(start: vec3f) -> WaterVertex` (`WaterVS`), `fn
 //!   water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f`
 //!   (`getFinalWaterNormal`), `fn water_color(p: WaterPixel) -> vec4f` (`WaterPS`) and `fn
@@ -98,7 +104,11 @@ use super::core_files::{SHADOW, SKY};
 use super::shadow;
 
 /// The interface that the first line of a file names.
-pub(crate) const INTERFACE: &str = "mge-xe-core 1";
+pub(crate) const INTERFACE: &str = "mge-xe-core 2";
+
+/// The interface before [`INTERFACE`]: its files load, except a Shadow file
+/// ([`SHADOW_INTERFACE_1_DROPPED`]).
+pub(crate) const INTERFACE_1: &str = "mge-xe-core 1";
 
 /// The folder of the files, under `Data Files`.
 const FOLDER: &str = "shaders/core-mods";
@@ -122,18 +132,14 @@ struct Hook {
 }
 
 const SHADOW_HOOKS: [Hook; 1] = [Hook {
-    name: "shadow_esm",
-    arguments: &["f32"],
+    name: "shadow_filter",
+    arguments: &["u32", "vec2<f32>", "f32"],
     result: "f32",
-    built_in: shadow_esm,
+    built_in: shadow_filter,
 }];
 
-/// The hook of interface 1 that the cascades do not call: a Shadow file that defines it is
-/// dropped ([`SHADOW_DELTA_DROPPED`]).
-const SHADOW_DELTA: &str = "shadow_delta";
-
-/// The reason in the log for a Shadow file that defines [`SHADOW_DELTA`].
-const SHADOW_DELTA_DROPPED: &str = "it defines `shadow_delta` of interface 1 (two layers): the cascades do not call it, and the change to interface 2 (W437 item 5) gives its new form";
+/// The reason in the log for a Shadow file of [`INTERFACE_1`].
+const SHADOW_INTERFACE_1_DROPPED: &str = "it is of interface mge-xe-core 1, whose hooks belonged to the exponential shadow map: interface mge-xe-core 2 has the depth map and the hook `shadow_filter`";
 
 /// The shadow of the cascades that joins each home after the shadow hooks (not a hook).
 fn cascades() -> &'static str {
@@ -148,29 +154,33 @@ fn shadow_text(defined: &[&str], text: &str) -> String {
     joined
 }
 
-/// The built-in `shadow_esm` (`shadowESM`).
-fn shadow_esm() -> &'static str {
-    SHADOW.part("shadow_esm")
+/// The built-in `shadow_filter`: the tent of 3 x 3 texels.
+fn shadow_filter() -> &'static str {
+    SHADOW.part("shadow_filter")
 }
 
 /// The library of the shadow hooks as declarations, for the check of a file alone. Each home
 /// has its own bodies.
 pub(crate) const SHADOW_LIBRARY: &str = "
-fn shadow_map_depth(cascade: u32, uv: vec2f) -> f32 { return 0.0; }
+fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 { return 1.0; }
 fn shadow_texel() -> f32 { return 0.0; }
-fn shadow_esm_scale() -> f32 { return 1.0; }
-fn shadow_esm_values() -> vec2f { return vec2f(0.0); }
+fn shadow_kernel() -> f32 { return 3.0; }
+fn shadow_normal_offset() -> f32 { return 0.0; }
+fn shadow_receiver_bias() -> f32 { return 0.0; }
+fn shadow_texel_size(cascade: u32) -> f32 { return 0.0; }
 fn shadow_depth_range(cascade: u32) -> f32 { return 1.0; }
 fn shadow_slice_end(cascade: u32) -> f32 { return 0.0; }
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return vec3f(0.0); }
 ";
 
 /// The names of the functions of [`SHADOW_LIBRARY`].
-const SHADOW_LIBRARY_NAMES: [&str; 7] = [
-    "shadow_map_depth",
+const SHADOW_LIBRARY_NAMES: [&str; 9] = [
+    "shadow_map_compare",
     "shadow_texel",
-    "shadow_esm_scale",
-    "shadow_esm_values",
+    "shadow_kernel",
+    "shadow_normal_offset",
+    "shadow_receiver_bias",
+    "shadow_texel_size",
     "shadow_depth_range",
     "shadow_slice_end",
     "shadow_place",
@@ -595,8 +605,8 @@ const CAUSTICS_LIBRARY_NAMES: [&str; 11] = [
     "CausticsPixel",
 ];
 
-/// The values of `XE Mod Shadow Data.fx` that a core mod may set: the shade of a shadow and
-/// the two numbers of the exponential shadow map.
+/// The values of `XE Mod Shadow Data.fx` that a core mod may set: the shade of a shadow, and
+/// the two numbers of the exponential shadow map of interface 1 (checked, and not used).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ShadowValues {
     pub shade: f32,
@@ -617,12 +627,6 @@ impl Default for ShadowValues {
 }
 
 impl ShadowValues {
-    /// The ESM vector of the shaders: c, the bias, the scale of the map's depth, and `rcp` (1
-    /// over the resolution of a cascade).
-    pub fn esm(&self, rcp: f32) -> [f32; 4] {
-        [self.esm_c, self.esm_bias, shadow::ESM_SCALE, rcp]
-    }
-
     /// The shade vector of the shaders: `shadecolor`, and `shade` of `shadowSunEstimate`.
     pub fn shade(&self) -> [f32; 4] {
         let [r, g, b] = self.shade_color;
@@ -834,7 +838,9 @@ impl CoreMods {
                         ));
                     }
                     if let Some(values) = shadow.values_line {
-                        used.push(format!("XE Mod Shadow Data.wgsl ({values})"));
+                        let esm = values.split(',').any(|item| item.trim().starts_with("esm_"));
+                        let unused = if esm { "; esm_c and esm_bias are not used" } else { "" };
+                        used.push(format!("XE Mod Shadow Data.wgsl ({values}{unused})"));
                     }
                 }
                 Err((name, problem)) => {
@@ -1750,7 +1756,7 @@ fn shadow_mod(
     let mut values_line = None;
     if let Some(text) = data_file {
         let fail = |problem: String| ("Shadow Data", problem);
-        let header = header(text, &["values"]).map_err(fail)?;
+        let (_, header) = header(text, &["values"]).map_err(fail)?;
         if let Some((_, line)) = header.iter().find(|(key, _)| *key == "values") {
             values = ShadowValues::parse(line).map_err(fail)?;
             values_line = Some(line.clone());
@@ -1765,8 +1771,9 @@ fn shadow_mod(
             values_line,
         });
     };
-    if defines(text, SHADOW_DELTA) {
-        return Err(("Shadow", SHADOW_DELTA_DROPPED.to_string()));
+    let (interface, _) = header(text, &[]).map_err(|problem| ("Shadow", problem))?;
+    if interface == INTERFACE_1 {
+        return Err(("Shadow", SHADOW_INTERFACE_1_DROPPED.to_string()));
     }
     let (hooks, defined) = hook_file(text, &SHADOW_HOOKS, SHADOW_LIBRARY, &SHADOW_LIBRARY_NAMES, cascades(), homes)
         .map_err(|problem| ("Shadow", problem))?;
@@ -1800,9 +1807,10 @@ fn hook_file(
 }
 
 /// The `//! key: value` lines at the start of a file, with blank lines between them: the first
-/// is the interface, the others are keys of `allowed`. A `//!` line after the first line of
-/// code is an error, so that no value is lost without a word.
-fn header(text: &str, allowed: &[&str]) -> Result<Vec<(String, String)>, String> {
+/// is the interface ([`INTERFACE`] or [`INTERFACE_1`]), the others are keys of `allowed`. A
+/// `//!` line after the first line of code is an error, so that no value is lost without a
+/// word. Gives the interface and the keys.
+fn header(text: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
     let mut rest = text
         .lines()
         .map(str::trim)
@@ -1822,11 +1830,13 @@ fn header(text: &str, allowed: &[&str]) -> Result<Vec<(String, String)>, String>
         .and_then(|line| line.split_once(':'))
         .filter(|(key, _)| key.trim() == "interface")
         .map(|(_, value)| value.trim().to_string());
-    match interface {
+    let interface = match interface {
         None => return Err(format!("no line `//! interface: {INTERFACE}` at its start")),
-        Some(value) if value != INTERFACE => return Err(format!("the interface `{value}` is not {INTERFACE}")),
-        Some(_) => {}
-    }
+        Some(value) if value != INTERFACE && value != INTERFACE_1 => {
+            return Err(format!("the interface `{value}` is not {INTERFACE} or {INTERFACE_1}"));
+        }
+        Some(value) => value,
+    };
     let mut keys = Vec::new();
     for line in lines {
         let Some((key, value)) = line.split_once(':') else {
@@ -1838,7 +1848,7 @@ fn header(text: &str, allowed: &[&str]) -> Result<Vec<(String, String)>, String>
         }
         keys.push((key.to_string(), value.trim().to_string()));
     }
-    Ok(keys)
+    Ok((interface, keys))
 }
 
 /// The rule of a file, checked with naga: only the hooks of `hooks` with their signatures, the
@@ -1890,7 +1900,7 @@ fn rules(text: &str, hooks: &'static [Hook], library: &str, library_names: &[&st
                 .map_or("nothing".to_string(), |result| type_name(&module, result.ty));
             if arguments != hook.arguments || result != hook.result {
                 return Err(format!(
-                    "the hook `{name}` takes ({}) and gives {result}; interface 1 has ({}) -> {}",
+                    "the hook `{name}` takes ({}) and gives {result}; interface 2 has ({}) -> {}",
                     arguments.join(", "),
                     hook.arguments.join(", "),
                     hook.result

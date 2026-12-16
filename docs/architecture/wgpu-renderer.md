@@ -178,7 +178,7 @@ flowchart TD
         R["ripples: rain and player waves (Rgba16Float ping-pong)"]
         C["distant statics, cull: compute per set (main, mirror, 4 shadow cascades)"]
         L["distant lights, cull: compute"]
-        S["shadow map: for each of 4 cascades, land + statics into the cast texture, then 2 blur passes into its square of the R16Float atlas"]
+        S["shadow map: for each of 4 cascades, land + statics + table casts into the Depth16 cast texture, then a copy into its layer of the map"]
         W["water reflection: sky replay (no depth write), then land and statics (mirror set); mip levels"]
     end
     subgraph main["Main encoder"]
@@ -206,9 +206,9 @@ flowchart TD
     P7 -- "shadows on, no water" --> P9
     P7 -- "queue flushed in the world scene" --> P10
     P10 --> P11 --> P12 --> P13
-    S -. shadow atlas .-> P3
-    S -. shadow atlas .-> P5
-    S -. shadow atlas .-> P7
+    S -. shadow map .-> P3
+    S -. shadow map .-> P5
+    S -. shadow map .-> P7
     W -. reflection .-> P7
     W -. reflection .-> P8
     C -. indirect draws .-> P1
@@ -227,7 +227,8 @@ world (P4). When the queue stays open (the water shown, or the shadow manager on
 first, and they wait for the scene that flushes the queue (P9): with the water shown, after the water plane. A held draw in its place
 (`draw_held_in_place`) comes inside the sorted blends, at either place.
 
-The shadow atlas is the extension's frame texture (`FrameParameters::texture`) of the game's draws. The grass
+The shadow map is the extension's frame shadow map (`FrameParameters::shadow_map`) of the game's draws: a
+Depth16Unorm array of 4 layers, one for each cascade, read through a comparison sampler (W874). The grass
 binds it too, and so do the surfaces of the water volumes when their shadow setting is on. The land and the
 distant statics do not. So the cascades end at the game's view range, where these receivers end
 (`shadow::receiver_reach`; never past the draw distance). The reflection is in the frame group of the water, for the plane and for the surfaces
@@ -241,7 +242,7 @@ they read the depth, the held draws get the copy of the world depth made for the
 | statics cull | `before_world` -> `Statics::prepare` | deferred compute | GPU culling |
 | lights cull | `before_world` -> `DistantLights::prepare` | deferred compute | night, exterior, `lights.data` loaded |
 | smoke cull | `before_world` -> `DistantLights::prepare_smoke` | deferred compute | day or night, exterior or like an exterior, above the water, smoke sources in the cell's block of `lights.data` |
-| shadow map | `before_world` | deferred ("shadow map", "shadow blur") | shadows on, distant cell |
+| shadow map | `before_world` | deferred ("shadow map") | shadows on, distant cell |
 | water reflection | `before_world` | deferred ("water reflection", levels) | water in view |
 | land, statics, glows and smoke past the far plane | `before_world` | game pass | distant cell |
 | sorted blends (P4) | none: the host's table | game pass | the engine flushes its queue in the world scene |
@@ -276,7 +277,7 @@ pool (16 MB); the draw names its first index. Since 2026-10-16 (plan 0.5 entries
 
 | Group | Layout | Bindings | Rate |
 | --- | --- | --- | --- |
-| 0 | extension frame | 0 uniform `FrameParameters` (512 B), 1 texture (shadow atlas or white), 2 sampler, 3 uniform cluster grid, 4-5 storage cluster table and indexes, 6 storage lights of the frame, 7 storage bone palette (V), 8 storage records of the draws (`array<Draw>`, VF), 9 storage light indexes of the retained instances, 10 uniform `Scene` of a view (256 B, a dynamic offset: every set of group 0 passes one), 11 storage lights of the retained instances | frame |
+| 0 | extension frame | 0 uniform `FrameParameters` (512 B), 1 texture (the extension's texture, or white), 2 sampler, 3 uniform cluster grid, 4-5 storage cluster table and indexes, 6 storage lights of the frame, 7 storage bone palette (V), 8 storage records of the draws (`array<Draw>`, VF), 9 storage light indexes of the retained instances, 10 uniform `Scene` of a view (256 B, a dynamic offset: every set of group 0 passes one), 11 storage lights of the retained instances, 16 depth array `extension_shadow_map` (the shadow map, or a 1 x 1 map of depth 1), 17 comparison sampler `extension_shadow_sampler` (linear, clamp, LessEqual) | frame |
 | 1 | draw texture arrays, tier A (an adapter with binding arrays) | 0 `binding_array<texture_2d>` of the frame's textures (the room of `runtime.renderer_texture_slots`: 16384 at most when automatic; the pinned textures of the retained instances and the frame's own share it, 256 stay the frame's; a texture pinned after the frame's start draws from a slot of the frame for that frame, nirender 82142ba), 1 `binding_array<sampler>` (64) (F); a stage reads by the slots in its record | pass (a variant for a pass into a rendered texture of the game; a small group for the sky and the interface) |
 | 1 | draw textures, tier C (an adapter without binding arrays; since nirender b364cfb; `MGE_XE_TEXTURE_TIER=a\|c` forces a tier) | 0-5 texture, 6-11 sampler of the draw's set (F), in a second composition of the world shader (`request::tier_c_shader_source`) | draw: each draw, table call and replayed draw binds the group of its set (`Renderer::stage_group`); the groups are kept by set in the renderer and dropped when one of their textures changes its view or goes |
 
@@ -392,7 +393,9 @@ Vertices: 20 bytes (`Float32x3`, `Unorm8x4`, `Unorm8x4`), indices `Uint32`.
 | 0 | view | as above | view (main or mirror) |
 | 1 | distant land | 0 uniform `Land` (VF), 1-5 textures atlas, material, flags, albedo, patterns, 6 sampler (F) | fixed |
 
-**"distant land shadow"**: the view group only (one per cascade). R16Float target.
+**"distant land shadow"**: the view group only (one per cascade). Depth only: no fragment
+stage, the Depth16Unorm cast texture with the casters' depth bias, and the unclipped depth where
+the device has `DEPTH_CLIP_CONTROL`.
 
 **"distant statics"** (back/front cull x fill/lines; `make_gpu` in `renderer/statics.rs`).
 Vertices: 20 bytes (`Float16x4` position and palette number, `Unorm8x4` normal, `Unorm8x4`
@@ -409,17 +412,19 @@ A subset shows as soon as it is on the GPU: the fade-in of 2026-10-15 is gone (W
 owner's D398). The instance data still has the subset number in `subset.w`.
 
 **"distant statics shadow"**: the same pipeline layout, with the view of its cascade.
-R16Float target. The casters of the last cascade take at least the level of detail of the
+Depth only, as the land: its fragment stage has only the alpha test (a discard), and no colour
+target. The casters of the last cascade take at least the level of detail of the
 tunable `shadow.far_level` (the `limits.z` of their cull).
 
 **"grass"** (fill, lines): group 0 the game view; group 1 "grass" (uniform `Grass`, sampler,
-the shadow atlas and its clamp sampler; frame); group 2 the statics texture layout (texture
+the shadow map and its comparison sampler; frame); group 2 the statics texture layout (texture
 run). The grass reads the view projection, the eye, the sun direction and the linear fog
 (`u.fog.zw`) from the view. Its own uniform has the end of the grass, the fog colour of the
 near cells, its sun colour and ambient light (also in a frame without a sun direction, where
 the view has none), the wind, the player, the matrices from a position less the eye to the
 four cascades of the shadow map, the far ends of their slices, their depth ranges, the view
-axis, and the looks. The atlas is a 1 x 1 texture until the session has a shadow map. Instance 64
+axis, the values of the filter, the texel sizes of the cascades, and the looks. The map is a
+1 x 1 map of depth 1 until the session has a shadow map. Instance 64
 bytes (locations 4-7; 7.x is the share of the subset that is in, computed on the CPU).
 
 **"distant statics, cull"** (compute, `renderer/statics/cull.rs`; entries `cull` and
@@ -453,11 +458,13 @@ smoke has no darkness rule: it is chosen at day and at night, not under water.
 
 ### 4.3 Helper: shadows
 
-**"shadow blur"** and **"shadow debug"** (`renderer/shadow.rs`) share one layout: 0
-uniform (VF), 1 texture, 2 sampler (F). Blur: 2 groups, one per pass (along x into the blur
-texture, along y into the cascade's square of the atlas), 2 passes for each cascade, R16Float.
-Debug: 1 group and its pipeline, made only while
-the debug view `shadow-map` is on (`Shadow::set_debug`).
+**"shadow map"** (`renderer/shadow.rs`): a Depth16Unorm array of 4 layers (the map, read by
+the receivers) and a Depth16Unorm cast texture of one layer. Each cascade's casters draw into
+the cast texture, cleared to 1, and a copy puts it into the cascade's layer: the table casts bind
+the frame group, which holds the map, so the map cannot be their attachment. The receivers filter
+the map with a tent of 3 x 3 texels from 4 bilinear compares (`shadow_filter`, the core-mod hook).
+**"shadow debug"**: 0 the depth array (F), read with `textureLoad`; 1 group and its pipeline,
+made only while the debug view `shadow-map` is on (`Shadow::set_debug`).
 
 ### 4.4 Helper: water
 
@@ -476,7 +483,8 @@ view.
 | 7, 8 | rain and player ripples | F |
 | 9 | depth of the reflection | F |
 | 10 | depth before the world, or a 1x1 "no land" depth | F |
-| 11-16 | the light of the frame for the water volumes: uniform `lighting`, shadow atlas, storage lights, uniform clusters, storage cluster table and indexes; stand-ins in the group of the plane | F |
+| 11-16 | the light of the frame for the water volumes: uniform `lighting`, shadow map (depth array), storage lights, uniform clusters, storage cluster table and indexes; stand-ins in the group of the plane | F |
+| 17 | the comparison sampler of the shadow map | F |
 
 The light of the frame is in the water group, not in the view group: the crate gives the
 lights of the frame to an extension only in `draw_held`.

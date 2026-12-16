@@ -7,20 +7,22 @@ use std::collections::HashMap;
 /// A home with a library that reads a texture, and an entry point that calls the shadow of
 /// the cascades (and so the hook).
 const TEST_HOME: &str = "
-@group(0) @binding(0) var map: texture_2d<f32>;
-@group(0) @binding(1) var map_sampler: sampler;
-@group(0) @binding(2) var<uniform> esm: vec4f;
-fn shadow_map_depth(cascade: u32, uv: vec2f) -> f32 {
-    return textureSampleLevel(map, map_sampler, shadow_atlas_uv(cascade, uv), 0.0).r;
+@group(0) @binding(0) var map: texture_depth_2d_array;
+@group(0) @binding(1) var map_sampler: sampler_comparison;
+@group(0) @binding(2) var<uniform> values: vec4f;
+fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
+    return textureSampleCompareLevel(map, map_sampler, uv, cascade, depth);
 }
-fn shadow_texel() -> f32 { return esm.w; }
-fn shadow_esm_scale() -> f32 { return esm.z; }
-fn shadow_esm_values() -> vec2f { return esm.xy; }
+fn shadow_texel() -> f32 { return values.w; }
+fn shadow_kernel() -> f32 { return values.z; }
+fn shadow_normal_offset() -> f32 { return values.y; }
+fn shadow_receiver_bias() -> f32 { return values.x; }
+fn shadow_texel_size(cascade: u32) -> f32 { return 2.0 + f32(cascade); }
 fn shadow_depth_range(cascade: u32) -> f32 { return 1.0 + f32(cascade); }
 fn shadow_slice_end(cascade: u32) -> f32 { return 1000.0 * f32(cascade + 1u); }
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return p.xyz; }
 @fragment fn fs(@location(0) s0: vec3f, @location(1) s1: vec3f) -> @location(0) vec4f {
-    return vec4f(shadow_of_cascades(s0.z, vec4f(s1, 1.0)));
+    return vec4f(shadow_of_cascades(s0.z, vec4f(s1, 1.0), vec4f(0.0)));
 }
 ";
 
@@ -70,26 +72,28 @@ fn the_built_in_hooks_are_valid_in_a_home() {
 
 #[test]
 fn a_copy_of_the_built_ins_is_used_whole() {
-    let file = format!("{}{}", header_line(), shadow_esm());
+    let file = format!("{}{}", header_line(), shadow_filter());
     let mods = mods_of(&[("Shadow.wgsl", &file)], &HOMES);
     // The hook comes from the file: no built-in is joined, only the shadow of the cascades.
     assert_eq!(mods.shadow_hooks(), format!("{file}{}", cascades()));
     assert_eq!(
         mods.report(),
-        [format!("core mods: XE Mod Shadow.wgsl (shadow_esm) (interface {INTERFACE})")]
+        [format!(
+            "core mods: XE Mod Shadow.wgsl (shadow_filter) (interface {INTERFACE})"
+        )]
     );
 }
 
 #[test]
 fn a_file_with_a_helper_of_its_own_is_used() {
     let file = format!(
-        "{}fn mod_half(x: f32) -> f32 {{ return 0.5 * x; }}\nfn shadow_esm(dz: f32) -> f32 {{ return mod_half(1.0); }}\n",
+        "{}fn mod_half(x: f32) -> f32 {{ return 0.5 * x; }}\nfn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {{ return mod_half(1.0); }}\n",
         header_line()
     );
     let mods = mods_of(&[("Shadow.wgsl", &file)], &HOMES);
     assert_eq!(mods.shadow_hooks(), format!("{file}{}", cascades()));
     assert!(
-        mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_esm)"),
+        mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)"),
         "{:?}",
         mods.report()
     );
@@ -100,12 +104,12 @@ fn a_file_with_a_helper_of_its_own_is_used() {
 fn a_file_that_breaks_a_rule_is_dropped_with_its_reason() {
     let cases = [
         (
-            "fn shadow_esm(dz: f32) -> f32 { return 0.0; }\n".to_string(),
-            "no line `//! interface: mge-xe-core 1` at its start",
+            "fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 { return 0.0; }\n".to_string(),
+            "no line `//! interface: mge-xe-core 2` at its start",
         ),
         (
-            "//! interface: mge-xe-core 2\n".to_string(),
-            "the interface `mge-xe-core 2` is not mge-xe-core 1",
+            "//! interface: mge-xe-core 3\n".to_string(),
+            "the interface `mge-xe-core 3` is not mge-xe-core 2 or mge-xe-core 1",
         ),
         (
             format!("{}//! values: shade = 1\n", header_line()),
@@ -133,18 +137,25 @@ fn a_file_that_breaks_a_rule_is_dropped_with_its_reason() {
         (format!("{}struct Light {{ x: f32 }}\n", header_line()), "the struct `Light`"),
         (format!("{}const SCALE: f32 = 2.0;\n", header_line()), "the constant `SCALE`"),
         (
-            format!("{}fn shadow_esm(dz: f32, x: f32) -> f32 {{ return 0.0; }}\n", header_line()),
-            "the hook `shadow_esm` takes (f32, f32) and gives f32; interface 1 has (f32) -> f32",
+            format!(
+                "{}fn shadow_filter(cascade: u32, uv: vec2f) -> f32 {{ return 0.0; }}\n",
+                header_line()
+            ),
+            "the hook `shadow_filter` takes (u32, vec2<f32>) and gives f32; interface 2 has (u32, vec2<f32>, f32) -> f32",
+        ),
+        (
+            "//! interface: mge-xe-core 1\nfn shadow_esm(dz: f32) -> f32 { return 0.0; }\n".to_string(),
+            SHADOW_INTERFACE_1_DROPPED,
+        ),
+        (
+            format!("{}fn shadow_esm(dz: f32) -> f32 {{ return 0.0; }}\n", header_line()),
+            "the function `shadow_esm`",
         ),
         (
             format!(
-                "{}fn shadow_delta(s0: vec3f, s1: vec3f) -> vec2f {{ return vec2f(0.0); }}\n",
+                "{}fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {{ return no_such(depth); }}\n",
                 header_line()
             ),
-            SHADOW_DELTA_DROPPED,
-        ),
-        (
-            format!("{}fn shadow_esm(dz: f32) -> f32 {{ return no_such(dz); }}\n", header_line()),
             "no_such",
         ),
     ];
@@ -167,7 +178,7 @@ fn a_file_that_breaks_a_rule_is_dropped_with_its_reason() {
 
 #[test]
 fn a_file_that_a_home_refuses_is_dropped() {
-    let file = format!("{}{}", header_line(), shadow_esm());
+    let file = format!("{}{}", header_line(), shadow_filter());
     let homes = [
         Home {
             name: "test home",
@@ -195,7 +206,6 @@ fn the_values_of_shadow_data_replace_the_built_in_ones() {
     assert_eq!((values.shade, values.shade_color), (0.8, [1.0, 0.5, 0.25]));
     assert_eq!((values.esm_c, values.esm_bias), (shadow::ESM_C, shadow::ESM_BIAS));
     assert_eq!(values.shade(), [1.0, 0.5, 0.25, 0.8]);
-    assert_eq!(values.esm(0.5), [shadow::ESM_C, shadow::ESM_BIAS, shadow::ESM_SCALE, 0.5]);
     assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
     assert!(
         mods.report()[0].contains("XE Mod Shadow Data.wgsl (shade = 0.8, shade_color = 1 0.5 0.25)"),
@@ -204,35 +214,34 @@ fn the_values_of_shadow_data_replace_the_built_in_ones() {
     );
 }
 
-/// A Shadow file that defines `shadow_delta` of interface 1 is dropped with its Shadow Data
-/// file, and the log gives the reason (W437 step 2: the cascades do not call it). A Shadow
-/// file with only `shadow_esm` loads with its Shadow Data file.
+/// A Shadow file of interface 1 (the hook `shadow_esm` of the exponential shadow map) is
+/// dropped with its Shadow Data file, and the log gives the reason (W874). A Shadow Data file
+/// of interface 1 loads with a Shadow file of interface 2, and the log names its ESM values as
+/// not used.
 #[test]
-fn a_shadow_file_with_shadow_delta_is_dropped_with_its_data_file() {
+fn a_shadow_file_of_interface_1_is_dropped_with_its_data_file() {
     let data = format!("{}//! values: shade = 0.5\n", header_line());
-    let delta = format!(
-        "{}fn shadow_delta(s0: vec3f, s1: vec3f) -> f32 {{ return 1.0; }}\n{}",
-        header_line(),
-        shadow_esm()
-    );
-    let mods = mods_of(&[("Shadow.wgsl", &delta), ("Shadow Data.wgsl", &data)], &HOMES);
+    let earlier = "//! interface: mge-xe-core 1\nfn shadow_esm(dz: f32) -> f32 { return 1.0; }\n";
+    let mods = mods_of(&[("Shadow.wgsl", earlier), ("Shadow Data.wgsl", &data)], &HOMES);
     assert_eq!(mods.shadow_values, ShadowValues::default());
     assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
     assert_eq!(
         mods.report()[0],
         format!(
-            "core mod: XE Mod Shadow.wgsl: {SHADOW_DELTA_DROPPED}; the built-in shadow is used; XE Mod Shadow Data.wgsl is dropped with it"
+            "core mod: XE Mod Shadow.wgsl: {SHADOW_INTERFACE_1_DROPPED}; the built-in shadow is used; XE Mod Shadow Data.wgsl is dropped with it"
         )
     );
     assert!(mods.report()[1].starts_with("core mods: none used"), "{:?}", mods.report());
-    // The null: the same files without `shadow_delta` load.
-    let esm_only = format!("{}{}", header_line(), shadow_esm());
-    let mods = mods_of(&[("Shadow.wgsl", &esm_only), ("Shadow Data.wgsl", &data)], &HOMES);
+    // The null: a Shadow file of interface 2 loads, with a Shadow Data file of interface 1.
+    let filter = format!("{}{}", header_line(), shadow_filter());
+    let earlier_data = "//! interface: mge-xe-core 1\n//! values: shade = 0.5, esm_c = 40\n";
+    let mods = mods_of(&[("Shadow.wgsl", &filter), ("Shadow Data.wgsl", earlier_data)], &HOMES);
     assert_eq!(mods.shadow_values.shade, 0.5);
-    assert_eq!(mods.shadow_hooks(), format!("{esm_only}{}", cascades()));
+    assert_eq!(mods.shadow_hooks(), format!("{filter}{}", cascades()));
     assert!(
-        mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_esm)")
-            && mods.report()[0].contains("XE Mod Shadow Data.wgsl (shade = 0.5)"),
+        mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)")
+            && mods.report()[0]
+                .contains("XE Mod Shadow Data.wgsl (shade = 0.5, esm_c = 40; esm_c and esm_bias are not used)"),
         "{:?}",
         mods.report()
     );
@@ -243,7 +252,7 @@ fn a_shadow_file_with_shadow_delta_is_dropped_with_its_data_file() {
 #[test]
 fn shadow_and_shadow_data_fall_back_together() {
     let good_data = format!("{}//! values: shade = 0.8\n", header_line());
-    let good_shadow = format!("{}{}", header_line(), shadow_esm());
+    let good_shadow = format!("{}{}", header_line(), shadow_filter());
     for (shadow_file, data, reason) in [
         (
             good_shadow.clone(),
@@ -278,10 +287,10 @@ fn shadow_and_shadow_data_fall_back_together() {
         (
             good_shadow.clone(),
             format!(
-                "{}//! values: shade = 0.8\nfn mod_x() {{}}\nfn shadow_esm(dz: f32) -> f32 {{ return dz; }}\n",
+                "{}//! values: shade = 0.8\nfn mod_x() {{}}\nfn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 {{ return depth; }}\n",
                 header_line()
             ),
-            "XE Mod Shadow Data.wgsl: the function `shadow_esm`",
+            "XE Mod Shadow Data.wgsl: the function `shadow_filter`",
         ),
         (
             format!("{}fn helper() {{}}\n", header_line()),
@@ -354,10 +363,10 @@ fn the_header_takes_blank_lines_and_a_byte_order_mark() {
     let marked = format!("\u{feff}{}//! values: shade = 0.8\n", header_line());
     let mods = mods_of(&[("Shadow Data.wgsl", &marked)], &HOMES);
     assert_eq!(mods.shadow_values.shade, 0.8, "{:?}", mods.report());
-    let marked = format!("\u{feff}{}{}", header_line(), shadow_esm());
+    let marked = format!("\u{feff}{}{}", header_line(), shadow_filter());
     let mods = mods_of(&[("Shadow.wgsl", &marked)], &HOMES);
     assert!(
-        !mods.shadow_hooks().contains('\u{feff}') && mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_esm)"),
+        !mods.shadow_hooks().contains('\u{feff}') && mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)"),
         "{:?}",
         mods.report()
     );
@@ -508,7 +517,7 @@ fn a_hook_is_declared_by_its_signature() {
     );
     assert_eq!(
         declaration(&SHADOW_HOOKS[0]),
-        "fn shadow_esm(a0: f32) -> f32 { return f32(); }\n"
+        "fn shadow_filter(a0: u32, a1: vec2<f32>, a2: f32) -> f32 { return f32(); }\n"
     );
 }
 
@@ -526,7 +535,13 @@ fn a_reload_gives_the_new_hooks_and_problems() {
 
     // A file that breaks a rule is dropped, and the built-ins stay. The problems of the load
     // (the drops by a build marker) replace those of the session.
-    let mut broken = mods_of(&[("Shadow.wgsl", "fn shadow_esm(dz: f32) -> f32 { return 0.0; }\n")], &HOMES);
+    let mut broken = mods_of(
+        &[(
+            "Shadow.wgsl",
+            "fn shadow_filter(cascade: u32, uv: vec2f, depth: f32) -> f32 { return 0.0; }\n",
+        )],
+        &HOMES,
+    );
     assert!(!broken.uses(ModFile::Shadow));
     broken.problems = vec!["core mod: a drop of the load".to_string()];
     shared
@@ -539,7 +554,7 @@ fn a_reload_gives_the_new_hooks_and_problems() {
     assert!(other.take_world_changed());
 
     // The file fixed: its hooks, and no problem.
-    let file = format!("{}{}", header_line(), shadow_esm());
+    let file = format!("{}{}", header_line(), shadow_filter());
     shared.reload(mods_of(&[("Shadow.wgsl", &file)], &HOMES));
     assert_eq!(other.shadow_hooks(), format!("{file}{}", cascades()));
     assert!(other.problems().is_empty());
@@ -567,7 +582,7 @@ fn the_markers_stay_out_of_the_folder_of_the_core_mods() {
 /// hooks. The null: the world with the file has the file's hooks.
 #[test]
 fn the_world_without_a_held_out_file_has_the_built_in_hooks() {
-    let shadow = format!("{}{}", header_line(), shadow_esm());
+    let shadow = format!("{}{}", header_line(), shadow_filter());
     let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone())].into();
     let shared = Shared::new(
         mods_with_markers(files, &HOMES, &BuildMarkers::default()),
@@ -589,7 +604,7 @@ fn a_build_marker_drops_its_files_until_they_change() {
     let folder = std::env::temp_dir().join(format!("core-mod-markers-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let markers = BuildMarkers::in_folder(&folder);
-    let shadow = format!("{}{}", header_line(), shadow_esm());
+    let shadow = format!("{}{}", header_line(), shadow_filter());
     markers.write(WATER_PLANE_HOME, &[(ModFile::Water, "water".to_string())]);
     markers.write(
         WORLD_HOME,
@@ -652,7 +667,7 @@ fn a_build_marker_drops_its_files_until_they_change() {
 fn the_world_marker_holds_its_file_over_the_start_that_obeys_it() {
     let folder = std::env::temp_dir().join(format!("core-mod-world-marker-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let shadow = format!("{}{}", header_line(), shadow_esm());
+    let shadow = format!("{}{}", header_line(), shadow_filter());
     let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone())].into();
     BuildMarkers::in_folder(&folder).write(WORLD_HOME, &[(ModFile::Shadow, shadow.clone())]);
 
@@ -704,7 +719,7 @@ fn first_build_a_fault_gives_way_to_the_built_in_hooks() {
     let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
     let folder = std::env::temp_dir().join(format!("core-mod-first-build-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let shadow = format!("{}{}", header_line(), shadow_esm());
+    let shadow = format!("{}{}", header_line(), shadow_filter());
     let files: HashMap<String, String> = [(format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone())].into();
     let joined = format!("{shadow}{}", cascades());
     // With `fault`, the home fails while it has the file's hooks.
@@ -783,7 +798,7 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
     let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
     let folder = std::env::temp_dir().join(format!("core-mod-first-build-of-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let shadow = format!("{}{}", header_line(), shadow_esm());
+    let shadow = format!("{}{}", header_line(), shadow_filter());
     let grass = pack_grass_file();
     let files: HashMap<String, String> = [
         (format!("{FOLDER}/XE Mod Shadow.wgsl"), shadow.clone()),
