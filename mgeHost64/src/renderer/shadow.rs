@@ -845,7 +845,7 @@ struct CastSums {
     casts: [u64; CASCADES],
     casters: [u64; CASCADES],
     casters_most: [u32; CASCADES],
-    buckets: [u64; CASCADES],
+    calls: [u64; CASCADES],
     triangles: [u64; CASCADES],
     skinned: [u64; CASCADES],
     skinned_triangles: [u64; CASCADES],
@@ -869,7 +869,7 @@ impl CastSums {
         self.casts[cascade] += 1;
         self.casters[cascade] += u64::from(count.casters);
         self.casters_most[cascade] = self.casters_most[cascade].max(count.casters);
-        self.buckets[cascade] += u64::from(count.buckets);
+        self.calls[cascade] += u64::from(count.calls);
         self.triangles[cascade] += count.triangles;
         self.skinned[cascade] += u64::from(count.skinned);
         self.skinned_triangles[cascade] += count.skinned_triangles;
@@ -891,13 +891,13 @@ impl CastSums {
                     }
                 };
                 format!(
-                    "cascade {c}: {} casts, mean {:.1} casters (most {}), {:.1} buckets, {:.1} array binds, \
+                    "cascade {c}: {} casts, mean {:.1} casters (most {}), {:.1} calls, {:.1} array binds, \
                      {:.0} triangles, {:.1} skinned with {:.0} triangles, {:.1} loose, {:.1} left out with {:.0} \
                      triangles; {} casts with no scene slot",
                     self.casts[c],
                     mean(self.casters[c]),
                     self.casters_most[c],
-                    mean(self.buckets[c]),
+                    mean(self.calls[c]),
                     mean(self.array_binds[c]),
                     mean(self.triangles[c]),
                     mean(self.skinned[c]),
@@ -1304,7 +1304,7 @@ mod table_cast_tests {
         let mut casts = TableCasts::default();
         let count = |casters, triangles| nirender_wgpu::CastCount {
             casters,
-            buckets: 2,
+            calls: 2,
             triangles,
             skinned: 1,
             skinned_triangles: 100,
@@ -1328,13 +1328,13 @@ mod table_cast_tests {
         let line = casts.line();
         assert!(
             line.starts_with(
-                "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 2.0 buckets, 1.0 array binds, \
+                "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 2.0 calls, 1.0 array binds, \
                  2000 triangles, 1.0 skinned with 100 triangles, 0.0 loose, 1.0 left out with 30 triangles; \
                  0 casts with no scene slot;"
             ),
             "{line}"
         );
-        assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 buckets, 0.0 array binds, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles; 1 casts with no scene slot"), "{line}");
+        assert!(line.ends_with("cascade 3: 0 casts, mean 0.0 casters (most 0), 0.0 calls, 0.0 array binds, 0 triangles, 0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles; 1 casts with no scene slot"), "{line}");
     }
 
     /// A report gives the casts since the last report, and the session's line keeps them all
@@ -1351,18 +1351,18 @@ mod table_cast_tests {
         casts.note(0, &count(20));
         assert_eq!(
             first_cascade(&casts.report_line()),
-            "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 0.0 buckets, 0.0 array binds, 0 triangles, \
+            "table casts: cascade 0: 2 casts, mean 15.0 casters (most 20), 0.0 calls, 0.0 array binds, 0 triangles, \
              0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles"
         );
         casts.note(0, &count(60));
         assert_eq!(
             first_cascade(&casts.report_line()),
-            "table casts: cascade 0: 1 casts, mean 60.0 casters (most 60), 0.0 buckets, 0.0 array binds, 0 triangles, \
+            "table casts: cascade 0: 1 casts, mean 60.0 casters (most 60), 0.0 calls, 0.0 array binds, 0 triangles, \
              0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles"
         );
         assert_eq!(
             first_cascade(&casts.line()),
-            "table casts: cascade 0: 3 casts, mean 30.0 casters (most 60), 0.0 buckets, 0.0 array binds, 0 triangles, \
+            "table casts: cascade 0: 3 casts, mean 30.0 casters (most 60), 0.0 calls, 0.0 array binds, 0 triangles, \
              0.0 skinned with 0 triangles, 0.0 loose, 0.0 left out with 0 triangles",
             "the session's line is the sum of the two reports"
         );
