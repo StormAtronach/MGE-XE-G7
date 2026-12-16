@@ -2207,7 +2207,7 @@ impl DistantLand {
         if let Some(lights) = self.lights.as_mut()
             && lights.poll(scene, &views.layout, self.synchronous)
         {
-            self.lamp_rebuilds.inputs_changed(self.frames_seen);
+            self.lamp_rebuilds.inputs_changed();
         }
         let blocks = self.lights.as_ref().and_then(distant_lights::DistantLights::file_lamps);
         if let (Some(blocks), Some(block)) = (blocks, block.clone()) {
@@ -2239,10 +2239,7 @@ impl DistantLand {
         }
         // A finished rebuild: its list and grid go into the buffers, the frame thread's only part.
         // The old ones draw until then. A replay waits for it, as for its loads.
-        match self
-            .lamp_rebuilds
-            .finished(self.synchronous, self.frames_seen, block.as_ref())
-        {
+        match self.lamp_rebuilds.finished(self.synchronous, block.as_ref()) {
             None => {}
             Some(lamp_grid::Finished::Failed(key)) => println!(
                 "distant lamps: the worker ended without the list and the grid ({})",
@@ -2252,29 +2249,23 @@ impl DistantLand {
                 "distant lamps: the list and the grid of {} are dropped: the cell's block is another",
                 lamp_grid::block_name(&key.block)
             ),
-            Some(lamp_grid::Finished::HandOver(lamp_grid::HandOver { made, delay })) => {
-                let start = Instant::now();
+            Some(lamp_grid::Finished::HandOver(made)) => {
                 let new_buffers = binding.set(scene.device, scene.queue, &made.grid);
-                let frame_ms = start.elapsed().as_secs_f64() * 1000.0;
-                let waited = match delay {
-                    Some((ms, frames)) => format!("; {ms:.3} ms and {frames} frames after the change of its inputs"),
-                    None => String::new(),
-                };
-                println!("{}", made.values.describe());
+                if made.not_found != 0 {
+                    println!(
+                        "distant lamps: warning: {} lamps have no light record in the game; they keep the values of the lights file",
+                        made.not_found
+                    );
+                }
                 println!(
-                    "{}; made on a worker in {:.3} ms: the game's values {:.3}, the lamps {:.3}, the list and the grid {:.3}; the frame thread {frame_ms:.3} ms for the buffers ({}){waited}",
+                    "{}; the buffers: {}",
                     made.grid.report.describe(),
-                    made.worker_ms(),
-                    made.values_ms,
-                    made.lamps_ms,
-                    made.grid_ms,
                     if new_buffers {
                         "new buffers"
                     } else {
                         "written into the buffers"
                     }
                 );
-                self.lamp_rebuilds.counts.note(frame_ms, made.worker_ms(), delay);
             }
         }
         self.lit_block = self.lamp_rebuilds.lit_block(block);
@@ -2347,7 +2338,6 @@ impl DistantLand {
 
 impl Drop for DistantLand {
     fn drop(&mut self) {
-        println!("{}", self.lamp_rebuilds.counts.line());
         println!(
             "distant land: {} terrain mesh draws, fog distances {}",
             self.meshes_drawn,
@@ -4477,7 +4467,7 @@ impl Extension for DistantLand {
                         self.light_records = Some(Arc::new(records));
                         self.light_records_line_due = true;
                         // The lamps take the new values.
-                        self.lamp_rebuilds.inputs_changed(self.frames_seen);
+                        self.lamp_rebuilds.inputs_changed();
                     }
                 }
                 None => println!(
