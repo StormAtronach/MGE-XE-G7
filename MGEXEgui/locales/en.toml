@@ -458,6 +458,8 @@ modding_expand = "Modding >>>"
 available = "Available shaders"
 active = "Active shaders"
 double_click_hint = "Double-click to add or remove shaders from the active list."
+move_blocked = "The game puts the %{first} shaders before the %{second} shaders, so these two cannot change places."
+move_blocked_adjust = "The game puts %{first} before %{second} by their categories and priority_adjust values, so these two cannot change places."
 preset_question_title = "Replace the shader chain?"
 preset_question = "The preset replaces your own shader chain. Cancel keeps it."
 
