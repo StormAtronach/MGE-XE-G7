@@ -906,7 +906,8 @@ fn copy_docs_folder(root: &Path, dest: &Path) {
 }
 
 /// The relative link targets of a Markdown text: the text between `](` and `)`, without a
-/// URL, a bare anchor or a title.
+/// URL, a bare anchor or a title. Only the link test reads the targets.
+#[cfg(test)]
 fn relative_links(text: &str) -> Vec<&str> {
     let mut links = Vec::new();
     let mut rest = text;
