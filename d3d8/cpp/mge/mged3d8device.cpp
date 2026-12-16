@@ -140,6 +140,10 @@ namespace Deviceless {
     // The plugin started a new helper after a failure (W849; its message StreamRestartedId).
     // The next Present sends the state of MGE XE again (restarted): the message only sets it.
     static std::atomic<bool> restartPending{ false };
+    // The helper has ended, and no new helper took over yet (W869; the plugin's messages
+    // StreamEndedId and StreamRestartedId): a wait for the helper's answer (waitInEngineBar)
+    // ends at once, as an ended helper gives none.
+    static std::atomic<bool> helperEnded{ false };
     // The frames that the game showed: a wait counts the frames of its loading bar.
     static unsigned presentCount = 0;
     // The views of the player: the scenes of a camera that follows MGE XE's field of view (CameraFov):
@@ -947,7 +951,7 @@ namespace Deviceless {
         const bool barBefore = mwBridge->isLoadingBar();
         const DWORD start = GetTickCount();
         const unsigned presentsBefore = presentCount;
-        while (!distantLandArrived) {
+        while (!distantLandArrived && !helperEnded.load()) {
             const DWORD waited = GetTickCount() - start;
             if (waited >= WaitLimitMs) {
                 break;
@@ -955,9 +959,10 @@ namespace Deviceless {
             mwBridge->updateLoadingScreen(100.0f * float(waited) / float(WaitLimitMs));
             Sleep(10);
         }
+        const char* outcome = distantLandArrived ? "" : (helperEnded.load() ? ": the helper has ended" : ": no answer in time");
         LOG::logline("-- wgpu renderer: the load waited %u ms (%u frames of the loading bar, a bar before: %d) for the distant land at (%.0f, %.0f, %.0f) in '%s'%s",
                      unsigned(GetTickCount() - start), presentCount - presentsBefore, barBefore ? 1 : 0, position[0], position[1], position[2],
-                     interiorName, distantLandArrived ? "" : ": no answer in time");
+                     interiorName, outcome);
         if (labelSaved) {
             mwBridge->setLoadingBarLabel(savedLabel.c_str());
             mwBridge->renderLoadingFrame();
@@ -1134,7 +1139,15 @@ namespace Deviceless {
         // (W849; nirender src/stream_format.rs, MESSAGE_STREAM_RESTARTED). The plugin's own
         // messages start at 0x100.
         static const unsigned StreamRestartedId = 0x100;
+        // The plugin's own message, no bytes: the helper has ended (W869; nirender
+        // src/stream_format.rs, MESSAGE_STREAM_ENDED).
+        static const unsigned StreamEndedId = 0x101;
+        if (id == StreamEndedId) {
+            helperEnded.store(true);
+            return;
+        }
         if (id == StreamRestartedId) {
+            helperEnded.store(false);
             restartPending.store(true);
             return;
         }
