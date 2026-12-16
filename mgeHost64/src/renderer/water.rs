@@ -638,7 +638,6 @@ impl Water {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("water no land"),
         });
-        nirender_wgpu::gpu::note_inner_pass("water no land");
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("water no land"),
             color_attachments: &[],
@@ -904,7 +903,6 @@ impl Water {
             return;
         }
         for (source, target) in self.level_groups.iter().zip(&self.reflection_levels[1..]) {
-            nirender_wgpu::gpu::note_inner_pass("water reflection level");
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("water reflection level"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

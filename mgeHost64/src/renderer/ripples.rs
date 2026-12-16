@@ -532,7 +532,6 @@ impl Ripples {
         target: &wgpu::TextureView,
         offset: u32,
     ) {
-        nirender_wgpu::gpu::note_inner_pass("ripples: a step");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ripples"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -557,7 +556,6 @@ impl Ripples {
 
 /// Makes a texture flat: all zeros.
 fn clear(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
-    nirender_wgpu::gpu::note_inner_pass("ripples: the clear");
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("ripples clear"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
