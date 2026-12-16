@@ -877,7 +877,7 @@ impl Sprites {
         let at = scene
             .commands
             .stamps()
-            .begin(&mut encoder, labels.stamp, nirender_wgpu::stamps::StampKind::Detail);
+            .begin(&mut encoder, labels.stamp, nirender_wgpu::stamps::StampKind::Before);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(labels.cull),

@@ -216,6 +216,17 @@ void PostShaders::sendShaderStates() {
     }
 }
 
+unsigned PostShaders::markAllChanged() {
+    unsigned marked = 0;
+    for (auto& s : shaders) {
+        if (s->values) {
+            s->values->changed = true;
+            ++marked;
+        }
+    }
+    return marked;
+}
+
 void PostShaders::orderShaders() {
     // Shaders without a category have default priority, but should remain in their relative position
     // Approach this by assigning them a new priority based on prev or next available categorized shader

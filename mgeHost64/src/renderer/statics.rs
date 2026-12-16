@@ -3692,7 +3692,7 @@ impl Statics {
                             let at = scene.commands.stamps().begin(
                                 &mut encoder,
                                 "distant statics: the GPU cull of all sets",
-                                nirender_wgpu::stamps::StampKind::Detail,
+                                nirender_wgpu::stamps::StampKind::Before,
                             );
                             for cull_set in sets {
                                 let values = cull_values(
@@ -3755,7 +3755,7 @@ impl Statics {
         let at = scene.commands.stamps().begin(
             &mut encoder,
             "distant statics: the GPU cull of a view of its own",
-            nirender_wgpu::stamps::StampKind::Detail,
+            nirender_wgpu::stamps::StampKind::Before,
         );
         culling.encode(
             scene.queue,

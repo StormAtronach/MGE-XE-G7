@@ -46,7 +46,6 @@ use debug_view::DebugView;
 mod distant_lights;
 mod facts;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
-mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
 mod live_parts;
@@ -129,6 +128,7 @@ mod part {
     pub const POST: &str = "the post chain (extension)";
 }
 use nirender_wgpu::debug_lines::{LineGroup, LineList, LineSources};
+use nirender_wgpu::stamps::StampKind;
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
     ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
@@ -184,6 +184,13 @@ const SETTINGS_ID: u32 = 4;
 /// A command for a parameter of the renderer, from `nirender.tune` of the plugin: see
 /// [`tunables::Tunables::command`].
 const TUNE_ID: u32 = 5;
+
+/// The seconds of the tune word `test stall <s>`, 1 to 60; `None` for another text.
+fn test_stall_seconds(text: &str) -> Option<u32> {
+    let seconds = text.strip_prefix("test stall")?.trim().parse::<u32>().ok()?;
+    (1..=60).contains(&seconds).then_some(seconds)
+}
+
 /// The looks of the slots of water volumes (`WaterLooks::sendToRenderer`): a state that the
 /// stream keeps, so a capture file has it.
 const WATER_LOOKS_ID: u32 = 6;
@@ -1394,10 +1401,6 @@ pub struct DistantLand {
     reflect_sky: bool,
     reflect_interior: bool,
     near_static_end: f32,
-    /// The GPU time of the shadow map and of the reflection, in a replay with
-    /// `MGE_XE_GPU_TIME=1` (`gpu_time`); made at the first frame of a replay.
-    gpu_time: Option<gpu_time::GpuTime>,
-    gpu_time_made: bool,
     /// `gpu lose device` of `nirender.tune`: the next frame destroys the device, the test of a
     /// lost device.
     lose_device: bool,
@@ -1405,6 +1408,13 @@ pub struct DistantLand {
     /// the device, also in a frame with no world, such as a frame of the loading bar (W729). With
     /// `lose_device`, the device waits for the next world frame.
     lose_device_now: bool,
+    /// `test panic` of `nirender.tune`: the end of the next frame panics, the test of a crash of
+    /// the helper and of the plugin's restart (W849; the exit code 0xc0000409).
+    test_panic: bool,
+    /// `test stall <s>` of `nirender.tune`: the end of the next frame sleeps that many seconds,
+    /// 1 to 60, the test of a stall (W849): 8 s passes the watchdog's 5 s, and it ends the
+    /// helper with the code 30.
+    test_stall: Option<u32>,
     /// What the host still makes, from its last `host_readiness`: ARRIVED waits for it (W640 part 3).
     readiness: HostReadiness,
     /// The times of the conditions of the wait that runs, for the line of its ARRIVED.
@@ -2124,10 +2134,10 @@ impl DistantLand {
             reflect_sky: settings.water.reflect_sky,
             reflect_interior: settings.water.reflect_interiors,
             near_static_end: settings.near_static_end * CELL,
-            gpu_time: None,
-            gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
+            test_panic: false,
+            test_stall: None,
             readiness: HostReadiness::default(),
             arrival_times: arrival::Times::default(),
             volume_reflect_cells: settings.water.volume_reflection_cells,
@@ -2434,9 +2444,6 @@ impl Drop for DistantLand {
             self.post.as_ref().map_or(0, |p| p.shaders_run),
             self.post.as_ref().map_or(0, |p| p.depth_frames)
         );
-        if let Some(timer) = self.gpu_time.as_ref() {
-            println!("{}", timer.report());
-        }
         println!(
             "extension: {} records of any id shorter than their id needs, refused (the first of each id is in the log)",
             self.extension_refused
@@ -4381,6 +4388,16 @@ impl Extension for DistantLand {
             );
             nirender_wgpu::gpu::test_loss(scene.device);
         }
+        if let Some(seconds) = self.test_stall.take() {
+            println!(
+                "test: the end of frame {} sleeps {seconds} s for the test of a stall",
+                scene.frame
+            );
+            std::thread::sleep(std::time::Duration::from_secs(u64::from(seconds)));
+        }
+        if std::mem::take(&mut self.test_panic) {
+            panic!("test: a panic at the end of frame {} for the test of a crash", scene.frame);
+        }
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
             self.finish_load(scene);
@@ -4535,6 +4552,17 @@ impl Extension for DistantLand {
                     self.lose_device_now = true;
                     return;
                 }
+                Ok("test panic") => {
+                    self.test_panic = true;
+                    return;
+                }
+                Ok(text) if text.starts_with("test stall") => {
+                    match test_stall_seconds(text) {
+                        Some(seconds) => self.test_stall = Some(seconds),
+                        None => println!("tune: {text}: not test stall <seconds>, 1 to 60"),
+                    }
+                    return;
+                }
                 _ => {}
             }
             // `lights world` or `lights engine`: the lights of a lit draw of the world, for an
@@ -4560,7 +4588,8 @@ impl Extension for DistantLand {
                 println!("{}", self.debug_view.tune(text.trim()));
                 return;
             }
-            // `statics report <label>`: the work of the distant statics since the last report.
+            // `statics report <label>`: the work of the distant statics since the last report, and
+            // the table's casts since then (W437 8.1: the casts and the slots left out at a spot).
             if let Some(label) = core::str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| text.trim().strip_prefix("statics report"))
@@ -4568,6 +4597,7 @@ impl Extension for DistantLand {
                 if let Some(statics) = self.statics.as_mut() {
                     statics.report(label.trim());
                 }
+                println!("statics report {}: {}", label.trim(), self.table_casts.report_line());
                 return;
             }
             // `skip ...`: the parts left out for a test, from the end of this frame (live_parts.rs).
@@ -4701,10 +4731,6 @@ impl Extension for DistantLand {
         if std::mem::take(&mut self.lose_device) {
             println!("gpu: the device is destroyed for the test of a lost device");
             nirender_wgpu::gpu::test_loss(scene.device);
-        }
-        if self.synchronous && !self.gpu_time_made {
-            self.gpu_time_made = true;
-            self.gpu_time = gpu_time::GpuTime::new(scene.device, scene.queue);
         }
         if let Some(reason) = self.plan.world {
             Self::note_world_skipped(self.shadow_in_frame, reason, false);
@@ -4927,9 +4953,7 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shadow map"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
             // square of the atlas. The switches of `distant_land.shadows` choose the casters.
             let terrain_casts = self.shadow_casters & SHADOW_CASTS_TERRAIN != 0;
@@ -5008,17 +5032,8 @@ impl Extension for DistantLand {
             if std::mem::take(&mut self.casters_to_report) {
                 println!("{}", casters.line());
             }
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
-            }
-            // With the time stamps, the GPU does the part now and the time is read.
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::SHADOW);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
 
         // The reflection of the picture (the plan). An interior without `reflect_interiors` has
@@ -5044,9 +5059,7 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("water reflection"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "reflection", StampKind::Before);
             let (mut mirror_pass, mirrored_view, far_projection) = water.begin_reflection(scene, &mut encoder, frame);
             let mirror_projection = nirender_wgpu::depth::gpu_projection(&far_projection);
             let mut mirror_view = view::View {
@@ -5116,16 +5129,8 @@ impl Extension for DistantLand {
             }
             drop(mirror_pass);
             water.finish_reflection(&mut encoder);
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
-            }
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::REFLECTION);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
         let far_water_wanted = self.volumes_ready && !scene.interior && !self.under_water();
         if skipped("statics") {

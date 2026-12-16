@@ -429,9 +429,10 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   test of the switch to the game without MGE XE's renderer and of the give-back to MWSE
   (MWSE.log). It can only turn the renderer off; mgeXE.log has the line of its use.
 - `MGE_XE_GPU_TIME=1` (the helper): GPU time stamps of the parts of the frame, live and in a
-  replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. In a
-  replay only, MGE XE also times its work before the frame, in the line `gpu of the parts before
-  the frame: shadow map ..., reflection ...` (`mgeHost64/src/renderer/gpu_time.rs`). Off by default.
+  replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. MGE XE's
+  work in encoders of its own before the frame (the shadow map, the reflection, the statics
+  cull) has stamps of the kind `Before`, in the line `gpu of the parts before the frame: shadow
+  map ..., reflection ...; T timed frames`. Off by default.
 - `MGE_XE_STALL_LOG=1` (d3d8.dll): a line in mgeXE.log for each scan of the vis groups with
   the time the cell worker stalled for it; without it, a line only when a scan or its waits
   take 2 ms or more.
