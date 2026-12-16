@@ -1392,8 +1392,6 @@ pub struct DistantLand {
     meshes_drawn: u64,
     /// The views of their own with the land and the statics of the full tier.
     tier_views: view::TierViews,
-    /// The wind and the time that the environment records carried, for the report.
-    environment_watch: view::EnvironmentWatch,
     /// The state of the post chain for the main view (with the HDR measure), and for each place of
     /// the full tier (without it). A place's state lives as long as the view that holds the place
     /// (`note_place_holder`).
@@ -2082,7 +2080,6 @@ impl DistantLand {
             started: Instant::now(),
             meshes_drawn: 0,
             tier_views: view::TierViews::new(full_tier_max),
-            environment_watch: view::EnvironmentWatch::default(),
             post_main: None,
             post_places: Vec::new(),
             views_budget_sample: None,
@@ -2336,8 +2333,6 @@ impl Drop for DistantLand {
                 "from mgeXE.toml"
             }
         );
-        println!("distant land: {}", self.tier_views.line());
-        println!("distant land: {}", self.environment_watch.line());
         println!("distant land: {}", self.tier_views.post_line());
         let places = self.tier_views.places().min(self.post_places.len());
         let (own, spares) = self.post_places.split_at(places);
@@ -2361,9 +2356,6 @@ impl Drop for DistantLand {
             self.water.as_ref().map_or(0, |w| w.volumes_drawn()),
             self.water.as_ref().map_or(0, |w| w.far_drawn())
         );
-        if let Some(ripples) = self.ripples.as_ref() {
-            println!("dynamic waves: {} steps, {} drops", ripples.steps, ripples.drops_made);
-        }
         println!(
             "post: {} shaders run, the depth frame in {} frames",
             self.post.as_ref().map_or(0, |p| p.shaders_run),
@@ -4609,12 +4601,6 @@ impl Extension for DistantLand {
             if environment.flags & 256 != 0 && self.prefetch.is_none() {
                 self.start_arrival(0);
             }
-            if self.environment_watch.note(environment.time, environment.wind) {
-                println!(
-                    "environment: simulation time {:.1} s, wind ({:.2}, {:.2})",
-                    environment.time, environment.wind[0], environment.wind[1]
-                );
-            }
             self.environment = Some(environment);
         } else if id == ENVIRONMENT_ID && !self.environment_version_logged {
             // A record of another version: the frame keeps the last environment of this
@@ -5100,7 +5086,6 @@ impl Extension for DistantLand {
             return false;
         }
         if plan.orthographic {
-            self.tier_views.orthographic += 1;
             Self::note_view_skipped(parts, ORTHOGRAPHIC);
             return false;
         }
@@ -5116,14 +5101,12 @@ impl Extension for DistantLand {
         let k = match claimed {
             Ok(k) => k,
             Err(reason) => {
-                self.tier_views.unserved += u64::from(not_ready.is_some());
                 Self::note_view_skipped(parts, reason);
                 return false;
             }
         };
         self.note_place_holder(k, scene.view_key.slot);
         if let Err(reason) = self.ensure_view_groups(scene, k) {
-            self.tier_views.unserved += 1;
             Self::note_view_skipped(parts, reason);
             return false;
         }
@@ -5185,7 +5168,6 @@ impl Extension for DistantLand {
                 pass.push_debug_group("distant land (view of its own)");
                 let drawn = gpu.draw_meshes(scene, pass, view_group, &planes);
                 pass.pop_debug_group();
-                self.tier_views.land_draws += drawn;
                 drew |= drawn > 0;
                 pass_report::note_ran(part::TERRAIN);
             }
@@ -5220,12 +5202,10 @@ impl Extension for DistantLand {
                         );
                         pass.pop_debug_group();
                         let calls = pass_report::note_result(part::STATICS, drawn).unwrap_or(0);
-                        self.tier_views.static_calls += u64::from(calls);
                         drew |= calls > 0;
                     }
                     Err(reason) => {
                         pass_report::note_skipped(part::STATICS, reason);
-                        self.tier_views.unserved += 1;
                     }
                 }
             } else {
@@ -5243,7 +5223,6 @@ impl Extension for DistantLand {
                 let glowed = lights.draw(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
                 pass.pop_debug_group();
                 pass_report::note_result(part::GLOWS, glowed);
-                self.tier_views.glow_calls += 1;
                 drew = true;
             } else {
                 pass_report::note_skipped(part::GLOW_CULL, part::NO_LIGHTS);
@@ -5322,10 +5301,8 @@ impl Extension for DistantLand {
             return;
         };
         pass.push_debug_group("grass (view of its own)");
-        let did = statics.draw_grass_view(scene, pass, &frame, k);
+        statics.draw_grass_view(scene, pass, &frame, k);
         pass.pop_debug_group();
-        self.tier_views.grass_calls += u64::from(did.drawn > 0);
-        self.tier_views.grass_places += did.drawn as u64;
     }
 
     /// The post chain on the picture of a place of the full tier that has the option `shaders`
@@ -6714,7 +6691,6 @@ impl DistantLand {
     fn free_sets(&mut self, set: usize) {
         self.release_parts(set);
         self.views_budget_sample = None;
-        self.tier_views.sets_freed += 1;
         self.tier_views.freed();
     }
 

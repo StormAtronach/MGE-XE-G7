@@ -167,8 +167,6 @@ pub struct Ripples {
     last_pixel: Option<(i32, i32)>,
     /// The world position of the corner of the player texture.
     pub origin: [f32; 2],
-    pub steps: u64,
-    pub drops_made: u64,
 }
 
 impl Ripples {
@@ -316,8 +314,6 @@ impl Ripples {
             last_time: None,
             last_pixel: None,
             origin: [0.0, 0.0],
-            steps: 0,
-            drops_made: 0,
         };
         // A new texture has no defined content for a copy or a read: all four start flat.
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -398,7 +394,6 @@ impl Ripples {
                     );
                 }
                 self.rain_used = true;
-                self.drops_made += 1;
             }
             // A flat texture stays flat: no steps before the first drop.
             if self.rain_used {
@@ -412,7 +407,6 @@ impl Ripples {
                     );
                     self.rain_now = 1 - self.rain_now;
                 }
-                self.steps += steps as u64;
             }
         } else if self.rain_used {
             // A cell without the weather: no ripples of the rain.
@@ -493,7 +487,6 @@ impl Ripples {
                 );
                 source = 1 - source;
             }
-            self.steps += steps as u64;
             if source != 0 {
                 encoder.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
