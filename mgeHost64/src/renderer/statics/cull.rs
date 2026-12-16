@@ -897,7 +897,7 @@ impl Culling {
         let at = scene
             .commands
             .stamps()
-            .begin(&mut encoder, name, nirender_wgpu::stamps::StampKind::Detail);
+            .begin(&mut encoder, name, nirender_wgpu::stamps::StampKind::Before);
         self.encode(scene.queue, &mut encoder, set, uniforms);
         scene.commands.stamps().end(&mut encoder, at);
         scene.commands.defer(encoder.finish());

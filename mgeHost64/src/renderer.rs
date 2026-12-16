@@ -46,7 +46,6 @@ use debug_view::DebugView;
 mod distant_lights;
 mod facts;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
-mod gpu_time;
 mod lamp_grid;
 mod lamp_values;
 mod live_parts;
@@ -125,6 +124,7 @@ mod part {
     pub const POST: &str = "the post chain (extension)";
 }
 use nirender_wgpu::debug_lines::{LineGroup, LineList, LineSources};
+use nirender_wgpu::stamps::StampKind;
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
     ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
@@ -1331,10 +1331,6 @@ pub struct DistantLand {
     reflect_sky: bool,
     reflect_interior: bool,
     near_static_end: f32,
-    /// The GPU time of the shadow map and of the reflection, in a replay with
-    /// `MGE_XE_GPU_TIME=1` (`gpu_time`); made at the first frame of a replay.
-    gpu_time: Option<gpu_time::GpuTime>,
-    gpu_time_made: bool,
     /// `gpu lose device` of `nirender.tune`: the next frame destroys the device, the test of a
     /// lost device.
     lose_device: bool,
@@ -2065,8 +2061,6 @@ impl DistantLand {
             reflect_sky: settings.water.reflect_sky,
             reflect_interior: settings.water.reflect_interiors,
             near_static_end: settings.near_static_end * CELL,
-            gpu_time: None,
-            gpu_time_made: false,
             lose_device: false,
             lose_device_now: false,
             test_panic: false,
@@ -2376,9 +2370,6 @@ impl Drop for DistantLand {
             self.post.as_ref().map_or(0, |p| p.shaders_run),
             self.post.as_ref().map_or(0, |p| p.depth_frames)
         );
-        if let Some(timer) = self.gpu_time.as_ref() {
-            println!("{}", timer.report());
-        }
         println!(
             "extension: {} records of any id shorter than their id needs, refused (the first of each id is in the log)",
             self.extension_refused
@@ -4665,10 +4656,6 @@ impl Extension for DistantLand {
             println!("gpu: the device is destroyed for the test of a lost device");
             nirender_wgpu::gpu::test_loss(scene.device);
         }
-        if self.synchronous && !self.gpu_time_made {
-            self.gpu_time_made = true;
-            self.gpu_time = gpu_time::GpuTime::new(scene.device, scene.queue);
-        }
         if let Some(reason) = self.plan.world {
             Self::note_world_skipped(self.shadow_in_frame, reason, false);
             self.fill_flat_reflection(scene);
@@ -4881,9 +4868,7 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shadow map"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
             // Each cascade in turn: its casters into the cast texture, then its blur into its
             // square of the atlas.
             for cascade in 0..shadow::CASCADES {
@@ -4928,17 +4913,8 @@ impl Extension for DistantLand {
                 drop(pass);
                 shadow.blur(&mut encoder, cascade);
             }
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
-            }
-            // With the time stamps, the GPU does the part now and the time is read.
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::SHADOW);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
 
         // The reflection of the picture (the plan). An interior without `reflect_interiors` has
@@ -4964,9 +4940,7 @@ impl Extension for DistantLand {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("water reflection"),
             });
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.start(&mut encoder);
-            }
+            let at = scene.commands.stamps().begin(&mut encoder, "reflection", StampKind::Before);
             let (mut mirror_pass, mirrored_view, far_projection) = water.begin_reflection(scene, &mut encoder, frame);
             let mirror_projection = nirender_wgpu::depth::gpu_projection(&far_projection);
             let mut mirror_view = view::View {
@@ -5036,16 +5010,8 @@ impl Extension for DistantLand {
             }
             drop(mirror_pass);
             water.finish_reflection(&mut encoder);
-            if let Some(timer) = self.gpu_time.as_ref() {
-                timer.stop(&mut encoder);
-            }
-            match self.gpu_time.as_mut() {
-                Some(timer) => {
-                    scene.commands.submit_now(scene.queue, encoder.finish());
-                    timer.add(scene.device, gpu_time::REFLECTION);
-                }
-                None => scene.commands.defer(encoder.finish()),
-            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
         }
         let far_water_wanted = self.volumes_ready && !scene.interior && !self.under_water();
         if skipped("statics") {
