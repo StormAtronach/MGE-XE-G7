@@ -98,7 +98,10 @@ impl Look {
             let slot = word(at)?;
             let size = (word(at + 4)? as usize).max(8);
             let source = bytes.get(at + 4..at + 4 + size)?;
-            let mut raw = bytemuck::bytes_of(&Look::STANDARD).to_vec();
+            // The standard values on the stack, with the slot's own over their start: a look
+            // shorter than the layout keeps the standard values after its end.
+            let mut raw = [0u8; size_of::<Look>()];
+            raw.copy_from_slice(bytemuck::bytes_of(&Look::STANDARD));
             let length = size.min(raw.len());
             raw[..length].copy_from_slice(&source[..length]);
             table.insert(slot, bytemuck::pod_read_unaligned(&raw));

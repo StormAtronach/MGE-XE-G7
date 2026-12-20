@@ -272,8 +272,10 @@ struct Subset {
     /// 0: a static. 1: water that reflects the scene, 2: water that reflects the sky only,
     /// 3: a dry space.
     water: u8,
-    /// The look of water: its look line, or the standard look of its kind.
-    look: Option<Look>,
+    /// The look of water: its look line, or the standard look of its kind. Boxed because a
+    /// `Look` is 144 bytes and only a water subset (`water` 1 or 2) has one: inline it made
+    /// every ordinary static and grass subset of `Catalog::subsets` 232 bytes in place of 88.
+    look: Option<Box<Look>>,
     /// The sphere of the subset in the space of its model: the centre and the radius.
     sphere: [f32; 4],
     texture: u32,
@@ -850,7 +852,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
             let water = subset.water();
             // The look line of a water subset: empty for one without a line of its own.
             let line = (!subset.water_look.is_empty()).then_some(&*subset.water_look);
-            let look = matches!(water, 1 | 2).then(|| Look::of_distant(water, line));
+            let look = matches!(water, 1 | 2).then(|| Box::new(Look::of_distant(water, line)));
             let palette = if subset.palette.is_empty() {
                 0
             } else {
@@ -3482,7 +3484,7 @@ impl Statics {
                         continue;
                     }
                     let subset = &catalog.subsets[instance.subset as usize];
-                    let Some(look) = subset.look else { continue };
+                    let Some(look) = subset.look.as_deref() else { continue };
                     let to = [
                         instance.center[0] - eye[0],
                         instance.center[1] - eye[1],
@@ -3519,7 +3521,7 @@ impl Statics {
                         indexes: indexes.clone(),
                         triangles: faces[0],
                         world: instance.world,
-                        look,
+                        look: *look,
                         loaded: px >= loaded[0] && py >= loaded[1] && px < loaded[2] && py < loaded[3],
                         texture: self
                             .gpu
