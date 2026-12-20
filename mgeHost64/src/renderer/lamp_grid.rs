@@ -577,6 +577,13 @@ fn strength_at(lamp: &GpuLamp, distance: f32) -> f32 {
 /// along the camera's z axis, which can lie across the ground.
 fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
     let mut lists: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    walk_cells(lamps, size, |cell, index| lists.entry(cell).or_default().push(index));
+    lists
+}
+
+/// Each small cell of `size` that each lamp lights, in the order of the lamps: `lit(cell, the
+/// lamp's index)` for each. [`lists_of`] and [`fits`] read the same walk.
+fn walk_cells(lamps: &[GpuLamp], size: f32, mut lit: impl FnMut((i32, i32), u32)) {
     for (index, lamp) in lamps.iter().enumerate() {
         let [x, y, _] = lamp.position;
         let end = lamp.end + lamp.bias.abs();
@@ -589,12 +596,24 @@ fn lists_of(lamps: &[GpuLamp], size: f32) -> HashMap<(i32, i32), Vec<u32>> {
                 let near_y = y.clamp(cy as f32 * size, (cy + 1) as f32 * size);
                 let (dx, dy) = (x - near_x, y - near_y);
                 if dx * dx + dy * dy < end * end {
-                    lists.entry((cx, cy)).or_default().push(index as u32);
+                    lit((cx, cy), index as u32);
                 }
             }
         }
     }
-    lists
+}
+
+/// Every list of small cells of `size` is within `bound`: the counts only, so that a size the
+/// build refuses costs no list of its own.
+fn fits(lamps: &[GpuLamp], size: f32, bound: usize) -> bool {
+    let mut counts: HashMap<(i32, i32), usize> = HashMap::new();
+    let mut fullest = 0;
+    walk_cells(lamps, size, |cell, _| {
+        let count = counts.entry(cell).or_default();
+        *count += 1;
+        fullest = fullest.max(*count);
+    });
+    fullest <= bound
 }
 
 /// [`build`] for lamps packed for the original lights ([`gpu_lamps`] with `original`): the
@@ -616,12 +635,13 @@ pub fn build(lamps: Vec<GpuLamp>, bound: usize) -> LampGrid {
         return finish(lamps, 0, BTreeMap::new(), report);
     }
 
-    // The largest size whose lists are all within the bound; else the smallest.
-    let (size, mut lists) = SIZES
+    // The largest size whose lists are all within the bound; else the smallest. The sizes it
+    // refuses are counted, not listed: their lists would be dropped.
+    let &size = SIZES
         .iter()
-        .map(|&size| (size, lists_of(&lamps, size)))
-        .find(|(size, lists)| *size == SIZES[SIZES.len() - 1] || lists.values().all(|list| list.len() <= bound))
+        .find(|&&size| size == SIZES[SIZES.len() - 1] || fits(&lamps, size, bound))
         .expect("the last size is always taken");
+    let mut lists = lists_of(&lamps, size);
     report.size = size;
     if let Some((at, list)) = lists.iter().max_by(|a, b| a.1.len().cmp(&b.1.len()).then(b.0.cmp(a.0))) {
         report.fullest = list.len();
