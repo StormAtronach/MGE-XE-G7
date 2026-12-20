@@ -532,7 +532,7 @@ fn a_full_place_takes_a_smaller_cell_and_then_counts_what_it_leaves_out() {
     // 60 lamps over 1000 units: no list of 1024 units is within 48.
     let spread: Vec<SourceLamp> = (0..60).map(|i| lamp((i * 16) as f32, 300.0, 64.0)).collect();
     let grid = build(gpu_lamps(&spread, &settings, FADED), 48);
-    assert!(grid.report.size < 1024.0, "{:?}", grid.report);
+    assert_eq!(grid.report.size, 512.0, "{:?}", grid.report);
     assert_eq!(grid.report.cells_over, 0);
     assert!(grid.report.fullest <= 48);
     // 60 lamps on one point: no size helps; each list keeps 48 and the report says so.
@@ -551,6 +551,74 @@ fn a_full_place_takes_a_smaller_cell_and_then_counts_what_it_leaves_out() {
     assert_eq!(kept.len(), 48);
     assert!(kept.iter().all(|&index| index >= 12));
     assert!(grid.report.describe().contains("warning:"));
+}
+
+/// The sizing pass counts the lamps of each small cell instead of listing them, so it must
+/// choose the same size as a build that made every list: the largest of [`SIZES`] whose lists
+/// are all within the bound, else the last. The tie (a list of exactly the bound) is within it.
+#[test]
+fn the_size_taken_is_the_largest_whose_lists_are_within_the_bound() {
+    let settings = outlander_test();
+    // The size that whole lists would give: what the build's early stop must agree with.
+    let by_whole_lists = |lamps: &[GpuLamp], bound: usize| {
+        *SIZES
+            .iter()
+            .find(|&&size| size == SIZES[SIZES.len() - 1] || lists_of(lamps, size).values().all(|list| list.len() <= bound))
+            .expect("the last size is always taken")
+    };
+    let cases: Vec<(&str, Vec<SourceLamp>)> = vec![
+        ("one lamp", vec![lamp(300.0, 300.0, 64.0)]),
+        ("a spread row", (0..60).map(|i| lamp((i * 16) as f32, 300.0, 64.0)).collect()),
+        ("a pile", (0..60).map(|_| lamp(300.0, 300.0, 64.0)).collect()),
+        (
+            "two towns a world apart",
+            (0..40)
+                .map(|i| lamp(300.0 + (i % 8) as f32 * 40.0, 300.0, 64.0))
+                .chain((0..40).map(|i| lamp(90000.0 + (i % 8) as f32 * 40.0, 70000.0, 64.0)))
+                .collect(),
+        ),
+        ("wide lights", (0..24).map(|i| lamp((i * 300) as f32, 300.0, 600.0)).collect()),
+        ("none", Vec::new()),
+    ];
+    for (name, source) in cases {
+        let lamps = gpu_lamps(&source, &settings, FADED);
+        for bound in [1, 2, 3, 7, 48, 4096] {
+            let grid = build(lamps.clone(), bound);
+            if lamps.is_empty() {
+                assert_eq!(grid.report.size, 0.0, "{name}, bound {bound}");
+                continue;
+            }
+            let wanted = by_whole_lists(&lamps, bound);
+            assert_eq!(grid.report.size, wanted, "{name}, bound {bound}");
+            // The lists of the size taken are within the bound, unless it is the last size.
+            let fullest = lists_of(&lamps, grid.report.size)
+                .values()
+                .map(|list| list.len())
+                .max()
+                .unwrap_or(0);
+            assert_eq!(grid.report.fullest, fullest, "{name}, bound {bound}");
+            assert!(
+                fullest <= bound || grid.report.size == SIZES[SIZES.len() - 1],
+                "{name}, bound {bound}: {fullest} over the bound at a size that is not the last"
+            );
+        }
+    }
+}
+
+/// A list of exactly the bound is within it: the sizing pass refuses a size at a count *over*
+/// the bound, not at one that reaches it.
+#[test]
+fn a_list_of_exactly_the_bound_keeps_its_size() {
+    let settings = outlander_test();
+    // Four lamps in one small cell of 1024 and nowhere near another.
+    let piled: Vec<SourceLamp> = (0..4).map(|_| lamp(300.0, 300.0, 64.0)).collect();
+    let lamps = gpu_lamps(&piled, &settings, FADED);
+    assert_eq!(lists_of(&lamps, 1024.0).values().map(Vec::len).max(), Some(4));
+    let tie = build(lamps.clone(), 4);
+    assert_eq!(tie.report.size, 1024.0, "a list of exactly the bound keeps the coarse size");
+    assert_eq!((tie.report.cells_over, tie.report.left_out), (0, 0));
+    let over = build(lamps, 3);
+    assert_eq!(over.report.size, 256.0, "one over the bound takes the finest size");
 }
 
 #[test]

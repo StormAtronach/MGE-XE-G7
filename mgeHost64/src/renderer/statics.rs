@@ -286,6 +286,11 @@ struct Subset {
     grass: bool,
 }
 
+/// A subset stays small: a world holds one for each subset of each static it loads, and they
+/// are walked by the draws. The look of the water is behind a box for this ([`Subset::look`]);
+/// holding it inline again would make this 232.
+const _: () = assert!(size_of::<Subset>() == 88);
+
 impl Subset {
     /// True for a subset that the draws of the statics use: in the pools of the textures.
     fn pooled(&self) -> bool {
