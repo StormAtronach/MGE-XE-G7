@@ -520,7 +520,6 @@ fn clouds_color(p: CloudPixel) -> vec4f {
                 .expect("ParticlePixel")
         };
         assert_eq!(members(core_mods::PARTICLE_INTERFACE), members(&source));
-        assert!(PARTICLE_LIBRARY_BODIES.contains(&format!("frame.values[{PARTICLE_TIME_SLOT}].x")));
     }
 
     /// A Particles file joins the world shader only with its particle hook; a file without the

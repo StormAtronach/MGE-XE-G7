@@ -45,6 +45,7 @@ mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
 mod facts;
+mod frame_slots;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
 mod lamp_grid;
 mod lamp_values;
@@ -1670,12 +1671,14 @@ fn core_mod_file(root: &Path, folder: Option<&Path>, relative: &str) -> Option<V
 
 /// The draw part of the world shader with the shadow hooks of the session (`core_mods.rs`), and
 /// with the particle hook of a core mod its library and `extension_particle_color`, which calls
-/// the hook. Without the hook the world shader's plain `extension_particle_color` stays.
+/// the hook. Without the hook the world shader's plain `extension_particle_color` stays. The rows
+/// of `frame.values` come first, by their names ([`frame_slots::wgsl`]).
 fn draw_shader_text(shadow_hooks: &str, particle_hooks: Option<&str>) -> String {
+    let rows = frame_slots::wgsl();
     match particle_hooks {
-        None => format!("{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}"),
+        None => format!("{rows}{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}"),
         Some(hooks) => format!(
-            "{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
+            "{rows}{LIGHT_FUNCTIONS}{TONE_CURVES}{DRAW_SHADER}{shadow_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
         ),
     }
 }
@@ -1684,12 +1687,8 @@ fn draw_shader_text(shadow_hooks: &str, particle_hooks: Option<&str>) -> String 
 /// `ParticlePixel`, `particle_texture` and `particle_adds` are the world shader's
 /// (`nirender_wgpu`).
 const PARTICLE_LIBRARY_BODIES: &str = "
-fn particle_time() -> f32 { return frame.values[12].x; }
+fn particle_time() -> f32 { return frame.values[FRAME_PARTICLE_TIME].x; }
 ";
-
-/// The slot of `frame.values` with the time of the simulation of the game in x, for
-/// `particle_time()` of [`PARTICLE_LIBRARY_BODIES`] (a test compares the two).
-const PARTICLE_TIME_SLOT: usize = 12;
 
 /// The `choice` of `tone_step` in [`TONE_CURVES`] for `render.tone_curve`, in a global mode
 /// ([`tones_at_end`]). "mge" has no tone step: its 0 is read by no shader.
@@ -3318,7 +3317,7 @@ var<private> pbr_lit: bool;
 
 // The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame (the depth
 // array of the extension with its comparison sampler, LessEqual: 1 lit), and its values
-// (`Shadow::frame_values`).
+// (`Shadow::frame_values`, the rows FRAME_SHADOW_* of `frame_slots.rs`).
 // With the receiver plane, the depth of the receiver's surface at the tap: the slope of the
 // cascades' part times the tap's distance from the receiver's uv (0 without the plane).
 fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
@@ -3326,42 +3325,43 @@ fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
     return textureSampleCompareLevel(extension_shadow_map, extension_shadow_sampler, uv, cascade, plane);
 }
 fn shadow_texel() -> f32 {
-    return frame.values[8].w;
+    return frame.values[FRAME_SHADOW_FILTER].w;
 }
 fn shadow_kernel() -> f32 {
-    return frame.values[8].z;
+    return frame.values[FRAME_SHADOW_FILTER].z;
 }
 fn shadow_normal_offset() -> f32 {
-    return frame.values[8].y;
+    return frame.values[FRAME_SHADOW_FILTER].y;
 }
 fn shadow_receiver_bias() -> f32 {
-    return frame.values[8].x;
+    return frame.values[FRAME_SHADOW_FILTER].x;
 }
 fn shadow_texel_size(cascade: u32) -> f32 {
-    return frame.values[24][cascade];
+    return frame.values[FRAME_SHADOW_TEXELS][cascade];
 }
 fn shadow_depth_range(cascade: u32) -> f32 {
-    return frame.values[22][cascade];
+    return frame.values[FRAME_SHADOW_RANGES][cascade];
 }
 fn shadow_slice_end(cascade: u32) -> f32 {
-    return frame.values[21][cascade];
+    return frame.values[FRAME_SHADOW_ENDS][cascade];
 }
 fn shadow_band() -> f32 {
-    return frame.values[10].w;
+    return frame.values[FRAME_SHADOW_SUN].w;
 }
 // The point `p` in the view space of the draw, in a cascade: the matrices of cascades 0 and 1
-// are in the rows 0 to 7, those of cascades 2 and 3 in the rows 13 to 20.
+// are in the four rows each from FRAME_SHADOW_CASCADES_01, those of cascades 2 and 3 from
+// FRAME_SHADOW_CASCADES_23.
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
-    let row = select(4u * cascade, 5u + 4u * cascade, cascade >= 2u);
+    let row = select(FRAME_SHADOW_CASCADES_01 + 4u * cascade, FRAME_SHADOW_CASCADES_23 + 4u * (cascade - 2u), cascade >= 2u);
     let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
     return vec3f(s.xy, s.z / s.w);
 }
 // How much of the sun's shadow stays in the fog (`clear` 1 is no fog), as the overlay of the
-// shadow: the square of `clear` above the sea (frame.values[10].y 1), else four times that, at
-// most 1.
+// shadow: the square of `clear` above the sea (frame.values[FRAME_SHADOW_SUN].y 1), else four
+// times that, at most 1.
 fn shadow_fog_fade(clear: f32) -> f32 {
     let fogatt = clear * clear;
-    return select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[10].y > 0.5);
+    return select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, frame.values[FRAME_SHADOW_SUN].y > 0.5);
 }
 // The `clear` of the pixel from its fog distance, as the crate's fragment stage makes it for
 // `extension_finish`, for the shade before the stages.
@@ -3586,16 +3586,16 @@ fn extension_shade(in: VertexOut) -> vec4f {
         }
         let facing = clamp(dot(normal, -draw.extension[5].xyz), 0.0, 1.0);
         let x = facing * draw.extension[7].x;
-        var light = x / (frame.values[9].w + x);
+        var light = x / (frame.values[FRAME_SHADOW_SHADE].w + x);
         // The shadow of the cascades, from the view space of the draw: the cascade of the
         // distance along the view axis. The normal offset in the same space, larger where the
         // surface faces away from the sun (`shadow_cascade_amount`).
         let view_position = draw.view * vec4f(in.world_position, 1.0);
         let offset = draw.view * vec4f(normal * (1.0 - facing), 0.0);
-        // The receiver plane (frame.values[10].z: 1 on, 0 off): the change of the point over a
-        // pixel, for the depth of each tap (the part `cascades`).
-        shadow_receiver_dx = dpdx(view_position.xyz) * frame.values[10].z;
-        shadow_receiver_dy = dpdy(view_position.xyz) * frame.values[10].z;
+        // The receiver plane (frame.values[FRAME_SHADOW_SUN].z: 1 on, 0 off): the change of the
+        // point over a pixel, for the depth of each tap (the part `cascades`).
+        shadow_receiver_dx = dpdx(view_position.xyz) * frame.values[FRAME_SHADOW_SUN].z;
+        shadow_receiver_dy = dpdy(view_position.xyz) * frame.values[FRAME_SHADOW_SUN].z;
         let along = abs(view_position.z);
         if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
             let choice = shadow_cascade_of(along);
@@ -3767,7 +3767,7 @@ fn extension_no_lights_shade(vertex_color: vec4f, color: vec4f) -> vec4f {
 // What the water leaves of a light under water, for each colour: the light goes as the fog
 // comes (`clear` 1 is no fog), and a colour that the water has less of goes first, so the
 // light takes the colour of the water. A grey fog makes it darker only.
-// The parameter water.light.colour (frame.values[11].x) makes the difference of the colours
+// The parameter water.light.colour (frame.values[FRAME_WATER_LIGHT].x) makes the difference of the colours
 // stronger. The way through the water is from the camera: the fog under water starts behind
 // the camera (it is also the haze of the water around it), so its own `clear` is less than
 // 1 at the camera.
@@ -3778,7 +3778,7 @@ fn water_transmission(clear: f32) -> vec3f {
     let distance = max(draw.fog.y - clear * (draw.fog.y - draw.fog.x), 0.0);
     let left = clamp(1.0 - distance / max(draw.fog.y, 1.0), 0.0, 1.0);
     let water = max(draw.fog_color.rgb, vec3f(1e-3));
-    let rate = pow(vec3f(max(water.r, max(water.g, water.b))) / water, vec3f(max(frame.values[11].x, 1.0)));
+    let rate = pow(vec3f(max(water.r, max(water.g, water.b))) / water, vec3f(max(frame.values[FRAME_WATER_LIGHT].x, 1.0)));
     return pow(vec3f(left), min(rate, vec3f(16.0)));
 }
 
@@ -3825,7 +3825,7 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
             v *= alpha;
         }
         if v >= 2.0 / 255.0 {
-            out = vec4f(out.rgb * (1.0 - v * frame.values[9].xyz), out.a);
+            out = vec4f(out.rgb * (1.0 - v * frame.values[FRAME_SHADOW_SHADE].xyz), out.a);
         }
     }
     if DEBUG_VIEW == VIEW_LIGHTS && light_term_set {
@@ -4235,8 +4235,8 @@ impl Extension for DistantLand {
             }
         }
         self.choose_light();
-        values[11][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
-        values[PARTICLE_TIME_SLOT][0] = game_time(self.environment, self.started);
+        values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
+        values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
         // The answers of the frame, after its objects are made; the parameters are made from them.
         self.answers = FrameAnswers::World(WorldAnswers {
             chain,

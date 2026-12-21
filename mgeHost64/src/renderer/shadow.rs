@@ -24,6 +24,7 @@ use std::rc::Rc;
 use nirender_wgpu::{SceneView, wgpu};
 
 use super::debug_view::DebugView;
+use super::frame_slots;
 
 /// The constants of `XE Mod Shadow Data.fx`: the built-in values of a core mod's
 /// `XE Mod Shadow Data.wgsl` (`core_mods::ShadowValues`). `ESM_C` and `ESM_BIAS` are those of
@@ -865,16 +866,13 @@ impl Shadow {
         }
     }
 
-    /// The values of the frame for the shader functions of the draws of the game: the
-    /// matrices from the view space of the game to cascades 0 and 1 (rows 0 to 7, the rows of
-    /// Direct3D), the values of the filter (row 8, [`Shadow::filter_values`]), the shade of
-    /// `shadow_values` (the built-in one or that of a core mod; row 9), the visibility of the
-    /// sun, 1 when the camera is above the sea, the switch of the receiver plane and the band
-    /// of the cascades (row 10),
-    /// the matrices of cascades 2 and 3
-    /// (rows 13 to 20), the far ends of the slices (row 21), the depth ranges / [`DEPTH_UNIT`]
-    /// (row 22) and the sizes of the texels (row [`TEXEL_ROW`]). Rows 11, 12 and 23 (the tone
-    /// curve) are the renderer's.
+    /// The values of the frame for the shader functions of the draws of the game, in the rows
+    /// of [`frame_slots`]: the matrices from the view space of the game to each cascade (the
+    /// rows of Direct3D, [`frame_slots::CASCADE_ROWS`]), the values of the filter
+    /// ([`Shadow::filter_values`]), the shade of `shadow_values` (the built-in one or that of a
+    /// core mod), the visibility of the sun, 1 when the camera is above the sea, the switch of
+    /// the receiver plane and the band of the cascades, the far ends of the slices, the depth
+    /// ranges / [`DEPTH_UNIT`] and the sizes of the texels. The other rows are the renderer's.
     pub fn frame_values(
         &self,
         sun_vis: f32,
@@ -886,33 +884,25 @@ impl Shadow {
         let from_view = inverse64(&view.map(f64::from));
         for (cascade, world) in self.cascades.world.iter().enumerate() {
             let to_shadow = multiply64(&from_view, world);
-            let first = CASCADE_ROWS[cascade];
+            let first = frame_slots::CASCADE_ROWS[cascade];
             for row in 0..4 {
                 values[first + row] = core::array::from_fn(|c| to_shadow[row * 4 + c] as f32);
             }
         }
-        values[8] = self.filter_values();
-        values[9] = shadow_values.shade();
-        values[10] = [
+        values[frame_slots::SHADOW_FILTER] = self.filter_values();
+        values[frame_slots::SHADOW_SHADE] = shadow_values.shade();
+        values[frame_slots::SHADOW_SUN] = [
             sun_vis,
             if above_sea { 1.0 } else { 0.0 },
             self.filter.receiver_plane,
             self.cascades.band,
         ];
-        values[21] = self.cascades.ends;
-        values[22] = self.cascades.ranges.map(|range| range / DEPTH_UNIT);
-        values[TEXEL_ROW] = self.cascades.texels;
+        values[frame_slots::SHADOW_ENDS] = self.cascades.ends;
+        values[frame_slots::SHADOW_RANGES] = self.cascades.ranges.map(|range| range / DEPTH_UNIT);
+        values[frame_slots::SHADOW_TEXELS] = self.cascades.texels;
         values
     }
 }
-
-/// The first row of each cascade's matrix in the frame values (`shadow_place` of the world
-/// shader): rows 8 to 12 keep the places they had before the cascades.
-const CASCADE_ROWS: [usize; CASCADES] = [0, 4, 13, 17];
-
-/// The row of the frame values with the size of a texel of each cascade in world units
-/// (`shadow_texel_size` of the world shader).
-pub const TEXEL_ROW: usize = 24;
 
 /// The casts of the helper's table into the cascades ([`nirender_wgpu::Replay::cast_table`],
 /// W437): those of the session, for the log line at its end, and those since the last
