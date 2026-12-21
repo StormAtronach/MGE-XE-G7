@@ -279,7 +279,7 @@ mod shader_tests {
     /// adapter.
     #[test]
     fn the_world_shader_with_the_extension_is_valid() {
-        check_world_source(core_mods::CoreMods::built_in().shadow_hooks(), None).unwrap();
+        check_world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None).unwrap();
     }
 
     /// Each home of the shadow hooks takes the built-in hooks, and the world shader has each
@@ -289,9 +289,12 @@ mod shader_tests {
     fn the_homes_of_the_shadow_hooks_give_their_library() {
         let hooks = core_mods::CoreMods::built_in();
         for (name, source) in [
-            ("world", world_source(hooks.shadow_hooks(), None)),
-            ("grass", statics::grass_source(hooks.shadow_hooks(), hooks.grass_hooks())),
-            ("water volume", water::volume_source(hooks.shadow_hooks())),
+            ("world", world_source(hooks.hooks(ModFile::Shadow), None)),
+            (
+                "grass",
+                statics::grass_source(hooks.hooks(ModFile::Shadow), hooks.hooks(ModFile::Grass)),
+            ),
+            ("water volume", water::volume_source(hooks.hooks(ModFile::Shadow))),
         ] {
             assert_eq!(
                 core_mods::library_differences(core_mods::SHADOW_LIBRARY, &source),
@@ -309,7 +312,10 @@ mod shader_tests {
         use nirender_wgpu::wgpu::naga;
         let file = "//! interface: mge-xe-core 1\nfn clouds_color(p: CloudPixel) -> vec4f { return p.color * cloud_texture(p.texcoords) * sky_fog_color(p.direction); }\n";
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), mods.sky_hooks());
+        let source = world_source(
+            core_mods::CoreMods::built_in().hooks(ModFile::Shadow),
+            mods.optional_hooks(ModFile::Sky),
+        );
         assert_eq!(
             core_mods::library_differences(core_mods::SKY_LIBRARY, &source),
             Vec::<String>::new()
@@ -350,9 +356,9 @@ mod shader_tests {
         let shadow_hooks = core_mods::CoreMods::built_in();
         let file = "//! interface: mge-xe-core 1\nfn clouds_color(p: CloudPixel) -> vec4f { return p.color * cloud_texture(p.texcoords) * sky_fog_color(p.direction); }\n";
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-        let clouds_hook = mods.sky_hooks().expect("the hook of the file");
+        let clouds_hook = mods.optional_hooks(ModFile::Sky).expect("the hook of the file");
         for (name, sky_hooks) in [("no Sky file", None), ("a clouds hook", Some(clouds_hook))] {
-            let tier_a = world_source(shadow_hooks.shadow_hooks(), sky_hooks);
+            let tier_a = world_source(shadow_hooks.hooks(ModFile::Shadow), sky_hooks);
             let tier_c = nirender_wgpu::tier_c_shader_source(&tier_a);
             for (tier, source) in [("tier a", tier_a), ("tier c", tier_c)] {
                 let no_refusal = Vec::<String>::new();
@@ -370,7 +376,7 @@ mod shader_tests {
         // The null: the same text without the end mark of the crate's stage facts gives a refusal.
         // When the crate changes the mark, change this text with it.
         let mark = "// STAGE FACTS END";
-        let whole = world_source(shadow_hooks.shadow_hooks(), None);
+        let whole = world_source(shadow_hooks.hooks(ModFile::Shadow), None);
         assert_eq!(whole.matches(mark).count(), 1, "the mark of the crate");
         let refusals = nirender_wgpu::stage_rewrite_refusals(&whole.replace(mark, "// no mark"));
         assert!(
@@ -404,8 +410,8 @@ mod shader_tests {
     fn a_sky_file_gives_the_clouds_hook() {
         let copy = "//! interface: mge-xe-core 1\nfn clouds_color(p: CloudPixel) -> vec4f { return p.color * cloud_texture(p.texcoords); }\n";
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", copy)], &[], &[], &sky_homes());
-        let hooks = mods.sky_hooks().expect("the hook of the file");
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Sky).expect("the hook of the file");
+        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), Some(hooks));
         assert_eq!(source.matches("fn clouds_color(").count(), 1);
         assert_eq!(source.matches("fn extension_clouds_color(").count(), 1);
         for file in [
@@ -415,9 +421,9 @@ mod shader_tests {
             "fn clouds_color(p: CloudPixel) -> vec4f { return p.color; }\n",
         ] {
             let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-            assert!(mods.sky_hooks().is_none(), "{file}");
+            assert!(mods.optional_hooks(ModFile::Sky).is_none(), "{file}");
         }
-        let plain = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
+        let plain = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         assert!(!plain.contains("fn clouds_color(") && !plain.contains("fn sky_time("));
     }
 
@@ -445,7 +451,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
 }
 ";
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-        assert!(mods.sky_hooks().is_some());
+        assert!(mods.optional_hooks(ModFile::Sky).is_some());
     }
 
     /// The sky file of the pack "Watch the Skies - wgpu shaders" (W609): its clouds hook passes the
@@ -454,8 +460,8 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_watch_the_skies_pack_gives_the_clouds_hook() {
         let file = include_str!("../../../ports/Watch the Skies - wgpu shaders/shaders/core-mods/XE Mod Sky.wgsl");
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-        let hooks = mods.sky_hooks().expect("the hook of the pack's file");
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Sky).expect("the hook of the pack's file");
+        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), Some(hooks));
         assert_eq!(source.matches("fn clouds_color(").count(), 1);
         assert_eq!(source.matches("fn extension_clouds_color(").count(), 1);
     }
@@ -473,8 +479,8 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             "../../../ports/Watch the Skies (older, Morrowind Refreshed) - wgpu shaders/shaders/core-mods/XE Mod Sky.wgsl"
         );
         let mods = core_mods::CoreMods::of_files(&[("Sky.wgsl", file)], &[], &[], &sky_homes());
-        let hooks = mods.sky_hooks().expect("the hook of the pack's file");
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Sky).expect("the hook of the pack's file");
+        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), Some(hooks));
         assert_eq!(source.matches("fn clouds_color(").count(), 1);
         assert_eq!(source.matches("fn extension_clouds_color(").count(), 1);
     }
@@ -498,8 +504,8 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_particle_interface_is_the_world_shader_s() {
         use nirender_wgpu::wgpu::naga;
         let mods = particle_mods(particle_sample());
-        let hooks = mods.particle_hooks().expect("the hook of the sample");
-        let source = world_source_with_particles(core_mods::CoreMods::built_in().shadow_hooks(), None, Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Particles).expect("the hook of the sample");
+        let source = world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks));
         for interface in [core_mods::PARTICLE_LIBRARY, core_mods::PARTICLE_INTERFACE] {
             assert_eq!(core_mods::library_differences(interface, &source), Vec::<String>::new());
         }
@@ -529,8 +535,8 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn a_particles_file_gives_the_particle_hook() {
         let copy = "//! interface: mge-xe-core 1\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n";
         let mods = particle_mods(copy);
-        let hooks = mods.particle_hooks().expect("the hook of the file");
-        let source = world_source_with_particles(core_mods::CoreMods::built_in().shadow_hooks(), None, Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Particles).expect("the hook of the file");
+        let source = world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks));
         assert_eq!(source.matches("fn particle_color(").count(), 1);
         assert_eq!(source.matches("fn extension_particle_color(").count(), 1);
         assert!(source.contains("{ return particle_color(p); }"));
@@ -541,19 +547,25 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             "//! interface: mge-xe-core 3\nfn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
             "fn particle_color(p: ParticlePixel) -> vec4f { return p.color; }\n",
         ] {
-            assert!(particle_mods(file).particle_hooks().is_none(), "{file}");
+            assert!(particle_mods(file).optional_hooks(ModFile::Particles).is_none(), "{file}");
         }
-        let plain = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
+        let plain = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         assert!(!plain.contains("fn particle_color(") && !plain.contains("fn particle_time("));
         assert_eq!(
             plain.matches("fn extension_particle_color(").count(),
             1,
             "the crate's plain one"
         );
-        assert!(particle_mods(particle_sample()).particle_hooks().is_some(), "the sample");
+        assert!(
+            particle_mods(particle_sample()).optional_hooks(ModFile::Particles).is_some(),
+            "the sample"
+        );
         // The replay gate's fixture, in the sibling checkout of the crate (Cargo.toml's path).
         let fixture = include_str!("../../../../nirender-plugin/tools/hook-fixtures/XE Mod Particles.wgsl");
-        assert!(particle_mods(fixture).particle_hooks().is_some(), "the gate's fixture");
+        assert!(
+            particle_mods(fixture).optional_hooks(ModFile::Particles).is_some(),
+            "the gate's fixture"
+        );
     }
 
     /// The crate's rewrite for the stage shaders takes the world shader with a particle hook, in
@@ -561,8 +573,8 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     #[test]
     fn the_stage_rewrite_takes_the_world_shader_with_a_particle_hook() {
         let mods = particle_mods(particle_sample());
-        let hooks = mods.particle_hooks().expect("the hook of the sample");
-        let tier_a = world_source_with_particles(core_mods::CoreMods::built_in().shadow_hooks(), None, Some(hooks));
+        let hooks = mods.optional_hooks(ModFile::Particles).expect("the hook of the sample");
+        let tier_a = world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks));
         let tier_c = nirender_wgpu::tier_c_shader_source(&tier_a);
         for (tier, source) in [("tier a", tier_a), ("tier c", tier_c)] {
             assert_eq!(nirender_wgpu::stage_rewrite_refusals(&source), Vec::<String>::new(), "{tier}");
@@ -573,9 +585,9 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_homes_of_the_shadow_hooks_take_the_built_ins() {
         let hooks = core_mods::CoreMods::built_in();
         for home in shadow_homes() {
-            (home.check)(hooks.shadow_hooks()).unwrap_or_else(|problem| panic!("{}: {problem}", home.name));
+            (home.check)(hooks.hooks(ModFile::Shadow)).unwrap_or_else(|problem| panic!("{}: {problem}", home.name));
         }
-        let source = world_source(hooks.shadow_hooks(), None);
+        let source = world_source(hooks.hooks(ModFile::Shadow), None);
         assert_eq!(source.matches("fn shadow_filter(").count(), 1);
         assert_eq!(source.matches("fn shadow_of_cascades(").count(), 1);
         assert!(!DRAW_SHADER.contains("fn shadow_filter(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
@@ -593,7 +605,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             "one call in each form of light_terms, one in pbr_light_terms"
         );
         assert!(!DRAW_SHADER.contains("fn spot_cone") && !DRAW_SHADER.contains("light.cone.x"));
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
+        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         assert_eq!(source.matches(nirender_wgpu::spot::WGSL).count(), 1);
         assert_eq!(source.matches("fn spot_cone").count(), 1);
     }
@@ -750,7 +762,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         for field in fields {
             assert!(DRAW_SHADER.contains(format!("draw.{field}").as_str()), "{field}");
         }
-        let world = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
+        let world = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         let (_, after) = world
             .split_once("// EXTENSION TEXT BEGIN")
             .expect("the crate's line before the extension's text");
@@ -789,7 +801,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         }
         assert_eq!(DRAW_SHADER.matches("DEBUG_VIEW").count(), tests);
 
-        let source = world_source(core_mods::CoreMods::built_in().shadow_hooks(), None);
+        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         let tier_a = nirender_wgpu::required_features_of(nirender_wgpu::TextureTier::A);
         for id in [view_id::LIGHTS, view_id::SHADOW_LAYERS, view_id::FOG] {
             let variant = nirender_wgpu::world_variant_source(&source, id).expect("the DEBUG_VIEW line");

@@ -41,6 +41,7 @@ mod blend;
 mod caustics;
 mod core_files;
 mod core_mods;
+use core_mods::ModFile;
 mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
@@ -1653,9 +1654,11 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 15] 
         core_mods::CoreMods::built_in()
     }
     [
-        ("the world shader", || check_world_source(built_in().shadow_hooks(), None)),
+        ("the world shader", || {
+            check_world_source(built_in().hooks(ModFile::Shadow), None)
+        }),
         ("the world shader with the clouds hook", || {
-            check_world_source(built_in().shadow_hooks(), Some(&core_mods::built_in_sky_hooks()))
+            check_world_source(built_in().hooks(ModFile::Shadow), Some(&core_mods::built_in_sky_hooks()))
         }),
         ("distant land", || checked("distant land", &land_source())),
         ("distant land shadow", || {
@@ -1668,19 +1671,19 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 15] 
         ("grass", || {
             checked(
                 "grass",
-                &statics::grass_source(built_in().shadow_hooks(), built_in().grass_hooks()),
+                &statics::grass_source(built_in().hooks(ModFile::Shadow), built_in().hooks(ModFile::Grass)),
             )
         }),
-        ("water plane", || water::plane_check(built_in().water_hooks())),
+        ("water plane", || water::plane_check(built_in().hooks(ModFile::Water))),
         ("water reflection level", || {
             checked("water reflection level", core_files::WATER.part("level"))
         }),
         ("water volume", || {
-            checked("water volume", &water::volume_source(built_in().shadow_hooks()))
+            checked("water volume", &water::volume_source(built_in().hooks(ModFile::Shadow)))
         }),
         ("dry spaces", || checked("dry spaces", &water::dry_source())),
         ("caustics", || {
-            checked("caustics", &caustics::shader(built_in().caustics_hooks()))
+            checked("caustics", &caustics::shader(built_in().hooks(ModFile::Caustics)))
         }),
         ("ripples", || checked("ripples", core_files::WATER_PASSES.part("ripples"))),
         ("distant lights, glows", || {
@@ -1701,14 +1704,13 @@ fn check_core_files() -> Result<(), String> {
 /// places of `Data Files` under `root`, checked with the homes of this helper. A file that a
 /// marker of `markers` names is not used.
 fn load_core_mods(root: &Path, folder: Option<&Path>, markers: &core_mods::BuildMarkers) -> core_mods::CoreMods {
-    let homes = core_mods::Homes {
-        shadow: shadow_homes().to_vec(),
-        water: water_homes().to_vec(),
-        sky: sky_homes().to_vec(),
-        particles: particle_homes().to_vec(),
-        grass: grass_homes().to_vec(),
-        caustics: caustics_homes().to_vec(),
-    };
+    let homes = core_mods::Homes::default()
+        .with(ModFile::Shadow, &shadow_homes())
+        .with(ModFile::Water, &water_homes())
+        .with(ModFile::Sky, &sky_homes())
+        .with(ModFile::Particles, &particle_homes())
+        .with(ModFile::Grass, &grass_homes())
+        .with(ModFile::Caustics, &caustics_homes());
     core_mods::CoreMods::load(&|name| core_mod_file(root, folder, name), homes, markers)
 }
 
@@ -1952,7 +1954,7 @@ fn shadow_homes() -> [core_mods::Home; 3] {
             check: |hooks| {
                 shader_check::check(
                     "grass",
-                    &statics::grass_source(hooks, core_mods::CoreMods::built_in().grass_hooks()),
+                    &statics::grass_source(hooks, core_mods::CoreMods::built_in().hooks(ModFile::Grass)),
                 )
                 .map(|_| ())
             },
@@ -1968,7 +1970,7 @@ fn shadow_homes() -> [core_mods::Home; 3] {
 fn sky_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "world shader",
-        check: |hooks| check_world_source(core_mods::CoreMods::built_in().shadow_hooks(), Some(hooks)),
+        check: |hooks| check_world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), Some(hooks)),
     }]
 }
 
@@ -1977,7 +1979,9 @@ fn sky_homes() -> [core_mods::Home; 1] {
 fn particle_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "world shader",
-        check: |hooks| check_world_source_with_particles(core_mods::CoreMods::built_in().shadow_hooks(), None, Some(hooks)),
+        check: |hooks| {
+            check_world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks))
+        },
     }]
 }
 
@@ -1988,7 +1992,7 @@ fn grass_homes() -> [core_mods::Home; 1] {
         check: |hooks| {
             shader_check::check(
                 "grass",
-                &statics::grass_source(core_mods::CoreMods::built_in().shadow_hooks(), hooks),
+                &statics::grass_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), hooks),
             )
             .map(|_| ())
         },
@@ -2135,7 +2139,7 @@ impl DistantLand {
             mods.record_last_start(root);
         }
         let core_mods = core_mods::Shared::new(mods, markers);
-        let reflection_kept = Self::reflection_readers(root, &core_mods.shadow_hooks());
+        let reflection_kept = Self::reflection_readers(root, &core_mods.hooks(ModFile::Shadow));
         let full_tier_max = document.settings().views.full_tier_max as usize;
         let mut land = DistantLand {
             enabled: settings.enabled,
@@ -4250,8 +4254,8 @@ impl Extension for DistantLand {
             }),
             shade: self.shade.is_some() || self.shadow_in_frame || self.under_water(),
             sky,
-            clouds: sky.is_some() && self.core_mods.has_sky_hooks(),
-            particles: self.core_mods.has_particle_hooks(),
+            clouds: sky.is_some() && self.core_mods.uses(ModFile::Sky),
+            particles: self.core_mods.uses(ModFile::Particles),
             blend: distant,
             // The water plane of the game is class 10; the glare of the sun is class 8.
             watched: (if water { 1 << CLASS_WATER_PLANE } else { 0 }) | (if no_glare { 1 << CLASS_SUN_GLARE } else { 0 }),
@@ -6001,7 +6005,7 @@ impl DistantLand {
         }
         // A new shadow hook may read the reflection. A reason found before stays: a water shader
         // of a mod that reads it is not listed again until the new water names it.
-        let readers = Self::reflection_readers(&self.root, &self.core_mods.shadow_hooks());
+        let readers = Self::reflection_readers(&self.root, &self.core_mods.hooks(ModFile::Shadow));
         self.reflection_kept = readers.or(self.reflection_kept.take());
     }
 
@@ -6522,7 +6526,7 @@ impl DistantLand {
             return Some("an interior");
         }
         let has_intensity = self.caustics_intensity > 0.0;
-        if !has_intensity && !self.core_mods.has_caustics_hooks() {
+        if !has_intensity && !self.core_mods.uses(ModFile::Caustics) {
             return Some("the caustics' intensity is 0");
         }
         if !self.environment.is_some_and(|e| e.has_water != 0) {

@@ -40,7 +40,7 @@ pub(super) const BLEND: wgpu::BlendState = wgpu::BlendState {
     alpha: wgpu::BlendComponent::REPLACE,
 };
 
-/// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::caustics_hooks`).
+/// The shader of the pass with the caustics hooks `hooks` (`core_mods::CoreMods::hooks`).
 pub(super) fn shader(hooks: &str) -> String {
     format!(
         "{}{}{CAUSTICS_INTERFACE}{}{}{}{hooks}",
@@ -286,10 +286,10 @@ mod tests {
     #[test]
     fn the_shader_is_valid() {
         let hooks = core_mods::CoreMods::built_in();
-        crate::renderer::shader_check::check("caustics", &super::shader(hooks.caustics_hooks())).unwrap();
+        crate::renderer::shader_check::check("caustics", &super::shader(hooks.hooks(core_mods::ModFile::Caustics))).unwrap();
         crate::renderer::shader_check::assert_entry_returns_through_the_store(
             "caustics",
-            &super::shader(hooks.caustics_hooks()),
+            &super::shader(hooks.hooks(core_mods::ModFile::Caustics)),
             crate::renderer::core_files::STORED_FS,
         );
     }
@@ -298,7 +298,7 @@ mod tests {
     /// file alone, and `CausticsPixel` is the crate's (the shader takes it from there).
     #[test]
     fn the_caustics_interface_is_the_pass_s() {
-        let source = super::shader(core_mods::CoreMods::built_in().caustics_hooks());
+        let source = super::shader(core_mods::CoreMods::built_in().hooks(core_mods::ModFile::Caustics));
         for interface in [core_mods::CAUSTICS_LIBRARY, core_mods::CAUSTICS_INTERFACE] {
             assert_eq!(core_mods::library_differences(interface, &source), Vec::<String>::new());
         }
@@ -309,7 +309,7 @@ mod tests {
     /// channel, `1 + caustics`, and the pass covers what is under the level only.
     #[test]
     fn the_built_in_hooks_are_the_caustics() {
-        let source = super::shader(core_mods::CoreMods::built_in().caustics_hooks());
+        let source = super::shader(core_mods::CoreMods::built_in().hooks(core_mods::ModFile::Caustics));
         assert!(source.contains("return vec3f(1.0 + p.caustics);"));
         assert!(source.contains("fn caustics_reach() -> f32 {\n    return 0.0;\n}"));
         assert_eq!(source.matches("fn caustics_factor(").count(), 1);

@@ -4127,8 +4127,8 @@ mod shader_tests {
         check(
             "grass",
             &super::grass_source(
-                crate::renderer::core_mods::CoreMods::built_in().shadow_hooks(),
-                crate::renderer::core_mods::CoreMods::built_in().grass_hooks(),
+                crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Shadow),
+                crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Grass),
             ),
         )
         .unwrap();
@@ -4138,7 +4138,10 @@ mod shader_tests {
         let built_in = crate::renderer::core_mods::CoreMods::built_in();
         stored(
             "grass",
-            &super::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+            &super::grass_source(
+                built_in.hooks(crate::renderer::core_mods::ModFile::Shadow),
+                built_in.hooks(crate::renderer::core_mods::ModFile::Grass),
+            ),
             entry,
         );
     }

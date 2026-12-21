@@ -49,10 +49,7 @@ fn mods_of(files: &[(&str, &str)], homes: &[Home]) -> CoreMods {
 }
 
 fn mods_with_markers(files: HashMap<String, String>, homes: &[Home], markers: &BuildMarkers) -> CoreMods {
-    let homes = Homes {
-        shadow: homes.to_vec(),
-        ..Homes::default()
-    };
+    let homes = Homes::default().with(ModFile::Shadow, &homes);
     CoreMods::read(&|path| files.get(path).map(|text| text.as_bytes().to_vec()), homes, markers)
 }
 
@@ -62,9 +59,9 @@ fn header_line() -> String {
 
 #[test]
 fn the_built_in_hooks_are_valid_in_a_home() {
-    test_home(CoreMods::built_in().shadow_hooks()).unwrap();
+    test_home(CoreMods::built_in().hooks(ModFile::Shadow)).unwrap();
     let mods = mods_of(&[], &HOMES);
-    assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(mods.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert_eq!(
         mods.report(),
         [format!("core mods: none used (Data Files/{FOLDER}, interface {INTERFACE})")]
@@ -76,7 +73,7 @@ fn a_copy_of_the_built_ins_is_used_whole() {
     let file = format!("{}{}", header_line(), shadow_filter());
     let mods = mods_of(&[("Shadow.wgsl", &file)], &HOMES);
     // The hook comes from the file: no built-in is joined, only the shadow of the cascades.
-    assert_eq!(mods.shadow_hooks(), format!("{file}{}", cascades()));
+    assert_eq!(mods.hooks(ModFile::Shadow), format!("{file}{}", cascades()));
     assert_eq!(
         mods.report(),
         [format!(
@@ -92,7 +89,7 @@ fn a_file_with_a_helper_of_its_own_is_used() {
         header_line()
     );
     let mods = mods_of(&[("Shadow.wgsl", &file)], &HOMES);
-    assert_eq!(mods.shadow_hooks(), format!("{file}{}", cascades()));
+    assert_eq!(mods.hooks(ModFile::Shadow), format!("{file}{}", cascades()));
     assert!(
         mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)"),
         "{:?}",
@@ -162,7 +159,11 @@ fn a_file_that_breaks_a_rule_is_dropped_with_its_reason() {
     ];
     for (file, reason) in cases {
         let mods = mods_of(&[("Shadow.wgsl", &file)], &HOMES);
-        assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks(), "{file}");
+        assert_eq!(
+            mods.hooks(ModFile::Shadow),
+            CoreMods::built_in().hooks(ModFile::Shadow),
+            "{file}"
+        );
         assert!(
             mods.report()[0].starts_with("core mod: XE Mod Shadow.wgsl: ") && mods.report()[0].contains(reason),
             "{file}: {:?}",
@@ -191,7 +192,7 @@ fn a_file_that_a_home_refuses_is_dropped() {
         },
     ];
     let mods = mods_of(&[("Shadow.wgsl", &file)], &homes);
-    assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(mods.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert!(
         mods.report()[0].contains("the grass fails with it: a planted failure"),
         "{:?}",
@@ -207,7 +208,7 @@ fn the_values_of_shadow_data_replace_the_built_in_ones() {
     assert_eq!((values.shade, values.shade_color), (0.8, [1.0, 0.5, 0.25]));
     assert_eq!((values.esm_c, values.esm_bias), (shadow::ESM_C, shadow::ESM_BIAS));
     assert_eq!(values.shade(), [1.0, 0.5, 0.25, 0.8]);
-    assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(mods.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert!(
         mods.report()[0].contains("XE Mod Shadow Data.wgsl (shade = 0.8, shade_color = 1 0.5 0.25)"),
         "{:?}",
@@ -225,7 +226,7 @@ fn a_shadow_file_of_interface_1_is_dropped_with_its_data_file() {
     let earlier = "//! interface: mge-xe-core 1\nfn shadow_esm(dz: f32) -> f32 { return 1.0; }\n";
     let mods = mods_of(&[("Shadow.wgsl", earlier), ("Shadow Data.wgsl", &data)], &HOMES);
     assert_eq!(mods.shadow_values, ShadowValues::default());
-    assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(mods.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert_eq!(
         mods.report()[0],
         format!(
@@ -238,7 +239,7 @@ fn a_shadow_file_of_interface_1_is_dropped_with_its_data_file() {
     let earlier_data = "//! interface: mge-xe-core 1\n//! values: shade = 0.5, esm_c = 40\n";
     let mods = mods_of(&[("Shadow.wgsl", &filter), ("Shadow Data.wgsl", earlier_data)], &HOMES);
     assert_eq!(mods.shadow_values.shade, 0.5);
-    assert_eq!(mods.shadow_hooks(), format!("{filter}{}", cascades()));
+    assert_eq!(mods.hooks(ModFile::Shadow), format!("{filter}{}", cascades()));
     assert!(
         mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)")
             && mods.report()[0]
@@ -301,7 +302,11 @@ fn shadow_and_shadow_data_fall_back_together() {
     ] {
         let mods = mods_of(&[("Shadow.wgsl", &shadow_file), ("Shadow Data.wgsl", &data)], &HOMES);
         assert_eq!(mods.shadow_values, ShadowValues::default(), "{reason}");
-        assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks(), "{reason}");
+        assert_eq!(
+            mods.hooks(ModFile::Shadow),
+            CoreMods::built_in().hooks(ModFile::Shadow),
+            "{reason}"
+        );
         assert!(
             mods.report()[0].contains(reason) && mods.report()[0].ends_with("is dropped with it"),
             "{reason}: {:?}",
@@ -327,7 +332,7 @@ fn an_fx_file_without_its_wgsl_is_named() {
     );
     assert_eq!(mods.report().len(), 2, "{:?}", mods.report());
     assert!(mods.report()[1].contains("XE Mod Sky.wgsl (no hook)"), "{:?}", mods.report());
-    assert!(mods.sky_hooks().is_none());
+    assert!(mods.optional_hooks(ModFile::Sky).is_none());
 }
 
 /// The `.fx` and the `.wgsl` of a part that a core file of `shaders/core` draws are each named
@@ -367,7 +372,7 @@ fn the_header_takes_blank_lines_and_a_byte_order_mark() {
     let marked = format!("\u{feff}{}{}", header_line(), shadow_filter());
     let mods = mods_of(&[("Shadow.wgsl", &marked)], &HOMES);
     assert!(
-        !mods.shadow_hooks().contains('\u{feff}') && mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)"),
+        !mods.hooks(ModFile::Shadow).contains('\u{feff}') && mods.report()[0].contains("XE Mod Shadow.wgsl (shadow_filter)"),
         "{:?}",
         mods.report()
     );
@@ -417,7 +422,7 @@ fn a_water_file_joins_the_plane_with_the_built_ins_it_lacks() {
     let file = marker_water_file();
     let mods = CoreMods::of_files(&[("Water.wgsl", &file)], &HOMES, &[], &[]);
     assert_eq!(
-        mods.water_hooks(),
+        mods.hooks(ModFile::Water),
         format!(
             "{}{}{}{file}",
             super::super::water::water_vertex(),
@@ -425,7 +430,7 @@ fn a_water_file_joins_the_plane_with_the_built_ins_it_lacks() {
             super::super::water::underwater_color()
         )
     );
-    assert_eq!(mods.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(mods.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert!(
         mods.report()
             .iter()
@@ -452,7 +457,10 @@ fn a_water_file_joins_the_plane_with_the_built_ins_it_lacks() {
     assert_eq!(debug.matches("fn water_color(").count(), 1);
     assert!(debug.contains(super::super::water::water_color()) && debug.contains("fn mod_replaced_water_color("));
     assert!(debug.contains(super::super::water::underwater_color()) && debug.contains("fn mod_marker("));
-    assert_eq!(CoreMods::built_in().water_debug_hooks(), CoreMods::built_in().water_hooks());
+    assert_eq!(
+        CoreMods::built_in().water_debug_hooks(),
+        CoreMods::built_in().hooks(ModFile::Water)
+    );
 }
 
 /// A file's colour hooks give way to the built-ins in the debug text; its normal stays.
@@ -495,7 +503,11 @@ fn a_water_file_that_breaks_a_rule_is_dropped() {
         ),
     ] {
         let mods = CoreMods::of_files(&[("Water.wgsl", &file)], &HOMES, &[], &[]);
-        assert_eq!(mods.water_hooks(), CoreMods::built_in().water_hooks(), "{file}");
+        assert_eq!(
+            mods.hooks(ModFile::Water),
+            CoreMods::built_in().hooks(ModFile::Water),
+            "{file}"
+        );
         assert!(
             mods.report()[0].starts_with("core mod: XE Mod Water.wgsl: ")
                 && mods.report()[0].contains(reason)
@@ -528,7 +540,7 @@ fn a_hook_is_declared_by_its_signature() {
 #[test]
 fn a_reload_gives_the_new_hooks_and_problems() {
     let shared = Shared::new(mods_of(&[], &HOMES), BuildMarkers::default());
-    assert_eq!(shared.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(shared.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert!(shared.problems().is_empty());
     assert!(!shared.take_world_changed());
     // Every clone sees a reload: the statics and the water hold one.
@@ -550,14 +562,14 @@ fn a_reload_gives_the_new_hooks_and_problems() {
         .problems
         .push("core mod: a drop of the first build".to_string());
     shared.reload(broken);
-    assert_eq!(other.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(other.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert_eq!(other.problems(), ["core mod: a drop of the load"]);
     assert!(other.take_world_changed());
 
     // The file fixed: its hooks, and no problem.
     let file = format!("{}{}", header_line(), shadow_filter());
     shared.reload(mods_of(&[("Shadow.wgsl", &file)], &HOMES));
-    assert_eq!(other.shadow_hooks(), format!("{file}{}", cascades()));
+    assert_eq!(other.hooks(ModFile::Shadow), format!("{file}{}", cascades()));
     assert!(other.problems().is_empty());
     assert!(other.take_world_changed());
 }
@@ -589,7 +601,7 @@ fn the_world_without_a_held_out_file_has_the_built_in_hooks() {
         mods_with_markers(files, &HOMES, &BuildMarkers::default()),
         BuildMarkers::default(),
     );
-    let built_in = CoreMods::built_in().shadow_hooks().to_string();
+    let built_in = CoreMods::built_in().hooks(ModFile::Shadow).to_string();
 
     assert_eq!(shared.world_hooks().shadow, format!("{shadow}{}", cascades()));
     assert_eq!(shared.world_hooks_without(&[ModFile::Shadow]).shadow, built_in);
@@ -611,11 +623,7 @@ fn a_build_marker_drops_its_files_until_they_change() {
         WORLD_HOME,
         &[(ModFile::Shadow, shadow.clone()), (ModFile::Sky, "sky".to_string())],
     );
-    let texts = Texts {
-        shadow: Some(shadow.clone()),
-        water: Some("water".to_string()),
-        ..Texts::default()
-    };
+    let texts = Texts::default().with(ModFile::Shadow, &shadow).with(ModFile::Water, "water");
     let mut left = markers.left(&texts);
     left.sort_by_key(|(file, _)| file.key());
     assert_eq!(
@@ -639,10 +647,7 @@ fn a_build_marker_drops_its_files_until_they_change() {
     assert!(mods_with_markers(files, &HOMES, &BuildMarkers::default()).uses(ModFile::Shadow));
 
     // A changed water file is used again, and its marker goes.
-    let changed = Texts {
-        water: Some("water, changed".to_string()),
-        ..texts
-    };
+    let changed = texts.with(ModFile::Water, "water, changed");
     assert_eq!(markers.left(&changed), [(ModFile::Shadow, WORLD_HOME.to_string())]);
     assert!(!folder.join("core-mod-build-water-plane.txt").exists());
 
@@ -651,10 +656,7 @@ fn a_build_marker_drops_its_files_until_they_change() {
     assert_eq!(markers.left(&changed), [(ModFile::Shadow, WORLD_HOME.to_string())]);
 
     // A changed shadow file is used again, and the last marker goes.
-    let all_changed = Texts {
-        shadow: Some(format!("{shadow}// changed\n")),
-        ..changed
-    };
+    let all_changed = changed.with(ModFile::Shadow, &format!("{shadow}// changed\n"));
     assert!(markers.left(&all_changed).is_empty());
     assert!(!folder.join("core-mod-build-world-shader.txt").exists());
     std::fs::remove_dir(&folder).unwrap();
@@ -769,8 +771,8 @@ fn first_build_a_fault_gives_way_to_the_built_in_hooks() {
     let (shared, texts) = build(true);
     assert_eq!(texts.len(), 2);
     assert_eq!(texts[0], joined);
-    assert_eq!(texts[1], CoreMods::built_in().shadow_hooks());
-    assert_eq!(shared.shadow_hooks(), CoreMods::built_in().shadow_hooks());
+    assert_eq!(texts[1], CoreMods::built_in().hooks(ModFile::Shadow));
+    assert_eq!(shared.hooks(ModFile::Shadow), CoreMods::built_in().hooks(ModFile::Shadow));
     assert!(
         shared
             .problems()
@@ -781,7 +783,7 @@ fn first_build_a_fault_gives_way_to_the_built_in_hooks() {
 
     let (shared, texts) = build(false);
     assert_eq!(texts, [joined.as_str()]);
-    assert_eq!(shared.shadow_hooks(), joined);
+    assert_eq!(shared.hooks(ModFile::Shadow), joined);
     assert!(shared.problems().is_empty());
     std::fs::remove_dir(&folder).unwrap();
 }
@@ -810,10 +812,7 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
     let build = |fault: bool| {
         let markers = BuildMarkers::in_folder(&folder);
         // The grass file passes with no home here: the device's build is the test.
-        let homes = Homes {
-            shadow: HOMES.to_vec(),
-            ..Homes::default()
-        };
+        let homes = Homes::default().with(ModFile::Shadow, &HOMES);
         let mods = CoreMods::read(&|path| files.get(path).map(|text| text.as_bytes().to_vec()), homes, &markers);
         let shared = Shared::new(mods, markers);
         let mut texts = Vec::new();
@@ -863,7 +862,7 @@ fn first_build_of_two_units_drops_only_the_unit_with_the_fault() {
     let (shared, texts) = build(true);
     assert_eq!(texts.len(), 3);
     assert_eq!(texts[1][1], grass);
-    assert_eq!(texts[2][1], CoreMods::built_in().grass_hooks());
+    assert_eq!(texts[2][1], CoreMods::built_in().hooks(ModFile::Grass));
     assert!(uses(&shared, ModFile::Shadow) && !uses(&shared, ModFile::Grass));
     let problems = shared.problems();
     assert!(
@@ -909,9 +908,9 @@ fn a_water_file_can_move_the_plane() {
     let file = raise_water_file();
     let mods = CoreMods::of_files(&[("Water.wgsl", &file)], &[], &PLANE_HOMES, &[]);
     assert!(mods.uses(ModFile::Water), "{:?}", mods.report());
-    assert_eq!(mods.water_hooks().matches("fn water_vertex(").count(), 1);
-    assert!(mods.water_hooks().contains("start + vec3f(0.0, 0.0, 50.0)"));
-    assert!(!mods.water_hooks().contains(super::super::water::water_vertex()));
+    assert_eq!(mods.hooks(ModFile::Water).matches("fn water_vertex(").count(), 1);
+    assert!(mods.hooks(ModFile::Water).contains("start + vec3f(0.0, 0.0, 50.0)"));
+    assert!(!mods.hooks(ModFile::Water).contains(super::super::water::water_vertex()));
     assert!(
         mods.report()
             .iter()
@@ -920,7 +919,7 @@ fn a_water_file_can_move_the_plane() {
         mods.report()
     );
     // The built-in through the hook passes the same check.
-    super::super::water::plane_check(CoreMods::built_in().water_hooks()).unwrap();
+    super::super::water::plane_check(CoreMods::built_in().hooks(ModFile::Water)).unwrap();
 }
 
 /// Each water file of the packs in `ports/` (`<pack>/shaders/core-mods/XE Mod Water.wgsl`)
@@ -952,7 +951,7 @@ fn each_water_file_of_the_packs_is_used() {
 fn grass_home(hooks: &str) -> Result<(), String> {
     crate::renderer::shader_check::check(
         "grass",
-        &super::super::statics::grass_source(CoreMods::built_in().shadow_hooks(), hooks),
+        &super::super::statics::grass_source(CoreMods::built_in().hooks(ModFile::Shadow), hooks),
     )
     .map(|_| ())
 }
@@ -987,13 +986,13 @@ fn the_grass_file_of_the_pack_is_used() {
         mods.report()
     );
     // Every hook is the file's: no built-in joins the grass.
-    assert_eq!(mods.grass_hooks(), text);
+    assert_eq!(mods.hooks(ModFile::Grass), text);
     assert_eq!(mods.used_files(), ["XE Mod Grass.wgsl"]);
 }
 
 #[test]
 fn without_a_grass_file_the_grass_takes_the_built_ins() {
-    grass_home(CoreMods::built_in().grass_hooks()).unwrap();
+    grass_home(CoreMods::built_in().hooks(ModFile::Grass)).unwrap();
     let mods = CoreMods::of_files_with_grass(&[], &GRASS_HOMES);
     assert!(!mods.uses(ModFile::Grass));
     assert!(mods.used_files().is_empty());
@@ -1001,7 +1000,7 @@ fn without_a_grass_file_the_grass_takes_the_built_ins() {
     let broken = format!("{}fn grass_sway(moved: vec2f) -> vec2f {{ return moved; }}\n", header_line());
     let mods = CoreMods::of_files_with_grass(&[("Grass.wgsl", &broken)], &GRASS_HOMES);
     assert!(!mods.uses(ModFile::Grass));
-    assert_eq!(mods.grass_hooks(), CoreMods::built_in().grass_hooks());
+    assert_eq!(mods.hooks(ModFile::Grass), CoreMods::built_in().hooks(ModFile::Grass));
     assert!(
         mods.report().iter().any(
             |line| line.starts_with("core mod: XE Mod Grass.wgsl: the hook `grass_sway` takes")
@@ -1038,15 +1037,15 @@ fn pack_caustics_file() -> String {
 /// of the built-ins as a file is used, with every hook its own.
 #[test]
 fn a_caustics_file_gives_the_caustics_hooks() {
-    caustics_home(CoreMods::built_in().caustics_hooks()).unwrap();
+    caustics_home(CoreMods::built_in().hooks(ModFile::Caustics)).unwrap();
     let mods = CoreMods::of_files_with_caustics(&[], &CAUSTICS_HOMES);
     assert!(!mods.uses(ModFile::Caustics));
-    assert!(!Shared::new(mods, BuildMarkers::default()).has_caustics_hooks());
+    assert!(!Shared::new(mods, BuildMarkers::default()).uses(ModFile::Caustics));
 
     let copy = format!("{}{CAUSTICS_FACTOR}{CAUSTICS_REACH}", header_line());
     let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &copy)], &CAUSTICS_HOMES);
     assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
-    assert_eq!(mods.caustics_hooks(), copy);
+    assert_eq!(mods.hooks(ModFile::Caustics), copy);
     assert!(
         mods.report()
             .iter()
@@ -1056,7 +1055,7 @@ fn a_caustics_file_gives_the_caustics_hooks() {
     );
     assert_eq!(mods.used_files(), ["XE Mod Caustics.wgsl"]);
     assert!(!ModFile::Caustics.in_world());
-    assert!(Shared::new(mods, BuildMarkers::default()).has_caustics_hooks());
+    assert!(Shared::new(mods, BuildMarkers::default()).uses(ModFile::Caustics));
 }
 
 /// A hook can read the wave texture in a branch and call each function of the library; a
@@ -1070,12 +1069,12 @@ fn a_caustics_hook_has_the_library_and_a_wrong_one_drops() {
     let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &file)], &CAUSTICS_HOMES);
     assert!(mods.uses(ModFile::Caustics), "{:?}", mods.report());
     // The other hook is the built-in.
-    assert!(mods.caustics_hooks().starts_with(CAUSTICS_REACH));
+    assert!(mods.hooks(ModFile::Caustics).starts_with(CAUSTICS_REACH));
 
     let broken = format!("{}fn caustics_reach(level: f32) -> f32 {{ return level; }}\n", header_line());
     let mods = CoreMods::of_files_with_caustics(&[("Caustics.wgsl", &broken)], &CAUSTICS_HOMES);
     assert!(!mods.uses(ModFile::Caustics));
-    assert_eq!(mods.caustics_hooks(), CoreMods::built_in().caustics_hooks());
+    assert_eq!(mods.hooks(ModFile::Caustics), CoreMods::built_in().hooks(ModFile::Caustics));
     assert!(
         mods.report().iter().any(
             |line| line.starts_with("core mod: XE Mod Caustics.wgsl: the hook `caustics_reach` takes")
@@ -1112,7 +1111,7 @@ fn the_caustics_file_of_the_pack_is_used() {
         "{:?}",
         mods.report()
     );
-    assert_eq!(mods.caustics_hooks(), text);
+    assert_eq!(mods.hooks(ModFile::Caustics), text);
 }
 
 #[test]
@@ -1165,7 +1164,11 @@ fn a_water_vertex_that_reads_a_pixel_function_drops_the_file() {
         let file = vertex_file(&format!("    out.world = start + vec3f(0.0, 0.0, {call});\n"));
         let mods = CoreMods::of_files(&[("Water.wgsl", &file)], &[], &PLANE_HOMES, &[]);
         assert!(!mods.uses(ModFile::Water), "{call}");
-        assert_eq!(mods.water_hooks(), CoreMods::built_in().water_hooks(), "{call}");
+        assert_eq!(
+            mods.hooks(ModFile::Water),
+            CoreMods::built_in().hooks(ModFile::Water),
+            "{call}"
+        );
         assert!(
             mods.report().iter().any(|line| line
                 .starts_with("core mod: XE Mod Water.wgsl: the water plane fails with it: ")
@@ -1174,5 +1177,16 @@ fn a_water_vertex_that_reads_a_pixel_function_drops_the_file() {
             "{call}: {:?}",
             mods.report()
         );
+    }
+}
+
+/// The rows of `UNITS` are in the order of [`ModFile`]: each unit's file has its key, and the
+/// label starts with the file.
+#[test]
+fn each_unit_has_its_row() {
+    assert_eq!(ModFile::ALL.map(|file| file as usize), [0, 1, 2, 3, 4, 5]);
+    for file in ModFile::ALL {
+        assert_eq!(file.file_name(), format!("XE Mod {}.wgsl", file.key()));
+        assert!(file.label().starts_with(file.file_name()), "{}", file.label());
     }
 }

@@ -703,24 +703,16 @@ pub(crate) struct Home {
 
 /// The core mods of the session: the hook text for the homes of each file, and the values.
 pub(crate) struct CoreMods {
-    /// The text of the shadow hooks: the hooks of the file, and the built-ins of the others.
-    shadow_hooks: String,
+    /// The hook text of each unit, by [`ModFile`]: the hooks of its file and the built-ins of the
+    /// others ([`built_in_hooks`]). An optional unit ([`Unit::optional`]: the clouds hook, the
+    /// particle hook) has [`None`] without a file that defines its hook: the clouds then stay as
+    /// the game draws them, and the particles keep the colour of their texture stages, with no
+    /// call.
+    hooks: [Option<String>; UNIT_COUNT],
     shadow_values: ShadowValues,
-    /// The text of the water hooks for the plane, the same way.
-    water_hooks: String,
     /// The water hooks of the plane for the debug view `water`: the built-in colour hooks with
     /// the file's other hooks ([`water_debug_hooks`]).
     water_debug_hooks: String,
-    /// The text of the clouds hook of a file that defines it, or [`None`]: the clouds then
-    /// stay as the game draws them.
-    sky_hooks: Option<String>,
-    /// The text of the particle hook of a file that defines it, or [`None`]: the particles then
-    /// keep the colour of their texture stages, with no call.
-    particle_hooks: Option<String>,
-    /// The text of the grass hooks: the hooks of the file, and the built-ins of the others.
-    grass_hooks: String,
-    /// The text of the caustics hooks, the same way.
-    caustics_hooks: String,
     /// What the log says about the files, one line each.
     report: Vec<String>,
     /// The problems for the debug overlay: the files that a build marker drops.
@@ -734,14 +726,9 @@ impl CoreMods {
     /// The built-in hooks only.
     pub fn built_in() -> CoreMods {
         CoreMods {
-            shadow_hooks: shadow_text(&[], ""),
+            hooks: ModFile::ALL.map(built_in_hooks),
             shadow_values: ShadowValues::default(),
-            water_hooks: hook_text(&WATER_HOOKS, &[], ""),
             water_debug_hooks: hook_text(&WATER_HOOKS, &[], ""),
-            sky_hooks: None,
-            particle_hooks: None,
-            grass_hooks: hook_text(&GRASS_HOOKS, &[], ""),
-            caustics_hooks: hook_text(&CAUSTICS_HOOKS, &[], ""),
             report: Vec::new(),
             problems: Vec::new(),
             texts: Texts::default(),
@@ -788,13 +775,8 @@ impl CoreMods {
             }
         }
         let mut texts = Texts {
-            shadow: file("Shadow", "wgsl"),
+            files: ModFile::ALL.map(|unit| file(unit.key(), "wgsl")),
             shadow_data: file("Shadow Data", "wgsl"),
-            water: file("Water", "wgsl"),
-            sky: file("Sky", "wgsl"),
-            particles: file("Particles", "wgsl"),
-            grass: file("Grass", "wgsl"),
-            caustics: file("Caustics", "wgsl"),
         };
         let mut problems = Vec::new();
         for (dropped, home) in markers.left(&texts) {
@@ -815,20 +797,12 @@ impl CoreMods {
     /// The hooks of the files of `texts`, checked with `homes`.
     fn of_texts(texts: Texts, homes: Homes) -> CoreMods {
         let mut mods = CoreMods::built_in();
-        let (shadow_homes, water_homes, sky_homes, particle_homes, grass_homes, caustics_homes) = (
-            &homes.shadow[..],
-            &homes.water[..],
-            &homes.sky[..],
-            &homes.particles[..],
-            &homes.grass[..],
-            &homes.caustics[..],
-        );
         let mut used = Vec::new();
-        let (shadow_file, data_file) = (texts.shadow.clone(), texts.shadow_data.clone());
+        let (shadow_file, data_file) = (texts.hook_text(ModFile::Shadow), texts.shadow_data.as_deref());
         if shadow_file.is_some() || data_file.is_some() {
-            match shadow_mod(shadow_file.as_deref(), data_file.as_deref(), shadow_homes) {
+            match shadow_mod(shadow_file, data_file, homes.of(ModFile::Shadow)) {
                 Ok(shadow) => {
-                    mods.shadow_hooks = shadow.hooks;
+                    mods.hooks[ModFile::Shadow as usize] = Some(shadow.hooks);
                     mods.shadow_values = shadow.values;
                     if shadow_file.is_some() {
                         used.push(format!(
@@ -859,116 +833,46 @@ impl CoreMods {
                 }
             }
         }
-        if let Some(text) = &texts.water {
-            match hook_file(
-                text,
-                &WATER_HOOKS,
-                &format!("{WATER_INTERFACE}{WATER_LIBRARY}"),
-                &WATER_LIBRARY_NAMES,
-                "",
-                water_homes,
-            ) {
+        // The other units: one file of hooks each.
+        for file in ModFile::ALL.into_iter().filter(|file| *file != ModFile::Shadow) {
+            let unit = file.unit();
+            let Some(text) = texts.hook_text(file) else {
+                continue;
+            };
+            let library = format!("{}{}", unit.interface, unit.library);
+            match hook_file(text, unit.hooks, &library, unit.library_names, (unit.tail)(), homes.of(file)) {
+                Ok((_, defined)) if defined.is_empty() && !unit.no_hook_joins => {
+                    used.push(format!("{} (no hook)", unit.file_name));
+                }
                 Ok((hooks, defined)) => {
-                    mods.water_hooks = hooks;
-                    // The debug text must pass the homes as the file's text does; else the
-                    // view shows the built-in water.
-                    let debug = water_debug_hooks(text, &defined);
-                    if water_homes.iter().all(|home| (home.check)(&debug).is_ok()) {
-                        mods.water_debug_hooks = debug;
+                    if file == ModFile::Water {
+                        // The debug text must pass the homes as the file's text does; else the
+                        // view shows the built-in water.
+                        let debug = water_debug_hooks(text, &defined);
+                        if homes.of(file).iter().all(|home| (home.check)(&debug).is_ok()) {
+                            mods.water_debug_hooks = debug;
+                        }
                     }
+                    mods.hooks[file as usize] = Some(hooks);
                     used.push(format!(
-                        "XE Mod Water.wgsl ({})",
+                        "{} ({})",
+                        unit.file_name,
                         if defined.is_empty() {
                             "no hook".to_string()
                         } else {
                             defined.join(", ")
                         }
                     ));
-                    mods.report.push("core mod: XE Mod Water.wgsl: the plane of the water takes its hooks; the water volumes and the dry spaces keep the built-in water".to_string());
-                    if defined.iter().any(|hook| WATER_COLOUR_HOOKS.contains(hook)) {
+                    if let Some(line) = unit.used_line {
+                        mods.report.push(format!("core mod: {}: {line}", unit.file_name));
+                    }
+                    if file == ModFile::Water && defined.iter().any(|hook| WATER_COLOUR_HOOKS.contains(hook)) {
                         mods.report.push("core mod: XE Mod Water.wgsl: the debug view water shows the terms of the built-in colour on the surface of the file".to_string());
                     }
                 }
                 Err(problem) => mods
                     .report
-                    .push(format!("core mod: XE Mod Water.wgsl: {problem}; the built-in water is used")),
-            }
-        }
-        if let Some(text) = &texts.sky {
-            match hook_file(
-                text,
-                &SKY_HOOKS,
-                &format!("{SKY_INTERFACE}{SKY_LIBRARY}"),
-                &SKY_LIBRARY_NAMES,
-                "",
-                sky_homes,
-            ) {
-                Ok((_, defined)) if defined.is_empty() => used.push("XE Mod Sky.wgsl (no hook)".to_string()),
-                Ok((hooks, defined)) => {
-                    mods.sky_hooks = Some(hooks);
-                    used.push(format!("XE Mod Sky.wgsl ({})", defined.join(", ")));
-                    mods.report.push("core mod: XE Mod Sky.wgsl: the clouds take its clouds_color where the sky of MGE XE is drawn (distant land with the scattering, in a place like an exterior)".to_string());
-                }
-                Err(problem) => mods.report.push(format!(
-                    "core mod: XE Mod Sky.wgsl: {problem}; the clouds stay as the game draws them"
-                )),
-            }
-        }
-        if let Some(text) = &texts.particles {
-            match hook_file(
-                text,
-                &PARTICLE_HOOKS,
-                &format!("{PARTICLE_INTERFACE}{PARTICLE_LIBRARY}"),
-                &PARTICLE_LIBRARY_NAMES,
-                "",
-                particle_homes,
-            ) {
-                Ok((_, defined)) if defined.is_empty() => used.push("XE Mod Particles.wgsl (no hook)".to_string()),
-                Ok((hooks, defined)) => {
-                    mods.particle_hooks = Some(hooks);
-                    used.push(format!("XE Mod Particles.wgsl ({})", defined.join(", ")));
-                }
-                Err(problem) => mods.report.push(format!(
-                    "core mod: XE Mod Particles.wgsl: {problem}; the particles stay as the game draws them"
-                )),
-            }
-        }
-        if let Some(text) = &texts.grass {
-            match hook_file(text, &GRASS_HOOKS, GRASS_LIBRARY, &GRASS_LIBRARY_NAMES, "", grass_homes) {
-                Ok((hooks, defined)) => {
-                    mods.grass_hooks = hooks;
-                    used.push(format!(
-                        "XE Mod Grass.wgsl ({})",
-                        if defined.is_empty() {
-                            "no hook".to_string()
-                        } else {
-                            defined.join(", ")
-                        }
-                    ));
-                }
-                Err(problem) => mods
-                    .report
-                    .push(format!("core mod: XE Mod Grass.wgsl: {problem}; the built-in grass is used")),
-            }
-        }
-        if let Some(text) = &texts.caustics {
-            match hook_file(
-                text,
-                &CAUSTICS_HOOKS,
-                &format!("{CAUSTICS_INTERFACE}{CAUSTICS_LIBRARY}"),
-                &CAUSTICS_LIBRARY_NAMES,
-                "",
-                caustics_homes,
-            ) {
-                Ok((_, defined)) if defined.is_empty() => used.push("XE Mod Caustics.wgsl (no hook)".to_string()),
-                Ok((hooks, defined)) => {
-                    mods.caustics_hooks = hooks;
-                    used.push(format!("XE Mod Caustics.wgsl ({})", defined.join(", ")));
-                    mods.report.push("core mod: XE Mod Caustics.wgsl: the pass of the sea caustics takes its hooks; the water volumes keep the built-in caustics".to_string());
-                }
-                Err(problem) => mods.report.push(format!(
-                    "core mod: XE Mod Caustics.wgsl: {problem}; the built-in caustics are used"
-                )),
+                    .push(format!("core mod: {}: {problem}; {}", unit.file_name, unit.fallback)),
             }
         }
         mods.report.push(if used.is_empty() {
@@ -990,14 +894,7 @@ impl CoreMods {
 
     /// The hooks of `file` join a home: the session uses the file.
     pub fn uses(&self, file: ModFile) -> bool {
-        match file {
-            ModFile::Shadow => self.shadow_hooks != shadow_text(&[], ""),
-            ModFile::Water => self.water_hooks != hook_text(&WATER_HOOKS, &[], ""),
-            ModFile::Sky => self.sky_hooks.is_some(),
-            ModFile::Particles => self.particle_hooks.is_some(),
-            ModFile::Grass => self.grass_hooks != hook_text(&GRASS_HOOKS, &[], ""),
-            ModFile::Caustics => self.caustics_hooks != hook_text(&CAUSTICS_HOOKS, &[], ""),
-        }
+        self.hooks[file as usize] != built_in_hooks(file)
     }
 
     /// The names of the files whose hooks join a home, for the record of the start
@@ -1026,71 +923,39 @@ impl CoreMods {
         }
     }
 
-    /// The hook text of `file` for its homes: the shadow hooks, the water hooks of the plane, the
-    /// clouds hook, the particle hook (empty without one), the grass hooks or the caustics hooks.
-    fn hooks(&self, file: ModFile) -> String {
-        match file {
-            ModFile::Shadow => self.shadow_hooks.clone(),
-            ModFile::Water => self.water_hooks.clone(),
-            ModFile::Sky => self.sky_hooks.clone().unwrap_or_default(),
-            ModFile::Particles => self.particle_hooks.clone().unwrap_or_default(),
-            ModFile::Grass => self.grass_hooks.clone(),
-            ModFile::Caustics => self.caustics_hooks.clone(),
-        }
+    /// The hook text of `file` for its homes (empty for an optional unit without its hook): the
+    /// shadow hooks join a home's source after its library; the water hooks of the plane after
+    /// its library and [`WATER_INTERFACE`]; the clouds hook and the particle hook the world shader
+    /// after [`SKY_INTERFACE`] or [`PARTICLE_INTERFACE`] and the library; the grass hooks the grass
+    /// shader after the shadow hooks; the caustics hooks the pass of the sea caustics after
+    /// [`CAUSTICS_INTERFACE`] and the library.
+    pub fn hooks(&self, file: ModFile) -> &str {
+        self.hooks[file as usize].as_deref().unwrap_or_default()
     }
 
     /// The hooks of the world shader: the shadow hooks, and the clouds hook and the particle
     /// hook of the files in use.
     fn world_hooks(&self) -> WorldHooks {
-        let optional = |file: ModFile| self.uses(file).then(|| self.hooks(file));
+        let optional = |file: ModFile| self.uses(file).then(|| self.hooks(file).to_string());
         WorldHooks {
-            shadow: self.hooks(ModFile::Shadow),
+            shadow: self.hooks(ModFile::Shadow).to_string(),
             sky: optional(ModFile::Sky),
             particles: optional(ModFile::Particles),
         }
     }
 
-    /// The shadow hooks for a home: the text joins the home's source after its library.
-    pub fn shadow_hooks(&self) -> &str {
-        &self.shadow_hooks
-    }
-
-    /// The water hooks for the plane of the water: the text joins the plane's source after its
-    /// library and [`WATER_INTERFACE`].
-    pub fn water_hooks(&self) -> &str {
-        &self.water_hooks
-    }
-
-    /// The grass hooks for the grass: the text joins the grass shader after the shadow hooks.
-    pub fn grass_hooks(&self) -> &str {
-        &self.grass_hooks
-    }
-
-    /// The caustics hooks for the pass of the sea caustics: the text joins the pass's shader
-    /// after [`CAUSTICS_INTERFACE`] and the library.
-    pub fn caustics_hooks(&self) -> &str {
-        &self.caustics_hooks
-    }
-
     /// The water hooks of the plane for the debug view `water`: those of
-    /// [`water_hooks`](Self::water_hooks) with the built-in colour hooks.
+    /// [`hooks`](Self::hooks) of the water with the built-in colour hooks.
     #[cfg(test)]
     pub fn water_debug_hooks(&self) -> &str {
         &self.water_debug_hooks
     }
 
-    /// The clouds hook of a file that defines it, for the world shader after
-    /// [`SKY_INTERFACE`] and the library; [`None`] without one.
+    /// The hook text of `file`, [`None`] for an optional unit without its hook (the clouds hook,
+    /// the particle hook of a file that defines none).
     #[cfg(test)]
-    pub fn sky_hooks(&self) -> Option<&str> {
-        self.sky_hooks.as_deref()
-    }
-
-    /// The particle hook of a file that defines it, for the world shader after
-    /// [`PARTICLE_INTERFACE`] and the library; [`None`] without one.
-    #[cfg(test)]
-    pub fn particle_hooks(&self) -> Option<&str> {
-        self.particle_hooks.as_deref()
+    pub fn optional_hooks(&self, file: ModFile) -> Option<&str> {
+        self.hooks[file as usize].as_deref()
     }
 
     /// The core mods of `files` (names under the folder, and texts), for a test of a home. The
@@ -1103,21 +968,13 @@ impl CoreMods {
     /// The core mods of `files` with only the homes of the grass hooks.
     #[cfg(test)]
     pub fn of_files_with_grass(files: &[(&str, &str)], grass_homes: &[Home]) -> CoreMods {
-        let homes = Homes {
-            grass: grass_homes.to_vec(),
-            ..Homes::default()
-        };
-        Self::of_files_with_homes(files, homes)
+        Self::of_files_with_homes(files, Homes::default().with(ModFile::Grass, grass_homes))
     }
 
     /// The core mods of `files` with only the homes of the caustics hooks.
     #[cfg(test)]
     pub fn of_files_with_caustics(files: &[(&str, &str)], caustics_homes: &[Home]) -> CoreMods {
-        let homes = Homes {
-            caustics: caustics_homes.to_vec(),
-            ..Homes::default()
-        };
-        Self::of_files_with_homes(files, homes)
+        Self::of_files_with_homes(files, Homes::default().with(ModFile::Caustics, caustics_homes))
     }
 
     /// [`of_files`](Self::of_files) with the homes of the particle hook.
@@ -1129,13 +986,11 @@ impl CoreMods {
         sky_homes: &[Home],
         particle_homes: &[Home],
     ) -> CoreMods {
-        let homes = Homes {
-            shadow: shadow_homes.to_vec(),
-            water: water_homes.to_vec(),
-            sky: sky_homes.to_vec(),
-            particles: particle_homes.to_vec(),
-            ..Homes::default()
-        };
+        let homes = Homes::default()
+            .with(ModFile::Shadow, shadow_homes)
+            .with(ModFile::Water, water_homes)
+            .with(ModFile::Sky, sky_homes)
+            .with(ModFile::Particles, particle_homes);
         Self::of_files_with_homes(files, homes)
     }
 
@@ -1183,16 +1038,14 @@ impl ModFile {
         ModFile::Caustics,
     ];
 
-    /// The name of the unit in a build marker.
+    /// The unit's row of [`UNITS`].
+    fn unit(self) -> &'static Unit {
+        &UNITS[self as usize]
+    }
+
+    /// The name of the unit in a build marker, and of its file (`XE Mod <key>.wgsl`).
     fn key(self) -> &'static str {
-        match self {
-            ModFile::Shadow => "Shadow",
-            ModFile::Water => "Water",
-            ModFile::Sky => "Sky",
-            ModFile::Particles => "Particles",
-            ModFile::Grass => "Grass",
-            ModFile::Caustics => "Caustics",
-        }
+        self.unit().key
     }
 
     fn of_key(key: &str) -> Option<ModFile> {
@@ -1203,81 +1056,210 @@ impl ModFile {
 
     /// The files of the unit, for the log.
     pub fn label(self) -> &'static str {
-        match self {
-            ModFile::Shadow => "XE Mod Shadow.wgsl (with XE Mod Shadow Data.wgsl)",
-            ModFile::Water => "XE Mod Water.wgsl",
-            ModFile::Sky => "XE Mod Sky.wgsl",
-            ModFile::Particles => "XE Mod Particles.wgsl",
-            ModFile::Grass => "XE Mod Grass.wgsl",
-            ModFile::Caustics => "XE Mod Caustics.wgsl",
-        }
+        self.unit().label
     }
 
     /// The name of the unit's file with the hooks.
     pub fn file_name(self) -> &'static str {
-        match self {
-            ModFile::Shadow => "XE Mod Shadow.wgsl",
-            other => other.label(),
-        }
+        self.unit().file_name
     }
 
     /// The world shader takes the hooks of the unit.
     pub fn in_world(self) -> bool {
-        !matches!(self, ModFile::Water | ModFile::Grass | ModFile::Caustics)
+        self.unit().in_world
     }
 }
 
-/// The texts of the files as the start read them.
+/// The number of units.
+const UNIT_COUNT: usize = ModFile::ALL.len();
+
+/// What a unit of the core mods is: its file, its hooks with their library, and what the log
+/// says of it. [`UNITS`] has a row for each [`ModFile`], in its order.
+struct Unit {
+    /// The name in a build marker; the file is `XE Mod <key>.wgsl`.
+    key: &'static str,
+    /// The files of the unit, for the log.
+    label: &'static str,
+    /// The file with the hooks.
+    file_name: &'static str,
+    /// The world shader takes the hooks.
+    in_world: bool,
+    hooks: &'static [Hook],
+    /// The interface and the library of the hooks, as declarations for the check of a file alone.
+    interface: &'static str,
+    library: &'static str,
+    library_names: &'static [&'static str],
+    /// The text that joins every home after the hooks (not a hook): the shadow of the cascades.
+    tail: fn() -> &'static str,
+    /// Without a file that defines its hook the unit has no hook text, and its homes make no
+    /// call: the clouds hook, the particle hook.
+    optional: bool,
+    /// The text of a file that defines no hook joins the homes with the built-ins (the water, the
+    /// grass); for the other units, such a file changes nothing.
+    no_hook_joins: bool,
+    /// The end of the log line of a file that fails: what draws in its place.
+    fallback: &'static str,
+    /// A line of the log for a file whose hooks the homes take.
+    used_line: Option<&'static str>,
+}
+
+/// No text after the hooks.
+fn no_tail() -> &'static str {
+    ""
+}
+
+/// The units of the core mods, by [`ModFile`]. The shadow is read with its data file
+/// (`shadow_mod`); the others through `hook_file`.
+static UNITS: [Unit; UNIT_COUNT] = [
+    Unit {
+        key: "Shadow",
+        label: "XE Mod Shadow.wgsl (with XE Mod Shadow Data.wgsl)",
+        file_name: "XE Mod Shadow.wgsl",
+        in_world: true,
+        hooks: &SHADOW_HOOKS,
+        interface: "",
+        library: SHADOW_LIBRARY,
+        library_names: &SHADOW_LIBRARY_NAMES,
+        tail: cascades,
+        optional: false,
+        no_hook_joins: true,
+        fallback: "the built-in shadow is used",
+        used_line: None,
+    },
+    Unit {
+        key: "Water",
+        label: "XE Mod Water.wgsl",
+        file_name: "XE Mod Water.wgsl",
+        in_world: false,
+        hooks: &WATER_HOOKS,
+        interface: WATER_INTERFACE,
+        library: WATER_LIBRARY,
+        library_names: &WATER_LIBRARY_NAMES,
+        tail: no_tail,
+        optional: false,
+        no_hook_joins: true,
+        fallback: "the built-in water is used",
+        used_line: Some(
+            "the plane of the water takes its hooks; the water volumes and the dry spaces keep the built-in water",
+        ),
+    },
+    Unit {
+        key: "Sky",
+        label: "XE Mod Sky.wgsl",
+        file_name: "XE Mod Sky.wgsl",
+        in_world: true,
+        hooks: &SKY_HOOKS,
+        interface: SKY_INTERFACE,
+        library: SKY_LIBRARY,
+        library_names: &SKY_LIBRARY_NAMES,
+        tail: no_tail,
+        optional: true,
+        no_hook_joins: false,
+        fallback: "the clouds stay as the game draws them",
+        used_line: Some(
+            "the clouds take its clouds_color where the sky of MGE XE is drawn (distant land with the scattering, in a place like an exterior)",
+        ),
+    },
+    Unit {
+        key: "Particles",
+        label: "XE Mod Particles.wgsl",
+        file_name: "XE Mod Particles.wgsl",
+        in_world: true,
+        hooks: &PARTICLE_HOOKS,
+        interface: PARTICLE_INTERFACE,
+        library: PARTICLE_LIBRARY,
+        library_names: &PARTICLE_LIBRARY_NAMES,
+        tail: no_tail,
+        optional: true,
+        no_hook_joins: false,
+        fallback: "the particles stay as the game draws them",
+        used_line: None,
+    },
+    Unit {
+        key: "Grass",
+        label: "XE Mod Grass.wgsl",
+        file_name: "XE Mod Grass.wgsl",
+        in_world: false,
+        hooks: &GRASS_HOOKS,
+        interface: "",
+        library: GRASS_LIBRARY,
+        library_names: &GRASS_LIBRARY_NAMES,
+        tail: no_tail,
+        optional: false,
+        no_hook_joins: true,
+        fallback: "the built-in grass is used",
+        used_line: None,
+    },
+    Unit {
+        key: "Caustics",
+        label: "XE Mod Caustics.wgsl",
+        file_name: "XE Mod Caustics.wgsl",
+        in_world: false,
+        hooks: &CAUSTICS_HOOKS,
+        interface: CAUSTICS_INTERFACE,
+        library: CAUSTICS_LIBRARY,
+        library_names: &CAUSTICS_LIBRARY_NAMES,
+        tail: no_tail,
+        optional: false,
+        no_hook_joins: false,
+        fallback: "the built-in caustics are used",
+        used_line: Some("the pass of the sea caustics takes its hooks; the water volumes keep the built-in caustics"),
+    },
+];
+
+/// The hook text of `file` without a file: the built-ins of its hooks and its tail; [`None`] for
+/// an optional unit.
+fn built_in_hooks(file: ModFile) -> Option<String> {
+    let unit = file.unit();
+    (!unit.optional).then(|| format!("{}{}", hook_text(unit.hooks, &[], ""), (unit.tail)()))
+}
+
+/// The texts of the files as the start read them: the file with the hooks of each unit, by
+/// [`ModFile`], and the data file of the shadow.
 #[derive(Clone, Default)]
 struct Texts {
-    shadow: Option<String>,
+    files: [Option<String>; UNIT_COUNT],
     shadow_data: Option<String>,
-    water: Option<String>,
-    sky: Option<String>,
-    particles: Option<String>,
-    grass: Option<String>,
-    caustics: Option<String>,
 }
 
 impl Texts {
     fn without(&self, file: ModFile) -> Texts {
         let mut texts = self.clone();
-        match file {
-            ModFile::Shadow => {
-                texts.shadow = None;
-                texts.shadow_data = None;
-            }
-            ModFile::Water => texts.water = None,
-            ModFile::Sky => texts.sky = None,
-            ModFile::Particles => texts.particles = None,
-            ModFile::Grass => texts.grass = None,
-            ModFile::Caustics => texts.caustics = None,
+        texts.files[file as usize] = None;
+        if file == ModFile::Shadow {
+            texts.shadow_data = None;
         }
         texts
     }
 
     /// The text of the unit's file with the hooks: a build marker names it by this text.
     fn hook_text(&self, file: ModFile) -> Option<&str> {
-        match file {
-            ModFile::Shadow => self.shadow.as_deref(),
-            ModFile::Water => self.water.as_deref(),
-            ModFile::Sky => self.sky.as_deref(),
-            ModFile::Particles => self.particles.as_deref(),
-            ModFile::Grass => self.grass.as_deref(),
-            ModFile::Caustics => self.caustics.as_deref(),
-        }
+        self.files[file as usize].as_deref()
+    }
+
+    /// These texts with `text` as the file of `file`.
+    #[cfg(test)]
+    fn with(mut self, file: ModFile, text: &str) -> Texts {
+        self.files[file as usize] = Some(text.to_string());
+        self
     }
 }
 
-/// The homes of each file: the shaders that a file's hooks join, each with its check.
+/// The homes of each unit, by [`ModFile`]: the shaders that a file's hooks join, each with its
+/// check.
 #[derive(Clone, Default)]
-pub(crate) struct Homes {
-    pub shadow: Vec<Home>,
-    pub water: Vec<Home>,
-    pub sky: Vec<Home>,
-    pub particles: Vec<Home>,
-    pub grass: Vec<Home>,
-    pub caustics: Vec<Home>,
+pub(crate) struct Homes([Vec<Home>; UNIT_COUNT]);
+
+impl Homes {
+    /// These homes with `homes` for the unit `file`.
+    pub fn with(mut self, file: ModFile, homes: &[Home]) -> Homes {
+        self.0[file as usize] = homes.to_vec();
+        self
+    }
+
+    fn of(&self, file: ModFile) -> &[Home] {
+        &self.0[file as usize]
+    }
 }
 
 /// The length of a text and its FNV-1a hash: a build marker names a file by them, so that a
@@ -1507,9 +1489,9 @@ impl Shared {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// [`CoreMods::shadow_hooks`] of the session now.
-    pub fn shadow_hooks(&self) -> String {
-        self.session().mods.shadow_hooks.clone()
+    /// [`CoreMods::hooks`] of the session now.
+    pub fn hooks(&self, file: ModFile) -> String {
+        self.session().mods.hooks(file).to_string()
     }
 
     pub fn shadow_values(&self) -> ShadowValues {
@@ -1522,20 +1504,10 @@ impl Shared {
         self.session().mods.water_debug_hooks.clone()
     }
 
-    /// The session has a clouds hook.
-    pub fn has_sky_hooks(&self) -> bool {
-        self.session().mods.sky_hooks.is_some()
-    }
-
-    /// The session has a particle hook.
-    pub fn has_particle_hooks(&self) -> bool {
-        self.session().mods.particle_hooks.is_some()
-    }
-
-    /// The session has a caustics hook: the pass of the sea caustics then runs also when the
-    /// built-in caustics are off.
-    pub fn has_caustics_hooks(&self) -> bool {
-        self.session().mods.uses(ModFile::Caustics)
+    /// The session uses the file of `file` ([`CoreMods::uses`]): a clouds hook, a particle hook;
+    /// a caustics hook runs the pass of the sea caustics also when the built-in caustics are off.
+    pub fn uses(&self, file: ModFile) -> bool {
+        self.session().mods.uses(file)
     }
 
     /// The problems for the debug overlay.
@@ -1631,7 +1603,7 @@ impl Shared {
             let session = self.session();
             let used: Vec<ModFile> = files.iter().copied().filter(|file| session.mods.uses(*file)).collect();
             if used.is_empty() {
-                let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file)).collect();
+                let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file).to_string()).collect();
                 drop(session);
                 return make(&hooks);
             }
@@ -1640,7 +1612,7 @@ impl Shared {
                 .map(|file| (*file, session.mods.texts.hook_text(*file).unwrap_or_default().to_string()))
                 .collect();
             session.markers.write(home, &marked);
-            let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file)).collect();
+            let hooks: Vec<String> = files.iter().map(|file| session.mods.hooks(*file).to_string()).collect();
             (hooks, used)
         };
         let (made, error) = nirender_wgpu::gpu::guarded(device, || make(&hooks));
@@ -1662,7 +1634,7 @@ impl Shared {
                         Some(mods.as_ref().unwrap_or(&session.mods).without(*file))
                     })
                     .expect("a trial drops a unit");
-                files.iter().map(|file| without.hooks(*file)).collect()
+                files.iter().map(|file| without.hooks(*file).to_string()).collect()
             };
             // The last trial has the built-ins of every unit that the home used: it builds with no
             // guard, as a home with no core mod does.

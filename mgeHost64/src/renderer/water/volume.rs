@@ -16,6 +16,7 @@ use nirender_wgpu::{FrameLights, HeldDraw, SceneView, wgpu};
 
 use super::shading;
 use crate::renderer::core_files::{WATER_STANDARD, WATER_VOLUME};
+use crate::renderer::core_mods::ModFile;
 
 /// The specular power of a surface that reflects what is in the picture and the sky.
 const REFLECTS_SCENE: f32 = 99998.0;
@@ -328,13 +329,17 @@ pub(super) fn standard_source(shadow_hooks: &str) -> String {
 /// The water shader of a mod with the built-in hooks, for a test.
 #[cfg(test)]
 fn test_water_shader(file: &str) -> Result<String, String> {
-    water_shader_source("test", file, crate::renderer::core_mods::CoreMods::built_in().shadow_hooks())
+    water_shader_source(
+        "test",
+        file,
+        crate::renderer::core_mods::CoreMods::built_in().hooks(ModFile::Shadow),
+    )
 }
 
 /// The shader of the surfaces with the standard look and the built-in hooks, for a test.
 #[cfg(test)]
 fn shader() -> String {
-    standard_source(crate::renderer::core_mods::CoreMods::built_in().shadow_hooks())
+    standard_source(crate::renderer::core_mods::CoreMods::built_in().hooks(ModFile::Shadow))
 }
 
 /// The source of the water shader `name` of a mod (`Data Files/shaders/water/<name>.wgsl`),
@@ -515,7 +520,7 @@ impl Volumes {
         core_mods: &crate::renderer::core_mods::Shared,
     ) -> Volumes {
         let device = scene.device;
-        let standard_hooks = core_mods.shadow_hooks();
+        let standard_hooks = core_mods.hooks(ModFile::Shadow);
         let source = standard_source(&standard_hooks);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water volume"),
@@ -797,7 +802,7 @@ impl Volumes {
     pub fn add_shader(&mut self, device: &wgpu::Device, name: &str, file: Option<&str>) -> Result<(), String> {
         let result = file
             .ok_or_else(|| "no file shaders/water/<name>.wgsl".to_string())
-            .and_then(|file| water_shader_source(name, file, &self.core_mods.shadow_hooks()));
+            .and_then(|file| water_shader_source(name, file, &self.core_mods.hooks(ModFile::Shadow)));
         let index = match &result {
             Ok(source) => {
                 let label = format!("water shader {name}");
@@ -942,7 +947,7 @@ impl Volumes {
             let (module, source, pipeline) = core_mods.first_build(
                 device,
                 crate::renderer::core_mods::WATER_VOLUME_HOME,
-                crate::renderer::core_mods::ModFile::Shadow,
+                ModFile::Shadow,
                 |shadow_hooks| {
                     let (module, source) = if shadow_hooks == start_hooks {
                         (start_module.clone(), start_source.clone())

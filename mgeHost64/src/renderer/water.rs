@@ -1525,6 +1525,7 @@ pub(super) fn fill_colour(horizon: bool, fog_color: [f32; 4], sun_color: [f32; 3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::core_mods::ModFile;
     use crate::renderer::core_mods::{self, CoreMods};
 
     /// W766 commit 6 (the Architect's condition 2): each module whose store keeps its values
@@ -1545,11 +1546,15 @@ mod tests {
             ("distant statics", super::super::statics::shader_source(), wrapped),
             (
                 "grass",
-                super::super::statics::grass_source(built_in.shadow_hooks(), built_in.grass_hooks()),
+                super::super::statics::grass_source(built_in.hooks(ModFile::Shadow), built_in.hooks(ModFile::Grass)),
                 wrapped,
             ),
-            ("water plane", plane_source(built_in.water_hooks()), wrapped),
-            ("water volume", volume::standard_source(built_in.shadow_hooks()), wrapped),
+            ("water plane", plane_source(built_in.hooks(ModFile::Water)), wrapped),
+            (
+                "water volume",
+                volume::standard_source(built_in.hooks(ModFile::Shadow)),
+                wrapped,
+            ),
             ("distant glows", super::super::distant_lights::glow_source(), "fs"),
             ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
             ("blend", super::super::blend::shader(), "fs"),
@@ -1733,7 +1738,7 @@ mod tests {
         // By day the built-in's colour takes the sunlight factor of the visibility.
         let [sun_col, ..] = sun_and_wind([0.5, 0.5, 0.5], 0.5, [0.0, 0.0]);
         assert_eq!(sun_col[0], 0.5 * 0.75);
-        let source = plane_source(CoreMods::built_in().water_hooks());
+        let source = plane_source(CoreMods::built_in().hooks(ModFile::Water));
         assert!(
             source.contains("fn water_sun_color() -> vec3f {\n    return water.sun_color.rgb;")
                 && source.contains("return water.wind.xy;")
@@ -1754,14 +1759,14 @@ mod tests {
             assert_eq!(modes(0.0, false, like_exterior)[2], interior, "{case}");
         }
         assert_eq!(modes(2.0, true, false), [2.0, 1.0, 1.0, 0.0]);
-        let source = plane_source(CoreMods::built_in().water_hooks());
+        let source = plane_source(CoreMods::built_in().hooks(ModFile::Water));
         assert!(source.contains("fn water_is_interior() -> bool {\n    return water.modes.z > 0.5;"));
     }
 
     /// The plane gives the library of the water hooks with the signatures of the interface.
     #[test]
     fn the_plane_gives_the_library_of_the_water_hooks() {
-        let source = plane_source(CoreMods::built_in().water_hooks());
+        let source = plane_source(CoreMods::built_in().hooks(ModFile::Water));
         assert_eq!(
             core_mods::library_differences(core_mods::WATER_LIBRARY, &source),
             Vec::<String>::new()
@@ -1771,7 +1776,7 @@ mod tests {
     /// The plane's entry returns its pixel with the colour of the store of "mge" (W766).
     #[test]
     fn the_plane_returns_through_the_store() {
-        let source = plane_source(CoreMods::built_in().water_hooks());
+        let source = plane_source(CoreMods::built_in().hooks(ModFile::Water));
         crate::renderer::shader_check::assert_entry_returns_through_the_store(
             "water plane",
             &source,
@@ -1788,12 +1793,12 @@ mod tests {
             check: plane_check,
         }];
         let mods = CoreMods::of_files(&[("Water.wgsl", &core_mods::marker_water_file())], &[], &homes, &[]);
-        let plane = plane_source(mods.water_hooks());
+        let plane = plane_source(mods.hooks(ModFile::Water));
         assert!(plane.contains("fn mod_marker("), "the mod's hook is not in the plane");
         crate::renderer::shader_check::check("water plane with the marker", &plane).unwrap();
         let built_in = CoreMods::built_in();
         let others = [
-            ("volume", volume::standard_source(mods.shadow_hooks())),
+            ("volume", volume::standard_source(mods.hooks(ModFile::Shadow))),
             ("dry", dry::shader()),
         ];
         for (name, source) in others {
@@ -1805,8 +1810,8 @@ mod tests {
             assert!(source.contains(water_normal()), "{name}: not the built-in normal");
         }
         assert_eq!(
-            volume::standard_source(mods.shadow_hooks()),
-            volume::standard_source(built_in.shadow_hooks())
+            volume::standard_source(mods.hooks(ModFile::Shadow)),
+            volume::standard_source(built_in.hooks(ModFile::Shadow))
         );
 
         // The debug view of the plane: the built-in colour on the mod's text, and it compiles.
@@ -1822,7 +1827,7 @@ mod tests {
         let hooks = CoreMods::built_in();
         for (name, source) in [
             ("water plane", plane_source(hooks.water_debug_hooks())),
-            ("water volume", volume::standard_source(hooks.shadow_hooks())),
+            ("water volume", volume::standard_source(hooks.hooks(ModFile::Shadow))),
         ] {
             assert_eq!(source.matches("const WATER_DEBUG: bool = false;").count(), 1, "{name}");
             let debug = shading::debug_source(&source).expect("the WATER_DEBUG line");
@@ -1856,7 +1861,7 @@ mod tests {
         let check = crate::renderer::shader_check::check;
         let module = check(
             "water",
-            &plane_source(super::super::core_mods::CoreMods::built_in().water_hooks()),
+            &plane_source(super::super::core_mods::CoreMods::built_in().hooks(ModFile::Water)),
         )
         .unwrap();
         for entry in ["vs", super::super::core_files::STORED_FS] {
