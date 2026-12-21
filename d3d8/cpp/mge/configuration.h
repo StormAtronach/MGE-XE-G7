@@ -123,7 +123,11 @@ struct ConfigurationStruct {
     float PerPixelLightFadeRadius;
 
     struct {
-        float zoom, zoomRate, zoomRateTarget;
+        // The zoom multiplies the projection of the world while ZOOM_ASPECT is on, so it starts
+        // at 1, not 0: a mod that turns the zoom on (mge.enableZoom) before it sets a value
+        // would make the projection's scales 0 and draw no world. The constructor of the old
+        // proxy device set it, and went with that device (W327 part B).
+        float zoom = 1.0f, zoomRate = 0.0f, zoomRateTarget = 0.0f;
         bool rotateUpdate;
         float rotation, rotationRate;
         bool shake;
