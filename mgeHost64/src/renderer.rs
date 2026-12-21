@@ -5173,6 +5173,7 @@ impl Extension for DistantLand {
                 table_classes &= !(1 << CLASS_LANDSCAPE);
             }
             let mut casters = CastersLine::default();
+            let toward_sun = shadow::cull_reach(shadow.unclipped, self.tunables.get(tunables::SHADOW_CASTER_REACH));
             for cascade in 0..shadow::CASCADES {
                 let mut pass = shadow.begin(&mut encoder);
                 let viewproj = shadow.viewproj[cascade];
@@ -5182,7 +5183,8 @@ impl Extension for DistantLand {
                     ..main_view
                 };
                 views.write(scene.queue, view::SHADOW[cascade], &layer_view);
-                let layer_planes = nirender_wgpu::matrix::planes(&viewproj);
+                let layer_planes =
+                    nirender_wgpu::matrix::toward_light(nirender_wgpu::matrix::planes(&viewproj), toward_sun);
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
                 if !scene.interior && terrain_casts {
@@ -5223,6 +5225,7 @@ impl Extension for DistantLand {
                         depth_format: shadow::MAP_FORMAT,
                         depth_bias: shadow::CASTER_BIAS,
                         unclipped_depth: shadow.unclipped,
+                        toward_sun,
                         classes: table_classes,
                         skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
                         eye: scene.eye,

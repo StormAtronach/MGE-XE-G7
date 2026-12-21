@@ -267,6 +267,17 @@ pub const CASCADES: usize = 4;
 /// the range is the sphere's diameter only: a caster nearer to the sun gets the depth 0.
 const REACH: f64 = ZRANGE as f64;
 
+/// How far past a cascade's box toward the sun the culls keep a caster ([`toward_light`]), for
+/// the shadow length `caster_reach` (the tunable `shadow.caster_reach`). With the unclipped depth
+/// the GPU draws such a caster at the depth 0, and a cull by the box alone drops it: an actor
+/// behind the camera lost its shadow in the view. With the clipped depth the box has [`REACH`]
+/// already, and a caster past it is cut away.
+///
+/// [`toward_light`]: nirender_wgpu::matrix::toward_light
+pub fn cull_reach(unclipped: bool, caster_reach: f32) -> f32 {
+    if unclipped { caster_reach.max(0.0) } else { 0.0 }
+}
+
 /// The switch that forces the clipped depth of the casters on a device that has the unclipped
 /// one: `MGE_XE_SHADOW_CLIPPED=1`, for a test of that path.
 const CLIPPED_SWITCH: &str = "MGE_XE_SHADOW_CLIPPED";
@@ -994,6 +1005,29 @@ mod tests {
     /// and the band. A wider band starts the sphere of cascade 1 nearer. In a narrow view the
     /// start sets the sphere, so it is larger; in the default view the far end's corners bound
     /// the slice and the radius does not change.
+    /// An actor 170 units behind the camera with a low sun behind both: its shadow falls ahead of the
+    /// camera, in the view, and the box of cascade 0 does not hold the actor. The cull of the
+    /// unclipped depth keeps it by the reach; that of the clipped depth, by the box itself.
+    #[test]
+    fn a_caster_behind_the_camera_is_kept_when_its_shadow_falls_in_the_view() {
+        let sun = light_vector(Some([1.0, 0.0, -0.4])).unwrap();
+        for unclipped in [true, false] {
+            let fit = Fit { unclipped, ..Fit::clipped(Snap::None) };
+            let cascades = Cascades::new([0.0; 3], [1.0, 0.0, 0.0], [0.8, 0.45], 7168.0, sun, 2048, fit);
+            let planes = nirender_wgpu::matrix::planes64(&cascades.world[0]);
+            let kept = |reach: f32, at: [f32; 3]| {
+                nirender_wgpu::matrix::toward_light(planes, super::cull_reach(unclipped, reach))
+                    .iter()
+                    .all(|p| p[0] * at[0] + p[1] * at[1] + p[2] * at[2] + p[3] >= -64.0)
+            };
+            let behind = [-170.0, 0.0, 0.0];
+            assert!(kept(8192.0, behind), "unclipped {unclipped}");
+            assert_eq!(kept(0.0, behind), !unclipped, "the box alone, unclipped {unclipped}");
+            // Beside the view its shadow goes past it.
+            assert!(!kept(8192.0, [-170.0, 2000.0, 0.0]));
+        }
+    }
+
     #[test]
     fn the_first_end_and_the_band_come_from_the_fit() {
         let ends = super::slice_ends(7168.0, 1000.0);

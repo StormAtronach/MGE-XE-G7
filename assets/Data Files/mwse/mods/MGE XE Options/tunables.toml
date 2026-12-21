@@ -239,6 +239,15 @@ most = 0.5
 step = 0.05
 
 [[parameter]]
+name = "shadow.caster_reach"
+label = "Shadow: caster reach"
+about = "How long a shadow the renderer looks for, in world units: a caster out of view casts when its shadow, that long, can fall into the view. Less draws fewer casters, and long shadows of what is out of view disappear. 0 casts only what is inside the shadow map's own boxes."
+start = 8192.0
+least = 0.0
+most = 8192.0
+step = 256.0
+
+[[parameter]]
 name = "shadow.temporal"
 label = "Shadow: temporal history"
 about = "1: the shadow of each pixel keeps a history over the frames, read at the place where its point was in the frame before, so the edges of the shadows glide when the sun turns in place of pulsing. A receiver keeps the history only within the clamp of its own shadow of the frame, and where its point was another surface it keeps its own. 0: each frame's own shadow, with no history and no cost."

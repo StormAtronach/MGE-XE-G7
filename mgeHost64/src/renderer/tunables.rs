@@ -79,6 +79,9 @@ pub const SHADOW_RECEIVER_PLANE: &str = "shadow.receiver_plane";
 pub const SHADOW_FIRST_END: &str = "shadow.first_end";
 /// The last part of each slice of the cascades where it blends with the next one.
 pub const SHADOW_BLEND: &str = "shadow.blend";
+/// The length of the shadows that the culls keep, in world units: how far on the sun's side of
+/// a cascade's box a caster still casts into it ([`super::shadow::cull_reach`]).
+pub const SHADOW_CASTER_REACH: &str = "shadow.caster_reach";
 /// The temporal history of the sun's shadow (`shadow_temporal.rs`): 1 on, 0 off (the picture
 /// without it, and no passes).
 pub const SHADOW_TEMPORAL: &str = "shadow.temporal";
@@ -265,6 +268,7 @@ mod tests {
             SHADOW_RECEIVER_PLANE,
             SHADOW_FIRST_END,
             SHADOW_BLEND,
+            SHADOW_CASTER_REACH,
             SHADOW_TEMPORAL,
             SHADOW_TEMPORAL_ALPHA,
             SHADOW_TEMPORAL_CLAMP,
