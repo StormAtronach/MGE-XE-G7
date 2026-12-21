@@ -19,7 +19,7 @@
 //!   (`frame_work`, every 30 frames); "all" asks for all of a world space when they fit under
 //!   the high mark. A subset of another world space (an interior cell with statics has its
 //!   own coordinates) counts as the farthest (`distance_here`). The merged
-//!   subsets on the GPU stay under a cap, as in the IPC host mode: what the memory budget of
+//!   subsets on the GPU stay under a cap, as in the IPC host mode of old: what the memory budget of
 //!   the GPU (`VK_EXT_memory_budget`, read by `nirender_wgpu::gpu::memory_budget`, which
 //!   `MGE_XE_GPU_BUDGET_MB` replaces for a test) leaves after the memory in use and a margin, lowered
 //!   when other programs take memory; without a budget, `distant_land.statics_fallback_cap_mb`.
@@ -171,7 +171,7 @@ const GRASS_RECORD: usize = 64;
 const ARRIVALS_IN_FRAME: usize = 24;
 const ARRIVAL_BYTES_IN_FRAME: usize = 16 << 20;
 /// The cap of the merged subsets from the memory budget, as `DistantLand` of the IPC host
-/// mode makes it: the margin is an eighth of the budget, from 256 MB to 1 GB; a new sample
+/// mode of old made it: the margin is an eighth of the budget, from 256 MB to 1 GB; a new sample
 /// each half second; the cap goes down at the fourth lower sample in a row.
 const HEADROOM_LEAST: u64 = 256 << 20;
 const HEADROOM_MOST: u64 = 1 << 30;
@@ -766,7 +766,7 @@ fn multiply(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
 }
 
 /// The world matrix of a place of `usage.data`: scale, then the three rotations with the
-/// angles negated, then the position (`read_distant_statics` of the IPC host mode).
+/// angles negated, then the position (as `read_distant_statics` of the IPC host mode of old).
 fn world_matrix(position: [f32; 3], rotation: [f32; 3], scale: f32) -> [f32; 16] {
     let (sx, cx) = (-rotation[0]).sin_cos();
     let (sy, cy) = (-rotation[1]).sin_cos();
@@ -1296,7 +1296,7 @@ fn flat_distance(instance: &Instance, eye: [f32; 3]) -> f32 {
 }
 
 /// The cap of the merged subsets from a memory budget, as `mergedCapCandidate` of the IPC
-/// host mode: what the budget leaves after the memory in use and a margin, and the merged
+/// host mode of old: what the budget leaves after the memory in use and a margin, and the merged
 /// bytes on the GPU, which the memory in use counts already. Without them the merged subsets
 /// would make their own cap smaller.
 pub(super) fn cap_from_budget(budget: u64, used: u64, merged: u64) -> u64 {

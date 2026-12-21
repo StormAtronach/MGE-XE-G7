@@ -1,5 +1,10 @@
 # Terrain horizon culling
 
+**This page describes removed code.** The horizon cull lived in the IPC host mode of
+`mgeHost64` (`state/horizon`), which went in the simplification audit (C1, 2026-12-21); the
+owner chose not to port it to the wgpu renderer. The `distant_land.horizon` settings and the
+`MGE_HorizonGetParam`/`MGE_HorizonSetParam` exports of `d3d8.dll` stay readable and feed nothing.
+
 This document is the architecture and implementation reference for MGE XE terrain horizon
 culling. It covers the generated terrain occlusion asset that supplies the occluder height field,
 hierarchical horizon construction, asynchronous rebuilds, adaptive self-suspension, quadtree

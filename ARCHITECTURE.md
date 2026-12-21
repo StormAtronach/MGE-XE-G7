@@ -16,8 +16,8 @@ This document is the architecture reference. Subsystem deep-dives live in
   conventions for a change.
 - [`render-pipeline.md`](docs/architecture/render-pipeline.md) — anatomy of a rendered frame:
   scene detection, render stages, draw-call recording, shaders.
-- [`ipc.md`](docs/architecture/ipc.md) — the 32↔64-bit shared-memory RPC protocol and
-  cross-process vectors.
+- [`ipc.md`](docs/architecture/ipc.md) — old code: the 32↔64-bit shared-memory RPC protocol and
+  cross-process vectors. The code went in the simplification audit (C1, 2026-12-21).
 - [`shadows.md`](docs/architecture/shadows.md) — two-cascade ESM sun shadows: atlas layout,
   cascade fitting, caster/receiver split, and the config surface.
 - [`distantland-data.md`](docs/architecture/distantland-data.md) — generated data files,
@@ -28,8 +28,8 @@ This document is the architecture reference. Subsystem deep-dives live in
   VRAM streaming: cap selection, the two schedules, resource lifetime, and known limits.
 - [`static-lod.md`](docs/architecture/static-lod.md) — component-preserving visibility LOD
   inside merged distant-static batches.
-- [`horizon-culling.md`](docs/architecture/horizon-culling.md) — implemented terrain horizon-culling
-  architecture, correctness contract, runtime policy, and tuning rationale.
+- [`horizon-culling.md`](docs/architecture/horizon-culling.md) — old code, removed with the IPC host
+  mode (C1, 2026-12-21): terrain horizon-culling architecture, correctness contract, runtime policy, and tuning rationale.
 - [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) — serialized
   terrain-occluder format, validation, and runtime fallback contract.
 - [`terrain-bin.md`](docs/architecture/terrain-bin.md) — byte-level terrain
@@ -72,7 +72,7 @@ A configured installation runs up to three processes:
 | --- | --- | --- | --- |
 | `d3d8.dll` | `d3d8` — empty `cdylib` shim; `build.rs` compiles the C++ in crate-local `cpp/` via `cc` | Win32 | The runtime. Loaded by Morrowind in place of the system d3d8.dll. All rendering, game-memory patching, input, and scripting support. |
 | `dinput8.dll` | `dinput8` — same pattern, one C++ file | Win32 | Tiny shim: forwards `DirectInput8Create` to `d3d8.dll`, which hosts the real input wrapper. |
-| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. The IPC host mode (visibility culling and automatic startup distant-land generation) is still in the code, but `d3d8.dll` no longer starts it. With `--live`: the wgpu renderer, drawing into the game's window; it can also run the startup distant-land generation. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
+| `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. With `--live`: the wgpu renderer, drawing into the game's window; it can also run the startup distant-land generation. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
 | `MGEXEgui.exe` | `MGEXEgui` cargo crate (Rust/egui) | x64 | Configuration GUI. Edits game-root `mgeXE.toml`, structured input macros, and the shader chain through `mge-config`; uses targeted native profile calls for selected `Morrowind.ini` preferences; and owns distant-land configuration and generation in-process via `distantland`. |
 
 The first diagram above shows the game and the helper of the old Direct3D 9 path, which W327
@@ -96,7 +96,7 @@ process must remain Win32.
 | `MGE3\MGE XE Default Statics Classifiers.toml` | shipped assets | generator | Default global distant-land overrides, enabled in new generation jobs and written as a commented example of the mod-metadata schema. External GUI localization files are intentionally not supported in this schema revision. |
 | `Data Files\distantland\…` | MGEXEgui, or mgeHost64 startup generation (committed in place, one exclusive writer) | d3d8.dll + mgeHost64 host | Generated distant-land data set. See [distantland-data.md](docs/architecture/distantland-data.md). |
 | `Data Files\shaders\core` / `core-mods` / `XEshaders` | shipped assets / users | `numidium.exe --live`; d3d8.dll also reads the `//!` lines and the values files in `XEshaders` | WGSL shaders: the renderer's core files (also built into `numidium.exe`), the hook files of core mods, and post-process shaders. |
-| `mgeXE.log` (and `mgeXE.log.1`, the run before), `mgeHost64*.log` | runtime / host | users, MGEXEgui log viewer | Diagnostics. |
+| `mgeXE.log` (and `mgeXE.log.1`, the run before), `nirender-host.log` | runtime / host | users, MGEXEgui log viewer | Diagnostics. |
 
 ---
 
@@ -107,7 +107,7 @@ process must remain Win32.
 | `d3d8/cpp/main.cpp`, `d3d8/cpp/exports.def` | DLL entry point and exports (`Direct3DCreate8` → `FakeDirect3DCreate`, `DirectInput8Create` → `FakeDirectInputCreate`). |
 | `d3d8/cpp/proxydx/` | The DirectInput8 proxy (`dinput8.cpp`), and headers with Direct3D 8 and Direct3D 9 interfaces and types. The proxy from Direct3D 8 to Direct3D 9 is gone. |
 | `d3d8/cpp/mge/` | The runtime proper: device hooks, DistantLand renderer, MWBridge, configuration, post shaders, input macros, HUD. |
-| `d3d8/cpp/ipc/` | IPC wire types, shared-vector views, distant-land file helpers. The RPC client is gone. The 64-bit server lives in `mgeHost64`. |
+| `d3d8/cpp/ipc/` | `dlshare.h` only: distant-land file helpers. The IPC wire types, the shared-vector views and the RPC client are gone, as is the 64-bit server. |
 | `d3d8/cpp/mwse/` | MWSE integration: script-function opcodes (`func*.cpp`) and the bridge that hands `MGEAPI` to MWSE (`mgebridge.cpp`). |
 | `d3d8/cpp/support/` | Logging, crash logger, PNG screenshot writer, high-resolution timer. |
 | `d3d8/crates/` | Private format contract test crates (`dl-contract-test`, `config-contract-test`). |
@@ -367,21 +367,20 @@ far the engine attaches a light (`lightAttachRadius`).
 
 ## 5. mgeHost64 (the 64-bit host)
 
-Rust crate `mgeHost64/`. One binary, four modes (`main` in `mgeHost64/src/main.rs`):
+Rust crate `mgeHost64/`. One binary, three modes (`main` in `mgeHost64/src/main.rs`):
 
 | Invocation | Behaviour |
 | --- | --- |
-| four hex handles as the whole command line | **IPC host** (`d3d8.dll` no longer starts it): services RPC commands from `d3d8.dll` until the game exits. A worker thread runs the startup-generation policy alongside it (may regenerate distant land or disable it for the session). |
 | `--live <name>` | **wgpu renderer**: launched by the `nirender` MWSE plugin; draws the stream of the shared memory with that name into the game's window until the stream ends. Logs to `nirender-host.log`. See [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md). |
 | `--replay <capture> <picture.png> [--frame N]` | Draws a capture file into a picture with the distant land of the current folder: the same picture each time, for tests. |
 | `--distant-land-key --config <mgeXE.toml>` | Prints the key of a distant land and ends: no window, no log. |
-| anything else, including no arguments | Rejected by `win::parse_startup_handles` with a message naming the likely cause, logged to `mgeHost64.log`; exits 1. The host is not meant to be run by hand. |
+| anything else, including no arguments | A line on standard error naming the three modes; exits 2. The IPC host mode, which took four hex handles, went in the simplification audit (C1, 2026-12-21). |
 
 The native Win32 configuration wizard that used to live here behind `--configure` was deleted
 along with `src/config_ui/`; `MGEXEgui.exe` hosts those settings and calls `distantland`
 in-process (§8).
 
-As IPC host it owns the distant-land world state: per-worldspace quadtrees (near/far/very-far
+As IPC host (old code, removed in C1) it owned the distant-land world state: per-worldspace quadtrees (near/far/very-far
 statics, grass), the landscape quadtree, and dynamic-visibility groups. It answers
 visibility queries by streaming `RenderMesh` records into shared vectors. It re-reads
 `usage.data` and `terrain.bin` itself (64-bit address space) — the 32-bit client only
@@ -399,7 +398,9 @@ GUI's generator window and the host's startup generation drive.
 ## 6. IPC between d3d8.dll and mgeHost64
 
 **`d3d8.dll` no longer has the RPC client (`client.*`), and it starts no IPC host.** W327
-removed them. The text about the client describes the old code.
+removed them; the rest of both sides (`d3d8/cpp/ipc/` but `dlshare.h`, `mgeHost64/src/ipc`,
+`state` and most of `abi`) went in the simplification audit (C1, 2026-12-21). This section
+describes the old code.
 
 Full protocol description: [docs/architecture/ipc.md](docs/architecture/ipc.md). In short:
 
@@ -503,16 +504,14 @@ These constants gate interop and must move together:
 | `XE_VERSION_STRING` / `MGE_*_VERSION` | `d3d8/cpp/mge/mgeversion.h` | `VERSION_NUMBER` / `VERSION_STRING` and package version in `MGEXEgui` |
 | `mge_config::SCHEMA_VERSION` (3) | `mge-config/src/schema.rs` | root `schema_version` in `mgeXE.toml`; mismatches warn, known fields load, and the current version is written on save |
 | `MGE_SAVE_VERSION` (47) | `mgeversion.h` | Legacy constant only; no longer governs persistent configuration |
-| `MGE_DL_VERSION` (22) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus Rust-host and C++ runtime copies. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin both copies to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
-| IPC ABI structs | `d3d8/cpp/ipc/bridge.h` | `mgeHost64/src/abi/*` + `layout_tests.rs` |
-| `terrain.bin` layout | `d3d8/cpp/mge/dlformat.h` (`TerrainBin`) + static asserts | `mgeHost64/src/abi/terrain.rs`, `distantland` writer, [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
-| Fixed `static_meshes_000..127` v6 layout/order | `d3d8/cpp/mge/dlformat.h` (`StaticMeshesBin`), `d3d8/cpp/mge/distantinit.cpp` | `distantland` writer; client loader builds concatenated `DistantSubset` records consumed by host `state/loading.rs` |
+| `MGE_DL_VERSION` (22) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
+| `terrain.bin` layout | `d3d8/cpp/mge/dlformat.h` (`TerrainBin`) + static asserts | `distantland` writer and reader, [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
+| Fixed `static_meshes_000..127` v6 layout/order | `d3d8/cpp/mge/dlformat.h` (`StaticMeshesBin`), `d3d8/cpp/mge/distantinit.cpp` | `distantland` writer; client loader builds concatenated `DistantSubset` records; `mgeHost64/src/renderer/statics.rs` reads the shards itself |
 | UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP`, `dlformat.h` `StaticMeshesBin::MaxPaletteEntries` | `uvBoundPalette[128]` in `assets/Data Files/shaders/core/XE Common.fx`. Rust and C++ disagreeing fails at load; HLSL disagreeing does not, so all three sites cross-reference each other |
 | Subset flag mask (`0x1F`) | `dlformat.h` `KnownFlagsMask`, `distantland` `static_mesh_writer.rs` | `KNOWN_SUBSET_FLAGS` in `mgeHost64/src/renderer/statics.rs`; a new bit needs an `MGE_DL_VERSION` bump |
-| `terrain_occlusion.bin` (`XEOCCL02` v2) | `distantland` `terrain_occlusion.rs` | `mgeHost64/src/abi/occlusion.rs`, [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) |
+| `terrain_occlusion.bin` (`XEOCCL02` v2) | `distantland` `terrain_occlusion.rs` | no reader since the IPC host mode went (C1), [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) |
 | `lights.data` (`XELIGHT1` v3) | `distantland/crates/formats/src/lights.rs` (`LIGHTS_VERSION`, `Lights::to_bytes`), filled by `distantland/src/generation/lights.rs` | `parse_lights` of the same module, called by `read` in `mgeHost64/src/renderer/distant_lights.rs`: one layout with its writer, its reader and their tests, [`distantland-data.md`](docs/architecture/distantland-data.md) section 4a |
 | Stream extension record ids (1-13) | `Deviceless` in `d3d8/cpp/mge/mged3d8device.cpp` | the `*_ID` constants of `mgeHost64/src/renderer.rs`, [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) |
-| Host exit codes | `mgeHost64/src/error.rs` | C++ launcher interpretation |
 | Core shader passes/variables | `d3d8/cpp/mge/distantshader.h`, `distantland.h` handles | `assets/Data Files/shaders/core/*.fx` |
 
 Also sticky: Morrowind memory offsets (`mwbridge.cpp`), the D3D8 interface layout
@@ -540,14 +539,14 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | --- | --- |
 | [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) | The wgpu renderer: processes, stream records, device, frame order, every pipeline and its bind groups, conventions, the open layout review. |
 | [`render-pipeline.md`](docs/architecture/render-pipeline.md) | Mostly old code: the frame on the Direct3D 9 path that W327 removed. Scene detection, render stages, draw-call recording, shaders. |
-| [`ipc.md`](docs/architecture/ipc.md) | The 32↔64-bit shared-memory RPC protocol and cross-process vectors. |
+| [`ipc.md`](docs/architecture/ipc.md) | Old code, removed in C1 (2026-12-21): the 32↔64-bit shared-memory RPC protocol and cross-process vectors. |
 | [`shadows.md`](docs/architecture/shadows.md) | Two-cascade ESM sun shadows: atlas, cascade fitting, casters vs receivers, config and runtime control. |
 | [`distantland-data.md`](docs/architecture/distantland-data.md) | Generated data set under `Data Files\distantland`: inventory, producers, consumers, formats. |
 | [`distantland-lifecycle.md`](docs/architecture/distantland-lifecycle.md) | Startup upload, overlap, readiness, drain, restart, and failure contract. |
 | [`distant-static-residency.md`](docs/architecture/distant-static-residency.md) | Merged-static VRAM streaming: cap selection, schedules, resource lifetime, admission/eviction, known limits. |
 | [`static-lod.md`](docs/architecture/static-lod.md) | Implemented cumulative visibility LOD for merged static batches. |
 | [`terrain-bin.md`](docs/architecture/terrain-bin.md) | Byte-level `terrain.bin` contract. |
-| [`horizon-culling.md`](docs/architecture/horizon-culling.md) | Implemented terrain horizon-culling architecture and operational contract. |
+| [`horizon-culling.md`](docs/architecture/horizon-culling.md) | Old code, removed with the IPC host mode in C1 (2026-12-21): terrain horizon-culling architecture and operational contract. |
 | [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) | Serialized `terrain_occlusion.bin` format, validation, and fallback contract. |
 | [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) | Old code, which W327 removed. Indexed matrix-palette skinning: engine hooks, packer, capability gate, rollback. |
 | [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) | Old code, which W327 removed. Native depth extraction: INTZ conversion, DXVK MSAA resolve, provenance gates, replay fallback. |

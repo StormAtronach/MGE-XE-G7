@@ -1,39 +1,28 @@
 #![windows_subsystem = "windows"]
 
-use std::path::Path;
 use std::process;
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
-
-use tracing::{error, info};
 
 mod abi;
 mod config;
 mod distant_land_key;
 mod error;
-mod ipc;
 mod logging;
 mod renderer;
 mod startup_generation;
-mod state;
 #[cfg(test)]
 mod test_support;
 mod win;
 
-use distantland::output_index::{OutputSnapshot, OutputValidation, open_output_snapshot};
-use ipc::server::{OutputState, Server};
-
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Four modes. The IPC host mode, launched by `d3d8.dll`, is the default. With `--live <name>`
-/// the process is the wgpu renderer: the nirender plugin launches it, and it draws the stream
-/// of the shared memory with that name in the window of the game until the stream ends. With
-/// `--replay <capture file> <picture.png> [--frame N]` it draws a capture file into a picture,
-/// with the distant land of the current folder: the same picture each time, for a test.
-/// `--distant-land-key --config <mgeXE.toml>` prints the key of a distant land and ends
-/// ([`distant_land_key`]): no window, no log.
+/// Three modes. With `--live <name>` the process is the wgpu renderer: the nirender plugin
+/// launches it, and it draws the stream of the shared memory with that name in the window of the
+/// game until the stream ends. With `--replay <capture file> <picture.png> [--frame N]` it draws a
+/// capture file into a picture, with the distant land of the current folder: the same picture
+/// each time, for a test. `--distant-land-key --config <mgeXE.toml>` prints the key of a distant
+/// land and ends ([`distant_land_key`]): no window, no log. Without one of the three it ends with
+/// exit code 2: the IPC host mode that `d3d8.dll` once started without an option is gone.
 fn main() {
     let mut arguments: Vec<String> = std::env::args().collect();
     if let Some(at) = arguments.iter().position(|argument| argument == distant_land_key::OPTION) {
@@ -48,75 +37,10 @@ fn main() {
         renderer::run(arguments);
         return;
     }
-
-    let guard = match logging::init_logger("mgeHost64.log") {
-        Ok(guard) => guard,
-        Err(error) => {
-            process::exit(error.exit_code());
-        }
-    };
-
-    if let Err(error) = run() {
-        error!("{error}");
-        drop(guard);
-        process::exit(error.exit_code());
-    }
-}
-
-fn run() -> Result<(), error::HostError> {
-    info!(command_line = %win::raw_command_line(), "Host process started");
-
-    let handles = win::parse_startup_handles()?;
-    let configuration = config::Configuration::load();
-    let output_state = Arc::new(Mutex::new(OutputState::default()));
-
-    let worker_output_state = Arc::clone(&output_state);
-    thread::spawn(move || {
-        // Debug unwinds become OutputFailed; release builds abort and report ServerLost.
-        let worker_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut generation_configuration = configuration;
-            let morrowind_root = std::env::current_dir().map_err(|error| {
-                error!(%error, "Unable to determine Morrowind root for startup generation");
-            })?;
-
-            if generation_configuration.automatic_distant_land_rebuild {
-                let status = startup_generation::ensure_distant_land_ready(&mut generation_configuration, &morrowind_root);
-                info!(?status, "Distant-land startup generation policy completed");
-            } else {
-                info!("Automatic distant-land rebuild is disabled; using existing distant-land output");
-            }
-
-            let output_root = morrowind_root.join("Data Files");
-            let snapshot = open_session_output_snapshot(&output_root, Duration::from_secs(30));
-            if let Ok(mut output) = worker_output_state.lock() {
-                output.failed = snapshot.is_none();
-                output.snapshot = snapshot;
-                output.configuration = Some(generation_configuration);
-            }
-            Ok::<(), ()>(())
-        }));
-
-        if !matches!(worker_result, Ok(Ok(()))) {
-            error!("Distant-land startup generation worker failed");
-            if let Ok(mut output) = worker_output_state.lock() {
-                output.failed = true;
-                output.configuration = Some(configuration);
-            }
-        }
-    });
-
-    let mut server = Server::new(handles, configuration, output_state);
-    server.init()?;
-    server.listen()?;
-    Ok(())
-}
-
-fn open_session_output_snapshot(output_root: &Path, timeout: Duration) -> Option<OutputSnapshot> {
-    match open_output_snapshot(output_root, timeout, OutputValidation::Routine) {
-        Ok(snapshot) => Some(snapshot),
-        Err(error) => {
-            error!(output_root = %output_root.display(), %error, "Distant-land output is unavailable for this session");
-            None
-        }
-    }
+    eprintln!(
+        "numidium: no mode. The nirender plugin starts it with --live <name of the shared memory>; \
+         a test with --replay <capture file> <picture.png>, or {} --config <mgeXE.toml>",
+        distant_land_key::OPTION
+    );
+    process::exit(2);
 }

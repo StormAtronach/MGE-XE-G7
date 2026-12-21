@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ipc/bridge.h"
+#include "proxydx/d3d9header.h"
 #include "dlmath.h"
 #include "distantshader.h"
 #include <array>
@@ -28,8 +28,8 @@ struct LandMesh {
     BoundingBox box;
     DWORD verts;
     DWORD faces;
-    ptr32<IDirect3DVertexBuffer9> vbuffer;
-    ptr32<IDirect3DIndexBuffer9> ibuffer;
+    IDirect3DVertexBuffer9* vbuffer;
+    IDirect3DIndexBuffer9* ibuffer;
 };
 
 #pragma pack(push, 4)
@@ -43,13 +43,13 @@ struct HorizonFootprint {
 struct DistantSubset {
     BoundingSphere sphere;
     D3DXVECTOR3 aabbMin, aabbMax;       // corners of the axis-aligned bounding box
-    ptr32<IDirect3DTexture9> tex;
+    IDirect3DTexture9* tex;
     bool hasAlpha, hasUVController;
     // Distant water: 0 = not water, 1 = reflects the sky and the scene, 2 = reflects the sky only,
     // 3 = a dry space in water, which is never drawn. From 4 on the runtime's index of a look.
     std::uint8_t water;
-    ptr32<IDirect3DVertexBuffer9> vbuffer;
-    ptr32<IDirect3DIndexBuffer9> ibuffer;
+    IDirect3DVertexBuffer9* vbuffer;
+    IDirect3DIndexBuffer9* ibuffer;
     int verts;
     int faces;
     HorizonFootprint horizonFootprint;

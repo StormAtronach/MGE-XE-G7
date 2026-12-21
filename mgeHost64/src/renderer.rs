@@ -6,7 +6,7 @@
 //! shadows, the sky and the post shaders (the modules of this folder).
 //!
 //! In a game session with `automatic_rebuild` on, the loader thread first runs the startup
-//! generation of the IPC host mode, so the files match the load order; the terrain and the
+//! generation (`startup_generation`), so the files match the load order; the terrain and the
 //! statics load after it.
 //!
 //! The terrain is `terrain.bin` and its five textures in the distant land folder. A thread
@@ -698,7 +698,7 @@ pub fn run(mut arguments: Vec<String>) {
         }
     }
     // A replay draws the files that are there. A game session makes them again first when
-    // they do not match the job of mgeXE.toml, as the IPC host mode does.
+    // they do not match the job of mgeXE.toml.
     let live = arguments.iter().any(|argument| argument == "--live");
     // A replay's view comes only from its arguments, which the crate does not take: they go
     // out of the list here, and a wrong one ends the program in the closure below, after the
@@ -766,10 +766,9 @@ fn game_time(environment: Option<Environment>, started: Instant) -> f32 {
     environment.map_or_else(|| started.elapsed().as_secs_f32(), |e| e.time)
 }
 
-/// The startup generation of distant land, as the IPC host mode does it in `main.rs`: when
-/// the output does not match the generation job of mgeXE.toml, the generator makes it again.
-/// Its lines go into this program's own log (`logging::init_stdout_logger`); mgeHost64.log
-/// is the IPC host mode's only. Runs on the loader thread. False when the output is not
+/// The startup generation of distant land: when the output does not match the generation
+/// job of mgeXE.toml, the generator makes it again. Its lines go into this program's own log
+/// (`logging::init_stdout_logger`). Runs on the loader thread. False when the output is not
 /// usable after the generation's status (`DistantLandStartupStatus::output_usable`): the
 /// generation failed and left no valid output, or it stopped before it looked at the output
 /// and the output does not open as a Routine snapshot.
@@ -789,8 +788,7 @@ fn generate_at_start() -> bool {
     usable_or_say(status.output_usable(&root.join("Data Files")))
 }
 
-/// The output check of a game session without the automatic rebuild, as the IPC host mode
-/// does it at every start: the distant land loads only when its output opens as a Routine
+/// The output check of a game session without the automatic rebuild, at every start: the distant land loads only when its output opens as a Routine
 /// snapshot. Runs on the loader thread.
 fn check_output_at_start() -> bool {
     let Ok(root) = std::env::current_dir() else {
@@ -2280,7 +2278,7 @@ impl DistantLand {
         if land.enabled {
             // For a test, the distant land of another folder: MGE_XE_DISTANT_LAND_DIR.
             let test_folder = nirender_wgpu::switches::path("MGE_XE_DISTANT_LAND_DIR");
-            // A game session loads only a usable output, as the IPC host mode: after the
+            // A game session loads only a usable output: after the
             // startup generation, or else after the output check. A replay, and a test folder
             // without the automatic rebuild, load without the check.
             let start_check: Option<fn() -> bool> = if live && settings.automatic_rebuild {

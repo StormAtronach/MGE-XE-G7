@@ -155,8 +155,8 @@ struct ConfigurationStruct {
         float FgOD[10];
     } DL;
 
-    // Terrain horizon culling. Applied host-side and tunable live from the MWSE menu via FFI
-    // (see apiffi.cpp). Kept outside DL because DL is reinterpret_cast to the MWSE-shared
+    // Terrain horizon culling. It feeds nothing since the IPC host mode of mgeHost64 went (audit C1,
+    // 2026-12-21): it is read from the settings and kept for the FFI of apiffi.cpp only. Kept outside DL because DL is reinterpret_cast to the MWSE-shared
     // DistantLandRenderConfig (api.h) and must stay layout-identical to it. The INI keys still
     // live in the "Distant Land" section (see inidata.h).
     struct {

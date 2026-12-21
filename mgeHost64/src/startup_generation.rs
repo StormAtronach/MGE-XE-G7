@@ -19,7 +19,7 @@ const RUNTIME_OUTPUT_ROOT: &str = "Data Files";
 const RUNTIME_MORROWIND_INI: &str = "Morrowind.ini";
 const MUTEX_WAIT_CHUNK_MS: u32 = 1000;
 /// How long the output check waits for a writer of the tree (a generation of the GUI) to let
-/// go of its lock. The IPC host mode waits as long in `main.rs`.
+/// go of its lock.
 const OUTPUT_CHECK_LOCK_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,8 +56,8 @@ impl DistantLandStartupStatus {
 
 /// Whether the distant land in `output_root` opens as a Routine snapshot (its committed
 /// `generation_state.bin`, and each file it lists with its exact length and header), or why
-/// not, as the reason code and its text. The IPC host mode loads only such an output, at
-/// every start.
+/// not, as the reason code and its text. A game session loads only such an output, at every
+/// start.
 pub fn check_output(output_root: &Path) -> Result<(), String> {
     open_output_snapshot(output_root, OUTPUT_CHECK_LOCK_WAIT, OutputValidation::Routine)
         .map(drop)

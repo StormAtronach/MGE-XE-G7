@@ -848,7 +848,7 @@ mod per_pixel_tests {
 #[cfg(test)]
 mod version_tests {
     use super::super::*;
-    use crate::abi::constants::MGE_DL_VERSION;
+    use distantland::MGE_DL_VERSION;
 
     #[test]
     fn only_the_version_of_this_build_loads() {

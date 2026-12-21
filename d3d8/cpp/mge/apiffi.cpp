@@ -1,13 +1,17 @@
 // LuaJIT-FFI entry points for live terrain horizon-culling tuning.
 //
+// These values feed nothing: the horizon cull lived in the IPC host mode of mgeHost64, which went
+// in the simplification audit (C1, 2026-12-21), and the wgpu renderer has none. The exports, the
+// INI keys and Configuration.Horizon stay so that mods and settings files that name them still
+// load; a value set here is kept and saved, and nothing reads it.
+//
 // MWSE's `mge` Lua bindings live in a separate repository, so new tunables cannot be surfaced
 // there without shipping a new MWSE release. Instead the MGE XE Options menu calls these plain
 // exported C functions directly through LuaJIT's FFI (see assets\Data Files\mwse\mods\MGE XE
 // Options\gui.lua and docs/architecture/horizon-culling.md). Values are owned by Configuration.Horizon (so
 // the existing Save button persists them). No C++ code sends them to the 64-bit host.
 //
-// The id/range contract is mirrored in mgeHost64/src/config.rs and the Lua menu; keep all
-// three in sync (docs/architecture/horizon-culling.md §10.2). The names are exported undecorated via
+// The ranges are those of mge-config's HORIZON_*_RANGE (schema.rs). The names are exported undecorated via
 // cpp\exports.def so ffi.load("d3d8") can resolve them.
 
 #include "mged3d8device.h"
@@ -23,8 +27,8 @@
 #include <cstdint>
 
 namespace {
-    // Clamp an incoming value to the valid range for its parameter id. Mirrors the bounds in
-    // mgeHost64/src/config.rs; the host clamps again, this keeps Configuration.Horizon sane locally.
+    // Clamp an incoming value to the valid range for its parameter id, as mge-config's
+    // HORIZON_*_RANGE; this keeps Configuration.Horizon sane locally.
     float clampHorizonParam(int id, float value) {
         switch (id) {
         case 0: return value != 0.0f ? 1.0f : 0.0f;                    // enable (0/1)

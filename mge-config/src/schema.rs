@@ -807,6 +807,10 @@ impl Default for ShadowSettings {
     }
 }
 
+/// `distant_land.horizon`: the settings of the horizon cull of mgeHost64's IPC host mode. They
+/// feed nothing since that mode went (simplification audit C1, 2026-12-21; the wgpu renderer has
+/// no horizon cull). They stay so that a settings file and the FFI of d3d8 that name them still
+/// work.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HorizonSettings {

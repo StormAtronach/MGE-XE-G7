@@ -3399,7 +3399,6 @@ dependencies = [
  "thiserror 2.0.19",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-appender",
  "tracing-subscriber",
  "wgpu-naga-bridge 31.0.1",
  "windows-sys 0.61.2",

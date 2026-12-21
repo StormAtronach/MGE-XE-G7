@@ -337,8 +337,9 @@ disables distant land in-memory if generation fails.
 
 The wgpu helper makes the same call from `DistantLand::start` under the same switch, in a game
 session only (not in a replay), then checks the version byte after the generation. Its lines
-go into the helper's own log (`nirender-host.log`), not into `mgeHost64.log`, which only the
-old IPC host mode writes. `d3d8.dll` no longer starts that mode.
+go into the helper's own log (`nirender-host.log`). The old IPC host mode, which wrote
+`mgeHost64.log` and made the call of the paragraph above, went in the simplification audit (C1,
+2026-12-21).
 After a successful GUI run, MGEXEgui re-reads the outputs and auto-enables the distant-land
 checkboxes. Its live-session probe is advisory and bounded; an active game session surfaces the
 shared "close Morrowind first" message instead of attempting generation, and the exclusive
