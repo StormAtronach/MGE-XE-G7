@@ -1293,6 +1293,15 @@ mod settings_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The plugin gets a distance for the actors out of the view only while they can cast.
+    #[test]
+    fn the_actors_shadow_distance_needs_a_map_and_a_caster() {
+        assert_eq!(actor_shadow_distance(true, SHADOW_CASTS_ALL, 1500.0), 1500.0);
+        assert_eq!(actor_shadow_distance(true, SHADOW_CASTS_OBJECTS, 1500.0), 1500.0);
+        assert_eq!(actor_shadow_distance(true, SHADOW_CASTS_TERRAIN, 1500.0), 0.0);
+        assert_eq!(actor_shadow_distance(false, SHADOW_CASTS_ALL, 1500.0), 0.0);
+    }
+
     /// The characters are the table's class 0, the objects its class 12, the terrain its land
     /// (class 11).
     #[test]

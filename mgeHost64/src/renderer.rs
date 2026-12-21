@@ -279,6 +279,17 @@ fn table_cast_classes(mask: u32) -> u32 {
         | class(SHADOW_CASTS_TERRAIN, CLASS_LANDSCAPE)
 }
 
+/// How far from the camera the actors cast in a frame, for the plugin's animation: the setting
+/// `distance`, and 0 with no shadow map or when the classes with skinned shapes (the characters
+/// and the objects) do not cast.
+fn actor_shadow_distance(shadow_in_frame: bool, casters: u32, distance: f32) -> f32 {
+    if shadow_in_frame && casters & (SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS) != 0 {
+        distance
+    } else {
+        0.0
+    }
+}
+
 /// Whether a sphere at `center` with `radius` reaches into the cells `[min x, min y, max x,
 /// max y]` ([`Environment::loaded_cells`]) in x and y; never for no cells.
 fn reaches_into_cells(cells: &[f32; 4], center: [f32; 3], radius: f32) -> bool {
@@ -4255,6 +4266,7 @@ impl Extension for DistantLand {
         let mut values = [[0.0f32; 4]; 32];
         let mut shadow_map = None;
         self.shadow_in_frame = false;
+        let mut shadow_sweep = [0.0; 3];
         if let Some(shadow) = self.shadow.as_mut() {
             shadow.set_debug(scene, &self.debug_view);
         }
@@ -4300,6 +4312,8 @@ impl Extension for DistantLand {
                     );
                     shadow_map = Some(shadow.map_view.clone());
                     self.shadow_in_frame = true;
+                    let length = self.tunables.get(tunables::SHADOW_CASTER_REACH).max(0.0);
+                    shadow_sweep = light_vec.map(|v| v * length);
                     self.temporal_frame = self.temporal_frame_of(scene, light_vec, filter.receiver_plane, &values);
                 }
                 (_, None, _) => Self::note_shadow_skipped("no environment record"),
@@ -4370,6 +4384,8 @@ impl Extension for DistantLand {
             } else {
                 0.0
             },
+            shadow_sweep,
+            actor_shadow_distance: actor_shadow_distance(self.shadow_in_frame, self.shadow_casters, self.actor_distance),
             full_tier_max: Some(self.full_tier_max),
             debug_view: self.debug_view.frame_id(self.shadow_in_frame),
             debug_lines: self.debug_view.lines,
