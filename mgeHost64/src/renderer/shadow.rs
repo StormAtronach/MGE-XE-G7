@@ -1143,7 +1143,7 @@ mod tests {
     }
 
     /// The default draw distance: 7 cells.
-    const DRAW_DISTANCE: f32 = 7.0 * 8192.0;
+    const DRAW_DISTANCE: f32 = 7.0 * crate::renderer::CELL;
 
     /// A point in the map of a world matrix: x and y from -1 to 1 over the map, and the depth.
     pub(super) fn project64(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {

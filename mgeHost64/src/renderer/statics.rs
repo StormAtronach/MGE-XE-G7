@@ -1751,10 +1751,8 @@ pub struct LoadedCells {
     marks: [i32; 4],
 }
 
-/// The side of a cell of the game.
-const CELL_SIDE: f32 = 8192.0;
 /// The map camera is this high above the ground, and its view at the ground is one cell: a
-/// thing at height `h` is in the view of its cell's tile only within `CELL_SIDE / 2 * h /
+/// thing at height `h` is in the view of its cell's tile only within `CELL / 2 * h /
 /// MAP_CAMERA_HEIGHT` less of the cell's edge (`MapController`, Morrowind.exe 0x417880).
 const MAP_CAMERA_HEIGHT: f32 = 1.0e6;
 
@@ -1796,8 +1794,8 @@ impl LoadedCells {
             return false;
         }
         let top = (center[2] + radius).max(0.0);
-        let margin = radius + CELL_SIDE / 2.0 * top / MAP_CAMERA_HEIGHT;
-        let cell = |v: f32| (v / CELL_SIDE).floor() as i32;
+        let margin = radius + CELL / 2.0 * top / MAP_CAMERA_HEIGHT;
+        let cell = |v: f32| (v / CELL).floor() as i32;
         let (x, y) = (cell(center[0] - margin), cell(center[1] - margin));
         if x != cell(center[0] + margin) || y != cell(center[1] + margin) {
             return false;

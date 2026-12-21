@@ -4,7 +4,7 @@
 //! across the ground where each small cell names the lamps that can reach it.
 //!
 //! The grid has two levels, because most of a large world has no lamp: one entry for each
-//! exterior cell of the game (8192 units) between the first and the last lit cell, and a
+//! exterior cell of the game ([`CELL`] units) between the first and the last lit cell, and a
 //! second level of small cells only for a cell that a lamp reaches. A small cell has the list
 //! of all its lamps up to the bound (the light limit of record 12, the most lights of a near
 //! node). The size of a small cell is the largest of 1024, 512 and 256 units at which no list
@@ -851,7 +851,7 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
     if strength <= 0.0 {
         return sums;
     }
-    let cell = vec2i(floor(p.xy / 8192.0)) - lamp_values.grid.xy;
+    let cell = vec2i(floor(p.xy / CELL_SIDE)) - lamp_values.grid.xy;
     if any(cell < vec2i(0)) || any(cell >= lamp_values.grid.zw) {
         return sums;
     }
@@ -860,7 +860,7 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
         return sums;
     }
     let side = lamp_values.counts.x;
-    let corner = vec2f(cell + lamp_values.grid.xy) * 8192.0;
+    let corner = vec2f(cell + lamp_values.grid.xy) * CELL_SIDE;
     let local = min(vec2u(max((p.xy - corner) / lamp_values.values.x, vec2f(0.0))), vec2u(side - 1u));
     let pair = lamp_values.counts.y + 2u * (lit * side * side + local.y * side + local.x);
     let first = lamp_values.counts.z + lamp_grid[pair];
@@ -991,9 +991,13 @@ pub fn light_luminance(sun_color: [f32; 3], sun_vis: f32, ambient: [f32; 3]) -> 
 }
 
 /// The code of the lamps' light for a shader of the view group: [`super::LIGHT_FUNCTIONS`],
-/// [`LAMP_MOTION_WGSL`] and [`LAMP_LIGHT_WGSL`].
+/// [`LAMP_MOTION_WGSL`] and [`LAMP_LIGHT_WGSL`], with the side of a cell ([`super::cell_wgsl`]).
 pub fn light_wgsl() -> String {
-    format!("{}{LAMP_MOTION_WGSL}{LAMP_LIGHT_WGSL}", super::LIGHT_FUNCTIONS)
+    format!(
+        "{}{}{LAMP_MOTION_WGSL}{LAMP_LIGHT_WGSL}",
+        super::cell_wgsl(),
+        super::LIGHT_FUNCTIONS
+    )
 }
 
 /// [`LAMPS_WGSL`] with the bindings from `first`.

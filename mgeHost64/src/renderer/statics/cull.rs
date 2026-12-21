@@ -366,6 +366,11 @@ pub struct CullUniforms {
 /// word, the high word).
 pub const STATS: usize = 14;
 
+/// The cull's shader: [`SHADER`] with the side of a cell (`renderer::cell_wgsl`).
+fn shader() -> String {
+    format!("{}{SHADER}", crate::renderer::cell_wgsl())
+}
+
 const SHADER: &str = "
 struct Cull {
     planes: array<vec4f, 6>,
@@ -425,9 +430,9 @@ fn in_marked_cell(center: vec3f, radius: f32) -> bool {
     if mask == 0u {
         return false;
     }
-    let margin = radius + 4096.0 * max(center.z + radius, 0.0) / 1.0e6;
-    let low = vec2i(floor((center.xy - vec2f(margin)) / 8192.0));
-    let high = vec2i(floor((center.xy + vec2f(margin)) / 8192.0));
+    let margin = radius + CELL_SIDE / 2.0 * max(center.z + radius, 0.0) / 1.0e6;
+    let low = vec2i(floor((center.xy - vec2f(margin)) / CELL_SIDE));
+    let high = vec2i(floor((center.xy + vec2f(margin)) / CELL_SIDE));
     if any(low != high) {
         return false;
     }
@@ -663,7 +668,7 @@ impl Culling {
         });
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("distant statics, cull"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader().into()),
         });
         let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("distant statics, cull"),
@@ -1050,7 +1055,7 @@ mod tests {
     /// buffers of a stage that the limits allow.
     #[test]
     fn the_cull_shader_is_valid() {
-        let module = crate::renderer::shader_check::check("distant statics, cull", super::SHADER).unwrap();
+        let module = crate::renderer::shader_check::check("distant statics, cull", &super::shader()).unwrap();
         for entry in ["cull", "compact"] {
             assert!(module.entry_points.iter().any(|e| e.name == *entry), "no entry {entry}");
         }
@@ -1062,7 +1067,7 @@ mod tests {
     #[test]
     fn the_cull_shaders_draw_is_wgpus_indexed_indirect_args() {
         use wgpu::naga::TypeInner;
-        let module = crate::renderer::shader_check::check("distant statics, cull", super::SHADER).unwrap();
+        let module = crate::renderer::shader_check::check("distant statics, cull", &super::shader()).unwrap();
         let (members, span) = module
             .types
             .iter()

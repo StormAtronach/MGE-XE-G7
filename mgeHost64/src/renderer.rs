@@ -142,8 +142,15 @@ use post::{Post, Variables};
 use shadow::Shadow;
 use water::{Water, WaterFrame};
 
-/// The side of an exterior cell of the game, in the units of the game.
+/// The side of an exterior cell of the game, in the units of the game: the one number of it in
+/// the renderer's Rust and WGSL ([`cell_wgsl`]).
 const CELL: f32 = 8192.0;
+
+/// [`CELL`] as the WGSL constant `CELL_SIDE`, for a shader that finds the cell of a place: the
+/// light of the distant lamps ([`lamp_grid::light_wgsl`]) and the cull of the distant statics.
+fn cell_wgsl() -> String {
+    format!("const CELL_SIDE: f32 = {CELL:?};\n")
+}
 /// The near plane of the projection of the distant land.
 const NEAR: f32 = 64.0;
 /// The view range of the game when no environment record gave it: the top of the game's
