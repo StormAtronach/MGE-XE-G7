@@ -1912,14 +1912,26 @@ fn world_source(shadow_hooks: &str, sky_hooks: Option<&str>) -> String {
     world_source_with_particles(shadow_hooks, sky_hooks, None)
 }
 
-/// The world shader with the text of this extension, the shadow hooks, the clouds hook and the
-/// particle hook, as the host joins them (`extension_shaders` of `nirender_wgpu`).
+/// [`world_source_in`] of tier A.
 fn world_source_with_particles(shadow_hooks: &str, sky_hooks: Option<&str>, particle_hooks: Option<&str>) -> String {
-    nirender_wgpu::world_shader_source(&format!(
+    world_source_in(nirender_wgpu::TextureTier::A, shadow_hooks, sky_hooks, particle_hooks)
+}
+
+/// The world shader of the texture tier `tier` with the text of this extension, the shadow hooks,
+/// the clouds hook and the particle hook, as the host joins them (`extension_shaders` of
+/// `nirender_wgpu`).
+fn world_source_in(
+    tier: nirender_wgpu::TextureTier,
+    shadow_hooks: &str,
+    sky_hooks: Option<&str>,
+    particle_hooks: Option<&str>,
+) -> String {
+    let text = format!(
         "{}\n{}\n",
         sky_shader_text(sky_hooks),
         draw_shader_text(shadow_hooks, particle_hooks)
-    ))
+    );
+    nirender_wgpu::world_shader_source(&text, tier)
 }
 
 /// The world shader as the device checks it, in both texture tiers: tier A with the binding
@@ -1937,7 +1949,8 @@ fn check_world_source_with_particles(
     let source = world_source_with_particles(shadow_hooks, sky_hooks, particle_hooks);
     let tier_a = nirender_wgpu::required_features_of(nirender_wgpu::TextureTier::A);
     shader_check::check_with("the world shader, tier a", &source, tier_a)?;
-    shader_check::check("the world shader, tier c", &nirender_wgpu::tier_c_shader_source(&source))?;
+    let tier_c = world_source_in(nirender_wgpu::TextureTier::C, shadow_hooks, sky_hooks, particle_hooks);
+    shader_check::check("the world shader, tier c", &tier_c)?;
     Ok(())
 }
 

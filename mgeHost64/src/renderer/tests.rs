@@ -359,7 +359,12 @@ mod shader_tests {
         let clouds_hook = mods.optional_hooks(ModFile::Sky).expect("the hook of the file");
         for (name, sky_hooks) in [("no Sky file", None), ("a clouds hook", Some(clouds_hook))] {
             let tier_a = world_source(shadow_hooks.hooks(ModFile::Shadow), sky_hooks);
-            let tier_c = nirender_wgpu::tier_c_shader_source(&tier_a);
+            let tier_c = world_source_in(
+                nirender_wgpu::TextureTier::C,
+                shadow_hooks.hooks(ModFile::Shadow),
+                sky_hooks,
+                None,
+            );
             for (tier, source) in [("tier a", tier_a), ("tier c", tier_c)] {
                 let no_refusal = Vec::<String>::new();
                 assert_eq!(nirender_wgpu::stage_rewrite_refusals(&source), no_refusal, "{name}, {tier}");
@@ -574,8 +579,9 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_stage_rewrite_takes_the_world_shader_with_a_particle_hook() {
         let mods = particle_mods(particle_sample());
         let hooks = mods.optional_hooks(ModFile::Particles).expect("the hook of the sample");
-        let tier_a = world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks));
-        let tier_c = nirender_wgpu::tier_c_shader_source(&tier_a);
+        let shadow = core_mods::CoreMods::built_in().hooks(ModFile::Shadow).to_string();
+        let tier_a = world_source_with_particles(&shadow, None, Some(hooks));
+        let tier_c = world_source_in(nirender_wgpu::TextureTier::C, &shadow, None, Some(hooks));
         for (tier, source) in [("tier a", tier_a), ("tier c", tier_c)] {
             assert_eq!(nirender_wgpu::stage_rewrite_refusals(&source), Vec::<String>::new(), "{tier}");
         }
@@ -801,12 +807,14 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         }
         assert_eq!(DRAW_SHADER.matches("DEBUG_VIEW").count(), tests);
 
-        let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
+        let shadow = core_mods::CoreMods::built_in().hooks(ModFile::Shadow).to_string();
+        let source = world_source(&shadow, None);
+        let source_c = world_source_in(nirender_wgpu::TextureTier::C, &shadow, None, None);
         let tier_a = nirender_wgpu::required_features_of(nirender_wgpu::TextureTier::A);
         for id in [view_id::LIGHTS, view_id::SHADOW_LAYERS, view_id::FOG] {
             let variant = nirender_wgpu::world_variant_source(&source, id).expect("the DEBUG_VIEW line");
             shader_check::check_with(&format!("world variant {id}, tier a"), &variant, tier_a).unwrap();
-            let tier_c = nirender_wgpu::tier_c_shader_source(&variant);
+            let tier_c = nirender_wgpu::world_variant_source(&source_c, id).expect("the DEBUG_VIEW line");
             shader_check::check(&format!("world variant {id}, tier c"), &tier_c).unwrap();
         }
     }
