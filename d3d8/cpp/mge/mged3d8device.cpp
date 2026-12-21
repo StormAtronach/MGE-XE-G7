@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,43 @@
 
 static bool zoomSensSaved;
 static float zoomSensX, zoomSensY;
+
+// The game's mouse sensitivity when the value it has is not a number above 0. The game reads
+// its sensitivities from the registry ("Mouse Sensitivity", "Horizontal Sensitivity") and writes
+// them back at its end, so a bad value stays from one session to the next: an infinite one turns
+// the first turn of the mouse into a yaw of infinity, and the player's rotation, the camera and
+// the movement into NaN. 0.002 is a sensitivity players use (the one this game had before an
+// infinite one); the player sets their own in the options.
+constexpr float kFallbackMouseSensitivity = 0.002f;
+
+static bool isSaneSensitivity(float value) {
+    return std::isfinite(value) && value > 0.0f;
+}
+
+// Puts a sane value in place of a sensitivity of the game that is not one, and says so once a
+// session for each of the two. The repaired value is what the game writes at its end.
+static void repairMouseSensitivity(float* sensitivityYX) {
+    static bool said[2];
+    static const char* const names[2] = {"Mouse Sensitivity", "Horizontal Sensitivity"};
+    for (int i = 0; i < 2; ++i) {
+        if (isSaneSensitivity(sensitivityYX[i])) {
+            continue;
+        }
+        if (!said[i]) {
+            said[i] = true;
+            LOG::logline("!! The game's %s is %g, not a number above 0 (from the registry, or a mod): MGE XE gives it %g",
+                         names[i], double(sensitivityYX[i]), double(kFallbackMouseSensitivity));
+        }
+        sensitivityYX[i] = kFallbackMouseSensitivity;
+    }
+}
+
+// The zoom that the sensitivity is divided by: 1 when the configured zoom is not a number of 1
+// or more, so that a zoom of 0 cannot make an infinite sensitivity.
+static float sensitivityZoom() {
+    const float zoom = Configuration.CameraEffects.zoom;
+    return (std::isfinite(zoom) && zoom >= 1.0f) ? zoom : 1.0f;
+}
 static D3DXMATRIX camEffectsMatrix;
 static float crosshairTimeout;
 
@@ -82,6 +120,10 @@ static void updateFrameLogic(MWBridge* mwBridge) {
     }
 
     float* mwSens = mwBridge->getMouseSensitivityYX();
+    if (!zoomSensSaved) {
+        // The game's own values, before any division by the zoom.
+        repairMouseSensitivity(mwSens);
+    }
     if ((Configuration.MGEFlags & ZOOM_ASPECT) && !mwBridge->IsMenu()) {
         // Adjust sensitivity to accommodate zoom level
         if (!zoomSensSaved) {
@@ -89,8 +131,9 @@ static void updateFrameLogic(MWBridge* mwBridge) {
             zoomSensX = mwSens[1];
             zoomSensSaved = true;
         }
-        mwSens[0] = zoomSensY / Configuration.CameraEffects.zoom;
-        mwSens[1] = zoomSensX / Configuration.CameraEffects.zoom;
+        const float zoom = sensitivityZoom();
+        mwSens[0] = zoomSensY / zoom;
+        mwSens[1] = zoomSensX / zoom;
     } else if (zoomSensSaved) {
         // Restore unzoomed sensitivity
         mwSens[0] = zoomSensY;
