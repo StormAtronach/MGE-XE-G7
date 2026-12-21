@@ -40,10 +40,9 @@ struct ShaderValues {
     // The number of times that a mod reloaded the shader (shader:reload() of MWSE). The
     // renderer reads the files of the shader again when the number changes.
     unsigned reloads = 0;
-    // From the header of the file: its category (empty without one) and its priority
-    // adjustment. They give the place of the shader in the chain.
-    std::string category;
-    int priorityAdjust = 0;
+    // From the header of the file: the place of the shader in the chain (its category and its
+    // priority adjustment, as mge-config's post_header gives it).
+    int priority = 6000000;
     // From the header of the file: `requires_hdr` and `disable_sunglare`.
     bool requiresHDR = false;
     bool disableSunglare = false;
@@ -54,7 +53,7 @@ struct ShaderValues {
 
     // Reads the `//!` lines at the start of a WGSL file of a shader (mgeHost64's
     // POST_SHADERS.md, "The file") with mge-config's parser, the one that the renderer uses:
-    // the category, the priority adjustment, `requires_hdr`, `disable_sunglare`, `mgeflags` as
+    // the priority of the category and its adjustment, `requires_hdr`, `disable_sunglare`, `mgeflags` as
     // the variable `mgeflags`, the variables of `variables` with their start values, and the
     // settings of `settings`. Returns false, with the reason in `error`, for a file that cannot
     // be read or a header that the renderer does not accept: then the renderer does not load

@@ -5,6 +5,7 @@
 #include "mwpatches.h"
 #include "postshaders.h"
 #include "session.h"
+#include "../mge_config_ffi.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -43,30 +44,9 @@ bool PostShaders::loadNewShader(const char* name) {
     return true;
 }
 
-// Determine priority from category string
-enum struct ShaderPriorityValue : int {
-    Scene = 1000000,
-    Atmosphere = 2000000,
-    Lens = 3000000,
-    Sensor = 4000000,
-    Tone = 5000000,
-    Default = 6000000,
-    Final = 9000000,
-};
-
-static ShaderPriorityValue getShaderPriority(const std::string& s) {
-    if(s == "scene") { return ShaderPriorityValue::Scene; }
-    if(s == "atmosphere") { return ShaderPriorityValue::Atmosphere; }
-    if(s == "lens") { return ShaderPriorityValue::Lens; }
-    if(s == "sensor") { return ShaderPriorityValue::Sensor; }
-    if(s == "tone") { return ShaderPriorityValue::Tone; }
-    if(s == "final") { return ShaderPriorityValue::Final; }
-    return ShaderPriorityValue::Default;
-}
-
 // The wgpu renderer mode: the priority of a shader, from the header of its WGSL file.
 static void placeholderFileState(MGEShader& shader) {
-    shader.priority = int(getShaderPriority(shader.values->category)) + shader.values->priorityAdjust;
+    shader.priority = shader.values->priority;
 }
 
 // The folder of the WGSL files and of the values files of their settings.
@@ -228,27 +208,17 @@ unsigned PostShaders::markAllChanged() {
 }
 
 void PostShaders::orderShaders() {
-    // Shaders without a category have default priority, but should remain in their relative position
-    // Approach this by assigning them a new priority based on prev or next available categorized shader
-    const int defaultPriority = int(ShaderPriorityValue::Default);
-
-    // Find first categorized shader
-    int lastPriority = defaultPriority;
-    for(const auto& s : shaders) {
-        if (s->priority != defaultPriority) {
-            lastPriority = s->priority;
-            break;
-        }
+    // A shader without a category keeps its place in the chain: it takes the priority of the
+    // categorized shader before it, or of the first one (mge-config's chain_priorities, the
+    // order that the renderer uses). The API shows the priority that the shader takes.
+    std::vector<std::int64_t> own, inherited(shaders.size());
+    own.reserve(shaders.size());
+    for (const auto& s : shaders) {
+        own.push_back(s->priority);
     }
-
-    // Replace default priorities with last seen priority
-    for(auto& s : shaders) {
-        if (s->priority == defaultPriority) {
-            s->priority = lastPriority;
-        }
-        else {
-            lastPriority = s->priority;
-        }
+    mge_post_chain_order(own.data(), own.size(), inherited.data());
+    for (std::size_t i = 0; i < shaders.size(); ++i) {
+        shaders[i]->priority = static_cast<int>(inherited[i]);
     }
 
     std::stable_sort(shaders.begin(), shaders.end(), shaderComparator);

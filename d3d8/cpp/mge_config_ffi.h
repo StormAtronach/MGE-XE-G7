@@ -44,7 +44,8 @@ extern "C" MgeConfigStatus __cdecl mge_config_last_error(
 struct MgePostHeader;
 
 struct MgePostHeaderFacts {
-    std::int64_t priorityAdjust;
+    // The place of the shader in the chain: its category and its `priority_adjust`.
+    std::int64_t priority;
     std::uint32_t variableCount;
     std::uint8_t requiresHDR;
     std::uint8_t disableSunglare;
@@ -54,8 +55,7 @@ extern "C" std::uint32_t __cdecl mge_post_header_read(
     const char* path, MgePostHeader** outHeader, char* error, std::size_t capacity);
 extern "C" void __cdecl mge_post_header_free(MgePostHeader* header);
 extern "C" void __cdecl mge_post_header_facts(const MgePostHeader* header, MgePostHeaderFacts* out);
-extern "C" std::uint32_t __cdecl mge_post_header_category(
-    const MgePostHeader* header, char* output, std::size_t capacity);
+extern "C" void __cdecl mge_post_chain_order(const std::int64_t* own, std::size_t count, std::int64_t* out);
 extern "C" std::uint32_t __cdecl mge_post_header_variable(
     const MgePostHeader* header, std::uint32_t index, char* name, std::size_t capacity, char* letter,
     std::uint32_t* valueCount, std::uint8_t* setting);

@@ -130,8 +130,8 @@ fn category_priority(category: &str) -> i64 {
 /// `priority_adjust`. Such a shader is not sorted by itself: see [`chain_priorities`].
 pub const NO_CATEGORY: i64 = 6_000_000;
 
-/// The place of each shader of a chain, as MGE XE orders its post shaders
-/// (`PostShaders::orderShaders`). `own` holds the priorities of the shaders ([`Header::priority`],
+/// The place of each shader of a chain, as MGE XE orders its post shaders (d3d8.dll's
+/// `PostShaders::orderShaders` takes it through `mge_post_chain_order`). `own` holds the priorities of the shaders ([`Header::priority`],
 /// or what a mod set), in the order that the shaders came in.
 ///
 /// A shader with [`NO_CATEGORY`] gets the priority of the shader before it that is not

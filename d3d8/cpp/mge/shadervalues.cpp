@@ -12,12 +12,9 @@ bool ShaderValues::parseWgslHeader(const char* path, ShaderValues* out, std::str
     ShaderValues result;
     MgePostHeaderFacts facts = {};
     mge_post_header_facts(header, &facts);
-    result.priorityAdjust = static_cast<int>(facts.priorityAdjust);
+    result.priority = static_cast<int>(facts.priority);
     result.requiresHDR = facts.requiresHDR != 0;
     result.disableSunglare = facts.disableSunglare != 0;
-    char category[64] = {};
-    mge_post_header_category(header, category, sizeof(category));
-    result.category = category;
 
     for (std::uint32_t index = 0; index < facts.variableCount; ++index) {
         char name[256] = {};

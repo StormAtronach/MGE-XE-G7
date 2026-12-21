@@ -246,7 +246,9 @@ pub struct PostHeader {
 /// What a header gives besides its variables.
 #[repr(C)]
 pub struct PostHeaderFacts {
-    pub priority_adjust: i64,
+    /// The place of the shader in the chain ([`Header::priority`]): its category and its
+    /// `priority_adjust`.
+    pub priority: i64,
     pub variable_count: u32,
     pub requires_hdr: u8,
     pub disable_sunglare: u8,
@@ -337,7 +339,7 @@ pub unsafe extern "C" fn mge_post_header_facts(header: *const PostHeader, out: *
     let header = unsafe { &*header };
     unsafe {
         *out = PostHeaderFacts {
-            priority_adjust: header.header.priority_adjust,
+            priority: header.header.priority(),
             variable_count: header.variables.len() as u32,
             requires_hdr: u8::from(header.header.requires_hdr),
             disable_sunglare: u8::from(header.header.disable_sunglare),
@@ -345,16 +347,23 @@ pub unsafe extern "C" fn mge_post_header_facts(header: *const PostHeader, out: *
     };
 }
 
-/// The category of a header into `output` (empty for `none`). Returns 1, or 0 when it does
-/// not fit.
+/// The priority of each shader of a chain at its place, as the renderer orders the chain
+/// (`post_header::chain_priorities`): `own` holds the `count` priorities of the shaders in the
+/// order of the list ([`PostHeaderFacts::priority`], or what a mod set), and `out` gets theirs. A
+/// shader without a category takes the priority of the one before it. A stable sort of the list by
+/// `out` gives the order of the chain.
 ///
 /// # Safety
-/// - `header` must be a header of [`mge_post_header_read`].
-/// - `output` must point to a buffer of at least `capacity` bytes.
+/// - With `count` above 0, `own` must point to `count` readable values and `out` to `count`
+///   writable ones.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mge_post_header_category(header: *const PostHeader, output: *mut c_char, capacity: usize) -> u32 {
-    let header = unsafe { &*header };
-    u32::from(unsafe { copy_text(output, capacity, header.header.category.as_bytes()) })
+pub unsafe extern "C" fn mge_post_chain_order(own: *const i64, count: usize, out: *mut i64) {
+    if count == 0 {
+        return;
+    }
+    let own = unsafe { std::slice::from_raw_parts(own, count) };
+    let priorities = post_header::chain_priorities(own);
+    unsafe { std::slice::from_raw_parts_mut(out, count) }.copy_from_slice(&priorities);
 }
 
 /// The variable `index` of a header: its name into `name` (at most `capacity` bytes with the
