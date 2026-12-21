@@ -139,8 +139,8 @@ use nirender_wgpu::stream_records::{
     CLASS_LANDSCAPE, CLASS_OBJECT, CLASS_SKY_FIRST, CLASS_SKY_LAST, CLASS_SUN_GLARE, CLASS_UNKNOWN, CLASS_WATER_PLANE,
 };
 use nirender_wgpu::{
-    Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
-    ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
+    Additions, DrawData, DrawFacts, DrawLights, Extension, ExtensionSettings, FrameParameters, HostReadiness, LightData,
+    PictureRequest, ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
 };
 use post::{Post, Variables};
 use shadow::Shadow;
@@ -1862,7 +1862,7 @@ fn tone_pbr_neutral(color_in: vec3f) -> vec3f {
 ";
 
 /// The text of the world shader of `hooks`, for [`Extension::shader_fallback`] and the others;
-/// `tone_at_end` is [`Extension::tone_at_end`] of the session.
+/// `tone_at_end` is [`ExtensionSettings::tone_at_end`] of the session.
 fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bool) -> ShaderText {
     ShaderText {
         sky: Some(sky_shader_text(hooks.sky.as_deref())),
@@ -3967,44 +3967,19 @@ impl Extension for DistantLand {
         }
     }
 
-    fn anisotropy(&self) -> u16 {
-        self.anisotropy
-    }
-
-    fn sky_map_filter(&self) -> nirender_wgpu::SkyMapFilter {
-        self.sky_map_filter
-    }
-
-    fn samples(&self) -> u32 {
-        self.samples
-    }
-
-    fn texture_slots(&self) -> u32 {
-        self.texture_slots
-    }
-
-    fn frame_latency(&self) -> u32 {
-        self.frame_latency
-    }
-
-    fn land_blend(&self) -> nirender_wgpu::LandBlendMode {
-        self.land_blend
-    }
-
-    fn table_order(&self) -> Option<nirender_wgpu::TableOrder> {
-        Some(self.table_order)
-    }
-
-    fn made_levels_ms(&self) -> Option<f64> {
-        Some(f64::from(self.mip_budget_ms))
-    }
-
-    fn vsync(&self) -> bool {
-        self.vsync
-    }
-
-    fn tone_at_end(&self) -> bool {
-        tones_at_end(self.tone_curve)
+    fn settings(&self) -> ExtensionSettings {
+        ExtensionSettings {
+            anisotropy: self.anisotropy,
+            sky_map_filter: self.sky_map_filter,
+            frame_latency: self.frame_latency,
+            land_blend: self.land_blend,
+            table_order: Some(self.table_order),
+            made_levels_ms: Some(f64::from(self.mip_budget_ms)),
+            vsync: self.vsync,
+            texture_slots: self.texture_slots,
+            samples: self.samples,
+            tone_at_end: tones_at_end(self.tone_curve),
+        }
     }
 
     fn loading(&self) -> bool {
@@ -4023,7 +3998,7 @@ impl Extension for DistantLand {
     fn frame(&mut self, scene: &SceneView) -> FrameParameters {
         self.frames_seen += 1;
         // The pipelines of the listed stores take the tone mode from the scene (W766 commit 6).
-        debug_assert_eq!(scene.tone_at_end, self.tone_at_end(), "one tone mode in a session");
+        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
         // `before_world` of this frame chooses the glows and the smoke again.
         self.blend_glows = false;
         self.blend_smoke = false;
@@ -4407,7 +4382,7 @@ impl Extension for DistantLand {
         Some(world_shader_text(
             &self.core_mods.world_hooks_without(dropped),
             &format!("without {label}"),
-            self.tone_at_end(),
+            tones_at_end(self.tone_curve),
         ))
     }
 
@@ -4437,7 +4412,7 @@ impl Extension for DistantLand {
         Some(world_shader_text(
             &self.core_mods.world_hooks_without(&units),
             "built in",
-            self.tone_at_end(),
+            tones_at_end(self.tone_curve),
         ))
     }
 
@@ -4465,7 +4440,7 @@ impl Extension for DistantLand {
         Some(world_shader_text(
             &self.core_mods.world_hooks(),
             "of the core mods now",
-            self.tone_at_end(),
+            tones_at_end(self.tone_curve),
         ))
     }
 

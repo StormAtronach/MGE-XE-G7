@@ -130,7 +130,7 @@ Lua of MGE XE (`MGE XE Options/events.lua`) takes them through the FFI export
   The game draws into an off-screen back buffer (`Bgra8Unorm`, else the first non-sRGB
   format of the surface; `Rgba8Unorm` in a replay), copied to the surface at the end of the
   frame.
-- Multisampling: `Extension::samples` gives the count of `graphics.anti_aliasing` (1, 2, 4
+- Multisampling: `ExtensionSettings::samples` gives the count of `graphics.anti_aliasing` (1, 2, 4
   or 8); the helper's device request (nirender `host/src/request.rs`,
   `choose_samples`) takes the largest count up to it that the adapter has for the colour
   format (with a resolve) and the depth format; a device without
