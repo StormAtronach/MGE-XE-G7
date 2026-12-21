@@ -182,6 +182,15 @@ normal by `shadow_normal_offset()` texels of the cascade, more where the surface
 the sun, and moves its depth toward the sun by `shadow_receiver_bias()`. Then it calls
 `shadow_filter`.
 
+The draws of the game and the grass also take the temporal history of the shadow (the setting
+`shadow.temporal`, on at the start): in the post stage of each frame the renderer makes the
+shadow again on the world's depth with a Vogel disk of 8 taps that turns with each frame, and
+keeps it over the frames (`shadow_temporal.rs`). The next frame reads it at the place where each
+point was, and takes it within `shadow.temporal_clamp` of the point's own shadow from
+`shadow_filter` (`shadow_history`). So the hook's look stays, and the edges of the shadows
+glide when the sun turns in place of pulsing. The renderer's own pass does not call
+`shadow_filter`. The surfaces of the water volumes keep their own shadow.
+
 The draws of the game also have the receiver plane (the setting `shadow.receiver_plane`). The
 renderer finds the slope of the receiver's depth over the map from the change of the point
 between pixels. Their `shadow_map_compare` then compares each tap at the depth of the receiver's
@@ -212,6 +221,7 @@ The library of the shadow hooks:
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of the cascade's slice along the view axis, in world units. |
 | `shadow_band() -> f32` | The setting `shadow.blend`: the last part of each slice, where a pixel blends its cascade with the next one. |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The home's point `p` in the cascade: x and y -1 to 1 over the cascade, the depth 0 to 1 over its range. |
+| `shadow_history(p: vec4f, own: f32) -> f32` | The temporal history of the shadow at the home's point `p` within the clamp of `own`, the point's own shadow of the frame; `own` where it does not serve (the water volumes, a reflection, a view of its own, another surface, a reset). |
 
 An example file that gives the shadows a harder edge (2 x 2 texels, one compare):
 

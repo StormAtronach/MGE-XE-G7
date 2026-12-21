@@ -392,7 +392,7 @@ From `XE Mod Water Volume.wgsl`:
 | `light_strength(light: Light, distance: f32, direction: vec3f) -> f32` | The strength of a point or spot light at a distance. `direction` goes from the place to the light. |
 | `point_lights(place: vec3f, eye_vec: vec3f, normal: vec3f, face: vec3f, pixel: vec2f, view_z: f32) -> Lit` | The light of the lamps and fires at a place. `pixel` and `view_z` are the pixel and its view depth. It is 0 when the lights on water volumes are off. |
 | `glow_colour(tint: vec3f) -> vec3f` | The `tint`, or a water blue when it is black. |
-| `shadow_map_compare`, `shadow_texel`, `shadow_kernel`, `shadow_normal_offset`, `shadow_receiver_bias`, `shadow_texel_size`, `shadow_depth_range`, `shadow_slice_end`, `shadow_band`, `shadow_place` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. |
+| `shadow_map_compare`, `shadow_texel`, `shadow_kernel`, `shadow_normal_offset`, `shadow_receiver_bias`, `shadow_texel_size`, `shadow_depth_range`, `shadow_slice_end`, `shadow_band`, `shadow_place`, `shadow_history` | The shadow library. See [Shadow](#shadow). For `shadow_place` here, `p.xyz` is the place in the world less the place of the camera, and `p.w` is 1. `shadow_history` gives its `own` here: the water volumes keep their own shadow. |
 
 `Lit` has these fields: `glint: vec3f` (the lights in the ripples) and `glow: vec3f` (their
 light in the water).
@@ -406,6 +406,9 @@ nirender:
 | `shadow_cascade_of(z: f32) -> vec2f` | For a distance along the view axis: the cascade (x, or 4 past the last one), and the weight of the next cascade (y, 0 to 1). |
 | `shadow_cascade_amount(cascade: u32, p: vec4f, n: vec4f) -> f32` | The shadow in one cascade, 0 to 1. `p` is the point for `shadow_place`. `n` is the normal offset in the space of `p` (w 0): the unit normal times 1 less its light from the sun, or 0 where there is no normal. |
 | `shadow_of_cascades(z: f32, p: vec4f, n: vec4f) -> f32` | The shadow, 0 to 1, at a distance `z` along the view axis. |
+| `shadow_of_cascades_temporal(z: f32, p: vec4f, n: vec4f) -> f32` | The same with the temporal history of the frame before, where the home has it (`shadow_history`). |
+| `shadow_history_place(clip: vec4f) -> vec3f` | The place in the history of a point at the clip place `clip` on the screen of the history's frame: xy its uv (0 to 1, y down), z its distance along the view axis then; all 0 behind that camera or outside its picture. |
+| `shadow_history_take(h: vec2f, distance: f32, own: f32, temporal: vec4f) -> f32` | The shadow of a point from the history `h` at its place (r the shadow, g the distance of that pixel): `own` where the pixel is at another distance (another surface), else the history within `temporal.y` of `own`. |
 | `fog_view_on() -> bool` | True while the debug view `fog` is on. |
 | `air_scattering(direction: vec3f, depth: f32, sun: vec3f, sky: vec3f, outscatter: vec3f, inscatter: vec3f, altitude: vec3f) -> vec3f` | The light that the air adds in a direction. `depth` is the depth of the air, 0 to 1, with 1 for the sky. Test first that the scattering is on (`u.sky.w > 0.5`). |
 | `clip_with(relative: mat4x4f, world: vec3f) -> vec4f` | The clip position of a place in the world. The matrix must be relative to the camera. |
@@ -591,6 +594,7 @@ and the water volumes. The built-in hook is the part `shadow_filter` of
 | `shadow_slice_end(cascade: u32) -> f32` | The far end of a cascade along the view axis, in world units. |
 | `shadow_band() -> f32` | The last part of each cascade's slice, where a pixel blends with the next cascade (the setting `shadow.blend`). |
 | `shadow_place(cascade: u32, p: vec4f) -> vec3f` | The place of a point in a cascade. x and y are -1 to 1, and z is the depth, 0 to 1. Each shader has its own kind of point, and the hook does not get it. |
+| `shadow_history(p: vec4f, own: f32) -> f32` | The temporal history of the shadow (the setting `shadow.temporal`) at the home's point `p`: the shadow of the frame before at the place where the point was then, within the setting `shadow.temporal_clamp` of `own`, the point's own shadow of this frame. `own` where the history does not serve: a home without it (the water volumes), a reflection, a view of its own, another surface there, and a frame after a reset. The hook does not call it; the renderer does, after the cascades (`shadow_of_cascades_temporal`). |
 
 The keys in the `values` line of `XE Mod Shadow Data.wgsl`. You can leave out any key. A key
 that is not here, a wrong number of values, or a value out of range drops both shadow files.
