@@ -943,26 +943,6 @@ impl Culling {
         })
     }
 
-    /// Runs the compute passes of a set in a command buffer of their own, before the commands
-    /// of the frame that draw them.
-    pub fn run(&self, scene: &nirender_wgpu::SceneView, set: usize, uniforms: &CullUniforms) {
-        let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("distant statics, cull"),
-        });
-        let name = match set {
-            0 => "distant statics: the GPU cull of the view",
-            1 => "distant statics: the GPU cull of the mirror",
-            _ => "distant statics: the GPU cull of a shadow layer",
-        };
-        let at = scene
-            .commands
-            .stamps()
-            .begin(&mut encoder, name, nirender_wgpu::stamps::StampKind::Before);
-        self.encode(scene.queue, &mut encoder, set, uniforms);
-        scene.commands.stamps().end(&mut encoder, at);
-        scene.commands.defer(encoder.finish());
-    }
-
     /// Puts the compute passes of a set into `encoder`, which goes to the GPU before the
     /// commands that draw the set.
     pub fn encode(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, set: usize, uniforms: &CullUniforms) {

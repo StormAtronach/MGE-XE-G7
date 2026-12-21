@@ -3684,32 +3684,21 @@ impl Statics {
                             if !culling.has_world(&self.world) {
                                 culling.set_world(scene.device, &self.world, &world_places(&catalog, world));
                             }
-                            let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                                label: Some("distant statics, cull"),
-                            });
-                            let at = scene.commands.stamps().begin(
-                                &mut encoder,
-                                "distant statics: the GPU cull of all sets",
-                                nirender_wgpu::stamps::StampKind::Before,
-                            );
-                            for cull_set in sets {
-                                let values = cull_values(
-                                    &self.settings,
-                                    cull_set.planes,
-                                    cull_set.eye,
-                                    cull_set.fog_end,
-                                    least_level(cull_set.set, self.far_level),
-                                    self.loaded.for_set(cull_set.set),
-                                );
-                                culling.encode(scene.queue, &mut encoder, cull_set.set, &values);
-                                mark_prepared(&mut self.prepared, cull_set.set);
-                                count_culled(&mut self.culled_sets, cull_set.set);
-                            }
-                            scene.commands.stamps().end(&mut encoder, at);
-                            scene.commands.defer(encoder.finish());
                             Ok(())
                         }
                     },
+                }
+            })
+            .map(|()| {
+                self.cull_sets(
+                    scene,
+                    "distant statics, cull",
+                    "distant statics: the GPU cull of all sets",
+                    sets,
+                );
+                for cull_set in sets {
+                    mark_prepared(&mut self.prepared, cull_set.set);
+                    count_culled(&mut self.culled_sets, cull_set.set);
                 }
             });
         self.prepare_calls += 1;
@@ -3747,32 +3736,52 @@ impl Statics {
         if !culling.has_set(cull_set.set) {
             return Err("no GPU cull of the set");
         }
-        let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("distant statics, cull of a view of its own"),
-        });
-        let at = scene.commands.stamps().begin(
-            &mut encoder,
+        self.cull_sets(
+            scene,
+            "distant statics, cull of a view of its own",
             "distant statics: the GPU cull of a view of its own",
-            nirender_wgpu::stamps::StampKind::Before,
+            std::slice::from_ref(cull_set),
         );
-        culling.encode(
-            scene.queue,
-            &mut encoder,
-            cull_set.set,
-            &cull_values(
-                &self.settings,
-                cull_set.planes,
-                cull_set.eye,
-                cull_set.fog_end,
-                least_level(cull_set.set, self.far_level),
-                self.loaded.for_set(cull_set.set),
-            ),
-        );
-        scene.commands.stamps().end(&mut encoder, at);
-        scene.commands.defer(encoder.finish());
         mark_prepared(&mut self.prepared, cull_set.set);
         count_culled(&mut self.culled_sets, cull_set.set);
         Ok(())
+    }
+
+    /// Puts the GPU cull of `cull_set` into `encoder` (for [`prepare`](Self::prepare),
+    /// [`prepare_view`](Self::prepare_view) and a set that `draw` chooses itself): its values
+    /// ([`cull_values`]) with the settings, the least level of the set and its rule of the
+    /// loaded cells. Nothing without the GPU cull.
+    fn encode_set(&self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, cull_set: &CullSet) {
+        let Some(culling) = self.gpu.as_ref().and_then(|gpu| gpu.culling.as_ref()) else {
+            return;
+        };
+        let values = cull_values(
+            &self.settings,
+            cull_set.planes,
+            cull_set.eye,
+            cull_set.fog_end,
+            least_level(cull_set.set, self.far_level),
+            self.loaded.for_set(cull_set.set),
+        );
+        culling.encode(scene.queue, encoder, cull_set.set, &values);
+    }
+
+    /// Puts the GPU cull of `sets` ([`encode_set`](Self::encode_set)) into a command buffer of
+    /// its own, `label` with the time stamp `name`, that goes to the GPU before the commands of
+    /// the frame that draw the sets.
+    fn cull_sets(&self, scene: &SceneView, label: &str, name: &'static str, sets: &[CullSet]) {
+        let mut encoder = scene
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        let at = scene
+            .commands
+            .stamps()
+            .begin(&mut encoder, name, nirender_wgpu::stamps::StampKind::Before);
+        for cull_set in sets {
+            self.encode_set(scene, &mut encoder, cull_set);
+        }
+        scene.commands.stamps().end(&mut encoder, at);
+        scene.commands.defer(encoder.finish());
     }
 
     /// Makes what the statics need for the set `k` of the views of their own (its statics set is
@@ -4194,33 +4203,33 @@ impl Statics {
         let world = catalog.worlds.get(&self.world).ok_or(NO_WORLD)?;
         let settings = self.settings;
 
-        // The places chosen on the GPU, in a command buffer of this set.
-        if let Some(gpu) = self.gpu.as_mut() {
-            if let Some(culling) = gpu.culling.as_mut() {
-                if !culling.has_world(&self.world) {
-                    culling.set_world(scene.device, &self.world, &world_places(&catalog, world));
-                }
-                culling.run(
-                    scene,
-                    set,
-                    &cull_values(
-                        &settings,
-                        frame.planes,
-                        frame.eye,
-                        frame.fog_end,
-                        least_level(set, self.far_level),
-                        self.loaded.for_set(set),
-                    ),
-                );
-                return Ok(Self::draw_chosen(
-                    gpu,
-                    group_of(&self.view_groups, set),
-                    scene,
-                    pass,
-                    frame,
-                    set,
-                ));
+        // The places chosen on the GPU, in a command buffer of this set, before the commands
+        // of the frame that draw them.
+        if let Some(culling) = self.gpu.as_mut().and_then(|gpu| gpu.culling.as_mut()) {
+            if !culling.has_world(&self.world) {
+                culling.set_world(scene.device, &self.world, &world_places(&catalog, world));
             }
+            let name = match set {
+                0 => "distant statics: the GPU cull of the view",
+                1 => "distant statics: the GPU cull of the mirror",
+                _ => "distant statics: the GPU cull of a shadow layer",
+            };
+            let cull_set = CullSet {
+                set,
+                planes: frame.planes,
+                eye: frame.eye,
+                fog_end: frame.fog_end,
+            };
+            self.cull_sets(scene, "distant statics, cull", name, &[cull_set]);
+            let gpu = self.gpu.as_ref().ok_or(NO_GPU)?;
+            return Ok(Self::draw_chosen(
+                gpu,
+                group_of(&self.view_groups, set),
+                scene,
+                pass,
+                frame,
+                set,
+            ));
         }
 
         // The places chosen on the CPU.
