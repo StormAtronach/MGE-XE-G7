@@ -95,6 +95,7 @@ use distantland::mge_xe::usage_data::load_usage_data;
 use distantland_foundation::output::{STATIC_MESH_SHARD_COUNT, STATIC_MESH_SHARD_ID_WIDTH, static_mesh_shard_file_name};
 use mge_config::{ConfigDocument, StaticsResidency};
 use nirender_wgpu::SceneView;
+use nirender_wgpu::matrix::multiply;
 use nirender_wgpu::wgpu;
 
 use super::core_files::{GRASS, SHADOWMAP, STATICS};
@@ -752,17 +753,6 @@ fn tier_of(kind: u32, radius: f32, settings: &Settings) -> Option<u8> {
             })
         }
     }
-}
-
-/// `a * b` for two matrices of Direct3D, row after row.
-fn multiply(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
-    let mut out = [0.0; 16];
-    for row in 0..4 {
-        for column in 0..4 {
-            out[row * 4 + column] = (0..4).map(|k| a[row * 4 + k] * b[k * 4 + column]).sum();
-        }
-    }
-    out
 }
 
 /// The world matrix of a place of `usage.data`: scale, then the three rotations with the

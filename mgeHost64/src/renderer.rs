@@ -133,6 +133,7 @@ use nirender_wgpu::draw_bits::{
     GAME_LIGHTS_BIT, PBR_BRIGHT_BIT, PER_PIXEL_BIT, SHADE_LIGHTS_BIT, SHADED_BIT, SUN_SHADOW_ALPHA_BIT, SUN_SHADOW_BIT,
     UNDER_WATER_BITS,
 };
+use nirender_wgpu::matrix::multiply;
 use nirender_wgpu::stamps::StampKind;
 use nirender_wgpu::stream_records::{
     CLASS_LANDSCAPE, CLASS_OBJECT, CLASS_SKY_FIRST, CLASS_SKY_LAST, CLASS_SUN_GLARE, CLASS_UNKNOWN, CLASS_WATER_PLANE,
@@ -3097,19 +3098,6 @@ fn is_perspective(projection: &[f32; 16]) -> bool {
     projection[11] != 0.0
 }
 
-/// `a * b` for two matrices of Direct3D, row after row.
-fn multiply(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
-    let mut out = [0.0; 16];
-    for row in 0..4 {
-        for column in 0..4 {
-            out[row * 4 + column] = (0..4).map(|k| a[row * 4 + k] * b[k * 4 + column]).sum();
-        }
-    }
-    out
-}
-
-/// The six planes of the view of a matrix of Direct3D, each with a normal of length 1 that
-/// goes into the view.
 impl Gpu {
     /// The pipeline of the land for the frame: lines when the game draws in wireframe and
     /// the device has the line mode, filled otherwise.
@@ -3162,27 +3150,6 @@ impl Gpu {
             &self.mirror_pipeline
         }
     }
-}
-
-/// The planes of an orthographic view from its combined matrix: the layers of the shadow
-/// map. A view in perspective takes `nirender_wgpu::view_planes`: its far plane is the
-/// difference of two columns that differ by about near / far, which 32 bits lose far from the
-/// origin of the world; the far plane of an orthographic view is not such a difference.
-fn planes(m: &[f32; 16]) -> [[f32; 4]; 6] {
-    let column = |j: usize| [m[j], m[4 + j], m[8 + j], m[12 + j]];
-    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
-    let subtract = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
-    let (x, y, z, w) = (column(0), column(1), column(2), column(3));
-    let mut planes = [add(w, x), subtract(w, x), add(w, y), subtract(w, y), z, subtract(w, z)];
-    for plane in &mut planes {
-        let length = (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2])
-            .sqrt()
-            .max(1e-12);
-        for value in plane.iter_mut() {
-            *value /= length;
-        }
-    }
-    planes
 }
 
 /// The light for each pixel of MGE XE, for the draws of the world of a frame.
@@ -5045,7 +5012,7 @@ impl Extension for DistantLand {
                 for (cascade, viewproj) in shadow.viewproj.iter().enumerate() {
                     sets.push(statics::CullSet {
                         set: statics::SHADOW_SETS[cascade],
-                        planes: crate::renderer::planes(viewproj),
+                        planes: nirender_wgpu::matrix::planes(viewproj),
                         eye,
                         fog_end: 1.0e9,
                     });
@@ -5162,7 +5129,7 @@ impl Extension for DistantLand {
                     ..main_view
                 };
                 views.write(scene.queue, view::SHADOW[cascade], &layer_view);
-                let layer_planes = crate::renderer::planes(&viewproj);
+                let layer_planes = nirender_wgpu::matrix::planes(&viewproj);
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
                 if !scene.interior && terrain_casts {

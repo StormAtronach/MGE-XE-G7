@@ -21,6 +21,7 @@
 use nirender_wgpu::objects::{Create, CreateView};
 use std::rc::Rc;
 
+use nirender_wgpu::matrix::{inverse64, multiply64};
 use nirender_wgpu::{SceneView, wgpu};
 
 use super::debug_view::DebugView;
@@ -567,55 +568,6 @@ pub fn cascade_of(z: f32, ends: &[f32; CASCADES]) -> (usize, f32) {
     (CASCADES, 1.0)
 }
 
-/// The inverse of a matrix with the layout of Direct3D, in f64 (the identity when there is none).
-fn inverse64(m: &[f64; 16]) -> [f64; 16] {
-    let a = |r: usize, c: usize| m[r * 4 + c];
-    let s0 = a(0, 0) * a(1, 1) - a(1, 0) * a(0, 1);
-    let s1 = a(0, 0) * a(1, 2) - a(1, 0) * a(0, 2);
-    let s2 = a(0, 0) * a(1, 3) - a(1, 0) * a(0, 3);
-    let s3 = a(0, 1) * a(1, 2) - a(1, 1) * a(0, 2);
-    let s4 = a(0, 1) * a(1, 3) - a(1, 1) * a(0, 3);
-    let s5 = a(0, 2) * a(1, 3) - a(1, 2) * a(0, 3);
-    let c5 = a(2, 2) * a(3, 3) - a(3, 2) * a(2, 3);
-    let c4 = a(2, 1) * a(3, 3) - a(3, 1) * a(2, 3);
-    let c3 = a(2, 1) * a(3, 2) - a(3, 1) * a(2, 2);
-    let c2 = a(2, 0) * a(3, 3) - a(3, 0) * a(2, 3);
-    let c1 = a(2, 0) * a(3, 2) - a(3, 0) * a(2, 2);
-    let c0 = a(2, 0) * a(3, 1) - a(3, 0) * a(2, 1);
-    let det = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
-    if det.abs() < 1e-30 {
-        let mut identity = [0.0; 16];
-        for i in 0..4 {
-            identity[i * 5] = 1.0;
-        }
-        return identity;
-    }
-    let d = 1.0 / det;
-    [
-        (a(1, 1) * c5 - a(1, 2) * c4 + a(1, 3) * c3) * d,
-        (-a(0, 1) * c5 + a(0, 2) * c4 - a(0, 3) * c3) * d,
-        (a(3, 1) * s5 - a(3, 2) * s4 + a(3, 3) * s3) * d,
-        (-a(2, 1) * s5 + a(2, 2) * s4 - a(2, 3) * s3) * d,
-        (-a(1, 0) * c5 + a(1, 2) * c2 - a(1, 3) * c1) * d,
-        (a(0, 0) * c5 - a(0, 2) * c2 + a(0, 3) * c1) * d,
-        (-a(3, 0) * s5 + a(3, 2) * s2 - a(3, 3) * s1) * d,
-        (a(2, 0) * s5 - a(2, 2) * s2 + a(2, 3) * s1) * d,
-        (a(1, 0) * c4 - a(1, 1) * c2 + a(1, 3) * c0) * d,
-        (-a(0, 0) * c4 + a(0, 1) * c2 - a(0, 3) * c0) * d,
-        (a(3, 0) * s4 - a(3, 1) * s2 + a(3, 3) * s0) * d,
-        (-a(2, 0) * s4 + a(2, 1) * s2 - a(2, 3) * s0) * d,
-        (-a(1, 0) * c3 + a(1, 1) * c1 - a(1, 2) * c0) * d,
-        (a(0, 0) * c3 - a(0, 1) * c1 + a(0, 2) * c0) * d,
-        (-a(3, 0) * s3 + a(3, 1) * s1 - a(3, 2) * s0) * d,
-        (a(2, 0) * s3 - a(2, 1) * s1 + a(2, 2) * s0) * d,
-    ]
-}
-
-/// The product of two matrices with the layout of Direct3D, in f64.
-fn multiply64(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
-    core::array::from_fn(|i| (0..4).map(|k| a[(i / 4) * 4 + k] * b[k * 4 + i % 4]).sum())
-}
-
 /// The reach around the camera of what animates for the shadow (`FrameParameters::shadow_reach`
 /// of the helper): the radius of the outer layer before the cascades, kept as it was.
 pub const ANIMATION_REACH: f32 = 4000.0;
@@ -881,7 +833,9 @@ impl Shadow {
         shadow_values: &super::core_mods::ShadowValues,
     ) -> [[f32; 4]; 32] {
         let mut values = [[0.0f32; 4]; 32];
-        let from_view = inverse64(&view.map(f64::from));
+        // The identity when the view has no inverse.
+        let from_view =
+            inverse64(&view.map(f64::from)).unwrap_or(core::array::from_fn(|i| if i % 5 == 0 { 1.0 } else { 0.0 }));
         for (cascade, world) in self.cascades.world.iter().enumerate() {
             let to_shadow = multiply64(&from_view, world);
             let first = frame_slots::CASCADE_ROWS[cascade];

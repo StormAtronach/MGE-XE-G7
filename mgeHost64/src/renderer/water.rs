@@ -13,7 +13,7 @@ use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::{Replay, ReplayView, SceneView, wgpu};
 
 use super::core_files::WATER;
-use super::multiply;
+use nirender_wgpu::matrix::multiply;
 
 /// The size of the textures of the reflection.
 #[derive(Clone, Copy, Debug, PartialEq)]
