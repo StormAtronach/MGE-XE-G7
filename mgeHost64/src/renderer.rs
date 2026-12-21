@@ -134,6 +134,9 @@ use nirender_wgpu::draw_bits::{
     UNDER_WATER_BITS,
 };
 use nirender_wgpu::stamps::StampKind;
+use nirender_wgpu::stream_records::{
+    CLASS_LANDSCAPE, CLASS_OBJECT, CLASS_SKY_FIRST, CLASS_SKY_LAST, CLASS_SUN_GLARE, CLASS_UNKNOWN, CLASS_WATER_PLANE,
+};
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
     ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
@@ -256,17 +259,16 @@ pub const SHADOW_CASTS_TERRAIN: u32 = 4;
 /// [`Settings::shadow_casters`]: each class casts.
 pub const SHADOW_CASTS_ALL: u32 = SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_OBJECTS | SHADOW_CASTS_TERRAIN;
 
-/// The class of the table's land shapes, MGE_LINK_CLASS_LANDSCAPE.
-const LANDSCAPE_CLASS: u32 = 11;
-
 /// The classes of the helper's table that cast for a mask of [`Settings::shadow_casters`]:
-/// MGE_LINK_CLASS_UNKNOWN (0) for the characters and the loose objects, MGE_LINK_CLASS_OBJECT
-/// (12) for the objects, and the land ([`LANDSCAPE_CLASS`]) for the terrain. The game's land of
+/// [`CLASS_UNKNOWN`] for the characters and the loose objects, [`CLASS_OBJECT`] for the
+/// objects, and [`CLASS_LANDSCAPE`] (the table's land shapes) for the terrain. The game's land of
 /// the loaded cells casts in place of the distant terrain meshes there (W874: their coarser
 /// surface shadowed the land with straight-edged patches).
 fn table_cast_classes(mask: u32) -> u32 {
     let class = |bit: u32, class: u32| if mask & bit != 0 { 1 << class } else { 0 };
-    class(SHADOW_CASTS_CHARACTERS, 0) | class(SHADOW_CASTS_OBJECTS, 12) | class(SHADOW_CASTS_TERRAIN, LANDSCAPE_CLASS)
+    class(SHADOW_CASTS_CHARACTERS, CLASS_UNKNOWN)
+        | class(SHADOW_CASTS_OBJECTS, CLASS_OBJECT)
+        | class(SHADOW_CASTS_TERRAIN, CLASS_LANDSCAPE)
 }
 
 /// Whether a sphere at `center` with `radius` reaches into the cells `[min x, min y, max x,
@@ -3898,9 +3900,9 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
 }
 ";
 
-/// True for a class of the sky: MGE_LINK_CLASS_SKY_DOME (1) to MGE_LINK_CLASS_SUN_GLARE (8).
+/// True for a class of the sky: [`CLASS_SKY_FIRST`] (the dome) to [`CLASS_SKY_LAST`] (the glare of the sun).
 fn sky_class(class: u32) -> bool {
-    (1..=8).contains(&class)
+    (CLASS_SKY_FIRST..=CLASS_SKY_LAST).contains(&class)
 }
 
 /// True when a draw with these facts takes the sun's shadow (`DrawData::extension` 5 and 7):
@@ -4302,7 +4304,7 @@ impl Extension for DistantLand {
             particles: self.core_mods.has_particle_hooks(),
             blend: distant,
             // The water plane of the game is class 10; the glare of the sun is class 8.
-            watched: (if water { 1 << 10 } else { 0 }) | (if no_glare { 1 << 8 } else { 0 }),
+            watched: (if water { 1 << CLASS_WATER_PLANE } else { 0 }) | (if no_glare { 1 << CLASS_SUN_GLARE } else { 0 }),
             values,
             texture: None,
             shadow_map,
@@ -4314,7 +4316,7 @@ impl Extension for DistantLand {
             class_plane: (water && !in_volume).then(|| {
                 let level = self.environment.map_or(-1.0, |e| e.surface_level()) as f64;
                 (
-                    10,
+                    CLASS_WATER_PLANE,
                     if self.under_water() {
                         [0.0, 0.0, -1.0, level]
                     } else {
@@ -4373,8 +4375,8 @@ impl Extension for DistantLand {
         // light 25 units along it.
         let camera_z = [draw.view[2], draw.view[6], draw.view[10]];
         // A draw of the sky has a fixed ambient light and no sun. The plugin names the sky by
-        // its class: MGE_LINK_CLASS_SKY_DOME (1) to MGE_LINK_CLASS_SUN_GLARE (8). The colour of
-        // the ambient is no test: a cell can have a white ambient light.
+        // its class: CLASS_SKY_FIRST to CLASS_SKY_LAST. The colour of the ambient is no test: a
+        // cell can have a white ambient light.
         let sky = sky_class(facts.class);
         p.shade_lights(lights, camera_z, sky);
         if sky {
@@ -4384,13 +4386,13 @@ impl Extension for DistantLand {
     }
 
     fn shade_table(&mut self, view: &[f32; 16], lights: &mut [LightData], kinds: &[DrawFacts; 8]) -> TableShade {
-        // The table's draws are of the world (class 12), never of the sky.
+        // The table's draws are of the world (CLASS_OBJECT), never of the sky.
         let mut table = TableShade {
             flags: kinds.map(|facts| self.shade_flags(&facts)),
             ..TableShade::default()
         };
         let opaque = DrawFacts {
-            class: 12,
+            class: CLASS_OBJECT,
             blend_enable: false,
             source_blend: 0,
             destination_blend: 0,
@@ -5139,7 +5141,7 @@ impl Extension for DistantLand {
             let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
             let mut table_classes = table_cast_classes(self.shadow_casters);
             if !terrain_casts {
-                table_classes &= !(1 << LANDSCAPE_CLASS);
+                table_classes &= !(1 << CLASS_LANDSCAPE);
             }
             let mut casters = CastersLine::default();
             for cascade in 0..shadow::CASCADES {
@@ -5921,10 +5923,10 @@ impl Extension for DistantLand {
     /// The water plane of MGE XE in place of the water plane of the game.
     fn draw_class(&mut self, class: u32, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, _replay: &mut dyn Replay) {
         match class {
-            10 => {}
+            CLASS_WATER_PLANE => {}
             // The glare of the sun is watched only when a post shader draws its own sun
             // (`FrameParameters::watched`): its draws go, and nothing is drawn in their place.
-            8 => {
+            CLASS_SUN_GLARE => {
                 pass_report::on_request(&[part::SUN_GLARE]);
                 pass_report::note_skipped(part::SUN_GLARE, "a post shader draws its own sun");
                 return;
@@ -5992,7 +5994,7 @@ impl Extension for DistantLand {
                     depth: false,
                 }
             }
-            ReadingCall::Class(class) if class != 10 => Reads::NONE,
+            ReadingCall::Class(class) if class != CLASS_WATER_PLANE => Reads::NONE,
             ReadingCall::Held(held) if held.is_empty() && self.far_water.is_empty() => {
                 if self.sea_caustics().is_none() {
                     Reads::DEPTH

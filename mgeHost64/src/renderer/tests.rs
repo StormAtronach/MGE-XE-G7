@@ -390,11 +390,11 @@ mod shader_tests {
         facts.blend_enable = false;
         facts.class = 0;
         assert!(takes_sun_shadow(&facts));
-        for class in 1..=8 {
+        for class in CLASS_SKY_FIRST..=CLASS_SKY_LAST {
             facts.class = class;
             assert!(!takes_sun_shadow(&facts), "class {class}");
         }
-        facts.class = 9;
+        facts.class = nirender_wgpu::stream_records::CLASS_WEATHER_PARTICLES;
         assert!(takes_sun_shadow(&facts));
     }
 
@@ -3864,7 +3864,7 @@ mod frame_value_tests {
 
     /// The facts of a smoke: a particle system with alpha blending.
     const SMOKE: DrawFacts = DrawFacts {
-        class: 12,
+        class: CLASS_OBJECT,
         blend_enable: true,
         source_blend: 5,
         destination_blend: 6,
@@ -3944,8 +3944,13 @@ mod frame_value_tests {
     /// not and with any blend, and only in a frame with the light for each pixel.
     #[test]
     fn the_settings_choose_the_light_of_the_particles() {
-        let sky: Vec<DrawFacts> = (1..=8).map(|class| DrawFacts { class, ..SMOKE }).collect();
-        let weather = DrawFacts { class: 9, ..SMOKE };
+        let sky: Vec<DrawFacts> = (CLASS_SKY_FIRST..=CLASS_SKY_LAST)
+            .map(|class| DrawFacts { class, ..SMOKE })
+            .collect();
+        let weather = DrawFacts {
+            class: nirender_wgpu::stream_records::CLASS_WEATHER_PARTICLES,
+            ..SMOKE
+        };
         let mesh = DrawFacts {
             particles: false,
             ..SMOKE
@@ -4062,7 +4067,7 @@ mod frame_value_tests {
             ..SMOKE
         };
         let mut cases = vec![(1.0, SMOKE), (1.0, FIRE), (0.0, mesh)];
-        cases.extend((1..=8).map(|class| (0.0, DrawFacts { class, ..SMOKE })));
+        cases.extend((CLASS_SKY_FIRST..=CLASS_SKY_LAST).map(|class| (0.0, DrawFacts { class, ..SMOKE })));
         for original in [false, true] {
             let light_bits = 1 | 16 | 128 | if original { 0 } else { 512 };
             for &(particles, facts) in &cases {
