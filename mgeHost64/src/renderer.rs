@@ -128,6 +128,10 @@ mod part {
     pub const POST: &str = "the post chain (extension)";
 }
 use nirender_wgpu::debug_lines::{LineGroup, LineList, LineSources};
+use nirender_wgpu::draw_bits::{
+    GAME_LIGHTS_BIT, PBR_BRIGHT_BIT, PER_PIXEL_BIT, SHADE_LIGHTS_BIT, SHADED_BIT, SUN_SHADOW_ALPHA_BIT, SUN_SHADOW_BIT,
+    UNDER_WATER_BITS,
+};
 use nirender_wgpu::stamps::StampKind;
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, FrameParameters, HostReadiness, LightData, PictureRequest,
@@ -3136,13 +3140,11 @@ struct PerPixel {
     /// (`distant_land.per_pixel_original_lights`); else the lights of the game.
     original: bool,
     /// The PBR path lights its draws as OpenMW's PBR shaders do (`distant_land.pbr_lights`
-    /// "bright", [`PBR_BRIGHT_BIT`]); else with the strength and the falloff of the game.
+    /// "bright", [`PBR_BRIGHT_BIT`]: only the PBR functions of the draw shader read it, and it is
+    /// outside the shade bits of a stage key, so it makes no new pipeline); else with the strength
+    /// and the falloff of the game.
     bright: bool,
 }
-
-/// The bit of `counts.w` for `distant_land.pbr_lights` "bright". Only the PBR functions of the
-/// draw shader read it. It is outside the shade bits of a stage key, so it makes no new pipeline.
-const PBR_BRIGHT_BIT: u32 = 1 << 16;
 
 /// The constant of the falloff that the lights of a draw share when none of them has one.
 pub(crate) const ORIGINAL_SHARED_CONSTANT: f32 = 0.33;
@@ -3273,19 +3275,20 @@ impl PerPixel {
 }
 
 /// The light of a pixel, and the curve of MGE XE for its light for each pixel. A point light
-/// is the light of the game (bit 512 of `counts.w`): its colour, its ambient colour, the
+/// is the light of the game ([`GAME_LIGHTS_BIT`] of `counts.w`): its colour, its ambient colour, the
 /// three numbers of its falloff and its range, as the fixed function of Direct3D 8 lights a
-/// vertex, at the pixel. Without bit 512 it is packed as MGE XE on Direct3D 9 has it
+/// vertex, at the pixel. Without the bit it is packed as MGE XE on Direct3D 9 has it
 /// (`PerPixelPS` of `XE FixedFuncEmu.fx`, `distant_land.per_pixel_original_lights`):
 /// `ambient.x` is a part that does not depend on the normal, `attenuation.z` and
 /// `attenuation.x` are the two numbers of the falloff. In both, `cone.w` is 1 over the
 /// distance where the light ends (0: no end), the fade of MGE XE, a spot light (`position.w`
 /// 2) has the cone of Direct3D 8 (`spot_cone` of [`nirender_wgpu::spot`], which the world
 /// shader has), and a directional light is the sun.
-/// Bits 2 and 256 of `counts.w`: the draw adds to the picture and the camera is under water:
+/// [`UNDER_WATER_BITS`] of `counts.w`: the draw adds to the picture and the camera is under water:
 /// the light of the draw goes to the colour of the water with the distance. Any other draw
 /// takes the fog of the crate's `fogged`: a draw that adds to the picture gets darker and
-/// takes no fog colour.
+/// takes no fog colour. The text reads the bits of `counts.w` and `light_range.w` by the names
+/// of `nirender_wgpu::draw_bits`, which the world shader has as WGSL constants.
 const DRAW_SHADER: &str = "
 // The shadow of the draw at the pixel: `RenderShadowsPS` of `XE Mod Shadow.fx`. From
 // `extension_shade` for `extension_finish`.
@@ -3380,7 +3383,7 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     if light.position.w == 3.0 {
         terms.d = light.diffuse.rgb * clamp(dot(normal, -light.direction.xyz), 0.0, 1.0);
         terms.a = light.ambient.rgb;
-    } else if (draw.counts.w & 512u) != 0u {
+    } else if (draw.counts.w & GAME_LIGHTS_BIT) != 0u {
         // The light of the game: the whole falloff, the range, the colour and the ambient
         // colour of the light, and the fade of MGE XE over the last quarter.
         let to_light = light.position.xyz - p;
@@ -3476,7 +3479,7 @@ fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
 
 // The diffuse light, the specular light and the ambient light that one light gives a PBR pixel at
 // `p`, in linear values: the same reach, cone and fade as `light_terms`.
-// `distant_land.pbr_lights` (the bit 65536 of `counts.w`, PBR_BRIGHT_BIT of the renderer):
+// `distant_land.pbr_lights` (PBR_BRIGHT_BIT of `counts.w`):
 // - game: the falloff of the game. The game scales a light's colour by the strength in gamma
 //   values, so in linear values the strength goes to the power 2.2, and one light alone keeps
 //   its strength of the light without PBR.
@@ -3492,7 +3495,7 @@ struct PbrTerms {
 }
 fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
     var terms = PbrTerms(vec3f(0.0), vec3f(0.0), vec3f(0.0));
-    let bright = (draw.counts.w & 65536u) != 0u;
+    let bright = (draw.counts.w & PBR_BRIGHT_BIT) != 0u;
     var l: vec3f;
     // The strength of the light in linear values.
     var strength = 1.0;
@@ -3506,7 +3509,7 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
         let distance2 = dot(to_light, to_light);
         let distance = sqrt(distance2);
         l = to_light / max(distance, 0.0001);
-        if (draw.counts.w & 512u) != 0u {
+        if (draw.counts.w & GAME_LIGHTS_BIT) != 0u {
             if distance > light.direction.w {
                 return terms;
             }
@@ -3522,7 +3525,7 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
             flat_part = light.ambient.x;
         }
         strength *= pow(max(spot_cone(light, l) * light_end_fade(distance, light.cone.w), 0.0), 2.2);
-        if (draw.counts.w & 512u) != 0u {
+        if (draw.counts.w & GAME_LIGHTS_BIT) != 0u {
             terms.a = strength * pbr_linear(light.ambient.rgb);
         }
     }
@@ -3572,7 +3575,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
         shadow_layer = -1.0;
         shadow_hit = 0.0;
     }
-    if (draw.counts.w & 32u) != 0u {
+    if (draw.counts.w & SUN_SHADOW_BIT) != 0u {
         // The light that the sun gives the pixel, as shadowSunEstimate: the sun of the draw
         // is in draw.extension[5] (its direction) and [7].x (its colour and visibility). A
         // draw without normals has a zero normal, as a missing input of a shader of
@@ -3608,24 +3611,25 @@ fn extension_shade(in: VertexOut) -> vec4f {
             shadow_map_v = v;
         }
     }
-    if (draw.counts.w & 16u) == 0u {
+    if (draw.counts.w & SHADE_LIGHTS_BIT) == 0u {
         // No light for each pixel: the colour of the vertex stage.
         return in.color;
     }
     if draw.flags.x == 0u {
         return in.vertex_color;
     }
-    // A draw with no lights of any source (the renderer's NO_LIGHTS_BIT, 32768u): no lookup
+    // A draw with no lights of any source (the renderer's NO_LIGHTS_BIT): no lookup
     // of the clusters, no lights of the world, no loop. The bit is a fact of the stage key, so
     // the stage shader of such a draw has none of that code.
-    let no_lights = (draw.counts.w & 32768u) != 0u;
-    // The PBR light (W755): a fact of the stage key (the crate's PBR_BIT) and of the frame (128).
+    let no_lights = (draw.counts.w & NO_LIGHTS_BIT) != 0u;
+    // The PBR light (W755): a fact of the stage key (the crate's PBR_BIT) and of the frame
+    // (PER_PIXEL_BIT).
     let pbr = draw_pbr();
     // Such a draw that is not flat-shaded: the vertex stage made its colour from the scene's
     // ambient light (`extension_no_lights_shade`). The sun's shadow above stays for each pixel.
-    // Flat shading (bit 16 of `light_range.w`) is a fact of the stage key too. A PBR draw takes
+    // Flat shading (FLAT_BIT of `light_range.w`) is a fact of the stage key too. A PBR draw takes
     // the ambient light at the pixel, with the occlusion of its spec map.
-    if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {
+    if no_lights && !pbr && (draw.light_range.w & FLAT_BIT) == 0u {
         light_term = draw.scene_ambient.rgb;
         light_term_set = true;
         return in.color;
@@ -3656,7 +3660,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
     var first = draw.light_range.x;
     var count = select(draw.light_range.y, 0u, no_lights);
     var clustered = false;
-    if !no_lights && !world && (draw.light_range.w & 1u) != 0u {
+    if !no_lights && !world && (draw.light_range.w & CLUSTER_LIGHTS_BIT) != 0u {
         let view_z = (draw.view * vec4f(in.world_position, 1.0)).z;
         let cluster = cluster_lights(in.clip.xy, view_z);
         if clusters.grid.w != 0u {
@@ -3754,7 +3758,7 @@ fn material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
 // `extension_shade` takes the colour. A draw that this shade does not light for each pixel
 // keeps the vertex stage's colour.
 fn extension_no_lights_shade(vertex_color: vec4f, color: vec4f) -> vec4f {
-    if (draw.counts.w & 1u) == 0u || (draw.counts.w & 16u) == 0u || draw.flags.x == 0u {
+    if (draw.counts.w & SHADED_BIT) == 0u || (draw.counts.w & SHADE_LIGHTS_BIT) == 0u || draw.flags.x == 0u {
         return color;
     }
     return material_color(vec3f(0.0), draw.scene_ambient.rgb, vertex_color);
@@ -3787,10 +3791,10 @@ fn water_transmission(clear: f32) -> vec3f {
 // `extension_shade`.
 fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     var out: vec4f;
-    let under_water = (draw.counts.w & 258u) == 258u;
+    let under_water = (draw.counts.w & UNDER_WATER_BITS) == UNDER_WATER_BITS;
     // The shadow fades in the fog: the overlay below and the sun's highlight of a PBR draw.
     let shadow_fade = shadow_fog_fade(clear);
-    if (draw.counts.w & 16u) != 0u {
+    if (draw.counts.w & SHADE_LIGHTS_BIT) != 0u {
         var shaded = color;
         if draw_pbr() {
             // The specular light of the PBR shade after the stages, in linear values; the sun's
@@ -3815,9 +3819,9 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     }
     // So the shadow colour of a shadow shader mod acts only on draws without PBR maps (design
     // W755 v3.4 B).
-    if (draw.counts.w & 32u) != 0u && shadow_v > 0.0 && !pbr_lit {
+    if (draw.counts.w & SUN_SHADOW_BIT) != 0u && shadow_v > 0.0 && !pbr_lit {
         var v = shadow_v * shadow_fade;
-        if (draw.counts.w & 64u) != 0u {
+        if (draw.counts.w & SUN_SHADOW_ALPHA_BIT) != 0u {
             v *= alpha;
         }
         if v >= 2.0 / 255.0 {
@@ -4293,7 +4297,7 @@ impl Extension for DistantLand {
     }
 
     /// Packs the lights of a world draw for the light of a pixel. A point light stays as the
-    /// game gives it, with the fade of MGE XE (bit 512 of `counts.w`). With
+    /// game gives it, with the fade of MGE XE ([`GAME_LIGHTS_BIT`] of `counts.w`). With
     /// `per_pixel_original_lights`, as `buildPplDrawData` and `decodeMorrowindPointLight` of
     /// MGE XE do (`ffeshader.cpp`): the shader of Direct3D 9 drops the linear number of the
     /// falloff, so each of the four forms of the three numbers has its own sum, and one
@@ -7349,42 +7353,44 @@ impl DistantLand {
         }
     }
 
-    /// The bits of `counts.w` that `shade` sets for a draw with these facts: 1 the extension
-    /// shades, 2 a draw that adds (no fog colour), 16 and 128 the light for each pixel, 32 the
-    /// sun's shadow, 64 the shadow takes the alpha, 256 a draw that adds under water, 512 the
-    /// game's lights with MGE XE's fade (not the original lights), 65536 the bright light of the
-    /// PBR path ([`PBR_BRIGHT_BIT`]). A particle system with the
-    /// light of the original engine ([`DistantLand::takes_engine_light`]) has none of 16, 128 and
-    /// 512. The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] (32768) after `shade` for a
-    /// draw lit for each pixel with no lights.
+    /// The bits of `counts.w` that `shade` sets for a draw with these facts, all of
+    /// [`nirender_wgpu::draw_bits::EXTENSION_OWN`]: [`SHADED_BIT`] the extension shades,
+    /// [`UNDER_WATER_BITS`] a draw that adds under water, [`SHADE_LIGHTS_BIT`] and
+    /// [`PER_PIXEL_BIT`] the light for each pixel, [`SUN_SHADOW_BIT`] the sun's shadow,
+    /// [`SUN_SHADOW_ALPHA_BIT`] the shadow takes the alpha, [`GAME_LIGHTS_BIT`] the game's lights
+    /// with MGE XE's fade (not the original lights), [`PBR_BRIGHT_BIT`] the bright light of the PBR
+    /// path. A particle system with the light of the original engine
+    /// ([`DistantLand::takes_engine_light`]) has none of the light for each pixel and the game's
+    /// lights. The renderer adds its own [`nirender_wgpu::NO_LIGHTS_BIT`] after `shade` for a draw
+    /// lit for each pixel with no lights.
     fn shade_flags(&self, facts: &DrawFacts) -> u32 {
         // A draw that adds to the picture (a glow, a spell, a bug) under water: its light goes
         // to the colour of the water with the distance, and the fog adds no colour to it.
         let adds = facts.adds_to_picture();
         let mut bits = 0;
         if adds && self.under_water() {
-            bits |= 1 | 2 | 256;
+            bits |= SHADED_BIT | UNDER_WATER_BITS;
         }
         if self.shade.is_none() && !(self.shadow.is_some() && self.shadow_in_frame) {
             return bits;
         }
         if self.shadow_sun(facts).is_some() {
-            bits |= 1 | 32;
+            bits |= SHADED_BIT | SUN_SHADOW_BIT;
             if facts.blend_enable {
-                bits |= 64;
+                bits |= SUN_SHADOW_ALPHA_BIT;
             }
         }
         let Some(p) = self.shade.filter(|_| !self.takes_engine_light(facts)) else {
-            return bits | 1;
+            return bits | SHADED_BIT;
         };
-        bits |= 16 | 128;
+        bits |= SHADE_LIGHTS_BIT | PER_PIXEL_BIT;
         if !p.original {
-            bits |= 512;
+            bits |= GAME_LIGHTS_BIT;
         }
         if p.bright {
             bits |= PBR_BRIGHT_BIT;
         }
-        bits | 1
+        bits | SHADED_BIT
     }
 
     /// The light of a frame, chosen one time at its start: the light for each pixel, and

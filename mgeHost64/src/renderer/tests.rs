@@ -614,18 +614,20 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert!(!DRAW_SHADER.contains("if world && light.position.w != 3.0 {"));
     }
 
-    /// The draw part reads the crate's bit of a draw with no lights by its number: the number
-    /// in the WGSL is the crate's constant, and the bit is outside the extension's own bits.
+    /// The draw part reads each bit of `counts.w` and `light_range.w` by its name in
+    /// `nirender_wgpu::draw_bits`, never by its number. The crate's PBR bit (W755) is the crate's,
+    /// and the draw part reads it only through the crate's `draw_pbr`.
     #[test]
-    fn the_draw_shader_reads_the_crates_no_lights_bit() {
-        let bit = format!("(draw.counts.w & {}u) != 0u", nirender_wgpu::NO_LIGHTS_BIT);
-        assert_eq!(DRAW_SHADER.matches(bit.as_str()).count(), 1);
-        let own = 1 | 2 | 16 | 32 | 64 | 128 | 256 | 512;
-        assert_eq!(own & nirender_wgpu::NO_LIGHTS_BIT, 0);
-        // The crate's PBR bit (W755) is outside them too: the crate sets it, and the draw part
-        // reads it only through the crate's `draw_pbr`.
-        assert_eq!(own & nirender_wgpu::PBR_BIT, 0);
-        assert!(!DRAW_SHADER.contains(&format!("{}u", nirender_wgpu::PBR_BIT)));
+    fn the_draw_shader_reads_the_bits_by_their_names() {
+        for field in ["draw.counts.w & ", "draw.light_range.w & "] {
+            assert!(DRAW_SHADER.contains(field), "{field}");
+            for (at, _) in DRAW_SHADER.match_indices(field) {
+                let next = DRAW_SHADER[at + field.len()..].chars().next().unwrap();
+                assert!(!next.is_ascii_digit(), "{}", &DRAW_SHADER[at..at + field.len() + 8]);
+            }
+        }
+        assert_eq!(nirender_wgpu::draw_bits::EXTENSION_OWN & nirender_wgpu::PBR_BIT, 0);
+        assert!(!DRAW_SHADER.contains("& PBR_BIT"));
         assert_eq!(DRAW_SHADER.matches("draw_pbr()").count(), 2);
     }
 
@@ -730,7 +732,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         assert_eq!(DRAW_SHADER.matches("fn extension_no_lights_shade(").count(), 1);
         assert_eq!(
             DRAW_SHADER
-                .matches("if no_lights && !pbr && (draw.light_range.w & 16u) == 0u {")
+                .matches("if no_lights && !pbr && (draw.light_range.w & FLAT_BIT) == 0u {")
                 .count(),
             1
         );
