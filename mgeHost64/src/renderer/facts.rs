@@ -14,7 +14,7 @@
 
 use nirender_wgpu::SceneView;
 
-use super::{DistantFacts, Environment, SceneLight};
+use super::{DistantFacts, Environment, SceneLight, environment_flag};
 
 /// The facts of an environment record that need no scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,7 +41,7 @@ impl FrameFacts {
     pub fn of(environment: &Environment) -> FrameFacts {
         FrameFacts {
             record_far_fog: environment.fog_col_far,
-            record_exponential_fog: environment.flags & 1 != 0,
+            record_exponential_fog: environment.flags & environment_flag::EXP_FOG != 0,
             sun_pos: environment.sun_pos,
             sun_vis: environment.sun_vis,
             nice_weather: environment.nice_weather,
@@ -49,7 +49,7 @@ impl FrameFacts {
             precipitation: environment.precipitation,
             has_water: environment.has_water != 0,
             water_level: environment.surface_level(),
-            under_water: environment.flags & 2 != 0,
+            under_water: environment.flags & environment_flag::UNDER_WATER != 0,
             time: environment.time,
         }
     }
@@ -108,7 +108,8 @@ fn view_far_fog(environment: Option<&Environment>, scene_like_exterior: bool, ne
 /// a place like an exterior. A plain interior cell has the linear fog of the game on the statics
 /// (`StaticInteriorVS`), not the exponential curve. Without a record the fog is linear.
 fn view_exponential_fog(environment: Option<&Environment>, distant: DistantFacts) -> bool {
-    environment.is_some_and(|e| e.flags & 1 != 0 && e.flags & 2 == 0) && distant.like_exterior
+    environment.is_some_and(|e| e.flags & environment_flag::EXP_FOG != 0 && e.flags & environment_flag::UNDER_WATER == 0)
+        && distant.like_exterior
 }
 
 /// The far fog colour of the water: that of the weather in a scene like an exterior. In a plain
@@ -152,14 +153,14 @@ impl LightFacts {
 /// place like an exterior are on in the game. This does not need distant land in the frame. The
 /// other rule is [`sky_scattering`].
 pub(super) fn view_scattering(environment: &Environment, scene_like_exterior: bool) -> bool {
-    environment.flags & 8 != 0 && scene_like_exterior
+    environment.flags & environment_flag::SCATTER != 0 && scene_like_exterior
 }
 
 /// The scattering of the sky, which is also the rule for the sky of MGE XE: flag 8 of the record,
 /// in a frame with distant land, with its terrain on the GPU, in a place like an exterior
 /// (`renderStage0` of the Direct3D 9 path). The other rule is [`view_scattering`].
 pub(super) fn sky_scattering(environment: &Environment, distant: DistantFacts) -> bool {
-    environment.flags & 8 != 0 && distant.distant() && distant.like_exterior
+    environment.flags & environment_flag::SCATTER != 0 && distant.distant() && distant.like_exterior
 }
 
 /// The numbers that the scattering takes from a record. A reader makes them only after its own

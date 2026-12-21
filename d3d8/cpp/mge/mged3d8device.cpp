@@ -1,5 +1,6 @@
 
 #include "mged3d8device.h"
+#include "environmentflags.h"
 
 #include <algorithm>
 #include <atomic>
@@ -217,11 +218,7 @@ namespace Deviceless {
     // mgeHost64/src/renderer.rs has the same layout: 4 bytes for each member.
     struct Environment {
         UINT version;
-        // 1: exponential fog. 2: the camera is under water. 4: not used since version 10 (the
-        // plugin's scene record says if the cell is like an exterior). 16: in a water volume.
-        // 32: in a dry space. 64: in a menu. 128: a mouse click in this frame. 256: a game
-        // was loaded. 512 (version 11): the engine mixes its sun, ambient and fog colours with
-        // underwaterCol by underwaterWeight in this frame (MWBridge::EngineLightUnderwater).
+        // The bits of EnvironmentFlag (environmentflags.h).
         UINT flags;
         float nearViewRange;
         float fogStart, fogEnd;
@@ -231,7 +228,7 @@ namespace Deviceless {
         // Version 12: the two per-pixel light multipliers that were here are removed (W814).
         float windScaling;
         float eye[3];
-        // Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
+        // Version 2. EnvironmentFlag::Scatter: the scattering of the atmosphere is on for this frame. The
         // direction to the sun, turned at the horizon when the sun is not visible, as the
         // sunPos of the shaders of the Direct3D 9 path is.
         float sunPos[3];
@@ -275,10 +272,11 @@ namespace Deviceless {
         // DistantLand::loadedCells of the Direct3D 9 path has it.
         int exteriorGrid[2];
         UINT exteriorGridValid;
-        // Version 10: no new member; the flag 4 is not set (W84).
+        // Version 10: no new member; the flag 4 is not set (W84, environmentflags.h).
         // Version 11: the colour of the water and the weight by which the engine mixes it into
         // its light under water (Morrowind.ini [Weather] Underwater Color and Underwater Color
-        // Weight, MWBridge::getUnderwaterLight), in each frame; the flag 512 says when it does.
+        // Weight, MWBridge::getUnderwaterLight), in each frame; EnvironmentFlag::EngineLightUnderwater
+        // says when it does.
         float underwaterCol[3];
         float underwaterWeight;
     };
@@ -369,32 +367,32 @@ namespace Deviceless {
                 e.fogNearEnd = 1280.0f + (farIntercept - 1280.0f) * -expFogNear / (expFogFar - expFogNear);
             }
         }
-        e.flags = (expFog ? 1u : 0u) | (underwater ? 2u : 0u);
+        e.flags = (expFog ? EnvironmentFlag::ExpFog : 0u) | (underwater ? EnvironmentFlag::Underwater : 0u);
         // The camera is in a water volume: the level of the water is the top of the volume.
         if (mwBridge->InWaterVolume()) {
-            e.flags |= 16u;
+            e.flags |= EnvironmentFlag::InWaterVolume;
         }
         // The camera is in a dry space (MGE_WaterDrySet): it is not under water there.
         if (mwBridge->CameraDry()) {
-            e.flags |= 32u;
+            e.flags |= EnvironmentFlag::CameraDry;
         }
         // The game is in a menu, and the left mouse button was let go in this frame: the
         // picture kept for a menu (runtime.menu_caching) ends after a click, as in
         // DistantLand::postProcess.
         if (mwBridge->IsMenu()) {
-            e.flags |= 64u;
+            e.flags |= EnvironmentFlag::Menu;
         }
         if (MGEProxyDirectInput::mouseClick) {
-            e.flags |= 128u;
+            e.flags |= EnvironmentFlag::MouseClick;
         }
         // A game was loaded: the helper says when the distant land is there.
         if (gameLoaded) {
-            e.flags |= 256u;
+            e.flags |= EnvironmentFlag::GameLoaded;
             gameLoaded = false;
         }
         // The engine's light under water: the caustics take the sun before its mix.
         if (mwBridge->EngineLightUnderwater()) {
-            e.flags |= 512u;
+            e.flags |= EnvironmentFlag::EngineLightUnderwater;
         }
         RGBVECTOR underwaterCol;
         mwBridge->getUnderwaterLight(underwaterCol, e.underwaterWeight);
@@ -436,7 +434,7 @@ namespace Deviceless {
             e.skyScatterFar[0] = far4.x; e.skyScatterFar[1] = far4.y; e.skyScatterFar[2] = far4.z; e.skyScatterFar[3] = far4.w;
 
             if (scatter) {
-                e.flags |= 8u;
+                e.flags |= EnvironmentFlag::Scatter;
             }
             if (nearFog) {
                 const float newSky[3] = {

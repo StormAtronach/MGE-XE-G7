@@ -855,19 +855,54 @@ impl Weather {
     }
 }
 
+/// The bits of [`Environment::flags`]: the names of `EnvironmentFlag` in
+/// `d3d8/cpp/mge/environmentflags.h`, which d3d8.dll sets (a test compares the two).
+mod environment_flag {
+    /// The fog is exponential.
+    pub const EXP_FOG: u32 = 1;
+    /// The camera is under water.
+    pub const UNDER_WATER: u32 = 2;
+    // 4 is not used since version 10: the scene says if the cell is like an exterior
+    // ([`SceneView::like_exterior`](nirender_wgpu::SceneView::like_exterior)).
+    /// Version 2: the scattering of the atmosphere is on for this frame.
+    pub const SCATTER: u32 = 8;
+    /// The camera is in a water volume; the level of the water is the top of the volume.
+    pub const IN_WATER_VOLUME: u32 = 16;
+    /// The camera is in a dry space.
+    pub const CAMERA_DRY: u32 = 32;
+    /// The game is in a menu.
+    pub const MENU: u32 = 64;
+    /// A mouse click in this frame: the picture kept for a menu ends.
+    pub const MOUSE_CLICK: u32 = 128;
+    /// A game was loaded: the renderer starts the prefetch of the distant land
+    /// (`DistantLand::prefetch`) and says when the distant land is there.
+    pub const GAME_LOADED: u32 = 256;
+    /// Version 11: the engine mixes its sun, ambient and fog colours with `underwater_col` by
+    /// `underwater_weight` in this frame ([`super::Environment::underwater_mix`]).
+    pub const ENGINE_LIGHT_UNDERWATER: u32 = 512;
+
+    /// Each bit with its name in `environmentflags.h`.
+    #[cfg(test)]
+    pub const CPP: [(&str, u32); 9] = [
+        ("ExpFog", EXP_FOG),
+        ("Underwater", UNDER_WATER),
+        ("Scatter", SCATTER),
+        ("InWaterVolume", IN_WATER_VOLUME),
+        ("CameraDry", CAMERA_DRY),
+        ("Menu", MENU),
+        ("MouseClick", MOUSE_CLICK),
+        ("GameLoaded", GAME_LOADED),
+        ("EngineLightUnderwater", ENGINE_LIGHT_UNDERWATER),
+    ];
+}
+
 /// The state of the game for a frame, from the 32-bit part of MGE XE. The layout is that of
 /// `Deviceless::Environment` in `mged3d8device.cpp`.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Environment {
     version: u32,
-    /// 1: exponential fog. 2: the camera is under water. 4: not used since version 10: the
-    /// scene says if the cell is like an exterior ([`SceneView::like_exterior`](nirender_wgpu::SceneView::like_exterior)).
-    /// 16: the camera is in a water volume; the
-    /// level of the water is the top of the volume. 32: the camera is in a dry space. 64:
-    /// the game is in a menu. 128: a mouse click in this frame. 512 (version 11): the engine
-    /// mixes its sun, ambient and fog colours with `underwater_col` by `underwater_weight` in
-    /// this frame ([`Environment::underwater_mix`]).
+    /// The bits of [`environment_flag`].
     flags: u32,
     near_view_range: f32,
     fog_start: f32,
@@ -882,8 +917,8 @@ struct Environment {
     /// The eye of the game when it wrote this record. Nothing reads it: the eye of a call is that
     /// of its scene.
     eye: [f32; 3],
-    /// Version 2. Flag 8: the scattering of the atmosphere is on for this frame. The
-    /// direction to the sun, turned at the horizon when the sun is not visible, as `sunPos`
+    /// Version 2. [`environment_flag::SCATTER`]: the scattering of the atmosphere is on for this
+    /// frame. The direction to the sun, turned at the horizon when the sun is not visible, as `sunPos`
     /// of the shaders of the Direct3D 9 path is (`DistantLand::setView`).
     sun_pos: [f32; 3],
     sky_col: [f32; 3],
@@ -925,7 +960,8 @@ struct Environment {
     exterior_grid_valid: u32,
     /// Version 11: the colour of the water and the weight by which the engine mixes it into its
     /// light under water (Morrowind.ini `[Weather]` Underwater Color and Underwater Color
-    /// Weight), in each record; the flag 512 says when the engine mixes.
+    /// Weight), in each record; [`environment_flag::ENGINE_LIGHT_UNDERWATER`] says when the engine
+    /// mixes.
     underwater_col: [f32; 3],
     underwater_weight: f32,
 }
@@ -960,16 +996,18 @@ impl Environment {
     }
 
     /// The colour of the water and the weight by which the engine mixes it into its sun,
-    /// ambient and fog colours in this frame (flag 512); [`None`] when it does not mix.
+    /// ambient and fog colours in this frame ([`environment_flag::ENGINE_LIGHT_UNDERWATER`]);
+    /// [`None`] when it does not mix.
     fn underwater_mix(&self) -> Option<([f32; 3], f32)> {
-        (self.flags & 512 != 0).then_some((self.underwater_col, self.underwater_weight))
+        (self.flags & environment_flag::ENGINE_LIGHT_UNDERWATER != 0)
+            .then_some((self.underwater_col, self.underwater_weight))
     }
 
     /// The height of the water surface that MGE XE draws: the engine's water plane, or the top
-    /// of the water volume the camera is in (flag 16). A cell without water gives the level of
-    /// the record, as Direct3D 9 draws it.
+    /// of the water volume the camera is in ([`environment_flag::IN_WATER_VOLUME`]). A cell without
+    /// water gives the level of the record, as Direct3D 9 draws it.
     fn surface_level(&self) -> f32 {
-        if self.flags & 16 == 0 && self.has_water != 0 {
+        if self.flags & environment_flag::IN_WATER_VOLUME == 0 && self.has_water != 0 {
             self.water_plane
         } else {
             self.water_level
@@ -4041,7 +4079,7 @@ impl Extension for DistantLand {
         // The picture kept under a menu (`runtime.menu_caching`): a frame that shows it does
         // no work of distant land; the frame that keeps a new one runs the post stage.
         let flags = self.environment.map_or(0, |e| e.flags);
-        let caching = self.settings.is_some_and(|s| s.flags & USE_MENU_CACHING != 0) && flags & 64 != 0;
+        let caching = self.settings.is_some_and(|s| s.flags & USE_MENU_CACHING != 0) && flags & environment_flag::MENU != 0;
         self.menu_kept &= caching;
         self.menu_keeping = caching && !self.menu_kept;
         if self.menu_kept {
@@ -4099,7 +4137,9 @@ impl Extension for DistantLand {
         self.volumes_ready = self.water_on && self.water_enabled && self.water.is_some() && self.volume_skip().is_none();
         // In a water volume its top is the level of the water of the frame: the sea plane is
         // not cut there.
-        let in_volume = self.environment.is_some_and(|e| e.flags & 16 != 0);
+        let in_volume = self
+            .environment
+            .is_some_and(|e| e.flags & environment_flag::IN_WATER_VOLUME != 0);
         // The dynamic waves: the simulation of the frame, before a water surface reads it.
         // It runs in a cell without water too, as on the Direct3D 9 path, and with distant
         // land off: Direct3D 9 simulates the waves when `isDistantCell` is false, under
@@ -4829,7 +4869,7 @@ impl Extension for DistantLand {
         {
             // A game was loaded (flag 256, in one record only): the wait for the statics
             // starts. The record can come in a loading screen, which has no world frame.
-            if environment.flags & 256 != 0 && self.prefetch.is_none() {
+            if environment.flags & environment_flag::GAME_LOADED != 0 && self.prefetch.is_none() {
                 self.start_arrival(0);
             }
             self.environment = Some(environment);
@@ -5645,7 +5685,7 @@ impl Extension for DistantLand {
             if let Some(keep) = self.menu_keep.as_ref() {
                 keep.show(scene, encoder, target);
             }
-            self.menu_kept &= self.environment.is_none_or(|e| e.flags & 128 == 0);
+            self.menu_kept &= self.environment.is_none_or(|e| e.flags & environment_flag::MOUSE_CLICK == 0);
             return;
         }
         // The first frame of a menu: the result goes into the kept picture, then to the
@@ -5892,7 +5932,9 @@ impl Extension for DistantLand {
         }
         // In a water volume whose surface was drawn, that surface is the water: the plane at
         // the top of the volume is not drawn.
-        let in_volume = self.environment.is_some_and(|e| e.flags & 16 != 0);
+        let in_volume = self
+            .environment
+            .is_some_and(|e| e.flags & environment_flag::IN_WATER_VOLUME != 0);
         let frame = match self.water_frame(scene) {
             Ok(_) if in_volume && self.volumes_drawn => Err("the surface of the water volume is the water"),
             frame => frame,
@@ -6762,7 +6804,7 @@ impl DistantLand {
         // plane ends there too (the clip plane of `renderStageWater`). With distant land off
         // they end at the far plane of the game, its view range: Direct3D 9 moves that plane
         // out to the draw distance only with distant land.
-        let underwater = e.flags & 2 != 0;
+        let underwater = e.flags & environment_flag::UNDER_WATER != 0;
         let view_end = if self.interior || underwater {
             Some(self.interior_fog_end)
         } else if !self.facts.on {
@@ -6790,7 +6832,7 @@ impl DistantLand {
                 wind: e.wind,
                 draw_distance: self.draw_distance,
                 land_projection: self.land_projection(scene),
-                camera_dry: e.flags & 32 != 0,
+                camera_dry: e.flags & environment_flag::CAMERA_DRY != 0,
                 view_end,
                 wave_height: self.wave_height_of_frame(),
                 blur_reflections: self.blur_reflections,
@@ -6814,7 +6856,7 @@ impl DistantLand {
             wind: e.wind,
             draw_distance: self.draw_distance,
             land_projection: self.land_projection(scene),
-            camera_dry: e.flags & 32 != 0,
+            camera_dry: e.flags & environment_flag::CAMERA_DRY != 0,
             view_end,
             wave_height: self.wave_height_of_frame(),
             blur_reflections: self.blur_reflections,
@@ -6956,7 +6998,7 @@ impl DistantLand {
 
     /// The camera is under the water in this frame.
     fn under_water(&self) -> bool {
-        self.environment.is_some_and(|e| e.flags & 2 != 0)
+        self.environment.is_some_and(|e| e.flags & environment_flag::UNDER_WATER != 0)
     }
 
     /// Frees all the sets of a spare that no call has used for [`view::SPARE_IDLE_FRAMES`] frames:

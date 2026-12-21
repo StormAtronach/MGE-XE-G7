@@ -1671,6 +1671,43 @@ mod weather_tests {
 mod extension_record_tests {
     use super::super::*;
 
+    /// The bits of the environment record's flags are those of d3d8.dll: each line
+    /// `constexpr unsigned Name = N;` of `environmentflags.h` is a bit of
+    /// [`environment_flag::CPP`] with its value, in its order, and the header has no other. The
+    /// writer sets each bit by its name, not by its number.
+    #[test]
+    fn the_environment_flags_of_the_cpp_are_the_ones_of_this_build() {
+        let header = include_str!("../../../d3d8/cpp/mge/environmentflags.h");
+        let cpp: Vec<(&str, u32)> = header
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("constexpr unsigned "))
+            .map(|rest| {
+                let (name, value) = rest
+                    .trim_end_matches(';')
+                    .split_once(" = ")
+                    .expect("a constant of the header");
+                (name, value.parse().expect("a number"))
+            })
+            .collect();
+        assert_eq!(cpp, environment_flag::CPP);
+        let mut seen = 0;
+        for (name, bit) in environment_flag::CPP {
+            assert!(bit.is_power_of_two() && seen & bit == 0, "{name}");
+            seen |= bit;
+        }
+        let source = include_str!("../../../d3d8/cpp/mge/mged3d8device.cpp");
+        for (name, _) in environment_flag::CPP {
+            assert!(source.contains(&format!("EnvironmentFlag::{name}")), "{name}");
+        }
+        for (at, _) in source.match_indices("e.flags |= ") {
+            assert!(
+                source[at..].starts_with("e.flags |= EnvironmentFlag::"),
+                "{}",
+                &source[at..at + 20]
+            );
+        }
+    }
+
     /// Every id with a layout.
     const IDS: [u32; 14] = [
         ENVIRONMENT_ID,
