@@ -1363,8 +1363,8 @@ pub struct DistantLand {
     frame_latency: u32,
     /// The order of the draws that the engine does not sort (`render.table_order`, W563).
     table_order: nirender_wgpu::TableOrder,
-    /// The tone curve of the draws lit for each pixel (`render.tone_curve`, W765), in
-    /// [`TONE_CURVE_SLOT`] of the frame values.
+    /// The tone curve (`render.tone_curve`, W765): the curve of MGE XE on each draw lit for each
+    /// pixel in "mge", else the tone step at the end of the frame ([`tones_at_end`]).
     tone_curve: mge_config::ToneCurve,
     /// The GPU time in ms of a frame's made mip levels (`render.mip_budget_ms`, W770): 0 is
     /// the fixed budget of blocks.
@@ -1687,12 +1687,8 @@ fn particle_time() -> f32 { return frame.values[12].x; }
 /// `particle_time()` of [`PARTICLE_LIBRARY_BODIES`] (a test compares the two).
 const PARTICLE_TIME_SLOT: usize = 12;
 
-/// The slot of `frame.values` with the tone curve in x ([`tone_curve_value`]), for
-/// `extension_finish` of [`DRAW_SHADER`] (a test compares the two).
-const TONE_CURVE_SLOT: usize = 23;
-
-/// The value of `render.tone_curve` in [`TONE_CURVE_SLOT`]: the `choice` of `tone_curve` in
-/// [`TONE_CURVES`].
+/// The `choice` of `tone_step` in [`TONE_CURVES`] for `render.tone_curve`, in a global mode
+/// ([`tones_at_end`]). "mge" has no tone step: its 0 is read by no shader.
 fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
     match curve {
         mge_config::ToneCurve::Mge => 0.0,
@@ -1702,25 +1698,16 @@ fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
     }
 }
 
-/// The tone curves of `render.tone_curve` (W765) for the draws lit for each pixel, which
-/// `extension_finish` of [`DRAW_SHADER`] applies. They take and give the game's colour values
-/// (gamma values, not linear).
+/// The tone curve of "mge" (W765) for the draws lit for each pixel, which `extension_finish`
+/// of [`DRAW_SHADER`] applies, and the tone step of the global modes at the end of the frame.
+/// They take and give the game's colour values (gamma values, not linear).
 const TONE_CURVES: &str = "
-// The tone curve `choice` of the colour `c`: 0 the curve of MGE XE, 1 Khronos PBR Neutral, and
-// 2 no curve (the slot TONE_CURVE_SLOT of the frame values). The draws call it in `mge` only; the
-// global modes (1, 2 and 3, AgX) tone at the end of the frame (`tone_step`), and here 3 cuts at 1.
-fn tone_curve(choice: f32, c: vec3f) -> vec3f {
-    if choice < 0.5 {
-        // 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1.
-        let x = clamp(c, vec3f(0.0), vec3f(2.2));
-        return (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x;
-    }
-    if choice < 1.5 {
-        // The curve works on linear values.
-        let linear = pow(max(c, vec3f(0.0)), vec3f(2.2));
-        return pow(tone_pbr_neutral(linear), vec3f(1.0 / 2.2));
-    }
-    return clamp(c, vec3f(0.0), vec3f(1.0));
+// The tone curve of MGE XE for the colour `c`: 0 stays 0, 1 becomes 0.84, and 2.2 and more
+// become 1. The draws call it in `mge` only; the global modes (Khronos PBR Neutral, no curve and
+// AgX) tone at the end of the frame (`tone_step`).
+fn tone_curve(c: vec3f) -> vec3f {
+    let x = clamp(c, vec3f(0.0), vec3f(2.2));
+    return (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x;
 }
 
 // The exposure of the tone step at the end of a global mode: fixed (the owner's Q5, W766).
@@ -3814,7 +3801,7 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
         }
         var lit = shaded;
         if !MGE_XE_TONE_AT_END {
-            lit = tone_curve(frame.values[23].x, shaded);
+            lit = tone_curve(shaded);
         }
         if under_water {
             out = vec4f(lit * water_transmission(clear), alpha);
@@ -4246,7 +4233,6 @@ impl Extension for DistantLand {
         self.choose_light();
         values[11][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[PARTICLE_TIME_SLOT][0] = game_time(self.environment, self.started);
-        values[TONE_CURVE_SLOT][0] = tone_curve_value(self.tone_curve);
         // The answers of the frame, after its objects are made; the parameters are made from them.
         self.answers = FrameAnswers::World(WorldAnswers {
             chain,

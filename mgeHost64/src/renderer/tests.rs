@@ -4089,35 +4089,6 @@ mod frame_value_tests {
         }
     }
 
-    /// `render.tone_curve` reaches the row [`TONE_CURVE_SLOT`] of the frame values: 1 for
-    /// "khronos_pbr_neutral" and 2 for "none"; 0 for "mge" and for a file without the key.
-    /// `cargo test -p mgeHost64 -- --ignored`.
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn the_tone_curve_of_the_settings_is_in_its_row_of_the_frame_values() {
-        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
-        let gpu = TestDevice::new();
-        let mut scene = gpu.scene();
-        let files = [
-            ("", 0.0),
-            ("[render]\ntone_curve = \"mge\"", 0.0),
-            ("[render]\ntone_curve = \"khronos_pbr_neutral\"", 1.0),
-            ("[render]\ntone_curve = \"none\"", 2.0),
-        ];
-        for (text, value) in files {
-            let (mut land, root) = land_with_settings("tone-curve", text);
-            // A frame before the start check's hello stops the helper.
-            land.hello = Some("test".to_string());
-            // The scene's tone mode matches the session's (`frame` asserts it): every curve but
-            // "mge" tones at the end.
-            scene.tone_at_end = value != 0.0;
-            let parameters = land.frame(&scene);
-            assert_eq!(parameters.values[TONE_CURVE_SLOT][0], value, "{text:?}");
-            drop(land);
-            std::fs::remove_dir_all(&root).ok();
-        }
-    }
-
     /// Without the light for each pixel, the tune changes nothing: the record and the lights of a
     /// particle stay as they are.
     #[test]
@@ -4238,19 +4209,12 @@ mod tone_curve_tests {
     use super::super::*;
     use mge_config::ToneCurve;
 
-    /// The CPU's copy of `tone_curve` of [`TONE_CURVES`], in f64.
-    fn tone_curve(choice: f32, c: [f64; 3]) -> [f64; 3] {
-        if choice < 0.5 {
-            return c.map(|v| {
-                let x = v.clamp(0.0, 2.2);
-                (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x
-            });
-        }
-        if choice < 1.5 {
-            let linear = c.map(|v| v.max(0.0).powf(2.2));
-            return pbr_neutral(linear).map(|v| v.powf(1.0 / 2.2));
-        }
-        c.map(|v| v.clamp(0.0, 1.0))
+    /// The CPU's copy of `tone_curve` of [`TONE_CURVES`] (the curve of MGE XE), in f64.
+    fn tone_curve(c: [f64; 3]) -> [f64; 3] {
+        c.map(|v| {
+            let x = v.clamp(0.0, 2.2);
+            (((0.0548303 * x - 0.189786) * x - 0.154732) * x + 1.12969) * x
+        })
     }
 
     /// The CPU's copy of `tone_pbr_neutral`: PBRNeutralToneMapping of the Khronos reference.
@@ -4374,9 +4338,9 @@ mod tone_curve_tests {
     /// `!MGE_XE_TONE_AT_END`, and a global mode passes the shaded colour on (W766 commit 6).
     #[test]
     fn the_draws_take_the_curve_in_the_mode_mge_only() {
-        let call =
-            format!("if !MGE_XE_TONE_AT_END {{\n            lit = tone_curve(frame.values[{TONE_CURVE_SLOT}].x, shaded);");
-        assert_eq!(DRAW_SHADER.matches(call.as_str()).count(), 1);
+        let call = "if !MGE_XE_TONE_AT_END {\n            lit = tone_curve(shaded);";
+        assert_eq!(DRAW_SHADER.matches(call).count(), 1);
+        assert_eq!(DRAW_SHADER.matches("tone_curve(").count(), 1);
         assert_eq!(DRAW_SHADER.matches("var lit = shaded;").count(), 1);
     }
 
@@ -4451,51 +4415,35 @@ mod tone_curve_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// The three curves at the greys 0, 0.5, 1, 2.2 and 3 and at one colour, against numbers
-    /// that a separate Python script worked out from the cubic of MGE XE and from
-    /// pbrNeutral.glsl of the Khronos reference. The null: "mge" and "khronos_pbr_neutral"
-    /// differ at 0.5, 1 and 2.2.
+    /// The curve of MGE XE at the greys 0, 0.5, 1, 2.2 and 3 and at one colour, against numbers
+    /// that a separate Python script worked out from its cubic. The curve takes each channel
+    /// alone. The null: the curve moves the greys 0.5, 1 and 2.2.
     #[test]
-    fn each_tone_curve_gives_its_numbers() {
+    fn the_tone_curve_of_mge_gives_its_numbers() {
         let greys = [0.0, 0.5, 1.0, 2.2, 3.0];
-        let numbers = [
-            (ToneCurve::Mge, [0.0, 0.505866, 0.840002, 1.000006, 1.000006]),
-            (ToneCurve::KhronosPbrNeutral, [0.0, 0.455910, 0.938215, 0.994857, 0.997538]),
-            (ToneCurve::None, [0.0, 0.5, 1.0, 1.0, 1.0]),
-        ];
-        for (curve, expected) in numbers {
-            for (grey, number) in greys.into_iter().zip(expected) {
-                let out = tone_curve(tone_curve_value(curve), [grey; 3]);
-                assert!(near(out, [number; 3]), "{curve:?} at {grey}: {out:?}, not {number}");
-            }
+        let expected = [0.0, 0.505866, 0.840002, 1.000006, 1.000006];
+        for (grey, number) in greys.into_iter().zip(expected) {
+            let out = tone_curve([grey; 3]);
+            assert!(near(out, [number; 3]), "at {grey}: {out:?}, not {number}");
         }
 
-        // A colour above 1 in one channel: the neutral curve moves the three channels toward one
-        // another; the curve of MGE XE takes each channel alone.
-        let colour = [2.0, 1.0, 0.3];
-        let neutral = tone_curve(tone_curve_value(ToneCurve::KhronosPbrNeutral), colour);
-        assert!(near(neutral, [0.993486, 0.715721, 0.619031]), "{neutral:?}");
-        let mge = tone_curve(tone_curve_value(ToneCurve::Mge), colour);
+        let mge = tone_curve([2.0, 1.0, 0.3]);
         assert!(near(mge, [0.999449, 0.840002, 0.320301]), "{mge:?}");
 
         for grey in [0.5, 1.0, 2.2] {
-            let mge = tone_curve(tone_curve_value(ToneCurve::Mge), [grey; 3])[0];
-            let neutral = tone_curve(tone_curve_value(ToneCurve::KhronosPbrNeutral), [grey; 3])[0];
-            assert!((mge - neutral).abs() > 0.005, "at {grey}: {mge} and {neutral}");
+            let toned = tone_curve([grey; 3])[0];
+            assert!((toned - grey).abs() > 0.005, "at {grey}: {toned}");
         }
     }
 
-    /// The draws read the curve from the row that the frame writes, and the world shader holds
-    /// the curves.
+    /// The world shader holds the curves.
     #[test]
-    fn the_draws_read_the_tone_curve_from_its_row() {
-        let call = format!("tone_curve(frame.values[{TONE_CURVE_SLOT}].x, shaded)");
-        assert_eq!(DRAW_SHADER.matches(call.as_str()).count(), 1);
+    fn the_world_shader_holds_the_tone_curves() {
         assert!(draw_shader_text("", None).contains(TONE_CURVES));
     }
 
-    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies for the four
-    /// values, at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
+    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies (the step for
+    /// the four values), at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
     /// twentieth of a level of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
     #[test]
     #[ignore = "needs a GPU"]
@@ -4518,7 +4466,7 @@ mod tone_curve_tests {
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
     if id.x >= arrayLength(&cases) {{ return; }}
     let c = cases[id.x];
-    curves[2u * id.x] = vec4f(tone_curve(c.w, c.xyz), 0.0);
+    curves[2u * id.x] = vec4f(tone_curve(c.xyz), 0.0);
     curves[2u * id.x + 1u] = vec4f(tone_step(c.w, c.xyz), 0.0);
 }}"
         );
@@ -4595,7 +4543,7 @@ mod tone_curve_tests {
         for (case, gpu) in cases.iter().zip(gpu.chunks_exact(2)) {
             let colour = [case[0], case[1], case[2]].map(f64::from);
             for (name, gpu, cpu) in [
-                ("curve", gpu[0], tone_curve(case[3], colour)),
+                ("curve", gpu[0], tone_curve(colour)),
                 ("step", gpu[1], tone_step(case[3], colour)),
             ] {
                 for (gpu, cpu) in gpu.iter().zip(cpu) {
