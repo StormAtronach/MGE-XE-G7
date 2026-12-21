@@ -1294,6 +1294,26 @@ mod settings_tests {
         assert!(!reaches_into_cells(&[0.0; 4], [0.0, 0.0, 0.0], 1.0e6));
     }
 
+    /// A sphere is in the planes when it is inside each of them or crosses one, and not when it
+    /// is wholly outside one.
+    #[test]
+    fn a_sphere_is_in_the_planes_when_it_reaches_inside_each() {
+        // The box from -100 to 100 in x, -50 to 50 in y and 0 to 1000 in z.
+        let planes = [
+            [1.0, 0.0, 0.0, 100.0],
+            [-1.0, 0.0, 0.0, 100.0],
+            [0.0, 1.0, 0.0, 50.0],
+            [0.0, -1.0, 0.0, 50.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, -1.0, 1000.0],
+        ];
+        assert!(sphere_in(&planes, [0.0, 0.0, 500.0], 1.0));
+        assert!(sphere_in(&planes, [105.0, 0.0, 500.0], 10.0));
+        assert!(sphere_in(&planes, [110.0, 0.0, 500.0], 10.0));
+        assert!(!sphere_in(&planes, [115.0, 0.0, 500.0], 10.0));
+        assert!(!sphere_in(&planes, [0.0, 0.0, -2.0], 1.0));
+    }
+
     /// The line of the first map after a change names each switch's casters in each cascade.
     #[test]
     fn the_casters_line_has_each_cascade() {

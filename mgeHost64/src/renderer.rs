@@ -282,6 +282,14 @@ fn reaches_into_cells(cells: &[f32; 4], center: [f32; 3], radius: f32) -> bool {
     dx * dx + dy * dy < radius * radius
 }
 
+/// Whether a sphere at `center` with `radius` is inside every one of `planes` or crosses it:
+/// each plane `(n, d)` with the inside where `n . p + d >= 0` ([`nirender_wgpu::view_planes`]).
+pub(crate) fn sphere_in(planes: &[[f32; 4]; 6], center: [f32; 3], radius: f32) -> bool {
+    planes
+        .iter()
+        .all(|p| p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3] >= -radius)
+}
+
 /// The casters of one shadow map by cascade, for the line of the first map after a change of
 /// the cast switches: each switch shows in its counts.
 #[derive(Default)]
@@ -3118,24 +3126,24 @@ impl Gpu {
         }
     }
 
-    /// Draws the meshes of the land that are inside `planes` into the pass of a view, with the
-    /// view group of that view. Returns the number of meshes drawn.
+    /// Draws the meshes of the land that are inside `planes` and not `skip`ped into the pass of
+    /// a view (the main view, a view of its own, a layer of the shadow map, the mirror), with
+    /// `pipeline` and the bind groups `groups` from 0 on. Returns the number of meshes drawn.
     fn draw_meshes(
         &self,
-        scene: &SceneView,
         pass: &mut wgpu::RenderPass<'static>,
-        view_group: &wgpu::BindGroup,
+        pipeline: &wgpu::RenderPipeline,
+        groups: &[Option<&wgpu::BindGroup>],
         planes: &[[f32; 4]; 6],
+        skip: impl Fn(&Mesh) -> bool,
     ) -> u64 {
-        pass.set_pipeline(self.pipeline_for(scene));
-        pass.set_bind_group(0, view_group, &[]);
-        pass.set_bind_group(1, &self.group, &[]);
+        pass.set_pipeline(pipeline);
+        for (index, group) in groups.iter().enumerate() {
+            pass.set_bind_group(index as u32, *group, &[]);
+        }
         let mut drawn = 0;
         for mesh in &self.meshes {
-            let inside = planes
-                .iter()
-                .all(|p| p[0] * mesh.center[0] + p[1] * mesh.center[1] + p[2] * mesh.center[2] + p[3] >= -mesh.radius);
-            if !inside {
+            if !sphere_in(planes, mesh.center, mesh.radius) || skip(mesh) {
                 continue;
             }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -5008,7 +5016,8 @@ impl Extension for DistantLand {
         match self.plan.terrain {
             None => {
                 pass.push_debug_group("distant land");
-                drawn = gpu.draw_meshes(scene, pass, main_group, &planes);
+                let pipeline = gpu.pipeline_for(scene);
+                drawn = gpu.draw_meshes(pass, pipeline, &[Some(main_group), Some(&gpu.group)], &planes, |_| false);
                 pass.pop_debug_group();
                 pass_report::note_ran(part::TERRAIN);
             }
@@ -5157,23 +5166,16 @@ impl Extension for DistantLand {
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
                 if !scene.interior && terrain_casts {
-                    pass.set_pipeline(&gpu.shadow_pipeline);
-                    pass.set_bind_group(0, views.group(view::SHADOW[cascade]), &[]);
-                    for mesh in &gpu.meshes {
-                        let inside = layer_planes.iter().all(|p| {
-                            p[0] * mesh.center[0] + p[1] * mesh.center[1] + p[2] * mesh.center[2] + p[3] >= -mesh.radius
-                        });
-                        // The game's land of the loaded cells casts from the table: a mesh
-                        // that reaches into them would shadow that land with its coarser
-                        // surface.
-                        if !inside || reaches_into_cells(&loaded_cells, mesh.center, mesh.radius) {
-                            continue;
-                        }
-                        casters.terrain[cascade] += 1;
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indexes.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                    }
+                    // The game's land of the loaded cells casts from the table: a mesh that
+                    // reaches into them would shadow that land with its coarser surface.
+                    let drawn = gpu.draw_meshes(
+                        &mut pass,
+                        &gpu.shadow_pipeline,
+                        &[views.group(view::SHADOW[cascade])],
+                        &layer_planes,
+                        |mesh| reaches_into_cells(&loaded_cells, mesh.center, mesh.radius),
+                    );
+                    casters.terrain[cascade] += drawn as u32;
                 }
                 match self.statics.as_mut() {
                     Some(_) if !objects_cast => pass_report::note_skipped(part::SHADOW_STATICS, NO_OBJECT_CASTS),
@@ -5276,20 +5278,13 @@ impl Extension for DistantLand {
                 pass_report::note_skipped(part::MIRROR_LAND, "reflect_land is off");
             } else {
                 pass_report::note_ran(part::MIRROR_LAND);
-                mirror_pass.set_pipeline(gpu.mirror_pipeline_for(scene));
-                mirror_pass.set_bind_group(0, views.group(view::MIRROR), &[]);
-                mirror_pass.set_bind_group(1, &gpu.group, &[]);
-                for mesh in &gpu.meshes {
-                    let inside = mirror_planes.iter().all(|p| {
-                        p[0] * mesh.center[0] + p[1] * mesh.center[1] + p[2] * mesh.center[2] + p[3] >= -mesh.radius
-                    });
-                    if !inside {
-                        continue;
-                    }
-                    mirror_pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    mirror_pass.set_index_buffer(mesh.indexes.slice(..), wgpu::IndexFormat::Uint32);
-                    mirror_pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                }
+                gpu.draw_meshes(
+                    &mut mirror_pass,
+                    gpu.mirror_pipeline_for(scene),
+                    &[views.group(view::MIRROR), Some(&gpu.group)],
+                    &mirror_planes,
+                    |_| false,
+                );
             }
             // The statics of each tier to the end of the near statics and of the fog
             // (`renderReflectedStatics`), with `reflect_near_statics`. The game draws nothing in
@@ -5476,7 +5471,8 @@ impl Extension for DistantLand {
         match plan.terrain {
             None => {
                 pass.push_debug_group("distant land (view of its own)");
-                let drawn = gpu.draw_meshes(scene, pass, view_group, &planes);
+                let pipeline = gpu.pipeline_for(scene);
+                let drawn = gpu.draw_meshes(pass, pipeline, &[Some(view_group), Some(&gpu.group)], &planes, |_| false);
                 pass.pop_debug_group();
                 drew |= drawn > 0;
                 pass_report::note_ran(part::TERRAIN);

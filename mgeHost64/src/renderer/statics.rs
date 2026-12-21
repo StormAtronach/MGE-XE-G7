@@ -99,7 +99,7 @@ use nirender_wgpu::wgpu;
 
 use super::core_files::{GRASS, SHADOWMAP, STATICS};
 use super::water::{FarWater, Look};
-use super::{CELL, dds_texture};
+use super::{CELL, dds_texture, sphere_in};
 
 mod cull;
 
@@ -367,11 +367,7 @@ impl GrassPlace {
         if to[0] * to[0] + to[1] * to[1] + to[2] * to[2] > reach * reach {
             return Some(GrassMiss::TooFar);
         }
-        let p = self.position;
-        if !planes
-            .iter()
-            .all(|plane| plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] + plane[3] >= -self.radius)
-        {
+        if !sphere_in(planes, self.position, self.radius) {
             return Some(GrassMiss::OutOfView);
         }
         None
@@ -631,62 +627,66 @@ impl World {
         mut keep: GrassKeep<'_>,
     ) -> bool {
         let eye = sight.eye;
-        let (cell_x, cell_y) = ((eye[0] / CELL).floor() as i32, (eye[1] / CELL).floor() as i32);
-        let cells = (sight.range / CELL).ceil() as i32;
-        for y in cell_y - cells..=cell_y + cells {
-            for x in cell_x - cells..=cell_x + cells {
-                let Some(cell) = self.grass_cells.get(&(x, y)) else { continue };
-                keep.walk((x, y));
-                let mut places = cell.reachable(eye, sight.range, &sight.planes).peekable();
-                if places.peek().is_none() {
-                    counts.skipped += cell.places.len() as u64;
+        for (x, y) in cells_around(eye, sight.range) {
+            let Some(cell) = self.grass_cells.get(&(x, y)) else { continue };
+            keep.walk((x, y));
+            let mut places = cell.reachable(eye, sight.range, &sight.planes).peekable();
+            if places.peek().is_none() {
+                counts.skipped += cell.places.len() as u64;
+                continue;
+            }
+            let kept = keep.cell((x, y), cell.places.len());
+            let visited_before = counts.visited;
+            for (at, index) in places {
+                let place = &grass[index as usize];
+                counts.visited += 1;
+                if hidden(place.group) {
+                    counts.hidden += 1;
                     continue;
                 }
-                let kept = keep.cell((x, y), cell.places.len());
-                let visited_before = counts.visited;
-                for (at, index) in places {
-                    let place = &grass[index as usize];
-                    counts.visited += 1;
-                    if hidden(place.group) {
-                        counts.hidden += 1;
+                match place.miss(eye, sight.range, &sight.planes) {
+                    Some(GrassMiss::TooFar) => {
+                        counts.too_far += 1;
                         continue;
                     }
-                    match place.miss(eye, sight.range, &sight.planes) {
-                        Some(GrassMiss::TooFar) => {
-                            counts.too_far += 1;
-                            continue;
-                        }
-                        Some(GrassMiss::OutOfView) => {
-                            counts.out_of_view += 1;
-                            continue;
-                        }
-                        None => {}
+                    Some(GrassMiss::OutOfView) => {
+                        counts.out_of_view += 1;
+                        continue;
                     }
-                    let draws_before = draws.len();
-                    let mut record = None;
-                    for id in place.first_subset..place.first_subset + place.subset_count {
-                        let Some(on_gpu) = subset(id) else {
-                            counts.subset_misses += 1;
-                            continue;
-                        };
-                        if draws.len() == sight.limit {
-                            return true;
-                        }
-                        let record = *record.get_or_insert_with(|| kept.record(at, place, &mut counts.records_made));
-                        draws.push(GrassDraw {
-                            texture: on_gpu.texture,
-                            subset: id,
-                            record,
-                            bent: on_gpu.bent,
-                        });
-                    }
-                    counts.without_resident += (draws.len() == draws_before) as u64;
+                    None => {}
                 }
-                counts.skipped += cell.places.len() as u64 - (counts.visited - visited_before);
+                let draws_before = draws.len();
+                let mut record = None;
+                for id in place.first_subset..place.first_subset + place.subset_count {
+                    let Some(on_gpu) = subset(id) else {
+                        counts.subset_misses += 1;
+                        continue;
+                    };
+                    if draws.len() == sight.limit {
+                        return true;
+                    }
+                    let record = *record.get_or_insert_with(|| kept.record(at, place, &mut counts.records_made));
+                    draws.push(GrassDraw {
+                        texture: on_gpu.texture,
+                        subset: id,
+                        record,
+                        bent: on_gpu.bent,
+                    });
+                }
+                counts.without_resident += (draws.len() == draws_before) as u64;
             }
+            counts.skipped += cell.places.len() as u64 - (counts.visited - visited_before);
         }
         false
     }
+}
+
+/// The cells `(x, y)` round the cell of `eye`, `ceil(reach / CELL)` of them on each side, row
+/// after row: those that a place within `reach` of the eye in x and y can be in.
+fn cells_around(eye: [f32; 3], reach: f32) -> impl Iterator<Item = (i32, i32)> {
+    let (cell_x, cell_y) = ((eye[0] / CELL).floor() as i32, (eye[1] / CELL).floor() as i32);
+    let cells = (reach / CELL).ceil() as i32;
+    (cell_y - cells..=cell_y + cells).flat_map(move |y| (cell_x - cells..=cell_x + cells).map(move |x| (x, y)))
 }
 
 /// All that the files say without their vertices and indexes.
@@ -3100,12 +3100,9 @@ impl Statics {
         let Some(catalog) = self.catalog.as_ref() else { return };
         let instance = &catalog.instances[index as usize];
         let flat = flat_distance(instance, eye);
-        let c = instance.center;
-        let in_view = self.view_planes.is_some_and(|planes| {
-            planes
-                .iter()
-                .all(|p| p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] >= -instance.radius)
-        });
+        let in_view = self
+            .view_planes
+            .is_some_and(|planes| sphere_in(&planes, instance.center, instance.radius));
         let gone_before = self.game_range - HANDOFF - HANDOFF_BAND - HANDOFF_CULL;
         let past_handoff = flat + instance.radius >= gone_before;
         let counts = if self.waiting { &mut self.waited } else { &mut self.play };
@@ -3474,64 +3471,57 @@ impl Statics {
         };
         let reach = self.settings.draw_distance;
         let admit = self.ring();
-        let (cell_x, cell_y) = ((eye[0] / CELL).floor() as i32, (eye[1] / CELL).floor() as i32);
-        let cells = (admit / CELL).ceil() as i32;
-        for y in cell_y - cells..=cell_y + cells {
-            for x in cell_x - cells..=cell_x + cells {
-                let Some(list) = world.water_cells.get(&(x, y)) else {
+        for (x, y) in cells_around(eye, admit) {
+            let Some(list) = world.water_cells.get(&(x, y)) else {
+                continue;
+            };
+            for index in list {
+                let instance = &catalog.instances[*index as usize];
+                if hidden(&self.shown, instance.group) {
+                    continue;
+                }
+                let subset = &catalog.subsets[instance.subset as usize];
+                let Some(look) = subset.look.as_deref() else { continue };
+                let to = [
+                    instance.center[0] - eye[0],
+                    instance.center[1] - eye[1],
+                    instance.center[2] - eye[2],
+                ];
+                if !subset.components.is_empty()
+                    && (to[0] * to[0] + to[1] * to[1]).sqrt() <= admit + instance.radius
+                    && self.may_ask(instance.subset)
+                {
+                    self.wanted.push(instance.subset);
+                }
+                let Some(Resident {
+                    geometry: Geometry::Own { vertices, indexes },
+                    faces,
+                    ..
+                }) = self.resident.get(&instance.subset)
+                else {
                     continue;
                 };
-                for index in list {
-                    let instance = &catalog.instances[*index as usize];
-                    if hidden(&self.shown, instance.group) {
-                        continue;
-                    }
-                    let subset = &catalog.subsets[instance.subset as usize];
-                    let Some(look) = subset.look.as_deref() else { continue };
-                    let to = [
-                        instance.center[0] - eye[0],
-                        instance.center[1] - eye[1],
-                        instance.center[2] - eye[2],
-                    ];
-                    if !subset.components.is_empty()
-                        && (to[0] * to[0] + to[1] * to[1]).sqrt() <= admit + instance.radius
-                        && self.may_ask(instance.subset)
-                    {
-                        self.wanted.push(instance.subset);
-                    }
-                    let Some(Resident {
-                        geometry: Geometry::Own { vertices, indexes },
-                        faces,
-                        ..
-                    }) = self.resident.get(&instance.subset)
-                    else {
-                        continue;
-                    };
-                    let range = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-                    if range > reach + instance.radius {
-                        continue;
-                    }
-                    if !planes.iter().all(|p| {
-                        p[0] * instance.center[0] + p[1] * instance.center[1] + p[2] * instance.center[2] + p[3]
-                            >= -instance.radius
-                    }) {
-                        continue;
-                    }
-                    // The place of the reference is the translation of its world matrix.
-                    let (px, py) = (instance.world[12], instance.world[13]);
-                    found.push(FarWater {
-                        vertices: vertices.clone(),
-                        indexes: indexes.clone(),
-                        triangles: faces[0],
-                        world: instance.world,
-                        look: *look,
-                        loaded: px >= loaded[0] && py >= loaded[1] && px < loaded[2] && py < loaded[3],
-                        texture: self
-                            .gpu
-                            .as_ref()
-                            .and_then(|gpu| gpu.texture_views.get(subset.texture as usize).cloned()),
-                    });
+                let range = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+                if range > reach + instance.radius {
+                    continue;
                 }
+                if !sphere_in(planes, instance.center, instance.radius) {
+                    continue;
+                }
+                // The place of the reference is the translation of its world matrix.
+                let (px, py) = (instance.world[12], instance.world[13]);
+                found.push(FarWater {
+                    vertices: vertices.clone(),
+                    indexes: indexes.clone(),
+                    triangles: faces[0],
+                    world: instance.world,
+                    look: *look,
+                    loaded: px >= loaded[0] && py >= loaded[1] && px < loaded[2] && py < loaded[3],
+                    texture: self
+                        .gpu
+                        .as_ref()
+                        .and_then(|gpu| gpu.texture_views.get(subset.texture as usize).cloned()),
+                });
             }
         }
         found
@@ -4241,68 +4231,61 @@ impl Statics {
         self.draws.clear();
         let mut stats = SetStats::default();
         let reach = settings.band_ends[2].max(admit) + CELL;
-        let (cell_x, cell_y) = ((eye[0] / CELL).floor() as i32, (eye[1] / CELL).floor() as i32);
-        let cells = (reach / CELL).ceil() as i32;
-        for y in cell_y - cells..=cell_y + cells {
-            for x in cell_x - cells..=cell_x + cells {
-                let Some(list) = world.cells.get(&(x, y)) else { continue };
-                for index in list {
-                    let instance = &catalog.instances[*index as usize];
-                    if hidden(&self.shown, instance.group) {
-                        self.hidden_skipped += 1;
+        for (x, y) in cells_around(eye, reach) {
+            let Some(list) = world.cells.get(&(x, y)) else { continue };
+            for index in list {
+                let instance = &catalog.instances[*index as usize];
+                if hidden(&self.shown, instance.group) {
+                    self.hidden_skipped += 1;
+                    continue;
+                }
+                stats.visited += 1;
+                let subset = &catalog.subsets[instance.subset as usize];
+                let to = [
+                    instance.center[0] - eye[0],
+                    instance.center[1] - eye[1],
+                    instance.center[2] - eye[2],
+                ];
+                let range = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+                let Some(resident) = self.resident.get(&instance.subset) else {
+                    stats.waiting += 1;
+                    continue;
+                };
+                // The band of the tier of the place, and the end of the fog.
+                let band_end = settings.band_ends[instance.tier as usize].min(frame.fog_end);
+                if range > band_end + instance.radius || range + instance.radius < gone_before {
+                    stats.distance += 1;
+                    continue;
+                }
+                if !sphere_in(&frame.planes, instance.center, instance.radius) {
+                    stats.frustum += 1;
+                    continue;
+                }
+                // The level of detail by the distance, raised to the set's least level
+                // ([`raised_faces`]).
+                let level = if range <= settings.band_ends[0] + instance.radius {
+                    0
+                } else if range <= settings.band_ends[1] + instance.radius {
+                    1
+                } else {
+                    2
+                };
+                let faces = raised_faces(resident.faces, level, least);
+                if faces != 0 && loaded.marked(instance.center, instance.radius) {
+                    stats.marked += 1;
+                    stats.marked_triangles += faces as u64;
+                    continue;
+                }
+                if faces != 0 && loaded.has(instance.center) {
+                    stats.loaded += 1;
+                    stats.loaded_triangles += faces as u64;
+                    if loaded.skips() {
                         continue;
                     }
-                    stats.visited += 1;
-                    let subset = &catalog.subsets[instance.subset as usize];
-                    let to = [
-                        instance.center[0] - eye[0],
-                        instance.center[1] - eye[1],
-                        instance.center[2] - eye[2],
-                    ];
-                    let range = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-                    let Some(resident) = self.resident.get(&instance.subset) else {
-                        stats.waiting += 1;
-                        continue;
-                    };
-                    // The band of the tier of the place, and the end of the fog.
-                    let band_end = settings.band_ends[instance.tier as usize].min(frame.fog_end);
-                    if range > band_end + instance.radius || range + instance.radius < gone_before {
-                        stats.distance += 1;
-                        continue;
-                    }
-                    if !frame.planes.iter().all(|p| {
-                        p[0] * instance.center[0] + p[1] * instance.center[1] + p[2] * instance.center[2] + p[3]
-                            >= -instance.radius
-                    }) {
-                        stats.frustum += 1;
-                        continue;
-                    }
-                    // The level of detail by the distance, raised to the set's least level
-                    // ([`raised_faces`]).
-                    let level = if range <= settings.band_ends[0] + instance.radius {
-                        0
-                    } else if range <= settings.band_ends[1] + instance.radius {
-                        1
-                    } else {
-                        2
-                    };
-                    let faces = raised_faces(resident.faces, level, least);
-                    if faces != 0 && loaded.marked(instance.center, instance.radius) {
-                        stats.marked += 1;
-                        stats.marked_triangles += faces as u64;
-                        continue;
-                    }
-                    if faces != 0 && loaded.has(instance.center) {
-                        stats.loaded += 1;
-                        stats.loaded_triangles += faces as u64;
-                        if loaded.skips() {
-                            continue;
-                        }
-                    }
-                    if faces != 0 {
-                        self.draws.push((subset.texture, instance.subset, *index, faces));
-                        stats.triangles += faces as u64;
-                    }
+                }
+                if faces != 0 {
+                    self.draws.push((subset.texture, instance.subset, *index, faces));
+                    stats.triangles += faces as u64;
                 }
             }
         }
@@ -5375,7 +5358,20 @@ mod tests {
         CELL, GRASS_KEEP_CALLS, GRASS_RECORDS, GrassDraw, GrassHash, GrassKept, GrassMiss, GrassOrder, GrassParts,
         GrassPlace, GrassSight, GrassSubset, GrassTile, World, grass_record, world_matrix,
     };
-    use super::{FIXED_SETS, SET_NAMES, count_culled, culled_text};
+    use super::{FIXED_SETS, SET_NAMES, cells_around, count_culled, culled_text};
+
+    /// The cells round the eye's cell, row after row: one cell on each side for a reach up to
+    /// a cell, two past it, and the cell of an eye below 0 is the one below.
+    #[test]
+    fn the_cells_around_the_eye_are_the_square_round_its_cell() {
+        let cells: Vec<(i32, i32)> = cells_around([10.0, 10.0, 0.0], CELL).collect();
+        assert_eq!(cells.len(), 9);
+        assert_eq!(cells.first(), Some(&(-1, -1)));
+        assert_eq!(cells[1], (0, -1));
+        assert_eq!(cells.last(), Some(&(1, 1)));
+        assert_eq!(cells_around([10.0, 10.0, 0.0], CELL + 1.0).count(), 25);
+        assert_eq!(cells_around([-10.0, 5.0 * CELL, 0.0], 0.0).collect::<Vec<_>>(), [(-1, 5)]);
+    }
 
     /// The name of a set as `Statics::set_name` gives it with no spares.
     fn set_name(set: usize) -> String {
