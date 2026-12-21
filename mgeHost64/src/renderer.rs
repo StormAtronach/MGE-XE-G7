@@ -57,6 +57,7 @@ mod post;
 mod ripples;
 mod shader_check;
 mod shadow;
+mod shadow_temporal;
 mod statics;
 mod tunables;
 mod view;
@@ -98,6 +99,8 @@ mod part {
     pub const SMOKE: &str = "distant lights: the smoke";
     pub const SMOKE_BLEND: &str = "distant lights: the smoke in the blend";
     pub const SHADOW_MAP: &str = "shadow map";
+    /// The temporal history of the sun's shadow (`shadow_temporal.rs`): its two passes in `post`.
+    pub const SHADOW_HISTORY: &str = "shadow history";
     pub const REFLECTION: &str = "water reflection";
     pub const REFLECTION_FILL: &str = "water reflection fill";
     pub const REFLECTED_SKY: &str = "water reflection: the sky";
@@ -1403,6 +1406,13 @@ pub struct DistantLand {
     shadow: Option<Shadow>,
     shadow_in_frame: bool,
     shadows_enabled: bool,
+    /// The temporal history of the sun's shadow (`shadow_temporal.rs`): its GPU objects, made at
+    /// the first resolve; the rules of its reset; and what this frame knows for its resolve and
+    /// its receivers, [`None`] in a frame without it (the tunable `shadow.temporal` off, no
+    /// shadow map, a kept menu picture).
+    shadow_temporal: Option<shadow_temporal::ShadowTemporal>,
+    shadow_history: shadow_temporal::History,
+    temporal_frame: Option<shadow_temporal::TemporalFrame>,
     /// The classes that cast sun shadows ([`Settings::shadow_casters`]). With none, the frame
     /// has no shadow map.
     shadow_casters: u32,
@@ -2248,6 +2258,9 @@ impl DistantLand {
             shadow: None,
             shadow_in_frame: false,
             shadows_enabled: settings.shadows.enabled,
+            shadow_temporal: None,
+            shadow_history: shadow_temporal::History::default(),
+            temporal_frame: None,
             shadow_casters: shadow_casters_of(&settings.shadows),
             table_casts: shadow::TableCasts::default(),
             casters_to_report: false,
@@ -2564,6 +2577,12 @@ impl DistantLand {
 impl Drop for DistantLand {
     fn drop(&mut self) {
         println!("{}", self.table_casts.line());
+        if let Some(temporal) = self.shadow_temporal.as_ref() {
+            println!(
+                "shadow history: {} resolves, {} of them resets",
+                temporal.resolves, temporal.resets
+            );
+        }
         println!(
             "distant land: {} terrain mesh draws, fog distances {}",
             self.meshes_drawn,
@@ -3395,6 +3414,32 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
     return vec3f(s.xy, s.z / s.w);
 }
+// The temporal history of the sun's shadow (`shadow_temporal.rs`) at the point `p` of the view
+// space of the draw: `extension_texture` is the history of the frame before, the row
+// FRAME_SHADOW_TEMPORAL has x 1 when it serves this frame, y the clamp and z the tolerance of the
+// distance, and the four rows from FRAME_SHADOW_HISTORY are the matrix from the view space of
+// this frame to the screen of the history's frame. The history is the main view's: a draw with
+// a clip plane (a reflection) or with a viewport of another size than the history's keeps
+// `own`, and so does a draw of a view of its own whose point lands on a pixel of another
+// distance. The helper's scene has no mark of the main view for every draw.
+fn shadow_history(p: vec4f, own: f32) -> f32 {
+    let temporal = frame.values[FRAME_SHADOW_TEMPORAL];
+    if temporal.x < 0.5 || any(draw.clip_plane != vec4f(0.0)) {
+        return own;
+    }
+    let size = vec2f(textureDimensions(extension_texture));
+    if any(abs(size * abs(draw.pixel.xy) - 1.0) > vec2f(1e-3)) {
+        return own;
+    }
+    let row = FRAME_SHADOW_HISTORY;
+    let to_history = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]);
+    let place = shadow_history_place(to_history * p);
+    if place.z <= 0.0 {
+        return own;
+    }
+    let h = textureSampleLevel(extension_texture, extension_sampler, place.xy, 0.0).rg;
+    return shadow_history_take(h, place.z, own, temporal);
+}
 // How much of the sun's shadow stays in the fog (`clear` 1 is no fog), as the overlay of the
 // shadow: the square of `clear` above the sea (frame.values[FRAME_SHADOW_SUN].y 1), else four
 // times that, at most 1.
@@ -3641,7 +3686,8 @@ fn extension_shade(in: VertexOut) -> vec4f {
             shadow_layer = choice.x;
             shadow_blend = choice.y;
         }
-        let v = shadow_of_cascades(along, view_position, offset);
+        // With the history of the frame before where it serves (`shadow_history`).
+        let v = shadow_of_cascades_temporal(along, view_position, offset);
         if v > 0.0 {
             if DEBUG_VIEW == VIEW_SHADOW_LAYERS {
                 shadow_hit = 1.0;
@@ -4055,6 +4101,8 @@ impl Extension for DistantLand {
         // The picture kept under a menu (`runtime.menu_caching`): a frame that shows it does
         // no work of distant land; the frame that keeps a new one runs the post stage.
         let flags = self.environment.map_or(0, |e| e.flags);
+        // The shadow's history: this frame's, from its shadow map below.
+        self.temporal_frame = None;
         let caching = self.settings.is_some_and(|s| s.flags & USE_MENU_CACHING != 0) && flags & environment_flag::MENU != 0;
         self.menu_kept &= caching;
         self.menu_keeping = caching && !self.menu_kept;
@@ -4245,11 +4293,19 @@ impl Extension for DistantLand {
                     );
                     shadow_map = Some(shadow.map_view.clone());
                     self.shadow_in_frame = true;
+                    self.temporal_frame = self.temporal_frame_of(scene, light_vec, filter.receiver_plane, &values);
                 }
                 (_, None, _) => Self::note_shadow_skipped("no environment record"),
                 _ => Self::note_shadow_skipped("the sun has no direction"),
             }
         }
+        // The receivers of the draws of the game read the history of the frame before when it
+        // serves this frame; else its rows stay 0 and the texture white, as without it.
+        let receivers = self.temporal_frame.as_ref().and_then(|frame| frame.receivers.as_ref());
+        if let Some(receivers) = receivers {
+            receivers.values.write_rows(&mut values);
+        }
+        let history_texture = receivers.map(|receivers| receivers.history.clone());
         self.choose_light();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
@@ -4273,10 +4329,15 @@ impl Extension for DistantLand {
             // The water plane of the game is class 10; the glare of the sun is class 8.
             watched: (if water { 1 << CLASS_WATER_PLANE } else { 0 }) | (if no_glare { 1 << CLASS_SUN_GLARE } else { 0 }),
             values,
-            texture: None,
+            texture: history_texture,
             shadow_map,
             // A global mode tones the picture at the end of each frame, with the chain or without.
-            post: post || self.menu_keeping || self.picture_without_ui_wanted() || self.end_tone().is_some(),
+            // The shadow's history makes its resolve there.
+            post: post
+                || self.menu_keeping
+                || self.picture_without_ui_wanted()
+                || self.end_tone().is_some()
+                || self.temporal_frame.is_some(),
             // The surface of the water (`Environment::mirror_level`): what blends on its far
             // side goes into the picture before the water, so the water shows it, and what
             // blends on the side of the camera goes over the water.
@@ -5652,6 +5713,8 @@ impl Extension for DistantLand {
             self.menu_kept &= self.environment.is_none_or(|e| e.flags & environment_flag::MOUSE_CLICK == 0);
             return;
         }
+        // The shadow's history of this frame, on the world's depth, before the chain.
+        self.resolve_shadow(scene, encoder);
         // The first frame of a menu: the result goes into the kept picture, then to the
         // target. Without post shaders the picture is kept as it is.
         if self.menu_keeping {
@@ -5943,10 +6006,11 @@ impl Extension for DistantLand {
             ReadingCall::Blend => Reads::NONE,
             // A frame without the chain: in a global mode the tone step at the end reads the
             // picture (W766 commit 6); in "mge" the call reads nothing.
+            // The shadow's history reads the depth (`resolve_shadow`).
             ReadingCall::Post if self.answers != FrameAnswers::UnderMenu && self.chain().is_some() && !self.menu_keeping => {
                 Reads {
                     picture: self.end_tone().is_some(),
-                    depth: false,
+                    depth: self.temporal_frame.is_some(),
                 }
             }
             ReadingCall::Class(class) if class != CLASS_WATER_PLANE => Reads::NONE,
@@ -5986,6 +6050,94 @@ impl DistantLand {
         self.arrival = Some((Instant::now(), 0));
         self.arrival_serial = serial;
         self.arrival_times = arrival::Times::default();
+        // The shadow's history of the place left behind does not serve the next frame.
+        self.shadow_history.note_arrival();
+    }
+
+    /// What a frame with a shadow map knows for the shadow's history (`shadow_temporal.rs`):
+    /// [`None`] with the tunable `shadow.temporal` off, which forgets the history, so that the
+    /// picture is the one without it. `light_vec` is the sun's light of the shadow map, `values`
+    /// the frame's values with this frame's cascades. The history of the last resolve serves the
+    /// frame when no rule of [`shadow_temporal::History::reset_of`] resets it and its texture is
+    /// there.
+    fn temporal_frame_of(
+        &mut self,
+        scene: &SceneView,
+        light_vec: [f32; 3],
+        receiver_plane: f32,
+        values: &[[f32; 4]; 32],
+    ) -> Option<shadow_temporal::TemporalFrame> {
+        if self.tunables.get(tunables::SHADOW_TEMPORAL) < 0.5 {
+            self.shadow_history.forget();
+            return None;
+        }
+        let camera = shadow_temporal::Camera::of(scene);
+        let reset = self.shadow_history.reset_of(scene.frame, &camera);
+        let history = self.shadow_temporal.as_ref().and_then(|temporal| temporal.history());
+        let receivers = match (reset, history, self.shadow_history.previous()) {
+            (None, Some(history), Some(previous)) => Some(shadow_temporal::Receivers {
+                history,
+                values: shadow_temporal::ReceiverValues::new(
+                    &camera,
+                    previous,
+                    self.tunables.get(tunables::SHADOW_TEMPORAL_CLAMP),
+                ),
+            }),
+            _ => None,
+        };
+        // The sun's light in the view space: the direction through the view's turn.
+        let v = &scene.view;
+        let sun_view = core::array::from_fn(|c| (0..3).map(|r| light_vec[r] * v[r * 4 + c]).sum());
+        Some(shadow_temporal::TemporalFrame {
+            frame: scene.frame,
+            camera,
+            reset: if receivers.is_some() {
+                None
+            } else {
+                reset.or(Some(shadow_temporal::Reset::First))
+            },
+            values: *values,
+            resolved: shadow_temporal::Resolved {
+                alpha: self.tunables.get(tunables::SHADOW_TEMPORAL_ALPHA),
+                sun_view,
+                receiver_plane,
+            },
+            receivers,
+        })
+    }
+
+    /// The two passes of the shadow's history of the frame (`shadow_temporal.rs`), in `post`
+    /// before the chain: on the world's depth of the frame with its shadow map. A frame without
+    /// them (no history in the frame, no copy of the depth) makes no resolve, and the next frame
+    /// starts the history again.
+    fn resolve_shadow(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder) {
+        let Some(frame) = self.temporal_frame.as_ref() else {
+            return;
+        };
+        pass_report::on_request(&[part::SHADOW_HISTORY]);
+        let (Some(depth), Some(shadow)) = (scene.depth, self.shadow.as_ref()) else {
+            pass_report::note_skipped(part::SHADOW_HISTORY, "no copy of the world's depth");
+            return;
+        };
+        let temporal = self.shadow_temporal.get_or_insert_with(|| {
+            timed("the shadow history's pipelines", || {
+                shadow_temporal::ShadowTemporal::new(scene.device)
+            })
+        });
+        let stamps = scene.commands.stamps();
+        let at = stamps.begin(encoder, part::SHADOW_HISTORY, StampKind::Part);
+        encoder.push_debug_group(part::SHADOW_HISTORY);
+        let inputs = shadow_temporal::Inputs {
+            depth,
+            map: &shadow.map_view,
+            frame,
+            previous: self.shadow_history.previous(),
+        };
+        temporal.run(scene.device, scene.queue, encoder, &inputs);
+        encoder.pop_debug_group();
+        stamps.end(encoder, at);
+        pass_report::note_result(part::SHADOW_HISTORY, Ok(2));
+        self.shadow_history.resolved(frame.frame, frame.camera);
     }
 
     /// A reload record with `count` calls (W426): a count above the last one asks for a reload of
@@ -7353,6 +7505,7 @@ impl DistantLand {
                     day: self.shadow_day,
                     above_sea: eye[2] > environment.map_or(-1.0, |e| e.sea_plane()),
                     edge: self.tunables.get(tunables::GRASS_SHADOW) > 1.5,
+                    history: self.temporal_frame.as_ref().and_then(|frame| frame.receivers.clone()),
                 })
                 .filter(|_| self.tunables.get(tunables::GRASS_SHADOW) > 0.5),
             shadow_values: self.core_mods.shadow_values(),

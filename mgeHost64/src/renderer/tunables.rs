@@ -79,6 +79,14 @@ pub const SHADOW_RECEIVER_PLANE: &str = "shadow.receiver_plane";
 pub const SHADOW_FIRST_END: &str = "shadow.first_end";
 /// The last part of each slice of the cascades where it blends with the next one.
 pub const SHADOW_BLEND: &str = "shadow.blend";
+/// The temporal history of the sun's shadow (`shadow_temporal.rs`): 1 on, 0 off (the picture
+/// without it, and no passes).
+pub const SHADOW_TEMPORAL: &str = "shadow.temporal";
+/// The same: the part of each frame's own shadow in the history.
+pub const SHADOW_TEMPORAL_ALPHA: &str = "shadow.temporal_alpha";
+/// The same: how far the shadow of a receiver may go from its own shadow of the frame toward
+/// the history.
+pub const SHADOW_TEMPORAL_CLAMP: &str = "shadow.temporal_clamp";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -257,6 +265,9 @@ mod tests {
             SHADOW_RECEIVER_PLANE,
             SHADOW_FIRST_END,
             SHADOW_BLEND,
+            SHADOW_TEMPORAL,
+            SHADOW_TEMPORAL_ALPHA,
+            SHADOW_TEMPORAL_CLAMP,
             PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,
@@ -287,6 +298,20 @@ mod tests {
             );
         }
         assert_eq!(tunables.blur(), [0.004, 0.18, 2.0]);
+    }
+
+    /// The shadow's history starts on, with the part 0.15 of each frame (the handover's alpha) and
+    /// the clamp 0.25 around the receiver's own shadow (the plan of 2026-12-21).
+    #[test]
+    fn the_shadow_history_starts_on() {
+        let tunables = Tunables::new();
+        let range = |name: &str| {
+            let tunable = tunables.list.iter().find(|tunable| tunable.name == name).unwrap();
+            (tunable.start, tunable.least, tunable.most, tunable.step)
+        };
+        assert_eq!(range(SHADOW_TEMPORAL), (1.0, 0.0, 1.0, 1.0));
+        assert_eq!(range(SHADOW_TEMPORAL_ALPHA), (0.15, 0.05, 0.5, 0.01));
+        assert_eq!(range(SHADOW_TEMPORAL_CLAMP), (0.25, 0.0, 1.0, 0.05));
     }
 
     /// The lamps' haze starts at the owner's k 0.5 (D533), inside 0 to 2.

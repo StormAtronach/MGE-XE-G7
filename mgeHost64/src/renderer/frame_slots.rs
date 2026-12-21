@@ -3,8 +3,9 @@
 //! the names of [`wgsl`], `FRAME_` and the name here, which the draw part of this extension's text
 //! has in front of it ([`super::draw_shader_text`]), so no row is a number in the WGSL.
 //!
-//! [`super::shadow::Shadow::frame_values`] writes the shadow's rows, the renderer the others
-//! (`DistantLand::frame`). Rows 23 and 25 to 31 are free.
+//! [`super::shadow::Shadow::frame_values`] writes the shadow's rows,
+//! [`super::shadow_temporal::ReceiverValues::write_rows`] the rows of the shadow's history, the renderer
+//! the others (`DistantLand::frame`). Rows 29 to 31 are free.
 
 /// The rows, as constants and in [`NAMED`], from one list.
 macro_rules! rows {
@@ -39,8 +40,16 @@ rows! {
     SHADOW_ENDS = 21;
     /// The depth range of each cascade over `DEPTH_UNIT`.
     SHADOW_RANGES = 22;
+    /// The temporal history of the shadow (`shadow_temporal.rs`, `shadow_history` of the world
+    /// shader): x 1 when the history of the frame before serves this frame (0 with the tunable
+    /// `shadow.temporal` off, and at a reset), y the clamp around the draw's own shadow, z the
+    /// tolerance of the distance.
+    SHADOW_TEMPORAL = 23;
     /// The size of a texel of each cascade in world units (`shadow_texel_size`).
     SHADOW_TEXELS = 24;
+    /// Rows 25 to 28: the matrix from the view space of the game in this frame to the clip place
+    /// on the screen of the history's frame, the rows of Direct3D.
+    SHADOW_HISTORY = 25;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -66,12 +75,17 @@ mod tests {
     use super::*;
 
     /// No two names share a row, a matrix takes its four rows, every row is in the 32, and the
-    /// rows keep the numbers they had before the names.
+    /// rows keep the numbers they had before the names. The shadow's history took the free rows
+    /// 23 and 25 to 28.
     #[test]
     fn the_rows_are_apart_and_keep_their_numbers() {
         let mut taken = [None; 32];
         for &(name, row) in NAMED {
-            let rows = if name.starts_with("SHADOW_CASCADES_") { 8 } else { 1 };
+            let rows = match name {
+                _ if name.starts_with("SHADOW_CASCADES_") => 8,
+                "SHADOW_HISTORY" => 4,
+                _ => 1,
+            };
             for at in row..row + rows {
                 assert!(taken[at].is_none(), "{name} and {:?} share row {at}", taken[at]);
                 taken[at] = Some(name);
@@ -87,12 +101,14 @@ mod tests {
                 PARTICLE_TIME,
                 SHADOW_ENDS,
                 SHADOW_RANGES,
-                SHADOW_TEXELS
+                SHADOW_TEMPORAL,
+                SHADOW_TEXELS,
+                SHADOW_HISTORY
             ],
-            [8, 9, 10, 11, 12, 21, 22, 24]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25]
         );
         let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [23, 25, 26, 27, 28, 29, 30, 31]);
+        assert_eq!(free, [29, 30, 31]);
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its

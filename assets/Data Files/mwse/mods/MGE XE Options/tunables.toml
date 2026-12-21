@@ -239,6 +239,33 @@ most = 0.5
 step = 0.05
 
 [[parameter]]
+name = "shadow.temporal"
+label = "Shadow: temporal history"
+about = "1: the shadow of each pixel keeps a history over the frames, read at the place where its point was in the frame before, so the edges of the shadows glide when the sun turns in place of pulsing. A receiver keeps the history only within the clamp of its own shadow of the frame, and where its point was another surface it keeps its own. 0: each frame's own shadow, with no history and no cost."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "shadow.temporal_alpha"
+label = "Shadow: history's new part"
+about = "The part of each frame's own shadow in the history of the shadow. Less is smoother and slower to follow a change; more follows sooner and pulses more."
+start = 0.15
+least = 0.05
+most = 0.5
+step = 0.01
+
+[[parameter]]
+name = "shadow.temporal_clamp"
+label = "Shadow: history's clamp"
+about = "How far the shadow of a receiver may go from its own shadow of the frame toward the history, 0 to 1. 0 is each frame's own shadow; more lets the history smooth more, and lets a moving shadow lag more."
+start = 0.25
+least = 0.0
+most = 1.0
+step = 0.05
+
+[[parameter]]
 name = "grass.shadow"
 label = "Grass: shadow"
 about = "2: the shadow on the grass fades at the edge of the shadow map and in the fog, as the shadow on the ground under it. 1: as Direct3D 9, without the fade. 0: no shadow on the grass."

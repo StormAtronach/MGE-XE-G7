@@ -41,8 +41,12 @@
 //!   `shadow_depth_range(cascade: u32) -> f32` (the cascade's depth range / 16384),
 //!   `shadow_slice_end(cascade: u32) -> f32` (the far end of the cascade's slice along the view
 //!   axis), `shadow_band() -> f32` (the last part of a slice where it blends with the next
-//!   cascade: the tunable `shadow.blend`) and `shadow_place(cascade: u32, p: vec4f) -> vec3f` (the home's point `p` in the
-//!   cascade: x and y -1 to 1, the depth 0 to 1).
+//!   cascade: the tunable `shadow.blend`), `shadow_place(cascade: u32, p: vec4f) -> vec3f` (the home's point `p` in the
+//!   cascade: x and y -1 to 1, the depth 0 to 1) and `shadow_history(p: vec4f, own: f32) -> f32`
+//!   (the temporal history of the shadow at the home's point `p`, within the clamp of `own`,
+//!   the point's own shadow of the frame: `shadow_temporal.rs`; `own` in a home without a
+//!   history, the water volumes). The part `cascades` gives `shadow_of_cascades_temporal`, which
+//!   the draws of the game and the grass call.
 //! - `XE Mod Shadow Data`: no code, the line `//! values: shade = 0.4, shade_color = 1.0 0.97
 //!   0.81` (each key may be left out). A value out of its range drops the file and the Shadow
 //!   file with it: `shade` 0.01 or more, each number of `shade_color` 0 to 1. The keys `esm_c`
@@ -173,10 +177,11 @@ fn shadow_depth_range(cascade: u32) -> f32 { return 1.0; }
 fn shadow_slice_end(cascade: u32) -> f32 { return 0.0; }
 fn shadow_band() -> f32 { return 0.1; }
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f { return vec3f(0.0); }
+fn shadow_history(p: vec4f, own: f32) -> f32 { return own; }
 ";
 
 /// The names of the functions of [`SHADOW_LIBRARY`].
-const SHADOW_LIBRARY_NAMES: [&str; 10] = [
+const SHADOW_LIBRARY_NAMES: [&str; 11] = [
     "shadow_map_compare",
     "shadow_texel",
     "shadow_kernel",
@@ -187,6 +192,7 @@ const SHADOW_LIBRARY_NAMES: [&str; 10] = [
     "shadow_slice_end",
     "shadow_band",
     "shadow_place",
+    "shadow_history",
 ];
 
 const WATER_HOOKS: [Hook; 4] = [

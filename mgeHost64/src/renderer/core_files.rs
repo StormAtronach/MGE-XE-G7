@@ -655,10 +655,13 @@ mod tests {
     #[test]
     fn the_texts_are_those_of_the_old_constants() {
         // W666: the looks of Remiros' Groundcover left the grass for the grass hooks.
-        assert_eq!(fnv(GRASS.text()), 0xa25e_ce76_0549_c9a3);
+        // The temporal history of the shadow (2026-12-21): the grass reads the history of the
+        // frame before (`shadow_history`), the water volumes keep their own shadow, and the part
+        // `cascades` has `shadow_of_cascades_temporal` and its two helpers.
+        assert_eq!(fnv(GRASS.text()), 0x0067_957a_f93e_c89a);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
-        assert_eq!(fnv(SHADOW.part("cascades")), 0x503a_c5b4_a385_509b);
+        assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
         assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x994a_96b9_cf31_269c);
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
@@ -673,7 +676,7 @@ mod tests {
         assert_eq!(fnv(WATER.part("plane")), 0xa3ad_fab8_e938_8210);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x01e6_72cb_7ac4_24d7);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x0079_05a6_3820_9f76);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the

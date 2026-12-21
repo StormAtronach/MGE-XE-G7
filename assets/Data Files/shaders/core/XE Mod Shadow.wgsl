@@ -151,3 +151,37 @@ fn shadow_of_cascades(z: f32, p: vec4f, n: vec4f) -> f32 {
     }
     return v;
 }
+
+// The shadow of the cascades with the history of the frame before (`shadow_temporal.rs`): the
+// home's `shadow_history` takes the history at the place of `p` in the picture of that frame
+// within the clamp of the frame's own shadow, or the frame's own shadow where it has none. The
+// homes call this where the history serves: the draws of the game and the grass.
+fn shadow_of_cascades_temporal(z: f32, p: vec4f, n: vec4f) -> f32 {
+    return shadow_history(p, shadow_of_cascades(z, p, n));
+}
+
+// The place in the history of a point whose clip place on the screen of the history's frame is
+// `clip` (the home's matrix): xy its uv (0 to 1 over the picture, y down), z its distance along
+// the view axis then (the clip w). z is 0 behind that camera or outside its picture.
+fn shadow_history_place(clip: vec4f) -> vec3f {
+    if clip.w <= 0.0 {
+        return vec3f(0.0);
+    }
+    let uv = vec2f(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return vec3f(0.0);
+    }
+    return vec3f(uv, clip.w);
+}
+
+// The shadow of a point from the history `h` read at its place (r the shadow, g the distance of
+// that pixel), with `distance` its own distance there (`shadow_history_place`) and `own` its
+// own shadow of this frame. `temporal`: y the clamp, z the tolerance of the distance as a part
+// of it. A pixel of the history at another distance is another surface: the point keeps
+// `own`. Else the history, within the clamp of `own`.
+fn shadow_history_take(h: vec2f, distance: f32, own: f32, temporal: vec4f) -> f32 {
+    if distance <= 0.0 || abs(h.y - distance) > temporal.z * distance {
+        return own;
+    }
+    return clamp(h.x, own - temporal.y, own + temporal.y);
+}

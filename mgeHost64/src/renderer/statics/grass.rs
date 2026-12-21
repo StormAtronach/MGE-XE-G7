@@ -500,7 +500,21 @@ pub struct GrassShadow {
     /// The shadow of a blade ends as the shadow of the ground under it: the fade in the fog
     /// (tunable `grass.shadow`, 2). With 1, as the Direct3D 9 path: no fade.
     pub edge: bool,
+    /// The temporal history of the shadow (`shadow_temporal.rs`) when it serves the frame: the
+    /// main view's grass reads it, a view of its own does not.
+    pub history: Option<crate::renderer::shadow_temporal::Receivers>,
 }
+
+/// A group of the main view's grass and the shadow map and the history that it binds.
+pub(super) struct GrassGroup {
+    pub(super) group: wgpu::BindGroup,
+    pub(super) map: std::rc::Rc<wgpu::TextureView>,
+    pub(super) history: std::rc::Rc<wgpu::TextureView>,
+}
+
+/// The groups of the main view's grass that are kept: the two histories with the map, and one
+/// with no history.
+pub(super) const GRASS_GROUPS_KEPT: usize = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -529,6 +543,11 @@ pub(super) struct GrassUniforms {
     /// ground gets it). z: 1 above the sea. w: 1 for the fade of the ground at the edge and in
     /// the fog.
     shadow: [f32; 4],
+    /// The temporal history of the shadow: the matrix from a position less the eye to the screen
+    /// of the history's frame (`Receivers::from_relative`), and its row (`Receivers::temporal`,
+    /// x 0 where it does not serve).
+    history: [f32; 16],
+    temporal: [f32; 4],
 }
 
 /// The grass shader (`XE Mod Grass.fx`) with the shadow hooks and the grass hooks of the
@@ -673,15 +692,15 @@ fn grass_pipeline_of(
     })
 }
 
-/// The frame group of the grass: its uniforms, the sampler of its textures, and the shadow
-/// map with its comparison sampler.
+/// The frame group of the grass: its uniforms, the sampler of its textures, the shadow map with
+/// its comparison sampler, and the shadow's history with its sampler.
 pub(super) fn make_grass_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniforms: &wgpu::Buffer,
     sampler: &wgpu::Sampler,
-    map: &wgpu::TextureView,
-    map_sampler: &wgpu::Sampler,
+    (map, map_sampler): (&wgpu::TextureView, &wgpu::Sampler),
+    (history, history_sampler): (&wgpu::TextureView, &wgpu::Sampler),
 ) -> wgpu::BindGroup {
     device.counted_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("grass"),
@@ -702,6 +721,14 @@ pub(super) fn make_grass_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::Sampler(map_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(history),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::Sampler(history_sampler),
             },
         ],
     })
@@ -797,8 +824,8 @@ impl Statics {
                 &gpu.grass_layout,
                 &uniforms,
                 &gpu.grass_sampler,
-                &gpu.grass_no_shadow,
-                &gpu.grass_shadow_sampler,
+                (&gpu.grass_no_shadow, &gpu.grass_shadow_sampler),
+                (&gpu.grass_no_history, &gpu.grass_history_sampler),
             );
             made += uniforms.size() + records.size();
             gpu.grass_sets[k] = Some(GrassSet {
@@ -820,18 +847,40 @@ impl Statics {
         target: GrassTarget,
     ) -> Result<usize, nirender_wgpu::pass_report::Skip> {
         let main = matches!(target, GrassTarget::Main);
-        // The shadow map is made once in a session: the group takes it at its first frame.
-        if let (Some(shadow), Some(gpu), true) = (frame.shadow.as_ref(), self.gpu.as_mut(), main) {
-            if !std::rc::Rc::ptr_eq(&gpu.grass_map, &shadow.map) {
-                gpu.grass_group = make_grass_group(
-                    scene.device,
-                    &gpu.grass_layout,
-                    &gpu.grass_uniforms,
-                    &gpu.grass_sampler,
-                    &shadow.map,
-                    &gpu.grass_shadow_sampler,
-                );
-                gpu.grass_map = shadow.map.clone();
+        // The shadow map is made once in a session: the group takes it at its first frame. The
+        // history goes from one texture to the other in each frame: a group for each is kept. A
+        // frame without a shadow keeps the group it had (its uniforms say that it has none).
+        let history = frame.shadow.as_ref().and_then(|shadow| shadow.history.as_ref());
+        let mut main_group = 0;
+        if let (Some(gpu), true) = (self.gpu.as_mut(), main) {
+            main_group = gpu.grass_groups.len() - 1;
+            if let Some(shadow) = frame.shadow.as_ref() {
+                let history = history.map_or(&gpu.grass_no_history, |history| &history.history).clone();
+                let found = gpu.grass_groups.iter().position(|kept| {
+                    std::rc::Rc::ptr_eq(&kept.map, &shadow.map) && std::rc::Rc::ptr_eq(&kept.history, &history)
+                });
+                main_group = match found {
+                    Some(index) => index,
+                    None => {
+                        let group = make_grass_group(
+                            scene.device,
+                            &gpu.grass_layout,
+                            &gpu.grass_uniforms,
+                            &gpu.grass_sampler,
+                            (&shadow.map, &gpu.grass_shadow_sampler),
+                            (&history, &gpu.grass_history_sampler),
+                        );
+                        if gpu.grass_groups.len() >= GRASS_GROUPS_KEPT {
+                            gpu.grass_groups.remove(0);
+                        }
+                        gpu.grass_groups.push(GrassGroup {
+                            group,
+                            map: shadow.map.clone(),
+                            history,
+                        });
+                        gpu.grass_groups.len() - 1
+                    }
+                };
             }
         }
         let (Some(catalog), Some(gpu)) = (self.catalog.clone(), self.gpu.as_ref()) else {
@@ -845,7 +894,7 @@ impl Statics {
             return Err(crate::renderer::part::NOT_MADE);
         };
         let (records_buffer, uniforms_buffer, group) = match target {
-            GrassTarget::Main => (&gpu.grass_records, &gpu.grass_uniforms, &gpu.grass_group),
+            GrassTarget::Main => (&gpu.grass_records, &gpu.grass_uniforms, &gpu.grass_groups[main_group].group),
             GrassTarget::View(k) => match gpu.grass_sets.get(k).and_then(Option::as_ref) {
                 Some(set) => (&set.records, &set.uniforms, &set.group),
                 None => return Err("the grass set of the view is not made"),
@@ -942,6 +991,11 @@ impl Statics {
                     shadow.edge as u32 as f32,
                 ]
             }),
+            // The history is the main view's: a view of its own has none in its group.
+            history: history
+                .filter(|_| main)
+                .map_or([0.0; 16], |history| history.values.from_relative),
+            temporal: history.filter(|_| main).map_or([0.0; 4], |history| history.values.temporal),
         };
         scene.queue.write_buffer(uniforms_buffer, 0, bytemuck::bytes_of(&uniforms));
 

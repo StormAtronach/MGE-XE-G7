@@ -1955,6 +1955,7 @@ fn shadow_depth_range(cascade: u32) -> f32 {{ return 1.0; }}
 fn shadow_slice_end(cascade: u32) -> f32 {{ return 1.0; }}
 fn shadow_band() -> f32 {{ return 0.1; }}
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {{ return p.xyz; }}
+fn shadow_history(p: vec4f, own: f32) -> f32 {{ return own; }}
 {}{}
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {{
     return vec4f(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1), 0.0, 1.0);

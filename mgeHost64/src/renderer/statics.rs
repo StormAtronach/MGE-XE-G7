@@ -108,8 +108,8 @@ mod grass;
 
 pub(super) use grass::grass_source;
 use grass::{
-    GRASS_RECORD, GRASS_RECORDS, GRASS_SET_BYTES, GRASS_UNITS, GrassCell, GrassDraw, GrassKept, GrassOrder, GrassPipelines,
-    GrassPlace, GrassSet, GrassUniforms, make_grass_group,
+    GRASS_RECORD, GRASS_RECORDS, GRASS_SET_BYTES, GRASS_UNITS, GrassCell, GrassDraw, GrassGroup, GrassKept, GrassOrder,
+    GrassPipelines, GrassPlace, GrassSet, GrassUniforms, make_grass_group,
 };
 pub use grass::{GrassFrame, GrassShadow};
 
@@ -1152,13 +1152,19 @@ struct Gpu {
     /// The map of one texel at depth 1 that stands for the shadow map in the group of a view of
     /// its own (`nirender_wgpu::no_shadow_map`).
     grass_no_shadow: std::rc::Rc<wgpu::TextureView>,
-    grass_group: wgpu::BindGroup,
+    /// The history of one texel that stands for the shadow's temporal history in a group of a
+    /// frame without one (`shadow_temporal::no_history`).
+    grass_no_history: std::rc::Rc<wgpu::TextureView>,
+    /// The groups of the main view's grass, with the shadow map and the history that each binds:
+    /// the map of one texel and no history until the first frame with them. The history goes
+    /// from one of its two textures to the other in each frame (`shadow_temporal.rs`), so the
+    /// last [`GRASS_GROUPS_KEPT`] groups are kept.
+    grass_groups: Vec<GrassGroup>,
     grass_layout: wgpu::BindGroupLayout,
     grass_sampler: wgpu::Sampler,
     grass_shadow_sampler: wgpu::Sampler,
-    /// The shadow map in `grass_group`: the map of one texel until the first frame with a
-    /// shadow map.
-    grass_map: std::rc::Rc<wgpu::TextureView>,
+    /// The sampler of the history: linear, clamped (`shadow_temporal::history_sampler`).
+    grass_history_sampler: wgpu::Sampler,
     grass_uniforms: wgpu::Buffer,
     grass_records: wgpu::Buffer,
 }
@@ -3957,20 +3963,39 @@ fn make_gpu(
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: super::shadow_temporal::HISTORY_BINDING,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ],
     });
     // The shadow map is made at the first frame with shadows; until then the group has a
-    // map of one texel at depth 1 in its place (the shader reads no shadow without a map).
+    // map of one texel at depth 1 in its place (the shader reads no shadow without a map). The
+    // same for the shadow's history.
     let grass_shadow_sampler = nirender_wgpu::shadow_compare_sampler(device);
+    let grass_history_sampler = super::shadow_temporal::history_sampler(device);
     let no_shadow = nirender_wgpu::no_shadow_map(device, scene.queue);
-    let grass_group = make_grass_group(
-        device,
-        &grass_layout,
-        &grass_uniforms,
-        &sampler,
-        &no_shadow,
-        &grass_shadow_sampler,
-    );
+    let no_history = super::shadow_temporal::no_history(device);
+    let grass_group = GrassGroup {
+        group: make_grass_group(
+            device,
+            &grass_layout,
+            &grass_uniforms,
+            &sampler,
+            (&no_shadow, &grass_shadow_sampler),
+            (&no_history, &grass_history_sampler),
+        ),
+        map: no_shadow.clone(),
+        history: no_history.clone(),
+    };
     let grass_pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("grass"),
         bind_group_layouts: &[Some(view_layout), Some(&grass_layout), Some(&texture_layout)],
@@ -4013,12 +4038,13 @@ fn make_gpu(
         grass_picture_pipeline,
         grass_pipeline_layout,
         grass_sets: Vec::new(),
-        grass_no_shadow: no_shadow.clone(),
-        grass_group,
+        grass_no_shadow: no_shadow,
+        grass_no_history: no_history,
+        grass_groups: vec![grass_group],
         grass_layout,
         grass_sampler: sampler,
         grass_shadow_sampler,
-        grass_map: no_shadow,
+        grass_history_sampler,
         grass_uniforms,
         grass_records,
     }

@@ -51,11 +51,20 @@ struct Grass {
     // x: 1 with a shadow map. y: the light of the sun for shadowSunEstimate. z: 1 above the
     // sea. w: 1 to end the shadow as on the ground (in the fog).
     shadow: vec4f,
+    // The temporal history of the shadow (`shadow_temporal.rs`): the matrix from a position less
+    // the eye to the clip place on the screen of the history's frame, and x 1 when the history
+    // serves this frame, y the clamp around the blade's own shadow, z the tolerance of the
+    // distance.
+    history: mat4x4f,
+    temporal: vec4f,
 }
 @group(1) @binding(0) var<uniform> g: Grass;
 @group(1) @binding(1) var base_sampler: sampler;
 @group(1) @binding(2) var shadow_map: texture_depth_2d_array;
 @group(1) @binding(3) var shadow_sampler: sampler_comparison;
+// The history of the frame before (r the shadow, g the distance of the pixel), linear and clamped.
+@group(1) @binding(4) var shadow_history_texture: texture_2d<f32>;
+@group(1) @binding(5) var shadow_history_sampler: sampler;
 @group(2) @binding(0) var base_texture: texture_2d<f32>;
 
 struct In {
@@ -120,6 +129,19 @@ fn shadow_band() -> f32 {
 fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let s = g.shadow_cascades[cascade] * p;
     return vec3f(s.xy, s.z / s.w);
+}
+// The history of the shadow at the point `p` (a position less the eye), within the clamp of the
+// blade's own shadow `own`; `own` where it does not serve (the main view only).
+fn shadow_history(p: vec4f, own: f32) -> f32 {
+    if g.temporal.x < 0.5 {
+        return own;
+    }
+    let place = shadow_history_place(g.history * p);
+    if place.z <= 0.0 {
+        return own;
+    }
+    let h = textureSampleLevel(shadow_history_texture, shadow_history_sampler, place.xy, 0.0).rg;
+    return shadow_history_take(h, place.z, own, g.temporal);
 }
 
 // grassDisplacement: the wind in four waves, and the grass that the player pushes away. The
@@ -212,7 +234,7 @@ override ALPHA_TO_COVERAGE: bool = false;
         let along = abs(dot(in.relative, g.view_axis.xyz));
         // The normal offset along the blade's up, with the angle of the sun to it.
         let up = 1.0 - clamp(-u.sun_direction.z, 0.0, 1.0);
-        var v = shadow_of_cascades(along, vec4f(in.relative, 1.0), vec4f(0.0, 0.0, up, 0.0)) * light;
+        var v = shadow_of_cascades_temporal(along, vec4f(in.relative, 1.0), vec4f(0.0, 0.0, up, 0.0)) * light;
         if g.shadow.w > 0.5 {
             // As the ground under the blade (RenderShadowsPS): the fog weakens the shadow.
             let fogatt = in.fog * in.fog;

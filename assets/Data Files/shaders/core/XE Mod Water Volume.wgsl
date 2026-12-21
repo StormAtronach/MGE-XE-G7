@@ -112,6 +112,11 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let s = lighting.shadow[cascade] * p;
     return vec3f(s.xy, s.z / s.w);
 }
+// The surfaces of the water volumes blend and are not in the world's depth, so the temporal
+// history of the shadow (`shadow_temporal.rs`) has no pixel of theirs: they keep their own shadow.
+fn shadow_history(p: vec4f, own: f32) -> f32 {
+    return own;
+}
 
 // The light of a point or spot light at a distance, for a place in `direction` (from the place
 // to the light): the sum of its falloff (the numbers of the game, or those of the light for
