@@ -205,6 +205,9 @@ struct ConfigurationStruct {
         // The distant terrain. Its meshes cover the loaded cells too; the game's own land
         // shapes do not cast.
         bool Terrain;
+        // How far from the camera the characters and the loose objects cast
+        // (distant_land.shadows.actor_distance), in game units.
+        float ActorDistance;
     } ShadowCasters;
 
     struct {

@@ -40,6 +40,7 @@ local interiorWind = 1
 local shadowCastCharacters = 2
 local shadowCastObjects = 3
 local shadowCastTerrain = 4
+local shadowActorDistance = 5
 
 local function hasD3d8()
 	return d3d8 ~= nil
@@ -266,6 +267,13 @@ local rows = {
 	{ key = "distant_land.shadows.cast_terrain", page = "light", control = "onoff",
 		label = "shadowCastTerrain", help = "shadowCastTerrainHelp", available = hasD3d8,
 		binding = menuSwitch(shadowCastTerrain) },
+	{ key = "distant_land.shadows.actor_distance", page = "light", control = "slider",
+		min = 0, max = 8192, step = 256, decimals = 0,
+		label = "shadowActorDistance", help = "shadowActorDistanceHelp", available = hasD3d8,
+		binding = {
+			get = function() return d3d8.MGE_MenuSettingGet(shadowActorDistance) end,
+			set = function(value) d3d8.MGE_MenuSettingSet(shadowActorDistance, value) end,
+		} },
 	-- One control sets both keys: per-pixel lighting on or off, and where it acts.
 	{ key = "distant_land.per_pixel_mode", also = "distant_land.per_pixel_lighting", page = "light",
 		common = true, control = "dropdown",

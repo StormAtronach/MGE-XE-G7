@@ -363,6 +363,7 @@ map_resolution = 2048
 cast_characters = true
 cast_objects = true
 cast_terrain = true
+actor_distance = 4000.0
 ```
 
 | TOML key | Default | Range | C++ binding |
@@ -372,16 +373,23 @@ cast_terrain = true
 | `distant_land.shadows.cast_characters` | `true` | bool | `Configuration.ShadowCasters.Characters` |
 | `distant_land.shadows.cast_objects` | `true` | bool | `Configuration.ShadowCasters.Objects` |
 | `distant_land.shadows.cast_terrain` | `true` | bool | `Configuration.ShadowCasters.Terrain` |
+| `distant_land.shadows.actor_distance` | `4000.0` | clamped to [0, 8192] | `Configuration.ShadowCasters.ActorDistance` |
 
-The three cast keys are for the wgpu renderer only. The Direct3D 9 renderer does not read
+The three cast keys and `actor_distance` are for the wgpu renderer only. The Direct3D 9 renderer does not read
 them. `cast_characters` is the table's class 0: the characters and the loose objects.
 `cast_objects` is the other objects of the game and the distant statics. `cast_terrain` is the
 distant terrain, whose meshes cover the loaded cells too: the game's own land shapes do not
 cast. `Deviceless::sendSettings` sends them in the settings record
-(record 4, version 3) as the word `shadowCasters`: bit 1 the characters, bit 2 the objects,
+(record 4, version 4) as the word `shadowCasters`: bit 1 the characters, bit 2 the objects,
 bit 4 the terrain. With the
 three off, the helper makes no shadow map, with the reason "no class casts shadows". The
 in-game menu sets them through `MGE_MenuSettingSet` (ids 2 to 4).
+
+`actor_distance` is how far from the camera the characters, with their rigid parts, the loose
+objects and every skinned mesh cast, in game units. The plugin keeps the off-view ones in it
+animated while their shadow can be in the view. It goes in the same record
+(`shadowActorDistance`, version 4), and the menu sets it with the id 5. Before 2026-12-21 it
+was the constant `ANIMATION_REACH` of mgeHost64, 4000 units.
 
 The GUI puts both on the Distant Land tab under "Lighting and shadows": a "Dynamic solar
 shadows" checkbox and a resolution dropdown offering Medium (1024) and High (2048).

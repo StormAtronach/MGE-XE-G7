@@ -314,10 +314,12 @@ pub const MENU_SETTING_SHADOW_CAST_CHARACTERS: u32 = 2;
 pub const MENU_SETTING_SHADOW_CAST_OBJECTS: u32 = 3;
 /// The id of `distant_land.shadows.cast_terrain` in the same pair.
 pub const MENU_SETTING_SHADOW_CAST_TERRAIN: u32 = 4;
+/// The id of `distant_land.shadows.actor_distance` in the same pair.
+pub const MENU_SETTING_SHADOW_ACTOR_DISTANCE: u32 = 5;
 
 /// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
 /// 1 for the custom camera and the three shadow cast switches (on for any value but 0), the
-/// interior grass wind clamped to its schema range. `None` for an unknown id or a value that is
+/// interior grass wind and the actors' shadow distance clamped to their schema ranges. `None` for an unknown id or a value that is
 /// not a number; the setting then keeps its value.
 pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
     if value.is_nan() {
@@ -330,6 +332,10 @@ pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
         | MENU_SETTING_SHADOW_CAST_TERRAIN => Some(if value != 0.0 { 1.0 } else { 0.0 }),
         MENU_SETTING_INTERIOR_WIND => {
             let (min, max) = crate::GRASS_INTERIOR_WIND_RANGE;
+            Some(value.clamp(min, max))
+        }
+        MENU_SETTING_SHADOW_ACTOR_DISTANCE => {
+            let (min, max) = crate::SHADOW_ACTOR_DISTANCE_RANGE;
             Some(value.clamp(min, max))
         }
         _ => None,

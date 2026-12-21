@@ -682,10 +682,13 @@ namespace Deviceless {
         // 1 the characters and the loose objects, 2 the other objects and the distant
         // statics, 4 the distant terrain.
         UINT shadowCasters;
+        // Version 4: how far from the camera the characters and the loose objects cast sun
+        // shadows (Configuration.ShadowCasters.ActorDistance), in game units.
+        float shadowActorDistance;
     };
-    static_assert(sizeof(Settings) == 60, "record 4 of version 3 has 15 words");
+    static_assert(sizeof(Settings) == 64, "record 4 of version 4 has 16 words");
     static const UINT SettingsId = 4;
-    static const UINT SettingsVersion = 3;
+    static const UINT SettingsVersion = 4;
     static const UINT SettingsDebugLight = 1;
     static const UINT SettingsCastCharacters = 1;
     static const UINT SettingsCastObjects = 2;
@@ -701,6 +704,7 @@ namespace Deviceless {
         s.shadowCasters = (Configuration.ShadowCasters.Characters ? SettingsCastCharacters : 0)
             | (Configuration.ShadowCasters.Objects ? SettingsCastObjects : 0)
             | (Configuration.ShadowCasters.Terrain ? SettingsCastTerrain : 0);
+        s.shadowActorDistance = Configuration.ShadowCasters.ActorDistance;
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;

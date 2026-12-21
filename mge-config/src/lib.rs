@@ -449,9 +449,13 @@ mod tests {
         }
 
         document.set_number("distant_land.shadows.cast_objects", 0.0).unwrap();
+        const DISTANCE: &str = "distant_land.shadows.actor_distance";
+        assert_eq!(document.get_number(DISTANCE), Some(4000.0));
+        document.set_number(DISTANCE, 1500.0).unwrap();
         document.save().unwrap();
         let reloaded = ConfigDocument::open(&path);
         let shadows = &reloaded.settings().distant_land.shadows;
+        assert_eq!(shadows.actor_distance, 1500.0);
         assert!(shadows.cast_characters);
         assert!(!shadows.cast_objects);
         assert!(shadows.cast_terrain);
@@ -1593,7 +1597,13 @@ function = 3
         // A value that is not a number and an unknown id change nothing.
         assert_eq!(menu_setting_value(CAMERA, f32::NAN), None);
         assert_eq!(menu_setting_value(WIND, f32::NAN), None);
-        assert_eq!(menu_setting_value(5, 0.5), None);
+        // The distance of the actors' shadows, clamped to its range.
+        let distance = ffi::MENU_SETTING_SHADOW_ACTOR_DISTANCE;
+        assert_eq!(menu_setting_value(distance, 1500.0), Some(1500.0));
+        assert_eq!(menu_setting_value(distance, -1.0), Some(0.0));
+        assert_eq!(menu_setting_value(distance, 1e6), Some(8192.0));
+        assert_eq!(menu_setting_value(distance, f32::NAN), None);
+        assert_eq!(menu_setting_value(6, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 

@@ -252,6 +252,9 @@ pub struct Settings {
     /// [`SHADOW_CASTS_OBJECTS`] and [`SHADOW_CASTS_TERRAIN`]
     /// (`distant_land.shadows.cast_*`).
     pub shadow_casters: u32,
+    /// Version 4: how far from the camera the characters and the loose objects cast sun shadows,
+    /// in game units (`distant_land.shadows.actor_distance`).
+    pub shadow_actor_distance: f32,
 }
 
 /// [`Settings::shadow_casters`]: the table's class 0, the characters and the loose objects.
@@ -333,7 +336,7 @@ fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
 impl Settings {
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -1416,6 +1419,9 @@ pub struct DistantLand {
     /// The classes that cast sun shadows ([`Settings::shadow_casters`]). With none, the frame
     /// has no shadow map.
     shadow_casters: u32,
+    /// How far from the camera the characters and the loose objects cast
+    /// ([`Settings::shadow_actor_distance`]).
+    actor_distance: f32,
     /// The table's casts into the cascades in the session (W437), for the line at the end.
     table_casts: shadow::TableCasts,
     /// The cast switches changed: the next shadow map writes its casters in a line
@@ -2262,6 +2268,7 @@ impl DistantLand {
             shadow_history: shadow_temporal::History::default(),
             temporal_frame: None,
             shadow_casters: shadow_casters_of(&settings.shadows),
+            actor_distance: settings.shadows.actor_distance,
             table_casts: shadow::TableCasts::default(),
             casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
@@ -4357,9 +4364,12 @@ impl Extension for DistantLand {
                 || self.post.as_ref().is_some_and(Post::reads_lights),
             clustered_lights: self.clustered_lights,
             world_lights: self.world_lights,
-            // What animates for the shadow map in the game: the reach of the outer layer before
-            // the cascades (`shadow::ANIMATION_REACH`).
-            shadow_reach: if self.shadow_in_frame { shadow::ANIMATION_REACH } else { 0.0 },
+            // Where the plugin follows what is out of the view for the shadow map.
+            shadow_reach: if self.shadow_in_frame {
+                shadow::MOVE_REACH.max(self.actor_distance)
+            } else {
+                0.0
+            },
             full_tier_max: Some(self.full_tier_max),
             debug_view: self.debug_view.frame_id(self.shadow_in_frame),
             debug_lines: self.debug_view.lines,
@@ -5062,10 +5072,11 @@ impl Extension for DistantLand {
             // The shadow sets: the distant statics cast with the game's objects.
             let statics_cast = self.shadow_in_frame && self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
             if let Some(shadow) = self.shadow.as_ref().filter(|_| statics_cast) {
+                let toward_sun = shadow::cull_reach(shadow.unclipped, self.tunables.get(tunables::SHADOW_CASTER_REACH));
                 for (cascade, viewproj) in shadow.viewproj.iter().enumerate() {
                     sets.push(statics::CullSet {
                         set: statics::SHADOW_SETS[cascade],
-                        planes: nirender_wgpu::matrix::planes(viewproj),
+                        planes: nirender_wgpu::matrix::toward_light(nirender_wgpu::matrix::planes(viewproj), toward_sun),
                         eye,
                         fog_end: 1.0e9,
                     });
@@ -5183,8 +5194,7 @@ impl Extension for DistantLand {
                     ..main_view
                 };
                 views.write(scene.queue, view::SHADOW[cascade], &layer_view);
-                let layer_planes =
-                    nirender_wgpu::matrix::toward_light(nirender_wgpu::matrix::planes(&viewproj), toward_sun);
+                let layer_planes = nirender_wgpu::matrix::toward_light(nirender_wgpu::matrix::planes(&viewproj), toward_sun);
                 // The terrain casts a shadow in an exterior, as `renderShadowLayerGeneric`
                 // of the Direct3D 9 path has it.
                 if !scene.interior && terrain_casts {
@@ -5215,8 +5225,8 @@ impl Extension for DistantLand {
                     None => pass_report::note_skipped(part::SHADOW_STATICS, NO_STATICS),
                 }
                 // The game's objects and characters from the helper's table (W437), into the same
-                // pass. A skinned shape has the pose of this frame only within the reach of the
-                // plugin's animation policy `shadows`: it casts only in the cascades inside it.
+                // pass. The actors cast within their distance from the camera: there the plugin
+                // sends the poses of those out of the view.
                 if table_classes == 0 {
                     pass_report::note_skipped(part::SHADOW_TABLE, NO_TABLE_CASTS);
                 } else {
@@ -5227,9 +5237,8 @@ impl Extension for DistantLand {
                         unclipped_depth: shadow.unclipped,
                         toward_sun,
                         classes: table_classes,
-                        skinned: shadow.cascades.ends[cascade] <= shadow::ANIMATION_REACH,
                         eye: scene.eye,
-                        reach: shadow::ANIMATION_REACH,
+                        actor_distance: self.actor_distance,
                         cascade: cascade as u32,
                     };
                     let count = replay.cast_table(&mut pass, &cast);
@@ -7020,6 +7029,7 @@ impl DistantLand {
         self.water_on = on(USE_DISTANT_LAND) || on(USE_DISTANT_WATER);
         self.shadows_enabled = on(USE_SHADOWS);
         self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
+        self.actor_distance = settings.shadow_actor_distance;
         self.post_enabled = on(USE_HW_SHADER);
         self.per_pixel.0 = on(USE_FFESHADER);
         self.per_pixel.1 = settings.per_pixel_mode == 1;
@@ -7080,6 +7090,9 @@ impl DistantLand {
         }
         if before.map_or(true, |b| b.hdr_reaction_speed != settings.hdr_reaction_speed) {
             changes.push(format!("HDR reaction {} s", settings.hdr_reaction_speed));
+        }
+        if before.is_none_or(|b| b.shadow_actor_distance != settings.shadow_actor_distance) {
+            changes.push(format!("the characters' shadows to {} units", settings.shadow_actor_distance));
         }
         if before.is_none_or(|b| b.shadow_casters != settings.shadow_casters) {
             self.casters_to_report = true;

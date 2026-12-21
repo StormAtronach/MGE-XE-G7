@@ -138,6 +138,8 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.shadows.cast_characters", Wgpu, GuiAndGameMenu),
     setting("distant_land.shadows.cast_objects", Wgpu, GuiAndGameMenu),
     setting("distant_land.shadows.cast_terrain", Wgpu, GuiAndGameMenu),
+    // The settings record too (version 4).
+    setting("distant_land.shadows.actor_distance", Wgpu, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2017-2020; d3d8 mged3d8device.cpp:2245-2246, ffeshader.cpp:400-431.
     setting("distant_land.per_pixel_lighting", Both, GuiAndGameMenu),
     setting("distant_land.per_pixel_mode", Both, GuiAndGameMenu),
@@ -416,6 +418,7 @@ mod tests {
             ("distant_land.fog.interior_start", mge_config::FOG_INTERIOR_START_RANGE),
             ("distant_land.fog.interior_end", mge_config::FOG_INTERIOR_END_RANGE),
             ("distant_land.grass.interior_wind", mge_config::GRASS_INTERIOR_WIND_RANGE),
+            ("distant_land.shadows.actor_distance", mge_config::SHADOW_ACTOR_DISTANCE_RANGE),
         ];
         let key = Regex::new(r#"\{ key = "([^"]+)""#).unwrap();
         let bound = |row: &str, name: &str| -> f32 {

@@ -460,6 +460,13 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         &mut warnings,
     );
     clamp_f32(
+        &mut distant.shadows.actor_distance,
+        crate::SHADOW_ACTOR_DISTANCE_RANGE.0,
+        crate::SHADOW_ACTOR_DISTANCE_RANGE.1,
+        "distant_land.shadows.actor_distance",
+        &mut warnings,
+    )?;
+    clamp_f32(
         &mut distant.per_pixel_light_fade_radius,
         PER_PIXEL_LIGHT_FADE_RADIUS_RANGE.0,
         PER_PIXEL_LIGHT_FADE_RADIUS_RANGE.1,

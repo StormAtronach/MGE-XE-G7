@@ -113,6 +113,8 @@ return {
 	["shadowCastObjectsHelp"] = "The other objects and the distant statics cast sun shadows. With the three cast switches off, there are no sun shadows.",
 	["shadowCastTerrain"] = "Terrain casts shadows",
 	["shadowCastTerrainHelp"] = "The terrain casts sun shadows. With the three cast switches off, there are no sun shadows.",
+	["shadowActorDistance"] = "Character shadow distance",
+	["shadowActorDistanceHelp"] = "How far away the characters and the loose objects cast sun shadows, in game units (a cell is 8192). Characters behind you stay animated in this distance while you can see their shadow. Less is faster. At 0 they cast no sun shadow.",
 	["exponentialFog"] = "Exponential fog",
 	["exponentialFogHelp"] = "The fog thickens with the distance in a curve, not in a straight line.",
 	["atmosphericScattering"] = "Atmospheric scattering",

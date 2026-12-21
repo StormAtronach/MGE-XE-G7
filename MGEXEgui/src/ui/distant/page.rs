@@ -333,6 +333,20 @@ fn lighting_and_shadows_card(
                 for (on, label) in casters {
                     tooltip(ui.checkbox(on, t!(label)), t!(format!("{label}_tip")));
                 }
+                let (min, max) = mge_config::SHADOW_ACTOR_DISTANCE_RANGE;
+                tooltip(
+                    labeled_row(ui, t!("distant.lighting.actor_distance").as_ref(), |ui| {
+                        spinner_width(ui, SPIN_W);
+                        ui.add_enabled(
+                            shadows.cast_characters,
+                            DragValue::new(&mut shadows.actor_distance)
+                                .range(min..=max)
+                                .speed(16.0)
+                                .fixed_decimals(0),
+                        );
+                    }),
+                    t!("distant.lighting.actor_distance_tip"),
+                );
             });
         });
         if !enablement.distant_land {

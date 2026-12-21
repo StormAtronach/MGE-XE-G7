@@ -1231,6 +1231,7 @@ mod settings_tests {
         }
         bytes.extend(SETTINGS_DEBUG_LIGHT.to_le_bytes());
         bytes.extend((SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN).to_le_bytes());
+        bytes.extend(1500.0f32.to_le_bytes());
         assert_eq!(bytes.len(), size_of::<Settings>());
         assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(size_of::<Settings>()));
         let settings = Settings::read(&bytes).unwrap();
@@ -1241,11 +1242,12 @@ mod settings_tests {
         assert_eq!(settings.interior_fog_end, 0.8);
         assert_eq!(settings.debug, SETTINGS_DEBUG_LIGHT);
         assert_eq!(settings.shadow_casters, SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN);
+        assert_eq!(settings.shadow_actor_distance, 1500.0);
         // A record without its last word is not read.
         assert!(Settings::read(&bytes[..size_of::<Settings>() - 4]).is_none());
 
         // A record of another version is not read.
-        for version in [0, 1, 2, Settings::VERSION + 1] {
+        for version in [0, 1, 2, 3, Settings::VERSION + 1] {
             bytes[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Settings::read(&bytes).is_none(), "version {version}");
             assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(4), "version {version}");
@@ -1259,14 +1261,15 @@ mod settings_tests {
         let root = std::env::temp_dir().join(format!("mge-shadow-casters-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
-        assert_eq!(DistantLand::start(&root, false).shadow_casters, SHADOW_CASTS_ALL);
+        let land = DistantLand::start(&root, false);
+        assert_eq!((land.shadow_casters, land.actor_distance), (SHADOW_CASTS_ALL, 4000.0));
         std::fs::write(
             root.join(FILE_NAME),
-            "[distant_land]\nenabled = false\n[distant_land.shadows]\ncast_characters = false\ncast_terrain = false\n",
+            "[distant_land]\nenabled = false\n[distant_land.shadows]\ncast_characters = false\ncast_terrain = false\nactor_distance = 1500.0\n",
         )
         .unwrap();
         let mut land = DistantLand::start(&root, false);
-        assert_eq!(land.shadow_casters, SHADOW_CASTS_OBJECTS);
+        assert_eq!((land.shadow_casters, land.actor_distance), (SHADOW_CASTS_OBJECTS, 1500.0));
 
         land.facts.like_exterior = true;
         land.shadow_day = 1.0;
@@ -1277,7 +1280,7 @@ mod settings_tests {
             ..bytemuck::Zeroable::zeroed()
         });
         land.apply_settings();
-        assert_eq!(land.shadow_casters, 0);
+        assert_eq!((land.shadow_casters, land.actor_distance), (0, 0.0));
         assert_eq!(land.shadow_skip(true), Some("no class casts shadows"));
         land.settings = Some(Settings {
             version: Settings::VERSION,
@@ -1914,8 +1917,8 @@ mod extension_record_tests {
         assert_eq!(extension_needed(ENVIRONMENT_ID, &words(&[3])), Some(4));
         assert_eq!(extension_needed(SETTINGS_ID, &words(&[0])), Some(4));
         // The newest versions need the whole structs, which the C++ senders fill: the
-        // settings of version 3 are 15 words (`Deviceless::Settings`).
-        assert_eq!(size_of::<Settings>(), 15 * 4);
+        // settings of version 4 are 16 words (`Deviceless::Settings`).
+        assert_eq!(size_of::<Settings>(), 16 * 4);
         assert_eq!(extension_needed(TUNE_ID, b"set x 1"), None);
         assert_eq!(extension_needed(HELLO_ID, &[1, 0, 0, 0]), None);
         assert_eq!(extension_needed(99, &[]), None);

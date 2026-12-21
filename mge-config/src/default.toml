@@ -250,6 +250,10 @@ cast_characters = true
 cast_objects = true
 # The distant terrain casts shadows, also in the loaded cells.
 cast_terrain = true
+# How far from the camera the characters and the loose objects cast sun shadows, in game
+# units, from 0 to 8192. Out of the view they stay animated there while their shadow can be
+# in it. Less is faster; at 0 they cast no sun shadow.
+actor_distance = 4000.0
 
 # Terrain horizon culling. Distances in this section are in game units.
 [distant_land.horizon]

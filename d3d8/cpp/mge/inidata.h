@@ -162,6 +162,7 @@ const iniSetting iniSettings[] = {
     NUM(Configuration.ShadowCasters.Characters, t_bool, "distant_land.shadows.cast_characters", 0),
     NUM(Configuration.ShadowCasters.Objects, t_bool, "distant_land.shadows.cast_objects", 0),
     NUM(Configuration.ShadowCasters.Terrain, t_bool, "distant_land.shadows.cast_terrain", 0),
+    NUM(Configuration.ShadowCasters.ActorDistance, t_float, "distant_land.shadows.actor_distance", 0),
 
     WEATHER_BIND(0, "clear"),
     WEATHER_BIND(1, "cloudy"),

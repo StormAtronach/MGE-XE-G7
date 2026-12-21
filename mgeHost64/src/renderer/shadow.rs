@@ -579,9 +579,11 @@ pub fn cascade_of(z: f32, ends: &[f32; CASCADES]) -> (usize, f32) {
     (CASCADES, 1.0)
 }
 
-/// The reach around the camera of what animates for the shadow (`FrameParameters::shadow_reach`
-/// of the helper): the radius of the outer layer before the cascades, kept as it was.
-pub const ANIMATION_REACH: f32 = 4000.0;
+/// The least reach around the camera in which the plugin sends the moves and the cast state of
+/// the objects out of the view (`FrameParameters::shadow_reach` of the helper): the radius of the
+/// outer layer before the cascades. The setting `distant_land.shadows.actor_distance` can make it
+/// longer and not shorter: a move that does not go leaves a shadow in the wrong place.
+pub const MOVE_REACH: f32 = 4000.0;
 
 impl Shadow {
     pub fn new(scene: &SceneView, resolution: u32) -> Shadow {
@@ -1012,7 +1014,10 @@ mod tests {
     fn a_caster_behind_the_camera_is_kept_when_its_shadow_falls_in_the_view() {
         let sun = light_vector(Some([1.0, 0.0, -0.4])).unwrap();
         for unclipped in [true, false] {
-            let fit = Fit { unclipped, ..Fit::clipped(Snap::None) };
+            let fit = Fit {
+                unclipped,
+                ..Fit::clipped(Snap::None)
+            };
             let cascades = Cascades::new([0.0; 3], [1.0, 0.0, 0.0], [0.8, 0.45], 7168.0, sun, 2048, fit);
             let planes = nirender_wgpu::matrix::planes64(&cascades.world[0]);
             let kept = |reach: f32, at: [f32; 3]| {

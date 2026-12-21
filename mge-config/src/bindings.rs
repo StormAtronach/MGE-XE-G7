@@ -188,6 +188,7 @@ impl Settings {
             "distant_land.shadows.cast_characters" => bool_number(self.distant_land.shadows.cast_characters),
             "distant_land.shadows.cast_objects" => bool_number(self.distant_land.shadows.cast_objects),
             "distant_land.shadows.cast_terrain" => bool_number(self.distant_land.shadows.cast_terrain),
+            "distant_land.shadows.actor_distance" => self.distant_land.shadows.actor_distance.into(),
             "distant_land.per_pixel_lighting" => bool_number(self.distant_land.per_pixel_lighting),
             "distant_land.per_pixel_mode" => self.distant_land.per_pixel_mode.runtime_value().into(),
             "distant_land.per_pixel_light_fade" => bool_number(self.distant_land.per_pixel_light_fade),
@@ -336,6 +337,7 @@ impl Settings {
             "distant_land.shadows.cast_characters" => self.distant_land.shadows.cast_characters = number_bool(value, path)?,
             "distant_land.shadows.cast_objects" => self.distant_land.shadows.cast_objects = number_bool(value, path)?,
             "distant_land.shadows.cast_terrain" => self.distant_land.shadows.cast_terrain = number_bool(value, path)?,
+            "distant_land.shadows.actor_distance" => self.distant_land.shadows.actor_distance = finite_f32(value, path)?,
             "distant_land.per_pixel_lighting" => self.distant_land.per_pixel_lighting = number_bool(value, path)?,
             "distant_land.per_pixel_mode" => {
                 self.distant_land.per_pixel_mode = PerPixelMode::from_runtime(integer::<u32>(value, path)?)

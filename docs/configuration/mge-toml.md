@@ -403,6 +403,11 @@ in the next frame. When all three are `false`, the renderer makes no sun shadow 
 - `distant_land.shadows.cast_terrain`: the distant terrain casts shadows. Its meshes cover the
   loaded cells too; the game's own land shapes do not cast.
 
+`distant_land.shadows.actor_distance` (4000 by default, 0 to 8192 game units) is how far from the
+camera the characters and the loose objects cast. Characters out of the view stay animated in it
+while their shadow can be in the view. Less is faster. At 0 they cast no sun shadow. It has no
+obsolete INI predecessor; only the wgpu renderer reads it, and the in-game menu changes it at once.
+
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
 weather to drive the per-weather wind factors. It uses the same units as those

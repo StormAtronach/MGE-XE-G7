@@ -156,6 +156,11 @@ pub(crate) const LABELS: &[SettingLabel] = &[
         LightAndShadow,
     ),
     row(
+        "distant_land.shadows.actor_distance",
+        "distant.lighting.actor_distance",
+        LightAndShadow,
+    ),
+    row(
         "distant_land.per_pixel_lighting",
         "distant.lighting.per_pixel",
         LightAndShadow,

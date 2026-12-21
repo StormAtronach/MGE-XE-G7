@@ -45,6 +45,8 @@ pub const FOG_INTERIOR_START_RANGE: (f32, f32) = (-0.9, 299.9);
 pub const FOG_INTERIOR_END_RANGE: (f32, f32) = (0.1, 300.0);
 // Same span as the per-weather wind factors it stands in for.
 pub const GRASS_INTERIOR_WIND_RANGE: (f32, f32) = (0.0, 1.0);
+/// `distant_land.shadows.actor_distance`, in game units: 8192 is one cell.
+pub const SHADOW_ACTOR_DISTANCE_RANGE: (f32, f32) = (0.0, 8192.0);
 // Multiples of a light's radius; below 1 a light would reach zero inside its own radius.
 pub const PER_PIXEL_LIGHT_FADE_RADIUS_RANGE: (f32, f32) = (1.0, 5.0);
 
@@ -793,6 +795,9 @@ pub struct ShadowSettings {
     /// The distant terrain casts sun shadows. Its meshes cover the loaded cells too; the
     /// game's own land shapes do not cast.
     pub cast_terrain: bool,
+    /// How far from the camera the characters and the loose objects cast sun shadows, in game
+    /// units, and keep their animation out of the view when their shadow can be in it.
+    pub actor_distance: f32,
 }
 
 impl Default for ShadowSettings {
@@ -803,6 +808,7 @@ impl Default for ShadowSettings {
             cast_characters: true,
             cast_objects: true,
             cast_terrain: true,
+            actor_distance: 4000.0,
         }
     }
 }
