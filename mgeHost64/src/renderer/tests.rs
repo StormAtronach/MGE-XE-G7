@@ -409,6 +409,18 @@ mod shader_tests {
         assert!(takes_sun_shadow(&facts));
     }
 
+    /// W856: a blend by the source alpha scales the shadow with the colour, so the shadow does
+    /// not take the alpha a second time. Another blend keeps it; a draw with no blend has none.
+    #[test]
+    fn a_blend_by_the_alpha_does_not_take_it_in_the_shadow_too() {
+        let mut facts = nirender_wgpu::TABLE_KINDS[1];
+        for (blend, source, takes) in [(true, 5, false), (true, 2, true), (true, 9, true), (false, 5, false)] {
+            facts.blend_enable = blend;
+            facts.source_blend = source;
+            assert_eq!(shadow_takes_alpha(&facts), takes, "blend {blend}, source {source}");
+        }
+    }
+
     /// A Sky file joins the world shader only with its clouds hook; a file without the hook,
     /// and a file that breaks a rule, leave the clouds as the game draws them.
     #[test]

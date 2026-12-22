@@ -3968,6 +3968,14 @@ fn takes_sun_shadow(facts: &DrawFacts) -> bool {
     facts.depth_write && !(facts.blend_enable && facts.destination_blend == 2) && !sky_class(facts.class)
 }
 
+/// True when the shadow of a draw takes its alpha ([`SUN_SHADOW_ALPHA_BIT`]): it blends, and the
+/// blend does not scale its colour by the alpha. A blend whose source factor is the alpha (5)
+/// scales the shadow with the colour; the alpha in the shadow too makes a half-covered pixel too
+/// light, as the neighbour texture of the near land was (W856).
+fn shadow_takes_alpha(facts: &DrawFacts) -> bool {
+    facts.blend_enable && facts.source_blend != 5
+}
+
 /// The sky of MGE XE: `SkyVS` and `SkyPS` of `XE Mod Sky.fx` for the sky dome, with
 /// `fogColourSky` and `fogColourScatter` of `XE Common.fx`. The values of `draw.extension`
 /// ([`Environment::sky`]):
@@ -7567,7 +7575,7 @@ impl DistantLand {
         }
         if self.shadow_sun(facts).is_some() {
             bits |= SHADED_BIT | SUN_SHADOW_BIT;
-            if facts.blend_enable {
+            if shadow_takes_alpha(facts) {
                 bits |= SUN_SHADOW_ALPHA_BIT;
             }
         }
