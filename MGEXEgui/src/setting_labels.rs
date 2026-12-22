@@ -49,10 +49,10 @@ const fn in_game(key: &'static str, label: &'static str) -> SettingLabel {
 const DISTANT_LAND: Spot = Spot::page(Pane::DistantLand);
 const SETTINGS: Spot = Spot::page(Pane::Settings);
 const SHADERS: Spot = Spot::page(Pane::Shaders);
-const KEYS: Spot = Spot::section(Pane::Tools, Section::Keys);
-const GAME: Spot = Spot::section(Pane::Tools, Section::Game);
-const REPAIR: Spot = Spot::section(Pane::Tools, Section::Repair);
-const HELP: Spot = Spot::section(Pane::Tools, Section::Help);
+const KEYS: Spot = Spot::section(Pane::Game, Section::Keys);
+const GAME: Spot = Spot::section(Pane::Game, Section::Game);
+const REPAIR: Spot = Spot::section(Pane::Game, Section::Repair);
+const HELP: Spot = Spot::section(Pane::Game, Section::Help);
 
 pub(crate) const LABELS: &[SettingLabel] = &[
     // The generator: one name for the whole `[generation]` table.

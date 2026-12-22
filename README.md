@@ -111,7 +111,7 @@ We do this by:
 With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
 wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
 with no distant land and no MGE XE graphics. To do so, close the game, start `MGEXEgui.exe`,
-and tick "Disable MGE in-game" on the page "Mods and tools", under
+and tick "Disable MGE in-game" on the page "Game and help", under
 "Fix a problem". How to install and use it, its known issues and
 how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
 or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the

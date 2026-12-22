@@ -622,7 +622,7 @@ downscale = "Zmniejsz wszystkie tekstury"
 [pages]
 distant_land = "Odległy teren"
 settings = "Ustawienia"
-tools = "Mody i narzędzia"
+game = "Gra i pomoc"
 look_in_game = "Wygląd ustawia się w grze, gdzie widać zmiany: Mod Config, MGE XE."
 shaders = "Shadery"
 
@@ -659,7 +659,7 @@ clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmia
 title = "Pierwsze kroki"
 graphics = "2. Wybierz ekran, jakość i szybkość na stronie Ustawienia."
 generate = "1. Wygeneruj odległy teren na stronie Odległy teren i poczekaj, aż się skończy."
-adjust = "3. Wybierz shadery post-processingu na stronie Shadery. Klawisze i makra są na stronie Mody i narzędzia. Wygląd ustawia się w grze."
+adjust = "3. Wybierz shadery post-processingu na stronie Shadery. Klawisze i makra są na stronie Gra i pomoc. Wygląd ustawia się w grze."
 save = "4. Kliknij Zapisz na pasku u dołu, a potem uruchom Morrowinda jak zwykle."
 
 [instructions.shaders]

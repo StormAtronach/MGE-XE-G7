@@ -240,7 +240,7 @@ fn the_pages_of_the_main_window() {
     snapshot(&mut harness, &mut results, "settings_pbr");
     harness.state_mut().settings.mge.render.pbr_materials = false;
 
-    harness.state_mut().ui.selected_pane = Pane::Tools;
+    harness.state_mut().ui.selected_pane = Pane::Game;
     harness.state_mut().ui.open_sections = [Section::Keys].into();
     harness.run();
     for (button, name) in [
@@ -264,7 +264,7 @@ fn the_pages_of_the_main_window() {
     harness.run();
     harness.get_by_label(&t!("input.morrowind.subtitles")).click();
     harness.run();
-    assert_eq!(harness.state().ui.selected_pane, Pane::Tools);
+    assert_eq!(harness.state().ui.selected_pane, Pane::Game);
     assert!(harness.state().ui.open_sections.contains(&Section::Game));
     assert!(harness.state().ui.find.is_empty());
 

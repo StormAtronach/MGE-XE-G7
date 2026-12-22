@@ -615,7 +615,7 @@ downscale = "Downscale all"
 [pages]
 distant_land = "Distant land"
 settings = "Settings"
-tools = "Mods and tools"
+game = "Game and help"
 look_in_game = "The look is set in the game, where you see it change: Mod Config, MGE XE."
 shaders = "Shaders"
 
@@ -668,7 +668,7 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 title = "Getting started"
 graphics = "2. Choose the screen, the quality and the speed on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Mods and tools page. The look is set in the game."
+adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Game and help page. The look is set in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]

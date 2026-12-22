@@ -25,7 +25,7 @@ pub(crate) enum Pane {
     DistantLand,
     Settings,
     Shaders,
-    Tools,
+    Game,
 }
 
 /// A part of a page that folds.
@@ -39,14 +39,14 @@ pub(crate) enum Section {
 
 impl Pane {
     /// The pages in the order of the tabs.
-    pub(crate) const ALL: [Self; 4] = [Self::DistantLand, Self::Settings, Self::Shaders, Self::Tools];
+    pub(crate) const ALL: [Self; 4] = [Self::DistantLand, Self::Settings, Self::Shaders, Self::Game];
 
     pub(crate) fn translation_key(self) -> &'static str {
         match self {
             Self::DistantLand => "pages.distant_land",
             Self::Settings => "pages.settings",
             Self::Shaders => "pages.shaders",
-            Self::Tools => "pages.tools",
+            Self::Game => "pages.game",
         }
     }
 
@@ -54,7 +54,7 @@ impl Pane {
     pub(crate) const fn sections(self) -> &'static [Section] {
         match self {
             Self::DistantLand | Self::Settings | Self::Shaders => &[],
-            Self::Tools => &[Section::Keys, Section::Game, Section::Repair, Section::Help],
+            Self::Game => &[Section::Keys, Section::Game, Section::Repair, Section::Help],
         }
     }
 }
@@ -89,7 +89,7 @@ impl Spot {
         }
     }
 
-    /// "Mods and tools: Keys and macros".
+    /// "Game and help: Keys and macros".
     fn text(self) -> String {
         let page = t!(self.pane.translation_key());
         match self.section {
@@ -114,8 +114,8 @@ impl GuiApp {
             Pane::DistantLand => self.show_generator(ui),
             Pane::Settings => page_scroll(ui, "settings", |ui| self.show_settings(ui)),
             Pane::Shaders => page_scroll(ui, "shaders", |ui| self.show_shaders(ui)),
-            Pane::Tools if self.tool_open() => self.show_tool(ui),
-            Pane::Tools => page_scroll(ui, "tools", |ui| self.show_sections(ui, Pane::Tools)),
+            Pane::Game if self.tool_open() => self.show_tool(ui),
+            Pane::Game => page_scroll(ui, "game", |ui| self.show_sections(ui, Pane::Game)),
         }
     }
 
