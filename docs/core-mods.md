@@ -9,7 +9,8 @@ passes, the bindings, the entry points and the code around the hooks.
 
 This page describes interface 2 (`mge-xe-core 2`). The source is
 `mgeHost64/src/renderer/core_mods.rs`. Interface 2 has the shadow hooks, the water hooks, the
-clouds hook, the particle hook, the grass hooks and the caustics hooks. Interface 2 changed
+clouds hook, the particle hook, the grass hooks, the caustics hooks and the lighting hooks.
+Interface 2 changed
 only the shadow hooks (W874): a file of interface 1 for the other hooks still loads.
 [shader-mod-reference.md](shader-mod-reference.md) lists the hooks and what they can call in
 short form.
@@ -83,6 +84,8 @@ At its start the renderer writes one line for each event:
 - `core mod: XE Mod Caustics.wgsl: <reason>; the built-in caustics are used`: the caustics file
   is dropped, and why. A caustics file without a hook is listed as `(no hook)` and changes
   nothing;
+- `core mod: XE Mod Lighting.wgsl: <reason>; the built-in lighting is used`: the lighting file
+  is dropped, and why;
 - `core mod: XE Mod <name>.fx is for Direct3D 9; the wgpu renderer reads XE Mod <name>.wgsl,
   and there is none`: a Direct3D 9 core mod with no `.wgsl` file beside it (Shadow, Shadow
   Data, Water, Caustics, Grass, Sky);
@@ -158,7 +161,8 @@ this way.
   a new hook keeps its built-in. The additions so far: the hook `water_vertex`, the struct
   `WaterVertex`, and the water library functions `wave_level_at`, `water_level`,
   `water_near_fog` and `water_dynamic_waves` (W576); the caustics hooks with the struct
-  `CausticsPixel` and their library (W788).
+  `CausticsPixel` and their library (W788); the file `XE Mod Lighting.wgsl` with its three
+  hooks, the struct `MaterialPixel` and their library.
 - A change to a hook's signature, a change to an interface struct, or the removal of a library
   function raises the interface number.
 - When the number goes up, a file of the older number stops working where its hooks
@@ -621,6 +625,69 @@ fn caustics_factor(p: CausticsPixel) -> vec3f {
 The pack `ports/zesterer's shader ports - wgpu shaders` has a caustics file: the absorption of the light
 under the sea, and the water line on the shore (the froth and the wet band). Its constants
 `mod_absorption`, `mod_water_line` and `mod_wet_band` turn each look off.
+
+## The lighting hooks: `XE Mod Lighting.wgsl`
+
+These hooks change how the lamps, the materials and the shadow of the sun light the world. The
+code that they replace is in the core file `shaders/core/XE Mod World.wgsl`.
+
+| Hook | Signature | What it gives |
+| --- | --- | --- |
+| `point_light_falloff` | `fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32` | How strong a point or spot light is at a distance, before its cone and its colour. `terms` is its constant, its linear and its quadratic term, `end_inverse` 1 over the distance where the light ends (0: no end). |
+| `material_color` | `fn material_color(p: MaterialPixel) -> vec4f` | The colour and the alpha of a lit pixel, before its textures. |
+| `sun_shadow_color` | `fn sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f` | The colour of a surface with the shadow of the sun on it. `shadow` is the shadow, 0 to 1; `tint` how much of each channel the full shadow takes. |
+
+`MaterialPixel` has these members:
+
+| Member | What it is |
+| --- | --- |
+| `diffuse_light: vec3f` | The sum of the diffuse light of the lights at the pixel. |
+| `ambient_light: vec3f` | The sum of the ambient light. |
+| `diffuse: vec3f`, `ambient: vec3f`, `emissive: vec3f` | The colours of the material. Where the mesh uses its vertex colours, they are in the place that the mesh asks for: the diffuse and the ambient colour, or the emissive colour. |
+| `alpha: f32` | The alpha of the material or of the vertex colour. |
+
+Where they act:
+
+- **`point_light_falloff`**: the objects of the game, with and without PBR maps, the distant land,
+  the distant statics and the lamps on the water volumes. So a lamp fades in the same way near
+  and far. The haze of the lamps in the air keeps the built-in falloff. An object that is lit at
+  its vertices (`per_pixel_lighting` off) keeps the light of the game.
+- **`material_color`**: the objects of the game without PBR maps that are lit at each pixel. For
+  an object with no lights it can run at each vertex.
+- **`sun_shadow_color`**: the objects of the game without PBR maps, and the grass. The shadow on
+  water volumes and on objects with PBR maps takes the light of the sun away, not the colour.
+
+An object with PBR maps and the `BRIGHT` mode has a falloff of its own. It takes the hook's
+result divided by the falloff of the game, so a hook changes it in the same proportion.
+
+The library of the lighting hooks:
+
+| Function | What it gives |
+| --- | --- |
+| `light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32` | The falloff of the game: 1 over the three terms. `distance2` is the square of the distance. |
+| `light_end_fade(distance: f32, end_inverse: f32) -> f32` | The fade of the light to zero over the last quarter of its reach. |
+
+This file has the built-in hooks, with one change: the shadow of the sun takes a little less of
+the blue.
+
+```wgsl
+//! interface: mge-xe-core 2
+
+fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32 {
+    return light_falloff(terms, distance, distance * distance) * light_end_fade(distance, end_inverse);
+}
+
+fn material_color(p: MaterialPixel) -> vec4f {
+    return vec4f(p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive, p.alpha);
+}
+
+fn sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f {
+    return color * (1.0 - shadow * tint * vec3f(1.0, 1.0, 0.9));
+}
+```
+
+Keep `point_light_falloff` at 0 from the end of the light on: the renderer does not give a lamp
+to a surface past its end, so a light that is not 0 there has a hard edge.
 
 ## The water debug views
 

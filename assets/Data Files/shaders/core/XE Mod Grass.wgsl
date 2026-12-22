@@ -240,7 +240,7 @@ override ALPHA_TO_COVERAGE: bool = false;
             let fogatt = in.fog * in.fog;
             v *= select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, g.shadow.z > 0.5);
         }
-        color *= 1.0 - v * g.shade.rgb;
+        color = sun_shadow_color(color, v, g.shade.rgb);
     }
     // The pipeline writes no alpha: the alpha is only the coverage.
     if fog_view_on() {

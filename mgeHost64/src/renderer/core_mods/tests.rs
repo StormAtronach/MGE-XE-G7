@@ -602,13 +602,14 @@ fn the_world_without_a_held_out_file_has_the_built_in_hooks() {
         mods_with_markers(files, &HOMES, &BuildMarkers::default()),
         BuildMarkers::default(),
     );
-    let built_in = CoreMods::built_in().hooks(ModFile::Shadow).to_string();
+    let built_in = CoreMods::built_in().draw_hooks();
+    let lighting = CoreMods::built_in().hooks(ModFile::Lighting).to_string();
 
-    assert_eq!(shared.world_hooks().shadow, format!("{shadow}{}", cascades()));
-    assert_eq!(shared.world_hooks_without(&[ModFile::Shadow]).shadow, built_in);
+    assert_eq!(shared.world_hooks().draw, format!("{shadow}{}{lighting}", cascades()));
+    assert_eq!(shared.world_hooks_without(&[ModFile::Shadow]).draw, built_in);
 
     shared.world_held(&[ModFile::Shadow], "a fault");
-    assert_eq!(shared.world_hooks().shadow, built_in);
+    assert_eq!(shared.world_hooks().draw, built_in);
 }
 
 /// A marker drops the files it names with the same text; a changed file is used again, and
@@ -952,7 +953,7 @@ fn each_water_file_of_the_packs_is_used() {
 fn grass_home(hooks: &str) -> Result<(), String> {
     crate::renderer::shader_check::check(
         "grass",
-        &super::super::statics::grass_source(CoreMods::built_in().hooks(ModFile::Shadow), hooks),
+        &super::super::statics::grass_source(&CoreMods::built_in().draw_hooks(), hooks),
     )
     .map(|_| ())
 }
@@ -1185,9 +1186,105 @@ fn a_water_vertex_that_reads_a_pixel_function_drops_the_file() {
 /// label starts with the file.
 #[test]
 fn each_unit_has_its_row() {
-    assert_eq!(ModFile::ALL.map(|file| file as usize), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(ModFile::ALL.map(|file| file as usize), [0, 1, 2, 3, 4, 5, 6]);
     for file in ModFile::ALL {
         assert_eq!(file.file_name(), format!("XE Mod {}.wgsl", file.key()));
         assert!(file.label().starts_with(file.file_name()), "{}", file.label());
     }
+}
+
+/// The homes of the lighting hooks, as the renderer gives them.
+fn lighting_mods(file: &str) -> CoreMods {
+    CoreMods::of_files_with_homes(
+        &[("Lighting.wgsl", file)],
+        Homes::default().with(ModFile::Lighting, &super::super::lighting_homes()),
+    )
+}
+
+/// The built-in lighting hooks are valid in each home, and the struct and the library that a
+/// file is checked with are those of the core file.
+#[test]
+fn the_lighting_interface_is_the_core_file_s() {
+    for home in super::super::lighting_homes() {
+        (home.check)(CoreMods::built_in().hooks(ModFile::Lighting)).unwrap_or_else(|e| panic!("{}: {e}", home.name));
+    }
+    let lights = light_functions();
+    assert!(lights.contains(LIGHTING_INTERFACE.trim()), "the struct of the interface");
+    assert_eq!(library_differences(LIGHTING_LIBRARY, lights), Vec::<String>::new());
+}
+
+/// Each lighting hook reaches the shaders that the interface names, one time in each, and the
+/// other hooks of the file stay built in.
+#[test]
+fn a_lighting_hook_joins_each_of_its_homes() {
+    let text = format!(
+        "{}fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32 {{\n    \
+         return mod_half() * light_falloff(terms, distance, distance * distance) * light_end_fade(distance, end_inverse);\n}}\n\
+         fn mod_half() -> f32 {{ return 0.5; }}\n",
+        header_line()
+    );
+    let mods = lighting_mods(&text);
+    assert!(mods.uses(ModFile::Lighting), "{:?}", mods.report());
+    let hooks = mods.hooks(ModFile::Lighting);
+    let draw = mods.draw_hooks();
+    for (name, source) in [
+        ("land", super::super::land_source(hooks)),
+        ("statics", super::super::statics::shader_source(hooks)),
+        (
+            "grass",
+            super::super::statics::grass_source(&draw, mods.hooks(ModFile::Grass)),
+        ),
+        ("volume", super::super::water::volume_source(&draw)),
+        ("world", super::super::draw_shader_text(&draw, None)),
+    ] {
+        assert_eq!(source.matches("fn mod_half(").count(), 1, "{name}");
+        for hook in LIGHTING_HOOKS.iter() {
+            assert_eq!(
+                source.matches(&format!("fn {}(", hook.name)).count(),
+                1,
+                "{name}: {}",
+                hook.name
+            );
+        }
+    }
+}
+
+/// A lighting file with a wrong signature, or one that no home compiles, is dropped alone with
+/// its reason.
+#[test]
+fn a_broken_lighting_file_is_dropped_alone() {
+    for body in [
+        "fn sun_shadow_color(color: vec3f, shadow: f32) -> vec3f { return color; }\n",
+        "fn sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f { return grass_light(1.0, 1.0, 1.0) * color; }\n",
+    ] {
+        let mods = lighting_mods(&format!("{}{body}", header_line()));
+        assert!(!mods.uses(ModFile::Lighting), "{body}");
+        assert_eq!(mods.draw_hooks(), CoreMods::built_in().draw_hooks());
+        assert!(
+            mods.report()
+                .iter()
+                .any(|line| line.starts_with("core mod: XE Mod Lighting.wgsl: ")
+                    && line.ends_with("; the built-in lighting is used")),
+            "{:?}",
+            mods.report()
+        );
+    }
+}
+
+/// The sample of the mod authors' page (docs/core-mods.md, the lighting hooks) is a file that
+/// each home takes, with the three hooks.
+#[test]
+fn the_lighting_sample_of_the_page_is_used() {
+    let page = include_str!("../../../../docs/core-mods.md").replace('\r', "");
+    let section = &page[page.find("## The lighting hooks").expect("the section")..];
+    let block = &section[section.find("```wgsl\n").expect("the sample") + 8..];
+    let mods = lighting_mods(&block[..block.find("```").expect("the end of the sample")]);
+    assert!(mods.uses(ModFile::Lighting), "{:?}", mods.report());
+    assert!(
+        mods.report()
+            .iter()
+            .any(|line| line.contains("XE Mod Lighting.wgsl (point_light_falloff, material_color, sun_shadow_color)")),
+        "{:?}",
+        mods.report()
+    );
 }

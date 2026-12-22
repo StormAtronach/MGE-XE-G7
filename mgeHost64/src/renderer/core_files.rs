@@ -115,9 +115,19 @@ pub(crate) static LANDSCAPE: CoreFile = core_file!("XE Mod Landscape.wgsl", &["l
 pub(crate) static SKY: CoreFile = core_file!("XE Mod Sky.wgsl", &["sky", "clouds_color"]);
 
 /// The light of the game's own draws (`PerPixelPS` of `XE FixedFuncEmu.fx`): the falloff of a
-/// light, which the distant lamps share; the tone curves, which the tone step at the end of the
+/// light, which the distant lamps share; the built-ins of the lighting hooks; the tone curves, which the tone step at the end of the
 /// frame shares; and the draw part of the world shader.
-pub(crate) static WORLD: CoreFile = core_file!("XE Mod World.wgsl", &["lights", "tone", "shade"]);
+pub(crate) static WORLD: CoreFile = core_file!(
+    "XE Mod World.wgsl",
+    &[
+        "lights",
+        "point_light_falloff",
+        "material_color",
+        "sun_shadow_color",
+        "tone",
+        "shade"
+    ]
+);
 
 /// The parts that the other core files share (`XE Common.fx`): the view group, the formula of
 /// the scattering, and the fog.
@@ -664,7 +674,9 @@ mod tests {
         // The temporal history of the shadow (2026-12-21): the grass reads the history of the
         // frame before (`shadow_history`), the water volumes keep their own shadow, and the part
         // `cascades` has `shadow_of_cascades_temporal` and its two helpers.
-        assert_eq!(fnv(GRASS.text()), 0x0067_957a_f93e_c89a);
+        // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
+        // `point_light_falloff` (audit D1, part 2).
+        assert_eq!(fnv(GRASS.text()), 0xf2b0_9583_4483_e4fb);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
@@ -682,7 +694,7 @@ mod tests {
         assert_eq!(fnv(WATER.part("plane")), 0xa3ad_fab8_e938_8210);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x0079_05a6_3820_9f76);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x6a74_7193_75a3_e9f5);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the
@@ -697,11 +709,14 @@ mod tests {
         assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x36e6_cc97_06ea_76c5);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
-        // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs, moved
-        // word for word (audit D1).
-        assert_eq!(fnv(WORLD.part("lights")), 0x9d64_dea7_ec23_3e3e);
+        // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs (audit
+        // D1), then with the calls of the lighting hooks, whose built-ins are parts.
+        assert_eq!(fnv(WORLD.part("lights")), 0x1889_02c6_64da_78a5);
+        assert_eq!(fnv(WORLD.part("point_light_falloff")), 0x86b9_b20d_5ada_0ec8);
+        assert_eq!(fnv(WORLD.part("material_color")), 0x3454_b39e_9038_79de);
+        assert_eq!(fnv(WORLD.part("sun_shadow_color")), 0xdf43_4f8c_ad6b_1a7b);
         assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
-        assert_eq!(fnv(WORLD.part("shade")), 0xbe09_713c_7888_c0da);
+        assert_eq!(fnv(WORLD.part("shade")), 0x61b0_aa21_8233_4cf4);
         // The z axis of the camera of each view (`camera_z`, audit C7).
         assert_eq!(fnv(COMMON.part("view")), 0xc243_fb0c_1460_f0b8);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);

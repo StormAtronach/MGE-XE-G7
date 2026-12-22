@@ -16,7 +16,6 @@ use nirender_wgpu::{FrameLights, HeldDraw, SceneView, wgpu};
 
 use super::shading;
 use crate::renderer::core_files::{WATER_STANDARD, WATER_VOLUME};
-use crate::renderer::core_mods::ModFile;
 
 /// The specular power of a surface that reflects what is in the picture and the sky.
 const REFLECTS_SCENE: f32 = 99998.0;
@@ -301,9 +300,9 @@ struct Surface {
 const SLOT: u64 = 512;
 
 /// The shader of the surfaces with the water shader of the look: the shared shading, the
-/// entry points of a surface, the function `water_shader`, and the shadow hooks of the session
-/// (`core_mods.rs`).
-fn shader_with(water: &str, shadow_hooks: &str) -> String {
+/// entry points of a surface, the function `water_shader`, and the shadow and the
+/// lighting hooks of the session (`core_mods.rs`).
+fn shader_with(water: &str, draw_hooks: &str) -> String {
     format!(
         "{}{}{}{}{}{}{}{}{}{}",
         super::super::view::wgsl(),
@@ -315,38 +314,34 @@ fn shader_with(water: &str, shadow_hooks: &str) -> String {
         WATER_VOLUME.stored(Some("volume")),
         nirender_wgpu::spot::WGSL,
         water,
-        shadow_hooks
+        draw_hooks
     )
     .replace("LIGHT_REACH_MAX", &format!("{:?}", nirender_wgpu::LIGHT_REACH_MAX))
 }
 
 /// The shader of the surfaces with the standard look: the standard shading and nothing more
 /// (`XE Mod Water Standard.fx`).
-pub(super) fn standard_source(shadow_hooks: &str) -> String {
-    shader_with(WATER_STANDARD.part("standard"), shadow_hooks)
+pub(super) fn standard_source(draw_hooks: &str) -> String {
+    shader_with(WATER_STANDARD.part("standard"), draw_hooks)
 }
 
 /// The water shader of a mod with the built-in hooks, for a test.
 #[cfg(test)]
 fn test_water_shader(file: &str) -> Result<String, String> {
-    water_shader_source(
-        "test",
-        file,
-        crate::renderer::core_mods::CoreMods::built_in().hooks(ModFile::Shadow),
-    )
+    water_shader_source("test", file, &crate::renderer::core_mods::CoreMods::built_in().draw_hooks())
 }
 
 /// The shader of the surfaces with the standard look and the built-in hooks, for a test.
 #[cfg(test)]
 fn shader() -> String {
-    standard_source(crate::renderer::core_mods::CoreMods::built_in().hooks(ModFile::Shadow))
+    standard_source(&crate::renderer::core_mods::CoreMods::built_in().draw_hooks())
 }
 
 /// The source of the water shader `name` of a mod (`Data Files/shaders/water/<name>.wgsl`),
 /// checked as the device checks it. The file starts with the line
 /// `//! interface: mge-xe-water-wgsl 1`; the rest is WGSL with the function `water_shader`
 /// (`docs/water-shaders.md`).
-pub fn water_shader_source(name: &str, file: &str, shadow_hooks: &str) -> Result<String, String> {
+pub fn water_shader_source(name: &str, file: &str, draw_hooks: &str) -> Result<String, String> {
     let mut interface = false;
     for line in file.lines() {
         let Some(rest) = line.strip_prefix("//!") else { break };
@@ -361,7 +356,7 @@ pub fn water_shader_source(name: &str, file: &str, shadow_hooks: &str) -> Result
     if !interface {
         return Err("no line `//! interface: mge-xe-water-wgsl 1` at its start".to_string());
     }
-    let source = shader_with(file, shadow_hooks);
+    let source = shader_with(file, draw_hooks);
     crate::renderer::shader_check::check(name, &source)?;
     Ok(source)
 }
@@ -463,7 +458,7 @@ pub(super) struct Volumes {
     core_mods: crate::renderer::core_mods::Shared,
     /// The standard shader has had its first pipeline, the first build of its home.
     standard_built: bool,
-    /// The shadow hooks of the standard module made at the start: the first build reuses that
+    /// The shadow and lighting hooks of the standard module made at the start: the first build reuses that
     /// module when its hooks are the same.
     standard_hooks: String,
     /// The group of the textures of the mesh, its sampler, and a group of white textures for
@@ -511,7 +506,7 @@ pub(super) struct Volumes {
 impl Volumes {
     /// `view_layout` is that of the view group (`view.rs`), `frame_layout` that of the group
     /// of the shared shading (`Water::layout`, with `light_layout_entries`).
-    /// `core_mods`: the core mods of the session, whose shadow hooks join every shader of the
+    /// `core_mods`: the core mods of the session, whose shadow and lighting hooks join every shader of the
     /// surfaces.
     pub fn new(
         scene: &SceneView,
@@ -520,7 +515,7 @@ impl Volumes {
         core_mods: &crate::renderer::core_mods::Shared,
     ) -> Volumes {
         let device = scene.device;
-        let standard_hooks = core_mods.hooks(ModFile::Shadow);
+        let standard_hooks = core_mods.draw_hooks();
         let source = standard_source(&standard_hooks);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water volume"),
@@ -802,7 +797,7 @@ impl Volumes {
     pub fn add_shader(&mut self, device: &wgpu::Device, name: &str, file: Option<&str>) -> Result<(), String> {
         let result = file
             .ok_or_else(|| "no file shaders/water/<name>.wgsl".to_string())
-            .and_then(|file| water_shader_source(name, file, &self.core_mods.hooks(ModFile::Shadow)));
+            .and_then(|file| water_shader_source(name, file, &self.core_mods.draw_hooks()));
         let index = match &result {
             Ok(source) => {
                 let label = format!("water shader {name}");
@@ -937,22 +932,23 @@ impl Volumes {
             Self::make_pipeline(device, key, module, &layout, target_format, depth_format, multisample, keeps)
         };
         // The first pipeline of the standard shader is the first build of its home (W317), under
-        // the guard of the core mods, with the shadow hooks of the session now. The module of the
+        // the guard of the core mods, with the hooks of the session now. The module of the
         // start serves when those hooks did not change since; else a new module is made. The
         // water shaders of mods stay outside it.
         if key.shader == 0 && !key.debug && !self.standard_built {
             self.standard_built = true;
             let core_mods = self.core_mods.clone();
             let (start_hooks, start_module, start_source) = (&self.standard_hooks, &self.modules[0], &self.sources[0]);
-            let (module, source, pipeline) = core_mods.first_build(
+            let (module, source, pipeline) = core_mods.first_build_of(
                 device,
                 crate::renderer::core_mods::WATER_VOLUME_HOME,
-                ModFile::Shadow,
-                |shadow_hooks| {
-                    let (module, source) = if shadow_hooks == start_hooks {
+                &crate::renderer::core_mods::DRAW_UNITS,
+                |hooks| {
+                    let hooks = hooks.concat();
+                    let (module, source) = if hooks == *start_hooks {
                         (start_module.clone(), start_source.clone())
                     } else {
-                        let source = standard_source(shadow_hooks);
+                        let source = standard_source(&hooks);
                         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
                             label: Some("water volume"),
                             source: wgpu::ShaderSource::Wgsl(source.as_str().into()),

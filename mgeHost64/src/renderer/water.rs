@@ -59,9 +59,9 @@ pub(super) fn dry_source() -> String {
     dry::shader()
 }
 
-/// The shader of the surfaces of the water volumes with the standard look and `shadow_hooks`.
-pub(super) fn volume_source(shadow_hooks: &str) -> String {
-    volume::standard_source(shadow_hooks)
+/// The shader of the surfaces of the water volumes with the standard look and `draw_hooks`.
+pub(super) fn volume_source(draw_hooks: &str) -> String {
+    volume::standard_source(draw_hooks)
 }
 
 /// The shader of the plane: the shared shading, the entry points of the plane, the struct and
@@ -1542,19 +1542,23 @@ mod tests {
         let keeping = nirender_wgpu::store_keeping_wgsl();
         let wrapped = super::super::core_files::STORED_FS;
         for (name, source, entry) in [
-            ("distant land", super::super::land_source(), wrapped),
-            ("distant statics", super::super::statics::shader_source(), wrapped),
+            (
+                "distant land",
+                super::super::land_source(built_in.hooks(ModFile::Lighting)),
+                wrapped,
+            ),
+            (
+                "distant statics",
+                super::super::statics::shader_source(built_in.hooks(ModFile::Lighting)),
+                wrapped,
+            ),
             (
                 "grass",
-                super::super::statics::grass_source(built_in.hooks(ModFile::Shadow), built_in.hooks(ModFile::Grass)),
+                super::super::statics::grass_source(&built_in.draw_hooks(), built_in.hooks(ModFile::Grass)),
                 wrapped,
             ),
             ("water plane", plane_source(built_in.hooks(ModFile::Water)), wrapped),
-            (
-                "water volume",
-                volume::standard_source(built_in.hooks(ModFile::Shadow)),
-                wrapped,
-            ),
+            ("water volume", volume::standard_source(&built_in.draw_hooks()), wrapped),
             ("distant glows", super::super::distant_lights::glow_source(), "fs"),
             ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
             ("blend", super::super::blend::shader(), "fs"),
@@ -1798,7 +1802,7 @@ mod tests {
         crate::renderer::shader_check::check("water plane with the marker", &plane).unwrap();
         let built_in = CoreMods::built_in();
         let others = [
-            ("volume", volume::standard_source(mods.hooks(ModFile::Shadow))),
+            ("volume", volume::standard_source(&mods.draw_hooks())),
             ("dry", dry::shader()),
         ];
         for (name, source) in others {
@@ -1810,8 +1814,8 @@ mod tests {
             assert!(source.contains(water_normal()), "{name}: not the built-in normal");
         }
         assert_eq!(
-            volume::standard_source(mods.hooks(ModFile::Shadow)),
-            volume::standard_source(built_in.hooks(ModFile::Shadow))
+            volume::standard_source(&mods.draw_hooks()),
+            volume::standard_source(&built_in.draw_hooks())
         );
 
         // The debug view of the plane: the built-in colour on the mod's text, and it compiles.
@@ -1827,7 +1831,7 @@ mod tests {
         let hooks = CoreMods::built_in();
         for (name, source) in [
             ("water plane", plane_source(hooks.water_debug_hooks())),
-            ("water volume", volume::standard_source(hooks.hooks(ModFile::Shadow))),
+            ("water volume", volume::standard_source(&hooks.draw_hooks())),
         ] {
             assert_eq!(source.matches("const WATER_DEBUG: bool = false;").count(), 1, "{name}");
             let debug = shading::debug_source(&source).expect("the WATER_DEBUG line");

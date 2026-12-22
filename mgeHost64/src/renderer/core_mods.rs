@@ -95,6 +95,16 @@
 //!   built-ins give the caustics of the renderer: the factor `1 + p.caustics` and a reach of 0.
 //!   With a file, the pass also runs when `distant_land.water.caustics_intensity` is 0. A factor
 //!   is at most `2^n` with `n` the draws of the pass (1 draw, so 2, at an intensity of 1 or less).
+//! - `XE Mod Lighting`: `fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) ->
+//!   f32` (how strong a point or spot light is at a distance, without its cone), `fn
+//!   material_color(p: MaterialPixel) -> vec4f` (the colour of a lit pixel, or of a vertex of a
+//!   draw with no lights, before the texture stages) and `fn sun_shadow_color(color: vec3f,
+//!   shadow: f32, tint: vec3f) -> vec3f` (the colour of a surface with the sun's shadow on it).
+//!   The falloff is that of the draws of the game, the distant land, the distant statics and the
+//!   lamps on the water volumes, so a light is the same near and far; the haze of the lamps keeps
+//!   the built-in (D498). The material is that of the draws without PBR maps, the shadow that of
+//!   the same draws and of the grass. The struct is [`LIGHTING_INTERFACE`], the library
+//!   [`LIGHTING_LIBRARY`]. The built-ins are parts of `XE Mod World.wgsl`.
 //!
 //! A hook may call the other hooks of its file, also those that the file leaves to the
 //! built-ins. A hook that never ends stops the GPU: the renderer does not limit a hook.
@@ -105,7 +115,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use nirender_wgpu::wgpu;
 use nirender_wgpu::wgpu::naga;
 
-use super::core_files::{SHADOW, SKY};
+use super::core_files::{SHADOW, SKY, WORLD};
 use super::shadow;
 
 /// The interface that the first line of a file names.
@@ -481,6 +491,57 @@ fn bnoise(x: f32) -> f32 { return 0.0; }
 
 /// The names of [`GRASS_LIBRARY`].
 const GRASS_LIBRARY_NAMES: [&str; 1] = ["bnoise"];
+
+const LIGHTING_HOOKS: [Hook; 3] = [
+    Hook {
+        name: "point_light_falloff",
+        arguments: &["vec3<f32>", "f32", "f32"],
+        result: "f32",
+        built_in: || WORLD.part("point_light_falloff"),
+    },
+    Hook {
+        name: "material_color",
+        arguments: &["MaterialPixel"],
+        result: "vec4<f32>",
+        built_in: || WORLD.part("material_color"),
+    },
+    Hook {
+        name: "sun_shadow_color",
+        arguments: &["vec3<f32>", "f32", "vec3<f32>"],
+        result: "vec3<f32>",
+        built_in: || WORLD.part("sun_shadow_color"),
+    },
+];
+
+/// The struct of the lighting hooks, part of the interface. The part `lights` of `XE Mod
+/// World.wgsl` defines it for the homes (a test compares them): the diffuse and the ambient light
+/// of the pixel, the colours of the material (the vertex colour is in the place that the draw
+/// gives it), and the alpha.
+pub(crate) const LIGHTING_INTERFACE: &str = "
+struct MaterialPixel {
+    diffuse_light: vec3f,
+    ambient_light: vec3f,
+    diffuse: vec3f,
+    ambient: vec3f,
+    emissive: vec3f,
+    alpha: f32,
+}
+";
+
+/// The library of the lighting hooks as declarations: the falloff of a light with its three
+/// terms at a distance and its square, and the fade at its end.
+pub(crate) const LIGHTING_LIBRARY: &str = "
+fn light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32 { return 0.0; }
+fn light_end_fade(distance: f32, end_inverse: f32) -> f32 { return 0.0; }
+";
+
+/// The names of [`LIGHTING_LIBRARY`] and of [`LIGHTING_INTERFACE`].
+const LIGHTING_LIBRARY_NAMES: [&str; 3] = ["light_falloff", "light_end_fade", "MaterialPixel"];
+
+/// The library and the struct of the lighting hooks, which join every home after them.
+fn light_functions() -> &'static str {
+    WORLD.part("lights")
+}
 
 const PARTICLE_HOOKS: [Hook; 1] = [Hook {
     name: "particle_color",
@@ -939,12 +1000,17 @@ impl CoreMods {
         self.hooks[file as usize].as_deref().unwrap_or_default()
     }
 
-    /// The hooks of the world shader: the shadow hooks, and the clouds hook and the particle
-    /// hook of the files in use.
+    /// The hook text of [`DRAW_UNITS`], for the world shader, the grass and the water volumes.
+    pub fn draw_hooks(&self) -> String {
+        DRAW_UNITS.map(|file| self.hooks(file)).concat()
+    }
+
+    /// The hooks of the world shader: those of [`DRAW_UNITS`], and the clouds hook and the
+    /// particle hook of the files in use.
     fn world_hooks(&self) -> WorldHooks {
         let optional = |file: ModFile| self.uses(file).then(|| self.hooks(file).to_string());
         WorldHooks {
-            shadow: self.hooks(ModFile::Shadow).to_string(),
+            draw: self.draw_hooks(),
             sky: optional(ModFile::Sky),
             particles: optional(ModFile::Particles),
         }
@@ -1022,8 +1088,8 @@ impl CoreMods {
 }
 
 /// A unit of the core mods that a fault on the device drops as one (W317): the shadow
-/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, the particles, the grass, or
-/// the caustics.
+/// (`XE Mod Shadow` with `XE Mod Shadow Data`), the water, the sky, the particles, the grass,
+/// the caustics, or the lighting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModFile {
     Shadow,
@@ -1032,16 +1098,23 @@ pub(crate) enum ModFile {
     Particles,
     Grass,
     Caustics,
+    Lighting,
 }
 
+/// The units whose hooks join each shader that takes the lamps and the shadow of the sun as the
+/// draws of the game do: the world shader, the grass and the water volumes
+/// ([`CoreMods::draw_hooks`]).
+pub(crate) const DRAW_UNITS: [ModFile; 2] = [ModFile::Shadow, ModFile::Lighting];
+
 impl ModFile {
-    const ALL: [ModFile; 6] = [
+    const ALL: [ModFile; 7] = [
         ModFile::Shadow,
         ModFile::Water,
         ModFile::Sky,
         ModFile::Particles,
         ModFile::Grass,
         ModFile::Caustics,
+        ModFile::Lighting,
     ];
 
     /// The unit's row of [`UNITS`].
@@ -1210,6 +1283,21 @@ static UNITS: [Unit; UNIT_COUNT] = [
         no_hook_joins: false,
         fallback: "the built-in caustics are used",
         used_line: Some("the pass of the sea caustics takes its hooks; the water volumes keep the built-in caustics"),
+    },
+    Unit {
+        key: "Lighting",
+        label: "XE Mod Lighting.wgsl",
+        file_name: "XE Mod Lighting.wgsl",
+        in_world: true,
+        hooks: &LIGHTING_HOOKS,
+        interface: LIGHTING_INTERFACE,
+        library: LIGHTING_LIBRARY,
+        library_names: &LIGHTING_LIBRARY_NAMES,
+        tail: light_functions,
+        optional: false,
+        no_hook_joins: false,
+        fallback: "the built-in lighting is used",
+        used_line: None,
     },
 ];
 
@@ -1423,11 +1511,11 @@ impl BuildMarkers {
     }
 }
 
-/// The hooks of the world shader: the shadow hooks (the built-ins without a file), and the
-/// clouds hook and the particle hook of files that define them.
+/// The hooks of the world shader: the shadow and the lighting hooks (the built-ins without a
+/// file), and the clouds hook and the particle hook of files that define them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WorldHooks {
-    pub shadow: String,
+    pub draw: String,
     pub sky: Option<String>,
     pub particles: Option<String>,
 }
@@ -1498,6 +1586,11 @@ impl Shared {
     /// [`CoreMods::hooks`] of the session now.
     pub fn hooks(&self, file: ModFile) -> String {
         self.session().mods.hooks(file).to_string()
+    }
+
+    /// [`CoreMods::draw_hooks`] of the session now.
+    pub fn draw_hooks(&self) -> String {
+        self.session().mods.draw_hooks()
     }
 
     pub fn shadow_values(&self) -> ShadowValues {
@@ -1718,6 +1811,8 @@ pub(crate) const GRASS_HOME: &str = "grass";
 pub(crate) const WATER_PLANE_HOME: &str = "water plane";
 pub(crate) const WATER_VOLUME_HOME: &str = "water volume";
 pub(crate) const CAUSTICS_HOME: &str = "caustics";
+pub(crate) const LAND_HOME: &str = "distant land";
+pub(crate) const STATICS_HOME: &str = "distant statics";
 
 /// The shadow files that pass.
 struct ShadowMod {
@@ -2067,7 +2162,7 @@ pub(crate) fn library_differences(library: &str, home_source: &str) -> Vec<Strin
 }
 
 /// The names of the hooks of the shadow, the water, the sky and the grass, without the particle
-/// hook. For the test that a shader without hooks names none of them.
+/// hook and the lighting hooks. For the test that a shader without hooks names none of them.
 #[cfg(test)]
 pub(crate) fn hook_names() -> Vec<&'static str> {
     SHADOW_HOOKS

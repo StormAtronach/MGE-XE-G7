@@ -550,11 +550,11 @@ pub(super) struct GrassUniforms {
     temporal: [f32; 4],
 }
 
-/// The grass shader (`XE Mod Grass.fx`) with the shadow hooks and the grass hooks of the
-/// session (`core_mods.rs`).
-pub(in crate::renderer) fn grass_source(shadow_hooks: &str, grass_hooks: &str) -> String {
+/// The grass shader (`XE Mod Grass.fx`) with the shadow, the lighting and the grass hooks of
+/// the session (`core_mods.rs`).
+pub(in crate::renderer) fn grass_source(draw_hooks: &str, grass_hooks: &str) -> String {
     format!(
-        "{}{}{shadow_hooks}{grass_hooks}",
+        "{}{}{draw_hooks}{grass_hooks}",
         crate::renderer::view::wgsl(),
         GRASS.stored(None)
     )
@@ -562,8 +562,9 @@ pub(in crate::renderer) fn grass_source(shadow_hooks: &str, grass_hooks: &str) -
 
 /// The units of the core mods whose hooks the grass takes, in the order of
 /// [`GrassPipelines::new`]'s hook texts.
-pub(super) const GRASS_UNITS: [crate::renderer::core_mods::ModFile; 2] = [
+pub(super) const GRASS_UNITS: [crate::renderer::core_mods::ModFile; 3] = [
     crate::renderer::core_mods::ModFile::Shadow,
+    crate::renderer::core_mods::ModFile::Lighting,
     crate::renderer::core_mods::ModFile::Grass,
 ];
 
@@ -591,16 +592,16 @@ pub(super) struct GrassPipelines {
 }
 
 impl GrassPipelines {
-    /// The pipelines of the grass shader with `shadow_hooks` and `grass_hooks`, in `layout`.
+    /// The pipelines of the grass shader with `hooks` (the texts of [`GRASS_UNITS`]), in
+    /// `layout`.
     pub(super) fn new(
         scene: &SceneView,
         layout: &wgpu::PipelineLayout,
         alpha_to_coverage: bool,
-        shadow_hooks: &str,
-        grass_hooks: &str,
+        hooks: &[String],
     ) -> GrassPipelines {
         let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
-        let source = grass_source(shadow_hooks, grass_hooks);
+        let source = grass_source(&hooks[..2].concat(), &hooks[2]);
         let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -735,21 +736,28 @@ pub(super) fn make_grass_group(
 }
 
 impl Statics {
-    /// Makes the grass pipelines again with the shadow hooks of the session now, after a reload
-    /// of the core mods (`mge.reloadDistantLand`, W426). The guard is that of the first build: a
-    /// file that fails on the device is dropped, and the grass takes the built-in hooks. Before
+    /// Makes the pipelines of the statics and of the grass again with the hooks of the session
+    /// now, after a reload of the core mods (`mge.reloadDistantLand`, W426). The guard is that of
+    /// the first build: a file that fails on the device is dropped for its built-in hooks. Before
     /// the GPU objects of the statics are there it does nothing: their build takes the hooks of
     /// the session then.
-    pub fn reload_grass(&mut self, scene: &SceneView) {
+    pub fn reload_pipelines(&mut self, scene: &SceneView) {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
-        let layout = &gpu.grass_pipeline_layout;
         let alpha_to_coverage = self.alpha_to_coverage;
+        let layout = &gpu.pipeline_layout;
+        gpu.pipelines = self.core_mods.first_build(
+            scene.device,
+            crate::renderer::core_mods::STATICS_HOME,
+            crate::renderer::core_mods::ModFile::Lighting,
+            |hooks| super::statics_pipelines(scene, layout, alpha_to_coverage, hooks),
+        );
+        let layout = &gpu.grass_pipeline_layout;
         let pipelines =
             self.core_mods
                 .first_build_of(scene.device, crate::renderer::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
-                    GrassPipelines::new(scene, layout, alpha_to_coverage, &hooks[0], &hooks[1])
+                    GrassPipelines::new(scene, layout, alpha_to_coverage, hooks)
                 });
         gpu.grass_pipeline = pipelines.fill;
         gpu.grass_pipeline_lines = pipelines.lines;

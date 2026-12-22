@@ -1103,15 +1103,26 @@ struct BufferSet {
     uniforms: wgpu::Buffer,
 }
 
-struct Gpu {
-    pipeline: wgpu::RenderPipeline,
+/// The pipelines of the statics that draw their colour, made with the lighting hooks of one
+/// build ([`statics_pipelines`]).
+struct StaticsPipelines {
+    fill: wgpu::RenderPipeline,
     /// The same with the other side culled: for the reflection, where the mirror turns the
     /// winding of each triangle.
-    mirror_pipeline: wgpu::RenderPipeline,
+    mirror: wgpu::RenderPipeline,
     /// The two as lines, when the device has the line mode: for a frame in which the game
     /// draws in wireframe ([`SceneView::wireframe`]).
-    pipeline_lines: Option<wgpu::RenderPipeline>,
-    mirror_pipeline_lines: Option<wgpu::RenderPipeline>,
+    lines: Option<wgpu::RenderPipeline>,
+    mirror_lines: Option<wgpu::RenderPipeline>,
+    /// The same as `fill` for a pass with one sample: a view of its own into a texture.
+    picture: wgpu::RenderPipeline,
+}
+
+struct Gpu {
+    pipelines: StaticsPipelines,
+    /// The layout of `pipelines`: a reload of the core mods makes them again in it
+    /// ([`Statics::reload_pipelines`]).
+    pipeline_layout: wgpu::PipelineLayout,
     /// The depth from the sun into the shadow map.
     shadow_pipeline: wgpu::RenderPipeline,
     /// The main view, the reflection, the four cascades of the shadow map ([`FIXED_SETS`]), and the
@@ -1122,11 +1133,9 @@ struct Gpu {
     set_layout: wgpu::BindGroupLayout,
     palettes: wgpu::Buffer,
     set_sampler: wgpu::Sampler,
-    /// The samples of `pipeline`: a draw into a pass with another count (a rendered texture
-    /// has one) takes `picture_pipeline`.
+    /// The samples of the pipeline of the frame: a draw into a pass with another count (a
+    /// rendered texture has one) takes the pipeline of a picture.
     samples: u32,
-    /// The same as `pipeline` for a pass with one sample: a view of its own into a texture.
-    picture_pipeline: wgpu::RenderPipeline,
     /// The values of all places for the draws: the world matrix and the values of the subset.
     instances: wgpu::Buffer,
     /// The geometry of the statics, by texture.
@@ -1142,7 +1151,7 @@ struct Gpu {
     /// alpha to coverage.
     grass_picture_pipeline: wgpu::RenderPipeline,
     /// The layout of the three grass pipelines: a reload of the core mods makes them again in it
-    /// ([`Statics::reload_grass`]).
+    /// ([`Statics::reload_pipelines`]).
     grass_pipeline_layout: wgpu::PipelineLayout,
     /// The values of the grass of the views of their own, one set for each call at the end of
     /// the world in a frame (by the number of the set of the views of their own, as
@@ -1351,11 +1360,11 @@ struct SetUniforms {
 /// The statics in a view: after the view group and [`set_wgsl`].
 /// The source of the shader of the distant statics: the view group, the light of the distant
 /// lamps, the values of the set, the statics, and the fog with its scattering.
-pub(super) fn shader_source() -> String {
+pub(super) fn shader_source(lighting_hooks: &str) -> String {
     format!(
         "{}{}{}{}{}{}",
         super::view::wgsl(),
-        super::lamp_grid::light_wgsl(),
+        super::lamp_grid::light_wgsl(lighting_hooks),
         set_wgsl(),
         STATICS.stored(Some("statics")),
         super::scattering_function(),
@@ -3194,9 +3203,9 @@ impl Statics {
         // pipeline for one sample, filled: the lines pipeline has the samples of the frame.
         let own_samples = scene.samples != gpu.samples;
         let (fill, lines) = match set {
-            1 => (&gpu.mirror_pipeline, &gpu.mirror_pipeline_lines),
-            _ if own_samples => (&gpu.picture_pipeline, &None),
-            _ => (&gpu.pipeline, &gpu.pipeline_lines),
+            1 => (&gpu.pipelines.mirror, &gpu.pipelines.mirror_lines),
+            _ if own_samples => (&gpu.pipelines.picture, &None),
+            _ => (&gpu.pipelines.fill, &gpu.pipelines.lines),
         };
         let shadow = SHADOW_SETS.contains(&set);
         pass.set_pipeline(if shadow {
@@ -3767,11 +3776,6 @@ fn make_gpu(
         );
     }
 
-    let source = shader_source();
-    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("distant statics"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
     // Group 0: the view group of the set (`view::ViewBinding`); group 1: the values of the
     // set; group 2: the textures of a draw.
     let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -3779,52 +3783,14 @@ fn make_gpu(
         bind_group_layouts: &[Some(view_layout), Some(&layout), Some(&texture_layout)],
         immediate_size: 0,
     });
+    let pipelines = core_mods.first_build(
+        device,
+        super::core_mods::STATICS_HOME,
+        super::core_mods::ModFile::Lighting,
+        |hooks| statics_pipelines(scene, &pipeline_layout, alpha_to_coverage, hooks),
+    );
     let vertex = STATICS_VERTEX;
     let place = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
-    let make_pipeline = |cull: wgpu::Face,
-                         polygon_mode: wgpu::PolygonMode,
-                         multisample: wgpu::MultisampleState,
-                         write_mask: wgpu::ColorWrites| {
-        statics_pipeline(scene, &module, &pipeline_layout, cull, polygon_mode, multisample, write_mask)
-    };
-    let pipeline = make_pipeline(
-        wgpu::Face::Back,
-        wgpu::PolygonMode::Fill,
-        scene.multisample(alpha_to_coverage),
-        wgpu::ColorWrites::COLOR,
-    );
-    let mirror_pipeline = make_pipeline(
-        wgpu::Face::Front,
-        wgpu::PolygonMode::Fill,
-        Default::default(),
-        wgpu::ColorWrites::ALL,
-    );
-    // A view of its own into a rendered texture: one sample, the winding of the game.
-    let picture_pipeline = make_pipeline(
-        wgpu::Face::Back,
-        wgpu::PolygonMode::Fill,
-        Default::default(),
-        wgpu::ColorWrites::COLOR,
-    );
-    // The same as lines, for a frame in which the game draws in wireframe (see
-    // `SceneView::wireframe`); a device without the line mode draws them filled then.
-    let lines = device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
-    let pipeline_lines = lines.then(|| {
-        make_pipeline(
-            wgpu::Face::Back,
-            wgpu::PolygonMode::Line,
-            scene.multisample(alpha_to_coverage),
-            wgpu::ColorWrites::COLOR,
-        )
-    });
-    let mirror_pipeline_lines = lines.then(|| {
-        make_pipeline(
-            wgpu::Face::Front,
-            wgpu::PolygonMode::Line,
-            Default::default(),
-            wgpu::ColorWrites::ALL,
-        )
-    });
     // The casters of the shadow map (`StaticShadowVS` and `StaticShadowPS` of `XE Shadowmap.fx`):
     // the same vertices and places, the depth from the sun. After the view group and
     // [`set_wgsl`] (the matrix of the layer in `view_projection`).
@@ -4008,7 +3974,7 @@ fn make_gpu(
         lines: grass_pipeline_lines,
         picture: grass_picture_pipeline,
     } = core_mods.first_build_of(device, super::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
-        GrassPipelines::new(scene, &grass_pipeline_layout, alpha_to_coverage, &hooks[0], &hooks[1])
+        GrassPipelines::new(scene, &grass_pipeline_layout, alpha_to_coverage, hooks)
     });
     let grass_records = device.counted_buffer(&wgpu::BufferDescriptor {
         label: Some("grass, the places of a frame"),
@@ -4017,17 +3983,14 @@ fn make_gpu(
         mapped_at_creation: false,
     });
     Gpu {
-        pipeline,
-        mirror_pipeline,
-        pipeline_lines,
-        mirror_pipeline_lines,
+        pipelines,
+        pipeline_layout,
         shadow_pipeline,
         sets,
         set_layout: layout,
         palettes,
         set_sampler: sampler.clone(),
         samples: scene.samples,
-        picture_pipeline,
         textures,
         texture_views,
         instances,
@@ -4050,7 +4013,72 @@ fn make_gpu(
     }
 }
 
-/// A pipeline of the distant statics in `module` and `layout` ([`make_gpu`]). The statics of
+/// The pipelines of the distant statics with `lighting_hooks`, in `layout`.
+fn statics_pipelines(
+    scene: &SceneView,
+    layout: &wgpu::PipelineLayout,
+    alpha_to_coverage: bool,
+    lighting_hooks: &str,
+) -> StaticsPipelines {
+    let source = shader_source(lighting_hooks);
+    let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("distant statics"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let make_pipeline = |cull: wgpu::Face,
+                         polygon_mode: wgpu::PolygonMode,
+                         multisample: wgpu::MultisampleState,
+                         write_mask: wgpu::ColorWrites| {
+        statics_pipeline(scene, &module, layout, cull, polygon_mode, multisample, write_mask)
+    };
+    let fill = make_pipeline(
+        wgpu::Face::Back,
+        wgpu::PolygonMode::Fill,
+        scene.multisample(alpha_to_coverage),
+        wgpu::ColorWrites::COLOR,
+    );
+    let mirror = make_pipeline(
+        wgpu::Face::Front,
+        wgpu::PolygonMode::Fill,
+        Default::default(),
+        wgpu::ColorWrites::ALL,
+    );
+    // A view of its own into a rendered texture: one sample, the winding of the game.
+    let picture = make_pipeline(
+        wgpu::Face::Back,
+        wgpu::PolygonMode::Fill,
+        Default::default(),
+        wgpu::ColorWrites::COLOR,
+    );
+    // The same as lines, for a frame in which the game draws in wireframe (see
+    // `SceneView::wireframe`); a device without the line mode draws them filled then.
+    let line_mode = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+    let lines = line_mode.then(|| {
+        make_pipeline(
+            wgpu::Face::Back,
+            wgpu::PolygonMode::Line,
+            scene.multisample(alpha_to_coverage),
+            wgpu::ColorWrites::COLOR,
+        )
+    });
+    let mirror_lines = line_mode.then(|| {
+        make_pipeline(
+            wgpu::Face::Front,
+            wgpu::PolygonMode::Line,
+            Default::default(),
+            wgpu::ColorWrites::ALL,
+        )
+    });
+    StaticsPipelines {
+        fill,
+        mirror,
+        lines,
+        mirror_lines,
+        picture,
+    }
+}
+
+/// A pipeline of the distant statics in `module` and `layout` ([`statics_pipelines`]). The statics of
 /// the frame go into the pass of the game (its samples, the alpha as the coverage with the alpha
 /// to coverage of `multisample`; the alpha of the back buffer stays 1, as a target of the game
 /// without alpha gives). The mirror of the water is a texture of this program, with one sample.
@@ -4138,7 +4166,13 @@ mod shader_tests {
     fn the_shaders_of_the_statics_are_valid() {
         let check = crate::renderer::shader_check::check;
         let view = crate::renderer::view::wgsl();
-        check("distant statics", &super::shader_source()).unwrap();
+        check(
+            "distant statics",
+            &super::shader_source(
+                crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Lighting),
+            ),
+        )
+        .unwrap();
         check(
             "distant statics shadow",
             &format!("{view}{}{}", set_wgsl(), SHADOWMAP.part("statics")),
@@ -4146,26 +4180,34 @@ mod shader_tests {
         .unwrap();
         // The statics take no core mod (D498, test 7): no hook name, so the lamps' haze in
         // their fog stays as built.
-        let statics = super::shader_source();
+        let statics = super::shader_source(
+            crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Lighting),
+        );
         for hook in crate::renderer::core_mods::hook_names() {
             assert!(!statics.contains(hook), "the statics' shader names the hook {hook}");
         }
         check(
             "grass",
             &super::grass_source(
-                crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Shadow),
+                &crate::renderer::core_mods::CoreMods::built_in().draw_hooks(),
                 crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Grass),
             ),
         )
         .unwrap();
         let stored = crate::renderer::shader_check::assert_entry_returns_through_the_store;
         let entry = crate::renderer::core_files::STORED_FS;
-        stored("distant statics", &super::shader_source(), entry);
+        stored(
+            "distant statics",
+            &super::shader_source(
+                crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Lighting),
+            ),
+            entry,
+        );
         let built_in = crate::renderer::core_mods::CoreMods::built_in();
         stored(
             "grass",
             &super::grass_source(
-                built_in.hooks(crate::renderer::core_mods::ModFile::Shadow),
+                &built_in.draw_hooks(),
                 built_in.hooks(crate::renderer::core_mods::ModFile::Grass),
             ),
             entry,

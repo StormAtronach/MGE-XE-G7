@@ -6,18 +6,44 @@ fn light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32 {
     return 1.0 / max(terms.x + terms.y * distance + terms.z * distance2, 0.0001);
 }
 
-// The falloff of a light as MGE XE on Direct3D 9 decodes it: its quadratic term and the
-// constant that the lights of a draw share.
-fn light_original_falloff(constant: f32, quadratic: f32, distance2: f32) -> f32 {
-    return 1.0 / max(quadratic * distance2 + constant, 0.0001);
-}
-
 // The fade of MGE XE: the light goes to zero over the last quarter of its end. end_inverse is 1
 // over the end; 0 is no end.
 fn light_end_fade(distance: f32, end_inverse: f32) -> f32 {
     var fade = clamp(4.0 * distance * end_inverse - 3.0, 0.0, 1.0);
     fade = 1.0 - fade * fade;
     return fade * fade;
+}
+
+// The colours of a lit pixel for `material_color`: its diffuse and its ambient light, and the
+// material with the vertex colour in the place that the draw gives it.
+struct MaterialPixel {
+    diffuse_light: vec3f,
+    ambient_light: vec3f,
+    diffuse: vec3f,
+    ambient: vec3f,
+    emissive: vec3f,
+    alpha: f32,
+}
+//! part: point_light_falloff
+
+// How strong a point or spot light is at a distance: its falloff (`terms`: the constant, the
+// linear and the quadratic term), going to zero at its end (`end_inverse`: 1 over the distance
+// where it ends, 0 for no end).
+fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32 {
+    return light_falloff(terms, distance, distance * distance) * light_end_fade(distance, end_inverse);
+}
+//! part: material_color
+
+// The colour of a lit pixel before the texture stages.
+fn material_color(p: MaterialPixel) -> vec4f {
+    return vec4f(p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive, p.alpha);
+}
+//! part: sun_shadow_color
+
+// The colour of a surface with the sun's shadow on it: `shadow` 0 to 1, and `tint` how much of
+// each channel the full shadow takes.
+fn sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f {
+    return color * (1.0 - shadow * tint);
 }
 //! part: tone
 
@@ -249,9 +275,8 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
         let distance = sqrt(distance2);
         if distance <= light.direction.w {
             let lambert = clamp(dot(normal, to_light) / max(distance, 0.0001), 0.0, 1.0);
-            var strength = light_falloff(light.attenuation.xyz, distance, distance2);
+            var strength = point_light_falloff(light.attenuation.xyz, distance, light.cone.w);
             strength *= spot_cone(light, to_light / max(distance, 0.0001));
-            strength *= light_end_fade(distance, light.cone.w);
             terms.d = lambert * strength * light.diffuse.rgb;
             terms.a = strength * light.ambient.rgb;
         }
@@ -260,9 +285,8 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
         let distance2 = dot(to_light, to_light);
         let distance = sqrt(distance2);
         let lambert = clamp(dot(normal, to_light) / max(distance, 0.0001), 0.0, 1.0);
-        var strength = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+        var strength = point_light_falloff(vec3f(light.attenuation.x, 0.0, light.attenuation.z), distance, light.cone.w);
         strength *= spot_cone(light, to_light / max(distance, 0.0001));
-        strength *= light_end_fade(distance, light.cone.w);
         terms.d = (lambert + light.ambient.x) * strength * light.diffuse.rgb;
     }
     return terms;
@@ -372,17 +396,21 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
                 return terms;
             }
             let linear = light.attenuation.y;
+            let falloff = point_light_falloff(light.attenuation.xyz, distance, light.cone.w);
             if bright && linear > 0.0 {
-                strength = 1.0 / ((distance2 + 16.0) * linear * linear);
+                // A falloff of its own: it takes what the hook makes of the game's falloff, which
+                // is the fade at the light's end without a mod.
+                let shape = falloff / light_falloff(light.attenuation.xyz, distance, distance2);
+                strength = pow(max(shape, 0.0), 2.2) / ((distance2 + 16.0) * linear * linear);
             } else {
-                strength = pow(max(light_falloff(light.attenuation.xyz, distance, distance2), 0.0), 2.2);
+                strength = pow(max(falloff, 0.0), 2.2);
             }
         } else {
-            let falloff = light_original_falloff(light.attenuation.x, light.attenuation.z, distance2);
+            let falloff = point_light_falloff(vec3f(light.attenuation.x, 0.0, light.attenuation.z), distance, light.cone.w);
             strength = pow(max(falloff, 0.0), 2.2);
             flat_part = light.ambient.x;
         }
-        strength *= pow(max(spot_cone(light, l) * light_end_fade(distance, light.cone.w), 0.0), 2.2);
+        strength *= pow(max(spot_cone(light, l), 0.0), 2.2);
         if (draw.counts.w & GAME_LIGHTS_BIT) != 0u {
             terms.a = strength * pbr_linear(light.ambient.rgb);
         }
@@ -397,7 +425,7 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
     return terms;
 }
 
-// The colour of a lit PBR draw before the texture stages, in linear values: `material_color` with
+// The colour of a lit PBR draw before the texture stages, in linear values: `lit_color` with
 // the material's colours to the power 2.2.
 fn pbr_material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
     if draw.more.x == 1u {
@@ -596,19 +624,17 @@ fn extension_shade(in: VertexOut) -> vec4f {
         pbr_lit = true;
         return vec4f(pbr_gamma(lit.rgb), lit.a);
     }
-    return material_color(d, a, in.vertex_color);
+    return lit_color(d, a, in.vertex_color);
 }
 
 // The colour of a lit draw before the texture stages, from its diffuse light `d` and its
-// ambient light `a`: the three ways of a material with a vertex colour.
-fn material_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
+// ambient light `a`: the three ways of a material with a vertex colour, then `material_color`.
+fn lit_color(d: vec3f, a: vec3f, vertex_color: vec4f) -> vec4f {
     if draw.more.x == 1u {
-        return vec4f(vertex_color.rgb * (d + a) + draw.material_emissive.rgb, vertex_color.a);
+        return material_color(MaterialPixel(d, a, vertex_color.rgb, vertex_color.rgb, draw.material_emissive.rgb, vertex_color.a));
     }
-    if draw.more.y == 1u {
-        return vec4f(draw.material_diffuse.rgb * d + draw.material_ambient.rgb * a + vertex_color.rgb, draw.material_diffuse.a);
-    }
-    return vec4f(draw.material_diffuse.rgb * d + draw.material_ambient.rgb * a + draw.material_emissive.rgb, draw.material_diffuse.a);
+    let emissive = select(draw.material_emissive.rgb, vertex_color.rgb, draw.more.y == 1u);
+    return material_color(MaterialPixel(d, a, draw.material_diffuse.rgb, draw.material_ambient.rgb, emissive, draw.material_diffuse.a));
 }
 
 // The colour of a draw lit for each pixel with no lights (the renderer's NO_LIGHTS_BIT), in the
@@ -620,7 +646,7 @@ fn extension_no_lights_shade(vertex_color: vec4f, color: vec4f) -> vec4f {
     if (draw.counts.w & SHADED_BIT) == 0u || (draw.counts.w & SHADE_LIGHTS_BIT) == 0u || draw.flags.x == 0u {
         return color;
     }
-    return material_color(vec3f(0.0), draw.scene_ambient.rgb, vertex_color);
+    return lit_color(vec3f(0.0), draw.scene_ambient.rgb, vertex_color);
 }
 
 // What the water leaves of a light under water, for each colour: the light goes as the fog
@@ -684,7 +710,7 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
             v *= alpha;
         }
         if v >= 2.0 / 255.0 {
-            out = vec4f(out.rgb * (1.0 - v * frame.values[FRAME_SHADOW_SHADE].xyz), out.a);
+            out = vec4f(sun_shadow_color(out.rgb, v, frame.values[FRAME_SHADOW_SHADE].xyz), out.a);
         }
     }
     if DEBUG_VIEW == VIEW_LIGHTS && light_term_set {

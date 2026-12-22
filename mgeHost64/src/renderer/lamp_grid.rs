@@ -17,7 +17,7 @@
 //!
 //! The pixel shaders of the land and the statics add the light of the lamps of their small cell
 //! (`lamp_light` of [`LAMP_LIGHT_WGSL`]) with the light functions of the near lights of the game
-//! ([`super::light_functions`]): one light near and far. The lamps light when the frame is dark
+//! (the part `lights` of `XE Mod World.wgsl`): one light near and far. The lamps light when the frame is dark
 //! enough ([`darkness_gate`]), and only in an exterior. The light of a lamp whose record
 //! flickers or pulses moves with the game's time ([`LAMP_MOTION_WGSL`]). The design: the
 //! Architect's page `distant-lights-from-fork-2026-11-12.md`, sections 2.1, 2.2, 2.4 and 2.8.
@@ -830,7 +830,7 @@ fn lamp_motion(flags: u32, phase: f32, time: f32, depth: f32) -> f32 {
 ";
 
 /// The light of the lamps at a pixel, for a shader that starts with the view group and has
-/// [`super::light_functions`]: the walk of the grid to the pixel's small cell, and each lamp of
+/// the part `lights` of `XE Mod World.wgsl`: the walk of the grid to the pixel's small cell, and each lamp of
 /// its list by the light function of a near light of the game, with the facing and the fade over
 /// the last quarter of the lamp's end. The same walk gives the light in the air for the haze
 /// (D498), without the facing and only from the lights at or above the water plane (D526).
@@ -880,24 +880,17 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
             continue;
         }
         let lambert = clamp(dot(normal, to_light) / max(distance, 0.0001), 0.0, 1.0);
-        let fade = light_end_fade(distance, 1.0 / lamp.end);
         // The air takes a light only at or above the water plane; the surface takes every light.
         let with_air = haze_on && lamp.position.z >= lamp_values.haze_end.y;
         // The light of the lamp at the game's time: its flicker or pulse, for the surface and the air.
         let shine = lamp.color * lamp_motion(lamp.flags, lamp.phase, lamp_values.motion.x, lamp_values.motion.y);
-        if original {
-            let falloff = light_original_falloff(lamp.terms.x, lamp.terms.z, distance2) * fade;
-            sum += (lambert + lamp.wrap) * falloff * shine;
-            if with_air {
-                air += falloff * shine;
-            }
-        } else {
-            // The order of the products of the surface's sum is the one without the haze.
-            let falloff = light_falloff(lamp.terms, distance, distance2);
-            sum += lambert * falloff * fade * shine;
-            if with_air {
-                air += falloff * fade * shine;
-            }
+        // The falloff of an original light has no linear term, and its light wraps.
+        let terms = select(lamp.terms, vec3f(lamp.terms.x, 0.0, lamp.terms.z), original);
+        let wrap = select(0.0, lamp.wrap, original);
+        sum += (lambert + wrap) * point_light_falloff(terms, distance, 1.0 / lamp.end) * shine;
+        if with_air {
+            // The haze keeps the built-in falloff: no core mod changes it (D498).
+            air += light_falloff(terms, distance, distance2) * light_end_fade(distance, 1.0 / lamp.end) * shine;
         }
     }
     sums.surface = sum * strength;
@@ -992,14 +985,11 @@ pub fn light_luminance(sun_color: [f32; 3], sun_vis: f32, ambient: [f32; 3]) -> 
     0.299 * light[0] + 0.587 * light[1] + 0.114 * light[2]
 }
 
-/// The code of the lamps' light for a shader of the view group: [`super::light_functions`],
-/// [`LAMP_MOTION_WGSL`] and [`LAMP_LIGHT_WGSL`], with the side of a cell ([`super::cell_wgsl`]).
-pub fn light_wgsl() -> String {
-    format!(
-        "{}{}{LAMP_MOTION_WGSL}{LAMP_LIGHT_WGSL}",
-        super::cell_wgsl(),
-        super::light_functions()
-    )
+/// The code of the lamps' light for a shader of the view group: [`LAMP_MOTION_WGSL`] and
+/// [`LAMP_LIGHT_WGSL`], with the side of a cell ([`super::cell_wgsl`]) and `lighting_hooks`: the
+/// lighting hooks of the session with the light functions (`core_mods.rs`).
+pub fn light_wgsl(lighting_hooks: &str) -> String {
+    format!("{}{lighting_hooks}{LAMP_MOTION_WGSL}{LAMP_LIGHT_WGSL}", super::cell_wgsl())
 }
 
 /// [`LAMPS_WGSL`] with the bindings from `first`.

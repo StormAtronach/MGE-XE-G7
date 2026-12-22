@@ -133,10 +133,7 @@ fn light_strength(light: Light, distance: f32, direction: vec3f) -> f32 {
     if distance >= reach {
         return 0.0;
     }
-    let a = light.attenuation;
-    var fade = clamp(4.0 * distance / reach - 3.0, 0.0, 1.0);
-    fade = 1.0 - fade * fade;
-    return spot_cone(light, direction) * fade * fade / max(a.x + a.y * distance + a.z * distance * distance, 1e-4);
+    return spot_cone(light, direction) * point_light_falloff(light.attenuation.xyz, distance, 1.0 / reach);
 }
 
 // The lamps and fires of the frame on the surface at a pixel: in `glint` the mirror image of

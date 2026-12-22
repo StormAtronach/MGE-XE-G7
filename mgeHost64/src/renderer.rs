@@ -1131,17 +1131,13 @@ struct Mesh {
 }
 
 struct Gpu {
-    pipeline: wgpu::RenderPipeline,
-    /// The same as lines, when the device has the line mode.
-    pipeline_lines: Option<wgpu::RenderPipeline>,
-    /// The land in the mirror of the water: one side only.
-    mirror_pipeline: wgpu::RenderPipeline,
-    mirror_pipeline_lines: Option<wgpu::RenderPipeline>,
-    /// The samples of `pipeline`. A pass with another count (a view of its own into a rendered
-    /// texture has one) takes the two pipelines below.
+    pipelines: LandPipelines,
+    /// The layout of `pipelines`: a reload of the core mods makes them again in it
+    /// ([`DistantLand::reload_land`]).
+    pipeline_layout: wgpu::PipelineLayout,
+    /// The samples of the pipeline of the frame. A pass with another count (a view of its own
+    /// into a rendered texture has one) takes the pipelines of a picture.
     samples: u32,
-    picture_pipeline: wgpu::RenderPipeline,
-    picture_pipeline_lines: Option<wgpu::RenderPipeline>,
     /// Group 1 of the land ([`LandUniforms`] and the textures), the same in the main view and
     /// in the mirror; group 0 is the view group ([`view::ViewBinding`]).
     group: wgpu::BindGroup,
@@ -1155,6 +1151,20 @@ struct Gpu {
     atlas: [f32; 4],
     atlas_more: [f32; 4],
     patterns: [f32; 4],
+}
+
+/// The pipelines of the land that draw its colour, made with the lighting hooks of one build
+/// ([`land_pipelines`]). Each has the same as lines when the device has the line mode: for a
+/// frame in which the game draws in wireframe (see `SceneView::wireframe`).
+struct LandPipelines {
+    fill: wgpu::RenderPipeline,
+    lines: Option<wgpu::RenderPipeline>,
+    /// The land in the mirror of the water: one side only.
+    mirror: wgpu::RenderPipeline,
+    mirror_lines: Option<wgpu::RenderPipeline>,
+    /// A view of its own into a rendered texture: one sample, both sides.
+    picture: wgpu::RenderPipeline,
+    picture_lines: Option<wgpu::RenderPipeline>,
 }
 
 /// The settings of the light for each pixel.
@@ -1761,24 +1771,29 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] 
         core_mods::CoreMods::built_in()
     }
     [
-        ("the world shader", || {
-            check_world_source(built_in().hooks(ModFile::Shadow), None)
-        }),
+        ("the world shader", || check_world_source(&built_in().draw_hooks(), None)),
         ("the world shader with the clouds hook", || {
-            check_world_source(built_in().hooks(ModFile::Shadow), Some(&core_mods::built_in_sky_hooks()))
+            check_world_source(&built_in().draw_hooks(), Some(&core_mods::built_in_sky_hooks()))
         }),
-        ("distant land", || checked("distant land", &land_source())),
+        ("distant land", || {
+            checked("distant land", &land_source(built_in().hooks(ModFile::Lighting)))
+        }),
         ("distant land shadow", || {
             checked("distant land shadow", &land_shadow_source())
         }),
-        ("distant statics", || checked("distant statics", &statics::shader_source())),
+        ("distant statics", || {
+            checked(
+                "distant statics",
+                &statics::shader_source(built_in().hooks(ModFile::Lighting)),
+            )
+        }),
         ("distant statics shadow", || {
             checked("distant statics shadow", &statics::shadow_source())
         }),
         ("grass", || {
             checked(
                 "grass",
-                &statics::grass_source(built_in().hooks(ModFile::Shadow), built_in().hooks(ModFile::Grass)),
+                &statics::grass_source(&built_in().draw_hooks(), built_in().hooks(ModFile::Grass)),
             )
         }),
         ("water plane", || water::plane_check(built_in().hooks(ModFile::Water))),
@@ -1786,7 +1801,7 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] 
             checked("water reflection level", core_files::WATER.part("level"))
         }),
         ("water volume", || {
-            checked("water volume", &water::volume_source(built_in().hooks(ModFile::Shadow)))
+            checked("water volume", &water::volume_source(&built_in().draw_hooks()))
         }),
         ("dry spaces", || checked("dry spaces", &water::dry_source())),
         ("caustics", || {
@@ -1818,7 +1833,8 @@ fn load_core_mods(root: &Path, folder: Option<&Path>, markers: &core_mods::Build
         .with(ModFile::Sky, &sky_homes())
         .with(ModFile::Particles, &particle_homes())
         .with(ModFile::Grass, &grass_homes())
-        .with(ModFile::Caustics, &caustics_homes());
+        .with(ModFile::Caustics, &caustics_homes())
+        .with(ModFile::Lighting, &lighting_homes());
     core_mods::CoreMods::load(&|name| core_mod_file(root, folder, name), homes, markers)
 }
 
@@ -1835,17 +1851,18 @@ fn core_mod_file(root: &Path, folder: Option<&Path>, relative: &str) -> Option<V
     Some(bytes)
 }
 
-/// The draw part of the world shader with the shadow hooks of the session (`core_mods.rs`), and
+/// The draw part of the world shader with the shadow and the lighting hooks of the session
+/// (`core_mods.rs`, [`core_mods::CoreMods::draw_hooks`]), and
 /// with the particle hook of a core mod its library and `extension_particle_color`, which calls
 /// the hook. Without the hook the world shader's plain `extension_particle_color` stays. The rows
 /// of `frame.values` come first, by their names ([`frame_slots::wgsl`]).
-fn draw_shader_text(shadow_hooks: &str, particle_hooks: Option<&str>) -> String {
+fn draw_shader_text(draw_hooks: &str, particle_hooks: Option<&str>) -> String {
     let rows = frame_slots::wgsl();
-    let (lights, tone, shade) = (light_functions(), tone_curves(), draw_shade());
+    let (tone, shade) = (tone_curves(), draw_shade());
     match particle_hooks {
-        None => format!("{rows}{lights}{tone}{shade}{shadow_hooks}"),
+        None => format!("{rows}{tone}{shade}{draw_hooks}"),
         Some(hooks) => format!(
-            "{rows}{lights}{tone}{shade}{shadow_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
+            "{rows}{tone}{shade}{draw_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
         ),
     }
 }
@@ -1880,7 +1897,7 @@ fn tone_curves() -> &'static str {
 fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bool) -> ShaderText {
     ShaderText {
         sky: Some(sky_shader_text(hooks.sky.as_deref())),
-        draw: Some(draw_shader_text(&hooks.shadow, hooks.particles.as_deref())),
+        draw: Some(draw_shader_text(&hooks.draw, hooks.particles.as_deref())),
         label: label.to_string(),
         tone_at_end,
     }
@@ -1891,13 +1908,6 @@ fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bo
 /// False for "mge": each draw lit for each pixel takes its curve.
 fn tones_at_end(curve: mge_config::ToneCurve) -> bool {
     !matches!(curve, mge_config::ToneCurve::Mge)
-}
-
-/// The light of a point light at a pixel, which the draws of the game ([`draw_shade`]) and the
-/// distant lamps (`lamp_grid::LAMP_LIGHT_WGSL`) share: one light near and far (the page
-/// `distant-lights-from-fork-2026-11-12.md`, section 2.1).
-pub(crate) fn light_functions() -> &'static str {
-    core_files::WORLD.part("lights")
 }
 
 /// [`world_source_with_particles`] with no particle hook, for the tests.
@@ -1951,24 +1961,63 @@ fn check_world_source_with_particles(
 /// The shaders that call the shadow hooks: the draws of the game, the grass, the surfaces of
 /// the water volumes.
 fn shadow_homes() -> [core_mods::Home; 3] {
+    fn with_lighting(hooks: &str) -> String {
+        format!("{hooks}{}", core_mods::CoreMods::built_in().hooks(ModFile::Lighting))
+    }
     [
         core_mods::Home {
-            name: "world shader",
-            check: |hooks| check_world_source(hooks, None),
+            name: core_mods::WORLD_HOME,
+            check: |hooks| check_world_source(&with_lighting(hooks), None),
         },
         core_mods::Home {
-            name: "grass",
-            check: |hooks| {
-                shader_check::check(
-                    "grass",
-                    &statics::grass_source(hooks, core_mods::CoreMods::built_in().hooks(ModFile::Grass)),
-                )
-                .map(|_| ())
-            },
+            name: core_mods::GRASS_HOME,
+            check: |hooks| check_grass(&with_lighting(hooks)),
         },
         core_mods::Home {
-            name: "water volume",
-            check: |hooks| shader_check::check("water volume", &water::volume_source(hooks)).map(|_| ()),
+            name: core_mods::WATER_VOLUME_HOME,
+            check: |hooks| check_volume(&with_lighting(hooks)),
+        },
+    ]
+}
+
+/// The grass with `draw_hooks` and the built-in grass hooks, as the device checks it.
+fn check_grass(draw_hooks: &str) -> Result<(), String> {
+    let source = statics::grass_source(draw_hooks, core_mods::CoreMods::built_in().hooks(ModFile::Grass));
+    shader_check::check(core_mods::GRASS_HOME, &source).map(drop)
+}
+
+/// The standard surface of the water volumes with `draw_hooks`, as the device checks it.
+fn check_volume(draw_hooks: &str) -> Result<(), String> {
+    shader_check::check(core_mods::WATER_VOLUME_HOME, &water::volume_source(draw_hooks)).map(drop)
+}
+
+/// The shaders that call the lighting hooks: the draws of the game, the distant land, the
+/// distant statics, the grass and the surfaces of the water volumes. The check of a part that
+/// takes the shadow hooks too has the built-in ones.
+fn lighting_homes() -> [core_mods::Home; 5] {
+    fn with_shadow(hooks: &str) -> String {
+        format!("{}{hooks}", core_mods::CoreMods::built_in().hooks(ModFile::Shadow))
+    }
+    [
+        core_mods::Home {
+            name: core_mods::WORLD_HOME,
+            check: |hooks| check_world_source(&with_shadow(hooks), None),
+        },
+        core_mods::Home {
+            name: core_mods::LAND_HOME,
+            check: |hooks| shader_check::check(core_mods::LAND_HOME, &land_source(hooks)).map(drop),
+        },
+        core_mods::Home {
+            name: core_mods::STATICS_HOME,
+            check: |hooks| shader_check::check(core_mods::STATICS_HOME, &statics::shader_source(hooks)).map(drop),
+        },
+        core_mods::Home {
+            name: core_mods::GRASS_HOME,
+            check: |hooks| check_grass(&with_shadow(hooks)),
+        },
+        core_mods::Home {
+            name: core_mods::WATER_VOLUME_HOME,
+            check: |hooks| check_volume(&with_shadow(hooks)),
         },
     ]
 }
@@ -1977,7 +2026,7 @@ fn shadow_homes() -> [core_mods::Home; 3] {
 fn sky_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "world shader",
-        check: |hooks| check_world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), Some(hooks)),
+        check: |hooks| check_world_source(&core_mods::CoreMods::built_in().draw_hooks(), Some(hooks)),
     }]
 }
 
@@ -1986,9 +2035,7 @@ fn sky_homes() -> [core_mods::Home; 1] {
 fn particle_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "world shader",
-        check: |hooks| {
-            check_world_source_with_particles(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None, Some(hooks))
-        },
+        check: |hooks| check_world_source_with_particles(&core_mods::CoreMods::built_in().draw_hooks(), None, Some(hooks)),
     }]
 }
 
@@ -1999,7 +2046,7 @@ fn grass_homes() -> [core_mods::Home; 1] {
         check: |hooks| {
             shader_check::check(
                 "grass",
-                &statics::grass_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), hooks),
+                &statics::grass_source(&core_mods::CoreMods::built_in().draw_hooks(), hooks),
             )
             .map(|_| ())
         },
@@ -2026,11 +2073,11 @@ fn water_homes() -> [core_mods::Home; 1] {
 
 /// The shader of the distant land: the view group, the light of the distant lamps, the ground
 /// blend of the crate, the land (`XE Mod Landscape.fx`) and the fog with its scattering.
-fn land_source() -> String {
+fn land_source(lighting_hooks: &str) -> String {
     format!(
         "{}{}{}{}{}{}",
         view::wgsl(),
-        lamp_grid::light_wgsl(),
+        lamp_grid::light_wgsl(lighting_hooks),
         nirender_wgpu::LAND_BLEND_WGSL,
         core_files::LANDSCAPE.stored(Some("landscape")),
         scattering_function(),
@@ -2547,7 +2594,12 @@ impl DistantLand {
         // The land's store takes the tone mode of the scene; it is the session's (W766 commit 6).
         debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
         let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
-        match result.and_then(|loaded| timed("the terrain's GPU objects", || make_gpu(scene, &loaded, &views.layout))) {
+        let core_mods = &self.core_mods;
+        match result.and_then(|loaded| {
+            timed("the terrain's GPU objects", || {
+                make_gpu(scene, &loaded, &views.layout, core_mods)
+            })
+        }) {
             Ok(gpu) => {
                 println!("distant land: {} terrain meshes on the GPU", gpu.meshes.len());
                 self.gpu = Some(gpu);
@@ -2849,7 +2901,101 @@ fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
     done
 }
 
-fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLayout) -> Result<Gpu, String> {
+/// A terrain vertex of `terrain.bin` has 20 bytes: the position, the normal and the colour.
+const LAND_VERTEX: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Unorm8x4];
+
+/// The pipelines of the land with `lighting_hooks`, in `layout`.
+fn land_pipelines(scene: &SceneView, layout: &wgpu::PipelineLayout, lighting_hooks: &str) -> LandPipelines {
+    let device = scene.device;
+    let source = land_source(lighting_hooks);
+    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("distant land"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    // The land of the frame goes into the pass of the game (its samples); the mirror of the
+    // water is a texture of this program, with one sample.
+    let make_pipeline =
+        |cull_mode: Option<wgpu::Face>, polygon_mode: wgpu::PolygonMode, multisample: wgpu::MultisampleState| {
+            device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("distant land"),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 20,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &LAND_VERTEX,
+                    })],
+                },
+                // The frame has the two sides of the land. The mirror of the water has one side,
+                // as the Direct3D 9 path has it (`CullMode` of the pass of the land reflection):
+                // the land under the water, which the lower cut of the dynamic waves lets in, is
+                // then seen from its back and is not drawn over the reflection.
+                primitive: wgpu::PrimitiveState {
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    polygon_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: scene.depth_format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(nirender_wgpu::depth::compare(wgpu::CompareFunction::LessEqual)),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample,
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(core_files::STORED_FS),
+                    // The tone mode of the session for the store (W766 commit 6).
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
+                        ..Default::default()
+                    },
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: scene.target_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+    let fill = make_pipeline(None, wgpu::PolygonMode::Fill, scene.multisample(false));
+    // The same as lines, for a frame in which the game draws in wireframe (see
+    // `SceneView::wireframe`); a device without the line mode draws the land filled then.
+    let line_mode = device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+    let lines = line_mode.then(|| make_pipeline(None, wgpu::PolygonMode::Line, scene.multisample(false)));
+    // The mirror turns the winding: the front of the land is the other face there, as
+    // the statics have it.
+    let mirror = make_pipeline(Some(wgpu::Face::Front), wgpu::PolygonMode::Fill, Default::default());
+    let mirror_lines =
+        line_mode.then(|| make_pipeline(Some(wgpu::Face::Front), wgpu::PolygonMode::Line, Default::default()));
+    // A view of its own into a rendered texture: one sample, both sides, as the frame has them.
+    let picture = make_pipeline(None, wgpu::PolygonMode::Fill, Default::default());
+    let picture_lines = line_mode.then(|| make_pipeline(None, wgpu::PolygonMode::Line, Default::default()));
+    LandPipelines {
+        fill,
+        lines,
+        mirror,
+        mirror_lines,
+        picture,
+        picture_lines,
+    }
+}
+
+/// The GPU objects of the land. `core_mods`: the core mods of the session, whose lighting hooks
+/// join its shader.
+fn make_gpu(
+    scene: &SceneView,
+    loaded: &Loaded,
+    view_layout: &wgpu::BindGroupLayout,
+    core_mods: &core_mods::Shared,
+) -> Result<Gpu, String> {
     let device = scene.device;
     let textures = [
         dds_texture(scene, TERRAIN_ATLAS_FILE_NAME, &loaded.atlas)?,
@@ -2925,11 +3071,6 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
         layout: &layout,
         entries: &entries,
     });
-    let source = land_source();
-    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("distant land"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
     // Group 0: the view group (the view of the pass and the lamps); group 1: the values
     // and the textures of the land. The shadow map has the view group only.
     let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2942,74 +3083,10 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
         bind_group_layouts: &[Some(view_layout)],
         immediate_size: 0,
     });
-    // A terrain vertex of `terrain.bin` has 20 bytes: the position, the normal and the colour.
-    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Unorm8x4];
-    // The land of the frame goes into the pass of the game (its samples); the mirror of the
-    // water is a texture of this program, with one sample.
-    let make_pipeline =
-        |cull_mode: Option<wgpu::Face>, polygon_mode: wgpu::PolygonMode, multisample: wgpu::MultisampleState| {
-            device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("distant land"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 20,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
-                },
-                // The frame has the two sides of the land. The mirror of the water has one side,
-                // as the Direct3D 9 path has it (`CullMode` of the pass of the land reflection):
-                // the land under the water, which the lower cut of the dynamic waves lets in, is
-                // then seen from its back and is not drawn over the reflection.
-                primitive: wgpu::PrimitiveState {
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode,
-                    polygon_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: scene.depth_format,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(nirender_wgpu::depth::compare(wgpu::CompareFunction::LessEqual)),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample,
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(core_files::STORED_FS),
-                    // The tone mode of the session for the store (W766 commit 6).
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[nirender_wgpu::keeps_above_1_constant(scene)],
-                        ..Default::default()
-                    },
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: scene.target_format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-    let pipeline = make_pipeline(None, wgpu::PolygonMode::Fill, scene.multisample(false));
-    // The same as lines, for a frame in which the game draws in wireframe (see
-    // `SceneView::wireframe`); a device without the line mode draws the land filled then.
-    let lines = device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
-    let pipeline_lines = lines.then(|| make_pipeline(None, wgpu::PolygonMode::Line, scene.multisample(false)));
-    // The mirror turns the winding: the front of the land is the other face there, as
-    // the statics have it.
-    let mirror_pipeline = make_pipeline(Some(wgpu::Face::Front), wgpu::PolygonMode::Fill, Default::default());
-    let mirror_pipeline_lines =
-        lines.then(|| make_pipeline(Some(wgpu::Face::Front), wgpu::PolygonMode::Line, Default::default()));
-    // A view of its own into a rendered texture: one sample, both sides, as the frame has them.
-    let picture_pipeline = make_pipeline(None, wgpu::PolygonMode::Fill, Default::default());
-    let picture_pipeline_lines = lines.then(|| make_pipeline(None, wgpu::PolygonMode::Line, Default::default()));
+    let attributes = LAND_VERTEX;
+    let pipelines = core_mods.first_build(device, core_mods::LAND_HOME, ModFile::Lighting, |hooks| {
+        land_pipelines(scene, &pipeline_layout, hooks)
+    });
 
     // The casters of the shadow map (`ShadowVS` and `ShadowPS` of `XE Shadowmap.fx`): the land
     // with the depth from the sun. The view group only (the matrix of the layer in
@@ -3072,13 +3149,9 @@ fn make_gpu(scene: &SceneView, loaded: &Loaded, view_layout: &wgpu::BindGroupLay
     }
     let material = terrain.material_size_xy;
     Ok(Gpu {
-        pipeline,
-        pipeline_lines,
-        mirror_pipeline,
-        mirror_pipeline_lines,
+        pipelines,
+        pipeline_layout,
         samples: scene.samples,
-        picture_pipeline,
-        picture_pipeline_lines,
         group,
         uniforms,
         shadow_pipeline,
@@ -3129,9 +3202,9 @@ impl Gpu {
     /// the device has the line mode, filled otherwise.
     fn pipeline_for(&self, scene: &SceneView) -> &wgpu::RenderPipeline {
         let (fill, lines) = if scene.samples == self.samples {
-            (&self.pipeline, &self.pipeline_lines)
+            (&self.pipelines.fill, &self.pipelines.lines)
         } else {
-            (&self.picture_pipeline, &self.picture_pipeline_lines)
+            (&self.pipelines.picture, &self.pipelines.picture_lines)
         };
         if scene.wireframe {
             lines.as_ref().unwrap_or(fill)
@@ -3193,9 +3266,9 @@ impl Gpu {
     /// The same for the land in the mirror of the water.
     fn mirror_pipeline_for(&self, scene: &SceneView) -> &wgpu::RenderPipeline {
         if scene.wireframe {
-            self.mirror_pipeline_lines.as_ref().unwrap_or(&self.mirror_pipeline)
+            self.pipelines.mirror_lines.as_ref().unwrap_or(&self.pipelines.mirror)
         } else {
-            &self.mirror_pipeline
+            &self.pipelines.mirror
         }
     }
 }
@@ -3809,7 +3882,7 @@ impl Extension for DistantLand {
     /// first build of a text ([`Extension::world_shader_building`]).
     fn draw_shader(&self) -> Option<String> {
         let hooks = self.core_mods.world_hooks();
-        Some(draw_shader_text(&hooks.shadow, hooks.particles.as_deref()))
+        Some(draw_shader_text(&hooks.draw, hooks.particles.as_deref()))
     }
 
     /// Packs the lights of a world draw for the light of a pixel. A point light stays as the
@@ -5462,7 +5535,7 @@ impl DistantLand {
     /// The reload of the core mods (`mge.reloadDistantLand`, W426), at the start of a frame: the
     /// files are read again, and each home takes their hooks. The world shader takes them at the
     /// next frame of nirender (`world_shader_changed`), the water when a frame next needs it (it
-    /// is made again, with the dry spaces it had), the grass now. A file that fails on the
+    /// is made again, with the dry spaces it had), the grass, the statics and the land now. A file that fails on the
     /// device is dropped, as at the start.
     fn reload_core_mods(&mut self, scene: &SceneView) {
         println!("core mods: read again (mge.reloadDistantLand)");
@@ -5474,12 +5547,27 @@ impl DistantLand {
         // The next frame with sea caustics makes their pass with the new hooks.
         self.caustics = None;
         if let Some(statics) = self.statics.as_mut() {
-            statics.reload_grass(scene);
+            statics.reload_pipelines(scene);
         }
+        self.reload_land(scene);
         // A new shadow hook may read the reflection. A reason found before stays: a water shader
         // of a mod that reads it is not listed again until the new water names it.
         let readers = Self::reflection_readers(&self.root, &self.core_mods.hooks(ModFile::Shadow));
         self.reflection_kept = readers.or(self.reflection_kept.take());
+    }
+
+    /// Makes the pipelines of the land again with the lighting hooks of the session. Before the
+    /// land is on the GPU it does nothing: its build takes the hooks of the session then.
+    fn reload_land(&mut self, scene: &SceneView) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let layout = &gpu.pipeline_layout;
+        gpu.pipelines = self
+            .core_mods
+            .first_build(scene.device, core_mods::LAND_HOME, ModFile::Lighting, |hooks| {
+                land_pipelines(scene, layout, hooks)
+            });
     }
 
     /// Drops the water, so that the next frame that needs it makes it with the hooks of the

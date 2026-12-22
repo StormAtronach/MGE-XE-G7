@@ -554,6 +554,7 @@ A mod can give these files in `Data Files/shaders/core-mods`. Each starts with t
 | `XE Mod Particles.wgsl` | The hook `particle_color`. |
 | `XE Mod Grass.wgsl` | The hooks `grass_sink`, `grass_sway` and `grass_light`. |
 | `XE Mod Caustics.wgsl` | The hooks `caustics_factor` and `caustics_reach`. |
+| `XE Mod Lighting.wgsl` | The hooks `point_light_falloff`, `material_color` and `sun_shadow_color`. |
 
 - A hook that a file does not define keeps its built-in version.
 - A hook can call the other hooks of its file, and the library of its file. Nothing else of the
@@ -763,6 +764,29 @@ also has the library. The built-in hooks and the struct `CausticsPixel` are in `
 | `caustics_underwater_color() -> vec3f` | The colour of the water (Morrowind.ini `[Weather]` Underwater Color). |
 | `caustics_underwater_weight() -> f32` | The weight of the colour of the water in the game's sun in this frame (Underwater Color Weight under water, else 0; 0 with no sun). |
 
+### Lighting
+
+The built-in hooks, the struct `MaterialPixel` and the library are in
+`shaders/core/XE Mod World.wgsl`. The guide says where each hook acts.
+
+| Hook | Where it runs | Description |
+| --- | --- | --- |
+| `point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32` | pixel | How strong a point or spot light is at a distance. `terms` is its constant, linear and quadratic term, `end_inverse` 1 over its end, 0 for no end. The built-in gives `light_falloff` times `light_end_fade`. |
+| `material_color(p: MaterialPixel) -> vec4f` | pixel, vertex | The colour and alpha of a lit pixel before its textures. The built-in gives `p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive`, and `p.alpha`. |
+| `sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f` | pixel | The colour with the shadow of the sun on it. `shadow` is 0 to 1, `tint` how much of each channel the full shadow takes. The built-in gives `color * (1.0 - shadow * tint)`. |
+
+| `MaterialPixel` | Type | Description |
+| --- | --- | --- |
+| `diffuse_light` | `vec3f` | The sum of the diffuse light. |
+| `ambient_light` | `vec3f` | The sum of the ambient light. |
+| `diffuse`, `ambient`, `emissive` | `vec3f` | The colours of the material, with the vertex colour in its place. |
+| `alpha` | `f32` | The alpha of the material or of the vertex colour. |
+
+| Library | Description |
+| --- | --- |
+| `light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32` | 1 over the three terms. `distance2` is the square of the distance. |
+| `light_end_fade(distance: f32, end_inverse: f32) -> f32` | The fade to zero over the last quarter of the light's reach. |
+
 ## Names that are taken
 
 The renderer joins your file and its shared code into one shader. Outside functions, a name
@@ -801,12 +825,15 @@ Water shaders. Each shader is joined with the shared code in the sections above:
   `mesh1` and `mesh_sampler`.
 - Constants: `WATER_DEBUG` and `DEPTH_REVERSED`. No name can contain `LIGHT_REACH_MAX`.
 - Structs: `View`, `Water`, `Surface`, `Light`, `Clusters`, `Lighting`, `Lit`, `Lamp`,
-  `LampValues`, `Refraction`, `Out`, `WaterSurface`, `WaterLook` and `WaterShade`.
+  `LampValues`, `Refraction`, `Out`, `WaterSurface`, `WaterLook`, `WaterShade` and
+  `MaterialPixel`.
 - Entry points: `vs`, `vs_far`, `fs_depth` and `fs`.
 - Each function in the water shader tables, with `air_scattering`. Only `water_shader` is
   yours.
-- Each name in the installed `XE Mod Shadow.wgsl` core mod, which starts with `mod_`. So do not
-  use this prefix in a water shader.
+- The functions of the lighting hooks and of their library: `point_light_falloff`,
+  `material_color`, `sun_shadow_color`, `light_falloff` and `light_end_fade`.
+- Each name in the installed `XE Mod Shadow.wgsl` and `XE Mod Lighting.wgsl` core mods, which
+  start with `mod_`. So do not use this prefix in a water shader.
 
 If the check fails, the surface gets the standard look. See
 [When a water shader fails](#when-a-water-shader-fails). Each water shader is checked on its
@@ -818,9 +845,11 @@ dropped, and the log names the file and the reason.
 
 Names from two core mods can clash:
 
-- `XE Mod Shadow.wgsl`, `XE Mod Sky.wgsl` and `XE Mod Particles.wgsl` join the same world
+- `XE Mod Shadow.wgsl`, `XE Mod Lighting.wgsl`, `XE Mod Sky.wgsl` and `XE Mod Particles.wgsl`
+  join the same world shader.
+- `XE Mod Shadow.wgsl`, `XE Mod Lighting.wgsl` and `XE Mod Grass.wgsl` join the same grass
   shader.
-- `XE Mod Shadow.wgsl` and `XE Mod Grass.wgsl` join the same grass shader.
+- `XE Mod Shadow.wgsl` and `XE Mod Lighting.wgsl` join the shader of the water volumes.
 
 The check tests each of these files with the built-in hooks of the others, so it does not find
 such a clash. The guide says what happens when a shader then fails on the device, under "The

@@ -772,7 +772,7 @@ fn the_lamps_light_is_valid_wgsl() {
     let code = format!(
         "{}{}\n@fragment fn fs(@location(0) p: vec3f) -> @location(0) vec4f {{ return vec4f(lamp_light(p, vec3f(0.0, 0.0, 1.0)), 1.0); }}",
         super::super::view::wgsl(),
-        light_wgsl()
+        light_wgsl(crate::renderer::core_mods::CoreMods::built_in().hooks(crate::renderer::core_mods::ModFile::Lighting))
     );
     crate::renderer::shader_check::check("the lamps' light", &code).unwrap();
     // The bias goes along the camera of the view that draws, not of the main view (audit C7).
