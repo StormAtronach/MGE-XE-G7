@@ -83,6 +83,17 @@ impl Run {
             cancel: Arc::default(),
         }
     }
+
+    /// A run whose worker ended with `outcome`.
+    #[cfg(test)]
+    pub fn ended(outcome: Outcome) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        sender.send(Message::Done(outcome)).unwrap();
+        Self {
+            receiver,
+            cancel: Arc::default(),
+        }
+    }
 }
 
 /// Spawn the detached generation worker for `job`.

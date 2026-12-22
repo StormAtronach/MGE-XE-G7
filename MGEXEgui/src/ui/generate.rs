@@ -309,7 +309,11 @@ impl GuiApp {
         };
         if let Some(generator) = self.ui.distant.generator.as_mut() {
             match &phase {
-                Phase::Finished { .. } => generator.existing = ExistingTree::Reuse,
+                Phase::Finished { .. } => {
+                    generator.existing = ExistingTree::Reuse;
+                    // The tick is for one run.
+                    generator.force_rebuild = false;
+                }
                 Phase::Editing => generator.notice = t!("generator.messages.cancelled").into_owned(),
                 _ => {}
             }
@@ -837,6 +841,33 @@ mod tests {
     }
 
     /// The window stays open while a run is in flight, and asks nothing.
+    /// "Force rebuild" is for one run: a finished run clears it. A failed run keeps it for the
+    /// next try.
+    #[test]
+    fn a_finished_run_clears_force_rebuild() {
+        let ended = |name: &str, outcome: Outcome| {
+            let fixture = Fixture::new(name);
+            let ctx = egui::Context::default();
+            let mut app = fixture.app(&ctx);
+            let generator = open(&mut app);
+            generator.force_rebuild = true;
+            generator.phase = Phase::Generating {
+                run: generate::Run::ended(outcome),
+                index: 0,
+                label: String::new(),
+                writing: false,
+            };
+            app.pump_generator(&ctx);
+            app.ui.distant.generator.unwrap().force_rebuild
+        };
+        let success = Outcome::Success {
+            warnings: Vec::new(),
+            gpu_memory: None,
+        };
+        assert!(!ended("generator-force-done", success));
+        assert!(ended("generator-force-failed", Outcome::OutputInUse));
+    }
+
     #[test]
     fn a_close_during_a_run_is_refused() {
         let fixture = Fixture::new("generator-close-run");
