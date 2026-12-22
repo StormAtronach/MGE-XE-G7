@@ -178,9 +178,9 @@ impl GuiApp {
     /// The part "Camera and game options".
     pub(crate) fn show_game(&mut self, ui: &mut Ui) {
         camera_card(ui, &mut self.settings.mge.runtime);
-        ui.add_space(3.0);
+        ui.add_space(crate::style::CARD_GAP);
         game_card(ui, &mut self.settings.mge, &mut self.settings.ini);
-        ui.add_space(3.0);
+        ui.add_space(crate::style::CARD_GAP);
         light_attenuation_card(ui, &mut self.settings.ini);
         crate::setting_facts::next_start_line(ui);
     }

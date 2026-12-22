@@ -875,3 +875,12 @@ title = "Qualité et vitesse"
 
 [graphics.distance]
 title = "Paysages distants et eau"
+
+[graphics.groups]
+display = "Affichage"
+frame_rate = "Fréquence d'images"
+view = "Vue"
+distance = "Distance"
+objects = "Objets et herbe"
+shadows = "Ombres"
+water = "Eau"

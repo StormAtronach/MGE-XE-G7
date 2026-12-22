@@ -60,9 +60,9 @@ pub(super) fn section(ui: &mut Ui, generator: &mut GeneratorState) {
             _ => include_card(ui, settings, min_height),
         },
     );
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     texture_card(ui, settings, *max_texture_dimension);
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     mesh_card(ui, settings);
     ui.add_space(6.0);
     override_group(ui, settings, override_selected, error);

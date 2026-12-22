@@ -53,11 +53,11 @@ pub(super) fn section(ui: &mut Ui, generator: &mut GeneratorState) {
     let max_texture_dimension = generator.max_texture_dimension;
     let settings = &mut generator.job.settings;
     build_options_card(ui, settings);
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     control_map_card(ui, settings, max_texture_dimension);
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     terrain_mesh_card(ui, settings);
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     texture_sizing_card(ui, settings);
 }
 

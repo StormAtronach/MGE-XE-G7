@@ -218,7 +218,7 @@ impl GuiApp {
                 t!("graphics.renderer.last_start_tip"),
             );
         });
-        ui.add_space(3.0);
+        ui.add_space(style::CARD_GAP);
         let mut log_name = None;
         let mut request = None;
         let mut open_file = false;
@@ -226,19 +226,19 @@ impl GuiApp {
             ui,
             |ui| {
                 log_name = logs_card(ui);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 turn_off_card(ui, &mut self.settings.mge.runtime);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 support_card(ui, &mut self.settings.ini);
             },
             |ui| {
                 request = import_export_card(ui);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 let clear = &mut self.ui.config.clear_settings_on_reset;
                 if reset_card(ui, clear) {
                     request = Some(ConfigRequest::Reset(*clear));
                 }
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 open_file = toml_only_card(ui);
             },
         );
@@ -268,7 +268,7 @@ impl GuiApp {
         if save_on_exit != self.settings.mge.gui.save_on_exit {
             self.set_save_on_exit(save_on_exit);
         }
-        ui.add_space(3.0);
+        ui.add_space(style::CARD_GAP);
         instruction_cards(ui);
     }
 
@@ -301,7 +301,7 @@ impl GuiApp {
 
         let response = Modal::new(Id::new("config_question")).show(ctx, |ui| {
             ui.set_width(QUESTION_W);
-            ui.label(RichText::new(t!("config.question.title")).strong());
+            ui.label(style::title(t!("config.question.title")));
             ui.add_space(6.0);
             ui.add(Label::new(action).wrap());
             if !changes.is_empty() {
@@ -446,12 +446,12 @@ fn instruction_cards(ui: &mut Ui) {
         ui.label(t!("instructions.getting_started.adjust"));
         ui.label(t!("instructions.getting_started.save"));
     });
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     style::card(ui, t!("instructions.shaders.title"), |ui| {
         ui.label(t!("instructions.shaders.management"));
         ui.label(t!("instructions.shaders.runtime"));
     });
-    ui.add_space(3.0);
+    ui.add_space(style::CARD_GAP);
     style::card(ui, t!("instructions.troubleshooting.title"), |ui| {
         ui.label(t!("instructions.troubleshooting.location"));
         ui.label(t!("instructions.troubleshooting.close_game"));

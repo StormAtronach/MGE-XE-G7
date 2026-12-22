@@ -858,3 +858,12 @@ title = "Quality and speed"
 
 [graphics.distance]
 title = "Distant land and water"
+
+[graphics.groups]
+display = "Display"
+frame_rate = "Frame rate"
+view = "View"
+distance = "Distance"
+objects = "Objects and grass"
+shadows = "Shadows"
+water = "Water"

@@ -13,7 +13,7 @@ use crate::{app::GuiApp, setting_labels, style};
 use super::widgets::{selectable_label, tooltip};
 
 /// The start size of the main window, and its least size.
-pub(crate) const WINDOW_SIZE: [f32; 2] = [864.0, 584.0];
+pub(crate) const WINDOW_SIZE: [f32; 2] = [864.0, 690.0];
 pub(crate) const WINDOW_MIN_SIZE: [f32; 2] = [840.0, 540.0];
 /// The height of the row of tabs.
 const TABS_H: f32 = 34.0;
@@ -163,7 +163,7 @@ impl GuiApp {
                 Section::Repair => self.show_repair(ui),
                 Section::Help => self.show_help(ui),
             });
-            ui.add_space(4.0);
+            ui.add_space(style::CARD_GAP);
         }
         self.ui.open_sections = open;
     }
@@ -196,7 +196,7 @@ impl GuiApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 back = tooltip(ui.button(t!("sections.back")), t!("sections.back_tip")).clicked();
-                ui.label(RichText::new(title).strong());
+                ui.label(style::title(title));
             });
         });
         if back {
@@ -266,17 +266,21 @@ fn page_scroll(ui: &mut egui::Ui, id: &str, contents: impl FnOnce(&mut egui::Ui)
 
 fn show_section(ui: &mut egui::Ui, open: &mut BTreeSet<Section>, section: Section, contents: impl FnOnce(&mut egui::Ui)) {
     let key = section.key();
+    let title_font = TextStyle::Heading.resolve(ui.style());
     let font = TextStyle::Body.resolve(ui.style());
     let mut title = LayoutJob::default();
     title.append(
         &t!(format!("sections.{key}")),
         4.0,
-        TextFormat::simple(font.clone(), style::TEXT),
+        TextFormat::simple(title_font, style::TEXT),
     );
     title.append(
         &t!(format!("sections.{key}_line")),
         10.0,
-        TextFormat::simple(font, style::MUTED),
+        TextFormat {
+            valign: Align::Center,
+            ..TextFormat::simple(font, style::MUTED)
+        },
     );
     Frame::new()
         .fill(style::CARD_HEADER)

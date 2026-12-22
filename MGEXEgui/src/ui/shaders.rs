@@ -171,9 +171,10 @@ impl GuiApp {
                     // inside or it shrinks to its content (pitfall 21).
                     ui.set_min_width(LEFT_W);
                     options_pane(ui, catalog, state, &mut mge.render);
-                    ui.add_space(3.0);
+                    ui.add_space(style::CARD_GAP);
                     core_mods_card(ui, last_start);
                 });
+                ui.add_space(style::COLUMN_GAP - ui.spacing().item_spacing.x);
                 let width = ui.available_width();
                 ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_min_width(width);
@@ -327,6 +328,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
         });
     });
 
+    ui.add_space(style::CARD_GAP);
     style::card(ui, t!("shaders.setup.active"), |ui| {
         ui.horizontal_top(|ui| {
             let list_w = ui.available_width() - BTN_W - ui.spacing().item_spacing.x * 2.0;

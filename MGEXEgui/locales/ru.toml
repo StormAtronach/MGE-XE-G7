@@ -875,3 +875,12 @@ title = "Качество и скорость"
 
 [graphics.distance]
 title = "Удалённый ландшафт и вода"
+
+[graphics.groups]
+display = "Экран"
+frame_rate = "Частота кадров"
+view = "Обзор"
+distance = "Дальность"
+objects = "Объекты и трава"
+shadows = "Тени"
+water = "Вода"

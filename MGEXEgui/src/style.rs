@@ -26,7 +26,7 @@ pub fn install(ctx: &egui::Context) {
     ctx.set_theme(Theme::Dark);
 
     let mut style = ctx.style_of(Theme::Dark).as_ref().clone();
-    style.spacing.item_spacing = Vec2::new(6.0, 3.0);
+    style.spacing.item_spacing = Vec2::new(6.0, 4.0);
     style.spacing.button_padding = Vec2::new(7.0, 2.0);
     style.spacing.interact_size.y = 20.0;
     style.spacing.slider_width = 120.0;
@@ -70,9 +70,10 @@ pub fn install(ctx: &egui::Context) {
     style.visuals.widgets.hovered.corner_radius = CornerRadius::from(2.0);
     style.visuals.widgets.active.corner_radius = CornerRadius::from(2.0);
 
-    style
-        .text_styles
-        .insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional));
+    style.text_styles.insert(
+        TextStyle::Heading,
+        FontId::new(14.0, FontFamily::Name(SEMIBOLD_FAMILY.into())),
+    );
     style
         .text_styles
         .insert(TextStyle::Button, FontId::new(12.0, FontFamily::Proportional));
@@ -96,6 +97,45 @@ pub const SYMBOL_FAMILY: &str = "mge_symbols";
 
 pub fn symbol_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SYMBOL_FAMILY.into()))
+}
+
+/// The semibold face, for titles. `RichText::strong` changes only the colour: a weight is a face
+/// of its own in egui.
+const SEMIBOLD_FAMILY: &str = "semibold";
+
+/// The space between two cards, side by side.
+pub const COLUMN_GAP: f32 = 10.0;
+/// The space that a page adds between two cards, one below the other: with the row spacing it
+/// is [`COLUMN_GAP`].
+pub const CARD_GAP: f32 = 6.0;
+
+/// The title of a card, a list or a dialog.
+pub fn title(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text).heading().color(TEXT)
+}
+
+/// The small header over the settings of a card that belong together.
+pub fn group(ui: &mut egui::Ui, text: impl Into<String>) {
+    let first = ui.min_rect().height() < 1.0;
+    if !first {
+        ui.add_space(8.0);
+    }
+    let font = FontId::new(12.0, FontFamily::Name(SEMIBOLD_FAMILY.into()));
+    ui.label(egui::RichText::new(text).font(font).color(MUTED));
+}
+
+/// Two columns, [`COLUMN_GAP`] apart.
+pub fn columns<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut [egui::Ui]) -> R) -> R {
+    ui.scope(|ui| {
+        let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, COLUMN_GAP);
+        ui.columns(2, |columns| {
+            for column in columns.iter_mut() {
+                column.spacing_mut().item_spacing.x = spacing;
+            }
+            contents(columns)
+        })
+    })
+    .inner
 }
 
 /// Paints a compact Windows-style down chevron for combo boxes. egui's default
@@ -126,6 +166,7 @@ fn install_font(ctx: &egui::Context) {
         true
     };
     let has_ui = load("Segoe UI", "segoeui.ttf");
+    let has_semibold = load("Segoe UI Semibold", "seguisb.ttf");
     let has_symbol = load("Segoe UI Symbol", "seguisym.ttf");
     // The log viewer's text. Consolas first because it is the face Windows
     // itself codes in; Courier New behind it is present on every Windows
@@ -145,11 +186,17 @@ fn install_font(ctx: &egui::Context) {
             family.insert(0, "Consolas".to_owned());
         }
     }
+    // The proportional chain stays behind both faces, so no family is empty.
+    let mut semibold = Vec::new();
+    if has_semibold {
+        semibold.push("Segoe UI Semibold".to_owned());
+    }
+    semibold.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(FontFamily::Name(SEMIBOLD_FAMILY.into()), semibold);
     let mut symbols = Vec::new();
     if has_symbol {
         symbols.push("Segoe UI Symbol".to_owned());
     }
-    // Always keep the proportional chain as a tail so the family is never empty.
     symbols.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(FontFamily::Name(SYMBOL_FAMILY.into()), symbols);
     ctx.set_fonts(fonts);
@@ -178,7 +225,7 @@ pub fn card_enabled<R>(
 }
 
 /// Vertical padding inside a card body, both edges.
-const CARD_BODY_MARGIN: i8 = 5;
+const CARD_BODY_MARGIN: i8 = 8;
 
 /// A card padded out to `min_height`, returning both its contents' value and
 /// the height it would have taken unpadded.
@@ -214,20 +261,20 @@ pub fn card_sized<R>(
                     se: 0,
                 })
                 .inner_margin(Margin {
-                    left: 8,
-                    right: 8,
-                    top: 2,
-                    bottom: 2,
+                    left: 10,
+                    right: 10,
+                    top: 4,
+                    bottom: 4,
                 })
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.add_enabled_ui(enabled, |ui| {
-                        ui.label(title.into().strong().color(TEXT));
+                        ui.label(title.into().heading().color(TEXT));
                     });
                 });
             let header_height = header.response.rect.height();
             Frame::new()
-                .inner_margin(Margin::symmetric(8, CARD_BODY_MARGIN))
+                .inner_margin(Margin::symmetric(10, CARD_BODY_MARGIN))
                 .show(ui, |ui| {
                     // `Ui::columns` hands out `top_down_justified` children, and a
                     // card must not inherit that: it stretches every button inside
@@ -254,4 +301,6 @@ pub fn card_sized<R>(
 
 pub fn hint(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
     ui.label(text.into().color(MUTED));
+    // The space ties the hint to the setting above it.
+    ui.add_space(4.0);
 }

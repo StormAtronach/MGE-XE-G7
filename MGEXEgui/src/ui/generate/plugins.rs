@@ -89,7 +89,7 @@ pub(super) fn caption(ui: &mut Ui, title: &str, count: &str) {
     ends(
         ui,
         |ui| {
-            ui.label(RichText::new(title).strong());
+            ui.label(style::title(title));
         },
         |ui| {
             ui.label(RichText::new(count).color(style::MUTED));

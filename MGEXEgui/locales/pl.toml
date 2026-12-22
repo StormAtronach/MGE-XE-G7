@@ -875,3 +875,12 @@ title = "Jakość i szybkość"
 
 [graphics.distance]
 title = "Odległy teren i woda"
+
+[graphics.groups]
+display = "Ekran"
+frame_rate = "Liczba klatek"
+view = "Widok"
+distance = "Odległość"
+objects = "Obiekty i trawa"
+shadows = "Cienie"
+water = "Woda"

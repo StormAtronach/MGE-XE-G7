@@ -234,6 +234,7 @@ impl GuiApp {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
         let Settings { distant_land, gui, .. } = &mut self.settings.mge;
         style::card(ui, t!("graphics.distance.title"), |ui| {
+            style::group(ui, t!("graphics.groups.distance"));
             // The enabled checkbox stays interactive even when the generated set is
             // unusable: unticking must never be refused, and a bounced tick explains
             // itself through `blocked_reason`.
@@ -243,13 +244,6 @@ impl GuiApp {
                 distant_land.enabled &= !refused;
             } else {
                 tooltip(switch, t!("distant.enabled_tip"));
-            }
-            if !distant_land.enabled {
-                // The water of MGE XE also without distant land.
-                tooltip(
-                    ui.checkbox(&mut distant_land.water_without_land, t!("distant.water_without_land")),
-                    t!("distant.water_without_land_tip"),
-                );
             }
             ui.add_enabled_ui(enablement.distant_land, |ui| {
                 setting_row(
@@ -265,6 +259,7 @@ impl GuiApp {
                     },
                 );
                 automatic_distances_row(ui, gui, enablement);
+                style::group(ui, t!("graphics.groups.objects"));
                 tooltip(
                     ui.checkbox(&mut distant_land.statics, t!("distant.statics.enabled")),
                     t!("distant.statics.enabled_tip"),
@@ -302,8 +297,17 @@ impl GuiApp {
                     ui.label(RichText::new(grass_line).color(style::MUTED)),
                     t!("distant.grass_core_mod_tip"),
                 );
+                style::group(ui, t!("graphics.groups.shadows"));
                 shadow_row(ui, &mut distant_land.shadows);
             });
+            style::group(ui, t!("graphics.groups.water"));
+            if !distant_land.enabled {
+                // The water of MGE XE also without distant land.
+                tooltip(
+                    ui.checkbox(&mut distant_land.water_without_land, t!("distant.water_without_land")),
+                    t!("distant.water_without_land_tip"),
+                );
+            }
             ui.add_enabled_ui(enablement.water, |ui| {
                 setting_row(
                     ui,
@@ -367,6 +371,7 @@ mod tests {
     fn the_settings_page_derives_the_distances_in_its_frame() {
         let fixture = crate::snapshots::Fixture::new("quality-derive");
         let ctx = egui::Context::default();
+        style::install(&ctx);
         let edit = |app: &mut GuiApp| {
             app.settings.mge.gui.auto_distances = true;
             app.settings.mge.gui.auto_distance_mode = 1;

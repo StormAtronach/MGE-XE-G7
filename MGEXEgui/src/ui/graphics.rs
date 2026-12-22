@@ -124,15 +124,9 @@ fn screen_rows(
     monitors: &[Monitor],
     resolution_editor: &mut Option<ResolutionState>,
 ) {
-    setting_row(ui, "graphics.display.resolution", "graphics.display.resolution_tip", |ui| {
-        let text = t!(
-            "graphics.display.resolution_value",
-            width = registry.width,
-            height = registry.height
-        );
-        if ui.add_sized([CONTROL_W, ROW_H], Button::new(format!("{text}…"))).clicked() {
-            *resolution_editor = Some(ResolutionState { draft: *registry });
-        }
+    style::group(ui, t!("graphics.groups.display"));
+    labeled_row(ui, t!("graphics.display.monitor").as_ref(), |ui| {
+        monitor_combo(ui, monitors, &mut registry.adapter, CONTROL_W);
     });
     let shown = WindowMode::of(registry.windowed, settings.graphics.borderless);
     let mut mode = shown;
@@ -146,6 +140,16 @@ fn screen_rows(
             settings.graphics.borderless = mode == WindowMode::Borderless;
         }
     }
+    setting_row(ui, "graphics.display.resolution", "graphics.display.resolution_tip", |ui| {
+        let text = t!(
+            "graphics.display.resolution_value",
+            width = registry.width,
+            height = registry.height
+        );
+        if ui.add_sized([CONTROL_W, ROW_H], Button::new(format!("{text}…"))).clicked() {
+            *resolution_editor = Some(ResolutionState { draft: *registry });
+        }
+    });
     setting_row(
         ui,
         "graphics.display.window_location",
@@ -154,22 +158,6 @@ fn screen_rows(
             ui.add_enabled_ui(registry.windowed, |ui| window_location(ui, &mut settings.render));
         },
     );
-    labeled_row(ui, t!("graphics.display.monitor").as_ref(), |ui| {
-        monitor_combo(ui, monitors, &mut registry.adapter, CONTROL_W);
-    });
-    setting_row(ui, "graphics.display.vsync", "graphics.display.vsync_tip", |ui| {
-        let shown = if settings.graphics.vsync.waits_for_screen() {
-            VSync::One
-        } else {
-            VSync::Immediate
-        };
-        let mut chosen = shown;
-        combo_value_localized_sized(ui, "vsync", &mut chosen, &VSYNC_VALUES, Some(CONTROL_W));
-        // Only a choice writes: a file with `two` keeps its text until then.
-        if chosen != shown {
-            settings.graphics.vsync = chosen;
-        }
-    });
 }
 
 /// The height of a row's control.
@@ -213,8 +201,22 @@ fn fps_limit_text(value: f64, decimals: std::ops::RangeInclusive<usize>) -> Stri
     }
 }
 
-/// The view of the game: the frame limit, the FOV, the menu scale and the FPS counter.
+/// The frame rate, and the view of the game: the FOV and the menu scale.
 fn view_rows(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) {
+    style::group(ui, t!("graphics.groups.frame_rate"));
+    setting_row(ui, "graphics.display.vsync", "graphics.display.vsync_tip", |ui| {
+        let shown = if settings.graphics.vsync.waits_for_screen() {
+            VSync::One
+        } else {
+            VSync::Immediate
+        };
+        let mut chosen = shown;
+        combo_value_localized_sized(ui, "vsync", &mut chosen, &VSYNC_VALUES, Some(CONTROL_W));
+        // Only a choice writes: a file with `two` keeps its text until then.
+        if chosen != shown {
+            settings.graphics.vsync = chosen;
+        }
+    });
     setting_row(
         ui,
         "graphics.renderer.fps_limiter",
@@ -240,6 +242,11 @@ fn view_rows(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
                 .speed(0.05),
         );
     });
+    tooltip(
+        ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
+        t!("graphics.renderer.display_fps_tip"),
+    );
+    style::group(ui, t!("graphics.groups.view"));
     setting_row(
         ui,
         "graphics.renderer.horizontal_fov",
@@ -276,10 +283,6 @@ fn view_rows(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
                 .fixed_decimals(2),
         );
     });
-    tooltip(
-        ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
-        t!("graphics.renderer.display_fps_tip"),
-    );
 }
 
 /// The screenshots of MGE XE, and the game's own switch for them.
@@ -345,12 +348,12 @@ impl GuiApp {
     /// The Settings page: the screen and the screenshots at the left, the quality and the
     /// distant land at the right.
     pub(crate) fn show_settings(&mut self, ui: &mut Ui) {
-        ui.columns(2, |columns| {
+        style::columns(ui, |columns| {
             let layout = Layout::top_down(Align::Min);
             columns[0].with_layout(layout, |ui| self.show_screen(ui));
             columns[1].with_layout(layout, |ui| {
                 self.show_quality(ui);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 self.show_distance(ui);
             });
         });
@@ -381,7 +384,7 @@ impl GuiApp {
             let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);
             self.ui.graphics.display_modes = platform::display_modes(monitor.map(|monitor| monitor.device.as_str()));
         }
-        ui.add_space(3.0);
+        ui.add_space(style::CARD_GAP);
         screenshots_card(ui, &mut self.settings.mge.render, self.store.root(), &mut self.settings.ini);
     }
 
@@ -409,7 +412,7 @@ impl GuiApp {
             // on the same Enter that commits its text, so asking afterwards always
             // reports nothing focused.
             let editing = ui.memory(|m| m.focused().is_some());
-            ui.label(RichText::new(t!("graphics.resolution.title")).strong());
+            ui.label(style::title(t!("graphics.resolution.title")));
             ui.add_space(6.0);
 
             let draft = &mut state.draft;
@@ -563,6 +566,7 @@ mod tests {
     /// Settings page does.
     fn draw_view_rows(settings: &mut Settings, fps_limit: &mut u32) {
         let ctx = Context::default();
+        crate::style::install(&ctx);
         for _ in 0..3 {
             let _ = ctx.run_ui(RawInput::default(), |ui| {
                 view_rows(ui, settings, fps_limit, (1920, 1080));

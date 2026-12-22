@@ -236,7 +236,7 @@ pub(super) fn spin_row(ui: &mut Ui, label: &str, enabled: bool, spinner: egui::D
 /// Two even sub-columns, for packing short checkbox runs the way the WinForms
 /// group boxes did instead of stacking them into a tall single file.
 pub(super) fn split(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
-    ui.columns(2, |columns| {
+    crate::style::columns(ui, |columns| {
         // `columns` yields `top_down_justified` children; left as-is every widget
         // inside would stretch to the sub-column width.
         columns[0].with_layout(Layout::top_down(Align::Min), left);

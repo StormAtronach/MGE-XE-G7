@@ -48,7 +48,7 @@ impl GuiApp {
                     Some(Ok(changes)) => changes.added.as_slice(),
                     _ => &[],
                 };
-                ui.columns(2, |columns| {
+                style::columns(ui, |columns| {
                     let layout = Layout::top_down(Align::Min);
                     columns[0].with_layout(layout, |ui| plugins::column(ui, generator, added, list_height));
                     columns[1].with_layout(layout, |ui| grass::column(ui, generator, list_height));
@@ -128,17 +128,17 @@ impl GuiApp {
     }
 
     fn advanced_options(&mut self, ui: &mut Ui, generator: &mut GeneratorState) {
-        let header = CollapsingHeader::new(RichText::new(t!("generator.options.title")).strong())
+        let header = CollapsingHeader::new(style::title(t!("generator.options.title")))
             .id_salt("generator_advanced_options")
             .open(Some(generator.advanced_open))
             .show_unindented(ui, |ui| {
                 ui.add_space(2.0);
                 self.rebuild_card(ui, &mut generator.force_rebuild);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 landscape::section(ui, generator);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 statics::section(ui, generator);
-                ui.add_space(3.0);
+                ui.add_space(style::CARD_GAP);
                 advanced::section(ui, generator);
             })
             .header_response;
