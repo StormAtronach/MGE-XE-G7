@@ -285,7 +285,6 @@ fn view_rows(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: 
 /// The screenshots of MGE XE, and the game's own switch for them.
 fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, ini: &mut IniSettings) {
     style::card(ui, t!("graphics.screenshots.title"), |ui| {
-        screenshot_switch(ui, ini);
         setting_row(ui, "graphics.screenshots.format", "graphics.screenshots.format_tip", |ui| {
             combo_value_sized(
                 ui,
@@ -337,6 +336,8 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, ini: 
             },
         );
         style::hint(ui, t!("graphics.screenshots.hint").as_ref());
+        // Last, for it does not act on the settings above.
+        screenshot_switch(ui, ini);
     });
 }
 
