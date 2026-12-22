@@ -3253,6 +3253,28 @@ impl Gpu {
         }
     }
 
+    /// Draws the land in the main view or in a view of its own, or notes why not (`skip`).
+    /// Returns the number of meshes drawn.
+    fn draw_land(
+        &self,
+        scene: &SceneView,
+        pass: &mut wgpu::RenderPass<'static>,
+        view: &wgpu::BindGroup,
+        planes: &[[f32; 4]; 6],
+        skip: Option<Skip>,
+    ) -> u64 {
+        if let Some(reason) = skip {
+            pass_report::note_skipped(part::TERRAIN, reason);
+            return 0;
+        }
+        pass.push_debug_group("distant land");
+        let groups = [Some(view), Some(&self.group)];
+        let drawn = self.draw_meshes(pass, self.pipeline_for(scene), &groups, planes, |_| false);
+        pass.pop_debug_group();
+        pass_report::note_ran(part::TERRAIN);
+        drawn
+    }
+
     /// Draws the meshes of the land that are inside `planes` and not `skip`ped into the pass of
     /// a view (the main view, a view of its own, a layer of the shadow map, the mirror), with
     /// `pipeline` and the bind groups `groups` from 0 on. Returns the number of meshes drawn.
@@ -5148,19 +5170,9 @@ impl Extension for DistantLand {
         views.write(scene.queue, view::MAIN, &main_view);
 
         let planes = nirender_wgpu::view_planes(&scene.view, &projection);
-        let mut drawn = 0;
         // The terrain is for an exterior; an interior cell has the statics of its own world
         // space over the clear colour.
-        match self.plan.terrain {
-            None => {
-                pass.push_debug_group("distant land");
-                let pipeline = gpu.pipeline_for(scene);
-                drawn = gpu.draw_meshes(pass, pipeline, &[Some(main_group), Some(&gpu.group)], &planes, |_| false);
-                pass.pop_debug_group();
-                pass_report::note_ran(part::TERRAIN);
-            }
-            Some(reason) => pass_report::note_skipped(part::TERRAIN, reason),
-        }
+        let drawn = gpu.draw_land(scene, pass, main_group, &planes, self.plan.terrain);
         self.meshes_drawn += drawn;
         self.near_fog = Some(near_fog);
 
@@ -5168,9 +5180,9 @@ impl Extension for DistantLand {
         // layers of the shadow map, the mirror), chosen on the GPU in one command buffer before
         // the passes that draw them.
         let water_frame = self.water_frame(scene);
+        let fog_end = self.fog_end();
         if let Some(statics) = self.statics.as_mut() {
             let eye = [eye[0], eye[1], eye[2], 0.0];
-            let fog_end = self.environment.map_or(self.settings_fog.1, |e| e.fog_end);
             let mut sets = vec![statics::CullSet {
                 set: 0,
                 planes,
@@ -5388,10 +5400,7 @@ impl Extension for DistantLand {
             // the reflection, so there is no handoff (a view range of 0, as the Direct3D 9 path
             // has it).
             let reflect_statics = self.reflect_statics;
-            let statics_end = self
-                .environment
-                .map_or(self.settings_fog.1, |e| e.fog_end)
-                .min(self.near_static_end);
+            let statics_end = fog_end.min(self.near_static_end);
             if !reflect_statics {
                 pass_report::note_skipped(part::MIRROR_STATICS, "reflect_near_statics is off");
             } else if let Some(statics) = self.statics.as_mut() {
@@ -5418,7 +5427,7 @@ impl Extension for DistantLand {
             let frame = statics::Frame {
                 eye: eye_range,
                 planes,
-                fog_end: self.environment.map_or(self.settings_fog.1, |e| e.fog_end),
+                fog_end,
                 time: game_time(self.environment, self.started),
             };
             pass.push_debug_group("distant statics");
@@ -5538,19 +5547,9 @@ impl Extension for DistantLand {
         let eye_range = [eye[0], eye[1], eye[2], view_range];
         let mut drew = false;
         // The terrain is for an exterior, as in the main view.
-        match plan.terrain {
-            None => {
-                pass.push_debug_group("distant land (view of its own)");
-                let pipeline = gpu.pipeline_for(scene);
-                let drawn = gpu.draw_meshes(pass, pipeline, &[Some(view_group), Some(&gpu.group)], &planes, |_| false);
-                pass.pop_debug_group();
-                drew |= drawn > 0;
-                pass_report::note_ran(part::TERRAIN);
-            }
-            Some(reason) => pass_report::note_skipped(part::TERRAIN, reason),
-        }
+        drew |= gpu.draw_land(scene, pass, view_group, &planes, plan.terrain) > 0;
         if statics_ready {
-            let fog_end = self.environment.map_or(self.settings_fog.1, |e| e.fog_end);
+            let fog_end = self.fog_end();
             let time = game_time(self.environment, self.started);
             if let Some(statics) = self.statics.as_mut() {
                 let set = statics::tier_set(k);
@@ -7143,6 +7142,11 @@ impl DistantLand {
                 .map(|cells| (cells.is_finite() && cells > 0.0).then_some(cells * CELL)),
             );
         }
+    }
+
+    /// The end of the frame's fog: the game's with the frame, or the settings'.
+    fn fog_end(&self) -> f32 {
+        self.environment.map_or(self.settings_fog.1, |e| e.fog_end)
     }
 
     /// The camera is under the water in this frame.

@@ -206,13 +206,10 @@ namespace Deviceless {
     static bool environmentSent = false;
     // The fog colour that the scattering gives the near cells, from the last environment,
     // and true when that frame had the scattering. The game writes the fog colour of the
-    // weather into its scene graph before each frame, so the colour goes in when the game
-    // sets the view of the world: after that write and before the draws.
+    // weather into its scene graph before each frame, so the colour goes in at the start of
+    // the main view (sceneBegin): after that write and before each read.
     static DWORD scatterFogColour = 0;
     static bool scatterFogValid = false;
-    // The scene in progress gets the fog colour of the scattering (sceneBegin, the scene
-    // packet's MGE_LINK_SCENE_MGE_FOG_COLOR).
-    static bool sceneFogColour = false;
 
     // The state of the game that the features of MGE XE in the helper need for a frame.
     // mgeHost64/src/renderer.rs has the same layout: 4 bytes for each member.
@@ -1362,11 +1359,6 @@ namespace Deviceless {
     // and the zoom on the projection of the world.
     void transform(unsigned state, D3DMATRIX* matrix, bool targetIsBackBuffer) {
         prepare();
-        // The fog colour of the scattering for the draws of this scene (sceneBegin), as
-        // DistantLand::adjustFog gives it to the game at the start of a scene.
-        if (state == D3DTS_VIEW && sceneFogColour) {
-            MWBridge::get()->setScenegraphFogCol(scatterFogColour);
-        }
         if (!targetIsBackBuffer || !matrix) {
             return;
         }
@@ -1411,14 +1403,11 @@ namespace Deviceless {
                 environmentSent = true;
             }
         }
-        // The fog colour of the scattering for the draws of the main view in the back buffer.
-        // transform() writes it into the game's fog property at the scene's view; the plugin
-        // and the helper take it from the packet.
+        // The fog colour of the scattering for the draws of the main view in the back buffer, as
+        // DistantLand::adjustFog gives it to the game at the start of a scene.
         const bool backBuffer = (scene->flags & MGE_LINK_SCENE_BACK_BUFFER) != 0;
-        sceneFogColour = mainView && backBuffer && scatterFogValid && mwBridge->IsLoaded();
-        if (sceneFogColour) {
-            scene->mgeFogColor = scatterFogColour;
-            scene->mgeFlags |= MGE_LINK_SCENE_MGE_FOG_COLOR;
+        if (mainView && backBuffer && scatterFogValid && mwBridge->IsLoaded()) {
+            mwBridge->setScenegraphFogCol(scatterFogColour);
         }
     }
 

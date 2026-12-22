@@ -20,7 +20,7 @@ namespace Deviceless {
     bool onMainThread();
     void transform(unsigned state, D3DMATRIX* matrix, bool targetIsBackBuffer);
     // The Click of a camera starts: the plugin's scene packet (its contract,
-    // mge_render_link.h). Writes the fog colour that MGE XE gives the scene into the packet.
+    // mge_render_link.h). Writes the fog colour that MGE XE gives the scene into the cell's fog property.
     void sceneBegin(MgeLinkSceneV2* scene);
     // The direction that the world camera looks in, at the Click of the last world scene
     // (NiCamera kWorldDir). The camera effects of transform, a roll about the view's z axis and
