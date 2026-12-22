@@ -88,6 +88,7 @@ pub(crate) static WATER: CoreFile = core_file!(
         "water_color",
         "underwater_color",
         "plane",
+        "library",
         "level"
     ]
 );
@@ -96,8 +97,12 @@ pub(crate) static WATER: CoreFile = core_file!(
 pub(crate) static WATER_PASSES: CoreFile = core_file!("XE Water Shader Passes.wgsl", &["ripples"]);
 
 /// The surfaces of the water volumes (`XE Mod Water Volume.fx`): the entry points of a surface,
-/// and the draws that mark the dry spaces.
-pub(crate) static WATER_VOLUME: CoreFile = core_file!("XE Mod Water Volume.wgsl", &["volume", "dry"]);
+/// the ripples and the light on the bed of the standard look, each built in (`ripple`, `bed`) and
+/// with the hook of a sea mod (`ripple_hook`, `bed_hook`), and the draws that mark the dry spaces.
+pub(crate) static WATER_VOLUME: CoreFile = core_file!(
+    "XE Mod Water Volume.wgsl",
+    &["volume", "ripple", "ripple_hook", "bed", "bed_hook", "dry"]
+);
 
 /// The standard look of a water volume (`XE Mod Water Standard.fx`).
 pub(crate) static WATER_STANDARD: CoreFile = core_file!("XE Mod Water Standard.wgsl", &["standard"]);
@@ -691,10 +696,17 @@ mod tests {
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
         assert_eq!(fnv(WATER.part("water_color")), 0x503c_9872_6fa2_1c2a);
         assert_eq!(fnv(WATER.part("underwater_color")), 0xcc0f_7200_b15b_69aa);
-        assert_eq!(fnv(WATER.part("plane")), 0xa3ad_fab8_e938_8210);
+        assert_eq!(fnv(WATER.part("plane")), 0xdbf8_6f12_f2a9_1c8d);
+        assert_eq!(fnv(WATER.part("library")), 0x816c_883e_b713_32f2);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x6a74_7193_75a3_e9f5);
+        // The ripples and the light on the bed are parts, each also with the hook of a sea mod
+        // (audit D3).
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0xf8c7_b8de_5a35_b658);
+        assert_eq!(fnv(WATER_VOLUME.part("ripple")), 0xbd2e_270f_efef_2d2d);
+        assert_eq!(fnv(WATER_VOLUME.part("ripple_hook")), 0xce06_2ffd_319f_478a);
+        assert_eq!(fnv(WATER_VOLUME.part("bed")), 0xc945_e7e9_58aa_9617);
+        assert_eq!(fnv(WATER_VOLUME.part("bed_hook")), 0x74fe_dda6_30b7_0935);
         assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
         assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
         // W788: the caustics hooks, their library and the factor for each channel; the sun of the

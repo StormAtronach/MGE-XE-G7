@@ -15,6 +15,10 @@ The user can turn on shadows, point lights and caustics for water volumes
 (`distant_land.water.volume_*`). They are part of the standard shading, so a shader that
 calls it has them. Water from the distant land has no point lights.
 
+The standard shading that a shader calls has the built-in ripples and caustics, also when a sea
+mod gives its own to the surfaces with the standard look
+([core-mods.md](core-mods.md), "Sea mods in the water volumes").
+
 From under the water, every surface has the look from below, and not the shader of the mod.
 
 ## Near and far

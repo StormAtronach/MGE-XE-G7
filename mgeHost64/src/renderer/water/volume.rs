@@ -12,10 +12,12 @@
 use nirender_wgpu::objects::{Create, CreateView};
 use std::collections::HashMap;
 
+use mge_config::shader_header::{self, Form, Layout};
 use nirender_wgpu::{FrameLights, HeldDraw, SceneView, wgpu};
 
 use super::shading;
-use crate::renderer::core_files::{WATER_STANDARD, WATER_VOLUME};
+use crate::renderer::core_files::{WATER, WATER_STANDARD, WATER_VOLUME};
+use crate::renderer::core_mods::{CAUSTICS_INTERFACE, PoolHooks, WATER_INTERFACE};
 
 /// The specular power of a surface that reflects what is in the picture and the sky.
 const REFLECTS_SCENE: f32 = 99998.0;
@@ -245,8 +247,13 @@ pub struct VolumeLight<'a> {
     pub shadow: Option<(&'a wgpu::TextureView, crate::renderer::shadow::Receiver, [f32; 4])>,
     /// The lights of the frame for each pixel.
     pub lights: Option<&'a FrameLights<'a>>,
-    /// The strength of the caustics under the surfaces (`water::caustic_strength`); 0 for none.
-    pub caustics: f32,
+    /// The strength of the caustics under the surfaces (`water::caustic_strength`); [`None`] for
+    /// no light on what is under them. It can be 0 with the caustics hook of a mod, which gives a
+    /// light of its own.
+    pub caustics: Option<f32>,
+    /// The colour of the water and its weight in the engine's sun
+    /// (`caustics::underwater_values`), for the caustics hook of a mod.
+    pub underwater: [f32; 4],
     /// The direction that the light of the sun goes in.
     pub sun_direction: [f32; 3],
 }
@@ -263,6 +270,7 @@ struct Lighting {
     cascade_texels: [f32; 4],
     sun: [f32; 4],
     origin: [f32; 4],
+    underwater: [f32; 4],
 }
 
 /// The values of one surface for the shader.
@@ -300,16 +308,30 @@ struct Surface {
 const SLOT: u64 = 512;
 
 /// The shader of the surfaces with the water shader of the look: the shared shading, the
-/// entry points of a surface, the function `water_shader`, and the shadow and the
-/// lighting hooks of the session (`core_mods.rs`).
-fn shader_with(water: &str, draw_hooks: &str) -> String {
+/// entry points of a surface, the function `water_shader`, the shadow and the lighting hooks of
+/// the session (`core_mods.rs`), and the ripples and the light on the bed, each built in or with
+/// the hooks of a sea mod (`pool`).
+fn shader_with(water: &str, draw_hooks: &str, pool: &PoolHooks) -> String {
+    let ripple = match &pool.water {
+        None => [shading::water_normal(), WATER_VOLUME.part("ripple")].concat(),
+        Some(hooks) => [
+            WATER_INTERFACE,
+            WATER.part("library"),
+            WATER_VOLUME.part("ripple_hook"),
+            hooks,
+        ]
+        .concat(),
+    };
+    let bed = match &pool.caustics {
+        None => WATER_VOLUME.part("bed").to_string(),
+        Some(hooks) => [CAUSTICS_INTERFACE, WATER_VOLUME.part("bed_hook"), hooks].concat(),
+    };
     format!(
-        "{}{}{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{ripple}{bed}{}{}{}{}{}",
         super::super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
         super::super::scattering_function(),
         shading::common(),
-        shading::water_normal(),
         shading::caustics(),
         WATER_VOLUME.stored(Some("volume")),
         nirender_wgpu::spot::WGSL,
@@ -320,9 +342,34 @@ fn shader_with(water: &str, draw_hooks: &str) -> String {
 }
 
 /// The shader of the surfaces with the standard look: the standard shading and nothing more
-/// (`XE Mod Water Standard.fx`).
-pub(super) fn standard_source(draw_hooks: &str) -> String {
-    shader_with(WATER_STANDARD.part("standard"), draw_hooks)
+/// (`XE Mod Water Standard.fx`), with the hooks of sea mods in `pool`.
+pub(super) fn standard_source(draw_hooks: &str, pool: &PoolHooks) -> String {
+    shader_with(WATER_STANDARD.part("standard"), draw_hooks, pool)
+}
+
+/// The check of the standard look with the hooks of sea mods, as the device checks it, and one
+/// more: they do not read the reflection of the sea, which a frame that shows no sea leaves out
+/// (`DistantLand::reflection_readers`).
+pub(in crate::renderer) fn pool_check(draw_hooks: &str, pool: &PoolHooks) -> Result<(), String> {
+    use nirender_wgpu::wgpu::naga;
+    let source = standard_source(draw_hooks, pool);
+    let module = crate::renderer::shader_check::check("water volume", &source)?;
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .map_err(|error| error.emit_to_string(&source))?;
+    let reads_reflection = module
+        .functions
+        .iter()
+        .filter(|(_, function)| function.name.as_deref() == Some("standard_ripple"))
+        .any(|(function, _)| {
+            module.global_variables.iter().any(|(global, variable)| {
+                matches!(variable.name.as_deref(), Some("reflection" | "mirror_depth")) && !info[function][global].is_empty()
+            })
+        });
+    if reads_reflection {
+        return Err("it reads the reflection of the sea, which a water volume does not have".to_string());
+    }
+    Ok(())
 }
 
 /// The water shader of a mod with the built-in hooks, for a test.
@@ -334,29 +381,27 @@ fn test_water_shader(file: &str) -> Result<String, String> {
 /// The shader of the surfaces with the standard look and the built-in hooks, for a test.
 #[cfg(test)]
 fn shader() -> String {
-    standard_source(&crate::renderer::core_mods::CoreMods::built_in().draw_hooks())
+    standard_source(
+        &crate::renderer::core_mods::CoreMods::built_in().draw_hooks(),
+        &PoolHooks::default(),
+    )
 }
+
+/// The `//!` lines of the water shader of a mod: the interface only.
+const SHADER_FORM: Form = Form {
+    interfaces: &["mge-xe-water-wgsl 1"],
+    keys: &[],
+    layout: Layout::Block,
+};
 
 /// The source of the water shader `name` of a mod (`Data Files/shaders/water/<name>.wgsl`),
 /// checked as the device checks it. The file starts with the line
 /// `//! interface: mge-xe-water-wgsl 1`; the rest is WGSL with the function `water_shader`
 /// (`docs/water-shaders.md`).
 pub fn water_shader_source(name: &str, file: &str, draw_hooks: &str) -> Result<String, String> {
-    let mut interface = false;
-    for line in file.lines() {
-        let Some(rest) = line.strip_prefix("//!") else { break };
-        let Some((key, value)) = rest.split_once(':') else {
-            return Err(format!("the line `{line}` has no `key: value`"));
-        };
-        match key.trim() {
-            "interface" => interface = value.trim() == "mge-xe-water-wgsl 1",
-            other => return Err(format!("the key `{other}` is not known")),
-        }
-    }
-    if !interface {
-        return Err("no line `//! interface: mge-xe-water-wgsl 1` at its start".to_string());
-    }
-    let source = shader_with(file, draw_hooks);
+    shader_header::read(file, &SHADER_FORM)?;
+    // The hooks of sea mods join the standard look only, so their names do not meet the file's.
+    let source = shader_with(file, draw_hooks, &PoolHooks::default());
     crate::renderer::shader_check::check(name, &source)?;
     Ok(source)
 }
@@ -458,9 +503,9 @@ pub(super) struct Volumes {
     core_mods: crate::renderer::core_mods::Shared,
     /// The standard shader has had its first pipeline, the first build of its home.
     standard_built: bool,
-    /// The shadow and lighting hooks of the standard module made at the start: the first build reuses that
-    /// module when its hooks are the same.
-    standard_hooks: String,
+    /// The hooks of the standard module made at the start: the first build reuses that module when
+    /// its hooks are the same.
+    standard_hooks: (String, PoolHooks),
     /// The group of the textures of the mesh, its sampler, and a group of white textures for
     /// the standard look.
     mesh_layout: wgpu::BindGroupLayout,
@@ -515,8 +560,8 @@ impl Volumes {
         core_mods: &crate::renderer::core_mods::Shared,
     ) -> Volumes {
         let device = scene.device;
-        let standard_hooks = core_mods.draw_hooks();
-        let source = standard_source(&standard_hooks);
+        let standard_hooks = (core_mods.draw_hooks(), core_mods.pool_hooks());
+        let source = standard_source(&standard_hooks.0, &standard_hooks.1);
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water volume"),
             source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
@@ -775,9 +820,13 @@ impl Volumes {
             values.origin = [lights.origin[0] as f32, lights.origin[1] as f32, lights.origin[2] as f32, 0.0];
             bits |= 2;
         }
+        if light.caustics.is_some() {
+            bits |= 4;
+        }
         values.origin[3] = bits as f32;
         let d = light.sun_direction;
-        values.sun = [d[0], d[1], d[2], light.caustics];
+        values.sun = [d[0], d[1], d[2], light.caustics.unwrap_or(0.0)];
+        values.underwater = light.underwater;
         scene.queue.write_buffer(&self.lighting, 0, bytemuck::bytes_of(&values));
     }
 
@@ -939,26 +988,29 @@ impl Volumes {
             self.standard_built = true;
             let core_mods = self.core_mods.clone();
             let (start_hooks, start_module, start_source) = (&self.standard_hooks, &self.modules[0], &self.sources[0]);
-            let (module, source, pipeline) = core_mods.first_build_of(
-                device,
-                crate::renderer::core_mods::WATER_VOLUME_HOME,
-                &crate::renderer::core_mods::DRAW_UNITS,
-                |hooks| {
-                    let hooks = hooks.concat();
-                    let (module, source) = if hooks == *start_hooks {
-                        (start_module.clone(), start_source.clone())
-                    } else {
-                        let source = standard_source(&hooks);
-                        let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-                            label: Some("water volume"),
-                            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
-                        });
-                        (module, source)
-                    };
-                    let pipeline = make(&module);
-                    (module, source, pipeline)
-                },
-            );
+            let build = |draw_hooks: &str, pool: &PoolHooks| {
+                let (module, source) = if draw_hooks == start_hooks.0 && *pool == start_hooks.1 {
+                    (start_module.clone(), start_source.clone())
+                } else {
+                    let source = standard_source(draw_hooks, pool);
+                    let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some("water volume"),
+                        source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+                    });
+                    (module, source)
+                };
+                let pipeline = make(&module);
+                (module, source, pipeline)
+            };
+            // With the hooks of sea mods first; without them when the device refuses that.
+            let (module, source, pipeline) = core_mods.pool_build(device, build).unwrap_or_else(|| {
+                core_mods.first_build_of(
+                    device,
+                    crate::renderer::core_mods::WATER_VOLUME_HOME,
+                    &crate::renderer::core_mods::DRAW_UNITS,
+                    |hooks| build(&hooks.concat(), &PoolHooks::default()),
+                )
+            });
             self.modules[0] = module;
             self.sources[0] = source;
             self.debug_modules.remove(&0);
@@ -1724,6 +1776,222 @@ mod tests {
         assert_eq!(values[1], 0.0, "at 90 degrees from the axis: {values:?}");
         assert_eq!(values[2], 0.0, "behind the light: {values:?}");
         assert!((values[3] - 1.0).abs() < 1e-4, "a point light at 90 degrees: {values:?}");
+    }
+
+    /// The standard look with the hook `water_normal`, whose text is the built-in's, gives the
+    /// ripples of the look without it: the same drift, size and speed (`standard_ripple` of both
+    /// forms, run on the GPU). Needs a GPU: `cargo test -p mgeHost64 -- --ignored the_ripples_of`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_ripples_of_a_look_are_the_same_with_the_hook() {
+        // A look for each pixel of the target: the standard one, a drift, a size, a speed, all.
+        const LOOKS: u32 = 5;
+        const PROBE: &str = "
+@vertex fn probe_vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1), 0.0, 1.0);
+}
+@fragment fn probe_fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let n = u32(position.x);
+    var look: WaterLook;
+    look.speed = select(1.0, 1.7, n == 3u || n == 4u);
+    look.scale = select(1.0, 2.5, n == 2u || n == 4u);
+    look.drift = select(vec2f(0.0), vec2f(30.0, -140.0), n == 1u || n == 4u);
+    var surface: WaterSurface;
+    surface.flat = vec3f(1234.0, -567.0, 20.0);
+    surface.world = vec3f(700.0, 300.0, 20.0);
+    return vec4f(standard_ripple(surface, look), 1.0);
+}
+";
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let mods = crate::renderer::core_mods::CoreMods::built_in();
+        // A mod has the time from `water_time`, not from the values of the water.
+        let built_in = mods.hooks(crate::renderer::core_mods::ModFile::Water);
+        assert!(shading::water_normal().contains("0.4 * water.time.x"));
+        let hook = PoolHooks {
+            water: Some(built_in.replace("water.time.x", "water_time()")),
+            caustics: None,
+        };
+        // Waves with another value at each texel.
+        let texels: Vec<u8> = (0..8 * 8 * 4 * 4u32).map(|n| (n * 97 % 251) as u8).collect();
+        let waves = device.counted_texture_with_data(
+            &queue,
+            &wgpu::TextureDescriptor {
+                label: Some("waves"),
+                size: wgpu::Extent3d {
+                    width: 8,
+                    height: 8,
+                    depth_or_array_layers: 4,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::MipMajor,
+            &texels,
+        );
+        let uniforms = |contents: &[u8]| {
+            device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("values"),
+                contents,
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+        };
+        let mut water = <shading::Uniforms as bytemuck::Zeroable>::zeroed();
+        water.time[0] = 12.3;
+        let (view, water) = (uniforms(&[0; 4096]), uniforms(bytemuck::bytes_of(&water)));
+        let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let ripples = |pool: &PoolHooks| -> Vec<[f32; 4]> {
+            let source = standard_source(&mods.draw_hooks(), pool) + PROBE;
+            // The dynamic waves are off: a branch on a uniform, so their textures are bound too.
+            let flat = |format| {
+                device
+                    .counted_texture(&wgpu::TextureDescriptor {
+                        label: Some("flat"),
+                        size: Default::default(),
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                    .counted_view(&Default::default())
+            };
+            let (rain, player) = (flat(wgpu::TextureFormat::Rgba8Unorm), flat(wgpu::TextureFormat::Rgba8Unorm));
+            let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("ripple probe"),
+                source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+            });
+            let pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ripple probe"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("probe_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("probe_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::TextureFormat::Rgba32Float.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let group = |index, entries: &[wgpu::BindGroupEntry]| {
+                device.counted_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ripple probe"),
+                    layout: &pipeline.get_bind_group_layout(index),
+                    entries,
+                })
+            };
+            let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+            let view_group = group(0, &[entry(0, view.as_entire_binding())]);
+            let waves = waves.counted_view(&Default::default());
+            let water_group = group(
+                1,
+                &[
+                    entry(0, water.as_entire_binding()),
+                    entry(2, wgpu::BindingResource::Sampler(&sampler)),
+                    entry(3, wgpu::BindingResource::TextureView(&waves)),
+                    entry(4, wgpu::BindingResource::Sampler(&sampler)),
+                    entry(7, wgpu::BindingResource::TextureView(&rain)),
+                    entry(8, wgpu::BindingResource::TextureView(&player)),
+                ],
+            );
+            let size = wgpu::Extent3d {
+                width: LOOKS,
+                height: 1,
+                depth_or_array_layers: 1,
+            };
+            let target = device.counted_texture(&wgpu::TextureDescriptor {
+                label: Some("ripple probe"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let read = device.counted_buffer(&wgpu::BufferDescriptor {
+                label: Some("ripple probe"),
+                size: 256,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let target = target.counted_view(&Default::default());
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ripple probe"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: Default::default(),
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &view_group, &[]);
+                pass.set_bind_group(1, &water_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            encoder.copy_texture_to_buffer(
+                target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &read,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: None,
+                    },
+                },
+                size,
+            );
+            queue.submit([encoder.finish()]);
+            read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let data = read.slice(..).get_mapped_range().expect("the read buffer is mapped");
+            bytemuck::cast_slice::<u8, [f32; 4]>(&data)[..LOOKS as usize].to_vec()
+        };
+        let (plain, hooked) = (ripples(&PoolHooks::default()), ripples(&hook));
+        for look in 0..LOOKS as usize {
+            for (a, b) in plain[look].iter().zip(hooked[look]) {
+                assert!((a - b).abs() < 1e-4, "look {look}: {:?}, {:?}", plain[look], hooked[look]);
+            }
+            // Each part of a look changes the ripples: the probe sees all of them.
+            for other in 0..look {
+                assert!(
+                    (0..2).any(|n| (plain[look][n] - plain[other][n]).abs() > 1e-3),
+                    "looks {other} and {look} are the same: {plain:?}"
+                );
+            }
+        }
     }
 
     /// A water shader of a mod: the interface line, the functions it may call, the textures

@@ -5,6 +5,7 @@ pub mod ffi;
 pub mod post_header;
 pub mod post_values;
 mod schema;
+pub mod shader_header;
 mod validation;
 
 pub use auto_distances::{AutoDistanceMode, AutoDistances};

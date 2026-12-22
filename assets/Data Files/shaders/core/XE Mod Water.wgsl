@@ -570,16 +570,23 @@ fn plane_color(in: Out) -> vec4f {
     return water_color(p);
 }
 
+// The two functions of the library of the water hooks that each home has in its own form.
+fn water_time() -> f32 {
+    return water.time.x;
+}
+fn water_level() -> f32 {
+    return water.world.z;
+}
+//! part: library
+
 // The library of the water hooks (`core_mods.rs`, `WATER_LIBRARY`), with the functions of the
-// shared shading: the picture, the distance of the ground and the values of the frame.
+// shared shading: the picture, the distance of the ground and the values of the frame. The plane
+// has it, and the standard look of the water volumes with the `water_normal` of a mod.
 fn picture_at(uv: vec2f) -> vec3f {
     return textureSample(picture, clamp_sampler, uv).rgb;
 }
 fn ground_distance_at(uv: vec2f) -> f32 {
     return ground_at(uv, true);
-}
-fn water_time() -> f32 {
-    return water.time.x;
 }
 fn water_sun_direction() -> vec3f {
     return water.sun_pos.xyz;
@@ -617,9 +624,6 @@ fn water_is_interior() -> bool {
 // The functions of the library that `water_vertex` can call too.
 fn wave_level_at(coords: vec3f) -> vec4f {
     return textureSampleLevel(waves, wave_sampler, coords, 0.0);
-}
-fn water_level() -> f32 {
-    return water.world.z;
 }
 // fogMWScalar: the linear fog of the game, from its start (u.fog.z) to its end (u.fog.w).
 fn water_near_fog(distance: f32) -> f32 {

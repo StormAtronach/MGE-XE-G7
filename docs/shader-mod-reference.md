@@ -377,7 +377,7 @@ From `XE Mod Water.wgsl`:
 | `underwater(uv: vec2f, w: f32, texcoords: vec4f, world_xy: vec2f, eye_vec: vec3f, dist: f32) -> vec4f` | The built-in look of the water from below. Uniform flow. |
 | `underwater_clear(dist: f32) -> f32` | How much of the picture behind the water is left from below: `exp(-dist / 500)`. |
 | `water_fog_view(eye_vec: vec3f, dist: f32) -> vec4f` | The fog as grey, for the debug view `fog`. |
-| `water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f` | The built-in normal of the waves. A core mod does not change it here. Uniform flow. |
+| `water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f` | The built-in normal of the waves. A core mod changes it only for the standard look. Uniform flow. |
 | `caustic_light(under: vec3f, sun: vec3f, time: f32, distance: f32, strength: f32) -> f32` | What the caustics add to 1 for a point under the water. `under` has the point's x and y, and its height above the surface as z (below 0 under the water). `sun` is the direction in which the sunlight goes. `time` is the time of the water, and `distance` is the distance from the camera. Uniform flow. |
 
 `Refraction` has these fields: `color: vec3f`, `shore: f32` (1 where very shallow water shows
@@ -388,6 +388,8 @@ From `XE Mod Water Volume.wgsl`:
 
 | Function | Description |
 | --- | --- |
+| `bed_factor(under: vec3f, distance: f32, caustics: f32, fade: f32) -> vec3f` | The factor of the caustics on what is under the surface: `1 + caustics`. |
+| `pool_level: f32` | A private variable: the height of the surface at the pixel, in world units. |
 | `sunlight_at(place: vec3f) -> f32` | How much sunlight reaches a place in the world, 0 to 1. It is 1 without shadows on water volumes, and past the last cascade of the shadow map. |
 | `light_strength(light: Light, distance: f32, direction: vec3f) -> f32` | The strength of a point or spot light at a distance. `direction` goes from the place to the light. |
 | `point_lights(place: vec3f, eye_vec: vec3f, normal: vec3f, face: vec3f, pixel: vec2f, view_z: f32) -> Lit` | The light of the lamps and fires at a place. `pixel` and `view_z` are the pixel and its view depth. It is 0 when the lights on water volumes are off. |
@@ -609,8 +611,9 @@ that is not here, a wrong number of values, or a value out of range drops both s
 
 ### Water
 
-The hooks run only in the shader for the sea plane, which is also the water of an interior.
-The water volumes and the dry spaces keep the built-in hooks. The built-in hooks and the
+The hooks run in the shader for the sea plane, which is also the water of an interior. The
+standard look of the water volumes takes `water_normal` too, when the file fits there
+([core-mods.md](core-mods.md), "Sea mods in the water volumes"). The built-in hooks and the
 library are in `shaders/core/XE Mod Water.wgsl`.
 
 | Hook | Where it runs | Description |
@@ -743,8 +746,9 @@ library. The built-in hooks are in `core_mods.rs`.
 
 ### Caustics
 
-The hooks run only in the pass of the sea caustics, `shaders/core/XE Mod Caustics.wgsl`, which
-also has the library. The built-in hooks and the struct `CausticsPixel` are in `core_mods.rs`.
+The hooks run in the pass of the sea caustics, `shaders/core/XE Mod Caustics.wgsl`, which also
+has the library. The standard look of the water volumes takes `caustics_factor` too, when the
+file fits there. The built-in hooks and the struct `CausticsPixel` are in `core_mods.rs`.
 
 | Hook | Where it runs | Description |
 | --- | --- | --- |
@@ -758,7 +762,7 @@ also has the library. The built-in hooks and the struct `CausticsPixel` are in `
 | `caustics_sun_visibility() -> f32` | The visibility of the sun, 0 to 1. |
 | `caustics_strength() -> f32` | The strength of the built-in caustics in this frame. |
 | `caustics_eye() -> vec3f` | The place of the camera. |
-| `caustics_level() -> f32` | The level of the sea. |
+| `caustics_level() -> f32` | The level of the sea, or that of the surface in a water volume. |
 | `caustics_wave(coords: vec3f) -> vec4f` | The wave texture of the water, at level 0. It also works in a branch. |
 | `caustics_sun_color() -> vec3f` | The colour of the sun as the game gives it. |
 | `caustics_underwater_color() -> vec3f` | The colour of the water (Morrowind.ini `[Weather]` Underwater Color). |
@@ -849,10 +853,12 @@ Names from two core mods can clash:
   join the same world shader.
 - `XE Mod Shadow.wgsl`, `XE Mod Lighting.wgsl` and `XE Mod Grass.wgsl` join the same grass
   shader.
-- `XE Mod Shadow.wgsl` and `XE Mod Lighting.wgsl` join the shader of the water volumes.
+- `XE Mod Shadow.wgsl` and `XE Mod Lighting.wgsl` join the shader of the water volumes. With the
+  standard look, `XE Mod Water.wgsl` and `XE Mod Caustics.wgsl` can join it too.
 
 The check tests each of these files with the built-in hooks of the others, so it does not find
-such a clash. The guide says what happens when a shader then fails on the device, under "The
+such a clash. Only the water volumes test the water and the caustics files with all the others:
+a file that clashes there acts in the sea only. The guide says what happens when a shader then fails on the device, under "The
 log". Add the name of your mod after `mod_`, for example `mod_mymod_noise`. Do not use
 `mod_replaced_water_color` or `mod_replaced_underwater_color` in `XE Mod Water.wgsl`. The
 debug view `water` uses these names.

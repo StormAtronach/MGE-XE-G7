@@ -54,8 +54,10 @@ struct Lighting {
     // none.
     sun: vec4f,
     // The point that the positions of the lights are relative to; w bits: 1 the shadow, 2 the
-    // lights.
+    // lights, 4 the light on what is under the surface.
     origin: vec4f,
+    // The colour of the water and its weight in the engine's sun, for a caustics hook.
+    underwater: vec4f,
 }
 @group(1) @binding(11) var<uniform> lighting: Lighting;
 @group(1) @binding(12) var shadow_map: texture_depth_2d_array;
@@ -302,11 +304,6 @@ fn surface_look(surface: WaterSurface) -> WaterLook {
     return look;
 }
 
-// The time of the water, in seconds.
-fn water_time() -> f32 {
-    return water.time.x;
-}
-
 // A colour with the fog of the shade on it.
 fn fog_apply(colour: vec3f, fog: vec4f) -> vec3f {
     return fog.a * colour + fog.rgb;
@@ -315,28 +312,6 @@ fn fog_apply(colour: vec3f, fog: vec4f) -> vec3f {
 // The colour of the water: a water blue for the usual colour.
 fn glow_colour(tint: vec3f) -> vec3f {
     return select(vec3f(0.25, 0.5, 0.6), tint, dot(tint, vec3f(1.0)) > 0.0);
-}
-
-// The ripples of the sea with the drift, the speed and the size of the look
-// (`surfaceRipples`): the normal as on a level surface, z up. The drift moves the
-// coordinates; it is wrapped, so it keeps its precision over hours.
-fn standard_ripple(surface: WaterSurface, look: WaterLook) -> vec3f {
-    let texcoords = vec4f(surface.flat.xy / 3900.0, surface.flat.xy / 527.0);
-    let distance = length(surface.world - u.eye.xyz);
-    let t = 0.4 * water.time.x * look.speed;
-    let moved = look.drift * water.time.x;
-    let scale = max(look.scale, 1e-3);
-    let far = textureSample(waves, wave_sampler, vec3f(texcoords.xy / scale + fract(moved / 3900.0), t)).rg;
-    var close = textureSample(waves, wave_sampler, vec3f(texcoords.zw / scale + fract(moved / 527.0), t)).rg;
-    if water.wave.w > 0.5 {
-        close += textureSampleLevel(rain, wave_sampler, texcoords.zw, 0.0).ba;
-        let at = (surface.flat.xy - water.wave.xy) / 1280.0;
-        if all(at >= vec2f(0.0)) && all(at <= vec2f(1.0)) {
-            close += textureSampleLevel(player_waves, clamp_sampler, at, 0.0).ba;
-        }
-    }
-    let n = 2.0 * mix(close, far, clamp(distance / 8000.0, 0.0, 1.0)) - 1.0;
-    return normalize(vec3f(n, 1.0));
 }
 
 // The standard shading, with the standard ripples.
@@ -370,17 +345,19 @@ fn shade_water_rippled(surface: WaterSurface, look: WaterLook, ripple: vec3f) ->
     // point under the surface is that of the depth along the ray of the eye.
     // A surface drawn without the depth test (the water of a well, under the ground) has no
     // depth of what is under it: it shows deep water.
-    var bed_light = 1.0;
-    if lighting.sun.w > 0.0 && !no_depth {
+    var bed_tint = look.tint;
+    if (u32(lighting.origin.w) & 4u) != 0u && !no_depth {
         let first = max(0.0, ground_at(uv + reffactor.yx / w, far) - w);
         let ray = first / max(dot(eye_vec, vec3f(water.view[0].z, water.view[1].z, water.view[2].z)), 1e-3);
         let bed = surface.world + eye_vec * ray;
         let under = vec3f(bed.xy, bed.z - surface.world.z);
-        bed_light = 1.0 + caustic_light(under, lighting.sun.xyz, water.time.x, dist + ray, lighting.sun.w) * sun * clamp(4.0 * face.z - 3.0, 0.0, 1.0);
+        let fade = sun * clamp(4.0 * face.z - 3.0, 0.0, 1.0);
+        let caustics = caustic_light(under, lighting.sun.xyz, water.time.x, dist + ray, lighting.sun.w) * fade;
+        bed_tint *= bed_factor(under, w + first, caustics, fade);
     }
     var below = Refraction(deep, 0.0, 4000.0);
     if !no_depth {
-        below = refraction(uv, w, reffactor, eye_vec, ripple, deep, tint, look.clarity, look.tint, far, bed_light);
+        below = refraction(uv, w, reffactor, eye_vec, ripple, deep, tint, look.clarity, bed_tint, far, 1.0);
     }
     // Far away and at a flat angle the surface is calm: a ripple is smaller than a pixel.
     let calm = (1.0 + dot(eye_vec, face)) * (1.0 - clamp(1.0 / (dist / 1000.0 + 1.0), 0.0, 1.0));
@@ -432,7 +409,11 @@ fn finish_water(surface: WaterSurface, shade: WaterShade, look: WaterLook) -> ve
     return vec4f(result, 1.0);
 }
 
+// The level of the water at the pixel, for the hooks of a sea mod.
+var<private> pool_level: f32;
+
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    pool_level = in.world.z;
     var eye_vec = in.world - u.eye.xyz;
     let dist = length(eye_vec);
     eye_vec /= dist;
@@ -475,6 +456,82 @@ fn finish_water(surface: WaterSurface, shade: WaterShade, look: WaterLook) -> ve
     surface.view_depth = w;
     return water_shader(surface);
 }
+//! part: ripple
+
+// The time of the water, in seconds.
+fn water_time() -> f32 {
+    return water.time.x;
+}
+
+// The ripples of the sea with the drift, the speed and the size of the look
+// (`surfaceRipples`): the normal as on a level surface, z up. The drift moves the
+// coordinates; it is wrapped, so it keeps its precision over hours.
+fn standard_ripple(surface: WaterSurface, look: WaterLook) -> vec3f {
+    let texcoords = vec4f(surface.flat.xy / 3900.0, surface.flat.xy / 527.0);
+    let distance = length(surface.world - u.eye.xyz);
+    let t = 0.4 * water.time.x * look.speed;
+    let moved = look.drift * water.time.x;
+    let scale = max(look.scale, 1e-3);
+    let far = textureSample(waves, wave_sampler, vec3f(texcoords.xy / scale + fract(moved / 3900.0), t)).rg;
+    var close = textureSample(waves, wave_sampler, vec3f(texcoords.zw / scale + fract(moved / 527.0), t)).rg;
+    if water.wave.w > 0.5 {
+        close += textureSampleLevel(rain, wave_sampler, texcoords.zw, 0.0).ba;
+        let at = (surface.flat.xy - water.wave.xy) / 1280.0;
+        if all(at >= vec2f(0.0)) && all(at <= vec2f(1.0)) {
+            close += textureSampleLevel(player_waves, clamp_sampler, at, 0.0).ba;
+        }
+    }
+    let n = 2.0 * mix(close, far, clamp(distance / 8000.0, 0.0, 1.0)) - 1.0;
+    return normalize(vec3f(n, 1.0));
+}
+//! part: ripple_hook
+
+// The standard ripples with the hook `water_normal` of a sea mod (`XE Mod Water.wgsl` of
+// `core-mods`): the drift and the size of the look are in the coordinates of the hook, and the
+// speed of the look in the time that it reads. The library of the water hooks comes with it.
+var<private> ripple_speed: f32 = 1.0;
+
+fn water_time() -> f32 {
+    return water.time.x * ripple_speed;
+}
+fn water_level() -> f32 {
+    return pool_level;
+}
+
+fn standard_ripple(surface: WaterSurface, look: WaterLook) -> vec3f {
+    let moved = look.drift * water.time.x;
+    let scale = max(look.scale, 1e-3);
+    let far = surface.flat.xy / 3900.0 / scale + fract(moved / 3900.0);
+    let close = surface.flat.xy / 527.0 / scale + fract(moved / 527.0);
+    ripple_speed = look.speed;
+    let normal = water_normal(vec4f(far, close), length(surface.world - u.eye.xyz), surface.flat.xy);
+    ripple_speed = 1.0;
+    return normal;
+}
+//! part: bed
+
+// The factor of each channel on what is under the surface, from the caustics there.
+fn bed_factor(under: vec3f, distance: f32, caustics: f32, fade: f32) -> vec3f {
+    return vec3f(1.0 + caustics);
+}
+//! part: bed_hook
+
+// The same with the hook `caustics_factor` of a sea mod (`XE Mod Caustics.wgsl` of
+// `core-mods`), and the library of the caustics hooks. The level is that of this surface; the
+// fade is 0 in the shadow and under a steep surface.
+fn bed_factor(under: vec3f, distance: f32, caustics: f32, fade: f32) -> vec3f {
+    return max(caustics_factor(CausticsPixel(under, distance, caustics, fade)), vec3f(0.0));
+}
+fn caustics_time() -> f32 { return water.time.x; }
+fn caustics_sun_direction() -> vec3f { return lighting.sun.xyz; }
+fn caustics_sun_visibility() -> f32 { return water.sun_pos.w; }
+fn caustics_strength() -> f32 { return lighting.sun.w; }
+fn caustics_eye() -> vec3f { return u.eye.xyz; }
+fn caustics_level() -> f32 { return pool_level; }
+fn caustics_sun_color() -> vec3f { return water.sun_color.rgb; }
+fn caustics_underwater_color() -> vec3f { return lighting.underwater.rgb; }
+fn caustics_underwater_weight() -> f32 { return lighting.underwater.w; }
+fn caustics_wave(coords: vec3f) -> vec4f { return textureSampleLevel(waves, wave_sampler, coords, 0.0); }
 //! part: dry
 
 @vertex fn vs_zero(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {

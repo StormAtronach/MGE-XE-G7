@@ -442,7 +442,7 @@ fn a_water_file_joins_the_plane_with_the_built_ins_it_lacks() {
     assert!(
         mods.report()
             .iter()
-            .any(|line| line.contains("the water volumes and the dry spaces keep the built-in water")),
+            .any(|line| line.contains("the plane of the water takes its hooks; the dry spaces keep the built-in water")),
         "{:?}",
         mods.report()
     );
@@ -1234,7 +1234,7 @@ fn a_lighting_hook_joins_each_of_its_homes() {
             "grass",
             super::super::statics::grass_source(&draw, mods.hooks(ModFile::Grass)),
         ),
-        ("volume", super::super::water::volume_source(&draw)),
+        ("volume", super::super::water::volume_source(&draw, &PoolHooks::default())),
         ("world", super::super::draw_shader_text(&draw, None)),
     ] {
         assert_eq!(source.matches("fn mod_half(").count(), 1, "{name}");
@@ -1287,4 +1287,134 @@ fn the_lighting_sample_of_the_page_is_used() {
         "{:?}",
         mods.report()
     );
+}
+
+/// The files of `files` with the homes that the renderer gives the water and the caustics.
+fn sea_mods(files: &[(&str, &str)]) -> CoreMods {
+    CoreMods::of_files_with_homes(
+        files,
+        Homes::default()
+            .with(ModFile::Water, &super::super::water_homes())
+            .with(ModFile::Caustics, &super::super::caustics_homes())
+            .with_pool(super::super::water::pool_check),
+    )
+}
+
+/// The line of the report on the water volumes for `file`.
+fn pool_line<'a>(mods: &'a CoreMods, file: &str) -> &'a str {
+    let start = format!("core mod: {file}: the ");
+    mods.report()
+        .iter()
+        .find(|line| line.starts_with(&start) && line.contains("water volumes"))
+        .unwrap_or_else(|| panic!("no line for {file}: {:?}", mods.report()))
+}
+
+fn pack_water_files() -> Vec<String> {
+    ["Enhanced Water Shader", "Pixel Shader Style Water for MGE XE"]
+        .map(|pack| {
+            let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ports")
+                .join(format!("{pack} - wgpu shaders/shaders/core-mods/XE Mod Water.wgsl"));
+            std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+        })
+        .to_vec()
+}
+
+/// The sea mods of the packs also give their ripples and their caustics to the standard look of
+/// the water volumes, together in one shader.
+#[test]
+fn the_sea_mods_of_the_packs_join_the_water_volumes() {
+    let caustics = pack_caustics_file();
+    for water in pack_water_files() {
+        let mods = sea_mods(&[("Water.wgsl", &water), ("Caustics.wgsl", &caustics)]);
+        assert_eq!(
+            pool_line(&mods, "XE Mod Water.wgsl"),
+            "core mod: XE Mod Water.wgsl: the standard look of the water volumes takes its water_normal"
+        );
+        assert_eq!(
+            pool_line(&mods, "XE Mod Caustics.wgsl"),
+            "core mod: XE Mod Caustics.wgsl: the standard look of the water volumes takes its caustics_factor"
+        );
+        let pool = mods.pool_hooks();
+        assert_eq!(pool.water.as_deref(), Some(mods.hooks(ModFile::Water)));
+        assert_eq!(pool.caustics.as_deref(), Some(mods.hooks(ModFile::Caustics)));
+        let source = super::super::water::volume_source(&mods.draw_hooks(), pool);
+        assert_eq!(source.matches("fn water_normal(").count(), 1);
+        assert!(
+            !source.contains(super::super::water::water_normal()),
+            "not the built-in normal"
+        );
+    }
+}
+
+/// A sea mod that a pool cannot take stays in the sea, and the log gives the reason: no hook for
+/// the pool, a normal that reads the reflection, and a helper with the name of one of the other
+/// file.
+#[test]
+fn a_pool_that_cannot_take_a_sea_mod_leaves_it_in_the_sea() {
+    let water = |body: &str| {
+        format!(
+            "{}fn water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f {{\n    return {body};\n}}\n",
+            header_line()
+        )
+    };
+    let mods = sea_mods(&[("Water.wgsl", &marker_water_file())]);
+    assert!(mods.uses(ModFile::Water) && mods.pool_hooks().water.is_none());
+    assert_eq!(
+        pool_line(&mods, "XE Mod Water.wgsl"),
+        "core mod: XE Mod Water.wgsl: the water volumes keep the built-in ripples: the file has no water_normal"
+    );
+
+    let reads = water("normalize(vec3f(reflection_at(texcoords.xy, distance, 1.0).rg, 1.0))");
+    let mods = sea_mods(&[("Water.wgsl", &reads)]);
+    assert!(mods.uses(ModFile::Water) && mods.pool_hooks().water.is_none());
+    assert!(pool_line(&mods, "XE Mod Water.wgsl").contains("it reads the reflection of the sea"));
+
+    let helper = "fn mod_same() -> f32 { return 1.0; }\n";
+    let water = water("vec3f(0.0, 0.0, mod_same())") + helper;
+    let caustics = format!(
+        "{}fn caustics_factor(p: CausticsPixel) -> vec3f {{ return vec3f(mod_same()); }}\n{helper}",
+        header_line()
+    );
+    let mods = sea_mods(&[("Water.wgsl", &water), ("Caustics.wgsl", &caustics)]);
+    assert!(mods.uses(ModFile::Water) && mods.uses(ModFile::Caustics));
+    assert!(mods.pool_hooks().water.is_some() && mods.pool_hooks().caustics.is_none());
+    assert!(pool_line(&mods, "XE Mod Caustics.wgsl").contains("the water volumes keep the built-in caustics: "));
+    // Without the water file the caustics have the pool for themselves.
+    assert!(mods.without(ModFile::Water).pool_hooks().caustics.is_some());
+}
+
+/// A fault of the device with the hooks of the sea mods takes them out of the water volumes only:
+/// the session keeps the files, also when it drops another file later. Needs a GPU:
+/// `cargo test -p mgeHost64 -- --ignored pool_build --test-threads=1`.
+#[test]
+#[ignore = "needs a GPU"]
+fn pool_build_a_fault_leaves_the_mod_in_the_sea() {
+    let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+    let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let water = pack_water_files().remove(0);
+    let module = |text: &str| {
+        device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test pool"),
+            source: wgpu::ShaderSource::Wgsl(text.into()),
+        })
+    };
+    let session = || Shared::new(sea_mods(&[("Water.wgsl", &water)]), BuildMarkers::default());
+
+    let shared = session();
+    assert!(shared.pool_build(&device, |_, _| module("fn f() {}")).is_some());
+    assert!(shared.pool_hooks().water.is_some() && shared.problems().is_empty());
+
+    assert!(shared.pool_build(&device, |_, _| module("not a shader")).is_none());
+    assert_eq!(shared.pool_hooks(), PoolHooks::default());
+    assert!(shared.uses(ModFile::Water));
+    assert!(shared.problems()[0].contains("the water volumes failed with it on the device"));
+    assert_eq!(
+        shared.session().mods.without(ModFile::Caustics).pool_hooks(),
+        &PoolHooks::default()
+    );
+    // The pool has no hooks of mods now: nothing to build.
+    assert!(shared.pool_build(&device, |_, _| ()).is_none());
 }

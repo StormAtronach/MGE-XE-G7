@@ -64,8 +64,12 @@ At its start the renderer writes one line for each event:
   files are installed, the line ends with `; XE Mod <other>.wgsl is dropped with it`;
 - `core mod: XE Mod Water.wgsl: <reason>; the built-in water is used`: the water file is
   dropped, and why;
-- `core mod: XE Mod Water.wgsl: the plane of the water takes its hooks; the water volumes and
-  the dry spaces keep the built-in water`: the water file is in use;
+- `core mod: XE Mod Water.wgsl: the plane of the water takes its hooks; the dry spaces keep the
+  built-in water`: the water file is in use;
+- `core mod: XE Mod Water.wgsl: the standard look of the water volumes takes its water_normal`,
+  and the same for `XE Mod Caustics.wgsl` with `caustics_factor`: the file also acts in the water
+  volumes (see "Sea mods in the water volumes"). When the line is `the water volumes keep the
+  built-in ripples: <reason>` (or `the built-in caustics`), the file acts in the sea only;
 - `core mod: XE Mod Water.wgsl: the debug view water shows the terms of the built-in colour on
   the surface of the file`: the water file defines `water_color` or `underwater_color` (see
   "The water debug views");
@@ -79,8 +83,7 @@ At its start the renderer writes one line for each event:
   `(no hook)` and changes nothing;
 - `core mod: XE Mod Grass.wgsl: <reason>; the built-in grass is used`: the grass file is
   dropped, and why;
-- `core mod: XE Mod Caustics.wgsl: the pass of the sea caustics takes its hooks; the water
-  volumes keep the built-in caustics`: the caustics file is in use;
+- `core mod: XE Mod Caustics.wgsl: the pass of the sea caustics takes its hooks`: the caustics file is in use;
 - `core mod: XE Mod Caustics.wgsl: <reason>; the built-in caustics are used`: the caustics file
   is dropped, and why. A caustics file without a hook is listed as `(no hook)` and changes
   nothing;
@@ -280,9 +283,8 @@ above 0, at most 88`. The renderer does not clamp a value.
 ## The water hooks: `XE Mod Water.wgsl`
 
 The home of the water hooks is the plane of the water: the water of an exterior and the water
-of an interior. The surfaces of the water volumes and the dry spaces keep the built-in hooks, also
-when this file is installed: Direct3D 9 has a core file of its own for the volumes
-(`XE Mod Water Volume.fx`).
+of an interior. The standard look of the water volumes takes `water_normal` too (see "Sea mods in
+the water volumes"), and no other hook of this file. The dry spaces keep the built-in hooks.
 
 | Hook | Signature | What it gives | Direct3D 9 function |
 | --- | --- | --- | --- |
@@ -297,7 +299,7 @@ So a `water_color` of a mod can call `water_normal`, the mod's or the built-in. 
 of the plane seen from under the water.
 
 The built-in `water_vertex` moves the plane with the dynamic waves, and puts it 0.1 under the
-water level without them. As the other water hooks, its home is the plane only: the water
+water level without them. Its home is the plane only: the water
 volumes and the dry spaces keep the built-in. A mod's `water_vertex` runs in the vertex stage: it may call only
 the library functions that are marked "vertex too" below, and the values of the frame. The
 rule of the stage: the vertex entry of the plane reads only the values of the view, the values
@@ -577,8 +579,9 @@ struct CausticsPixel {
 
 - **Where they act.** On the picture of the game at the end of its world scene, outside an
   interior, in a cell with water. The plane of the sea draws over the picture after the pass, so
-  the factor shows through the sea's refraction. The surfaces of the water volumes keep the
-  built-in caustics. The home is the pass of the sea caustics only.
+  the factor shows through the sea's refraction. The standard look of the water
+  volumes takes `caustics_factor` too (see "Sea mods in the water volumes"), but not
+  `caustics_reach`.
 - **The built-ins** give the renderer's caustics: the factor `vec3f(1.0 + p.caustics)` and a
   reach of 0.
 - **The pass runs** when `distant_land.water.caustics_intensity` is above 0, or when a caustics
@@ -625,6 +628,32 @@ fn caustics_factor(p: CausticsPixel) -> vec3f {
 The pack `ports/zesterer's shader ports - wgpu shaders` has a caustics file: the absorption of the light
 under the sea, and the water line on the shore (the froth and the wet band). Its constants
 `mod_absorption`, `mod_water_line` and `mod_wet_band` turn each look off.
+
+## Sea mods in the water volumes
+
+A pool, a well or a stream with the standard look takes two hooks of the sea mods, so that it
+looks like the sea beside it:
+
+- `water_normal` of `XE Mod Water.wgsl` gives its ripples, from above and from below. The look of
+  the surface still has its drift, its speed and its size (`flow`, `speed` and `scale` of the look
+  line): the drift and the size are in `texcoords`, and the speed is in `water_time()` while the
+  hook runs. The ripples of the rain, which `ripples_on` reads at the coordinates that the hook
+  gives it, move with them. `world_xy` is the place in the plane of the ripples, and
+  `water_level()` the level of the surface.
+- `caustics_factor` of `XE Mod Caustics.wgsl` multiplies the colour of what is under the surface,
+  where the surface faces up. `p.under` and `caustics_level()` are from the level of that surface,
+  and `p.fade` is 0 in the shadow of the sun and under a steep surface. A factor under 0 is 0. The
+  setting `distant_land.water.volume_caustics` turns it off with the built-in caustics.
+
+A pool is an optional home. When a file does not fit there, it stays in the sea, the pool keeps
+the built-in, and the log gives the reason. These are the reasons:
+
+- the file does not define the hook;
+- its `water_normal` reads the reflection (`reflection_at`), which a pool does not have;
+- the shader fails its check, for example because the water file and the caustics file have a
+  helper of the same name. The water file goes first.
+
+A surface with a water shader of a mod ([water-shaders.md](water-shaders.md)) takes neither hook.
 
 ## The lighting hooks: `XE Mod Lighting.wgsl`
 

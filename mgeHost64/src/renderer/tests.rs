@@ -294,7 +294,7 @@ mod shader_tests {
                 "grass",
                 statics::grass_source(&hooks.draw_hooks(), hooks.hooks(ModFile::Grass)),
             ),
-            ("water volume", water::volume_source(&hooks.draw_hooks())),
+            ("water volume", water::volume_source(&hooks.draw_hooks(), &Default::default())),
         ] {
             assert_eq!(
                 core_mods::library_differences(core_mods::SHADOW_LIBRARY, &source),

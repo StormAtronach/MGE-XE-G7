@@ -52,6 +52,7 @@ mod dry;
 mod volume;
 pub use dry::read_masks;
 pub(super) use shading::{caustic_strength, caustics, water_normal};
+pub(super) use volume::pool_check;
 pub use volume::{FarWater, Look, VolumeLight, VolumeLook, marked as volume_marked};
 
 /// The shader of the draws that mark the dry spaces.
@@ -59,9 +60,10 @@ pub(super) fn dry_source() -> String {
     dry::shader()
 }
 
-/// The shader of the surfaces of the water volumes with the standard look and `draw_hooks`.
-pub(super) fn volume_source(draw_hooks: &str) -> String {
-    volume::standard_source(draw_hooks)
+/// The shader of the surfaces of the water volumes with the standard look, `draw_hooks` and the
+/// hooks of sea mods in `pool`.
+pub(super) fn volume_source(draw_hooks: &str, pool: &super::core_mods::PoolHooks) -> String {
+    volume::standard_source(draw_hooks, pool)
 }
 
 /// The shader of the plane: the shared shading, the entry points of the plane, the struct and
@@ -69,13 +71,14 @@ pub(super) fn volume_source(draw_hooks: &str) -> String {
 /// (`core_mods.rs`).
 pub(super) fn plane_source(water_hooks: &str) -> String {
     format!(
-        "{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}",
         super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
         super::scattering_function(),
         shading::common(),
         super::core_mods::WATER_INTERFACE,
         WATER.stored(Some("plane")),
+        WATER.part("library"),
         water_hooks
     )
 }
@@ -1558,7 +1561,11 @@ mod tests {
                 wrapped,
             ),
             ("water plane", plane_source(built_in.hooks(ModFile::Water)), wrapped),
-            ("water volume", volume::standard_source(&built_in.draw_hooks()), wrapped),
+            (
+                "water volume",
+                volume::standard_source(&built_in.draw_hooks(), &Default::default()),
+                wrapped,
+            ),
             ("distant glows", super::super::distant_lights::glow_source(), "fs"),
             ("distant smoke", super::super::distant_lights::smoke_source(), "fs"),
             ("blend", super::super::blend::shader(), "fs"),
@@ -1788,10 +1795,10 @@ mod tests {
         );
     }
 
-    /// The water hooks of a mod join the plane only: the surfaces of the water volumes and the
-    /// dry spaces keep the built-in normal, and have no water colour of a mod.
+    /// The colour of a water file joins the plane only: without a `water_normal` in the file, the
+    /// surfaces of the water volumes and the dry spaces are those with no mod.
     #[test]
-    fn the_water_hooks_of_a_mod_join_the_plane_only() {
+    fn the_water_colour_of_a_mod_joins_the_plane_only() {
         let homes = [core_mods::Home {
             name: "water plane",
             check: plane_check,
@@ -1802,7 +1809,7 @@ mod tests {
         crate::renderer::shader_check::check("water plane with the marker", &plane).unwrap();
         let built_in = CoreMods::built_in();
         let others = [
-            ("volume", volume::standard_source(&mods.draw_hooks())),
+            ("volume", volume::standard_source(&mods.draw_hooks(), mods.pool_hooks())),
             ("dry", dry::shader()),
         ];
         for (name, source) in others {
@@ -1814,8 +1821,8 @@ mod tests {
             assert!(source.contains(water_normal()), "{name}: not the built-in normal");
         }
         assert_eq!(
-            volume::standard_source(&mods.draw_hooks()),
-            volume::standard_source(&built_in.draw_hooks())
+            volume::standard_source(&mods.draw_hooks(), mods.pool_hooks()),
+            volume::standard_source(&built_in.draw_hooks(), &Default::default())
         );
 
         // The debug view of the plane: the built-in colour on the mod's text, and it compiles.
@@ -1831,7 +1838,10 @@ mod tests {
         let hooks = CoreMods::built_in();
         for (name, source) in [
             ("water plane", plane_source(hooks.water_debug_hooks())),
-            ("water volume", volume::standard_source(&hooks.draw_hooks())),
+            (
+                "water volume",
+                volume::standard_source(&hooks.draw_hooks(), &Default::default()),
+            ),
         ] {
             assert_eq!(source.matches("const WATER_DEBUG: bool = false;").count(), 1, "{name}");
             let debug = shading::debug_source(&source).expect("the WATER_DEBUG line");

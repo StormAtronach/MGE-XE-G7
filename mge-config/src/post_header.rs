@@ -1,5 +1,6 @@
 //! The `//!` lines at the start of a post shader file of the wgpu renderer
-//! (`Data Files/shaders/XEshaders/<name>.wgsl`): the one parser of them. The helper reads the
+//! (`Data Files/shaders/XEshaders/<name>.wgsl`): the one parser of their values (the lines are
+//! read by [`shader_header`], as those of the other shader files of mods). The helper reads the
 //! file with it to compile the shader, and d3d8.dll reads it to list the variables and the
 //! settings of the shader to the API of MGE XE. One parser, so the two cannot differ.
 //!
@@ -22,11 +23,30 @@
 //!
 //! The header ends at the first line that does not start with `//!`.
 
+use crate::shader_header::{self, Form, Layout};
+
 /// The most textures that a shader file can name.
 pub const TEXTURES: usize = 10;
 
 /// The text of the `interface` line that the renderer reads.
 pub const INTERFACE: &str = "mge-xe-wgsl 1";
+
+/// The lines of a post shader file.
+const FORM: Form = Form {
+    interfaces: &[INTERFACE],
+    keys: &[
+        "passes",
+        "category",
+        "priority_adjust",
+        "mgeflags",
+        "requires_hdr",
+        "disable_sunglare",
+        "texture",
+        "variables",
+        "settings",
+    ],
+    layout: Layout::Block,
+};
 
 /// A pass of the shader: a fragment function and its target.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,15 +177,8 @@ pub fn chain_priorities(own: &[i64]) -> Vec<i64> {
 /// the renderer does not accept; then neither the helper nor d3d8.dll uses the file.
 pub fn parse(text: &str) -> Result<Header, String> {
     let mut header = Header::default();
-    let mut interface = false;
-    for line in text.lines() {
-        let Some(rest) = line.strip_prefix("//!") else { break };
-        let Some((key, value)) = rest.split_once(':') else {
-            return Err(format!("the line `{line}` has no `key: value`"));
-        };
-        let value = value.trim();
-        match key.trim() {
-            "interface" => interface = value == INTERFACE,
+    for (key, value) in shader_header::read(text, &FORM)?.keys {
+        match key {
             "passes" => header.passes = items(value).map(parse_pass).collect::<Result<_, _>>()?,
             "category" => {
                 if !matches!(value, "scene" | "atmosphere" | "lens" | "sensor" | "tone" | "none" | "final") {
@@ -200,11 +213,8 @@ pub fn parse(text: &str) -> Result<Header, String> {
                 }
             }
             "settings" => header.settings = items(value).map(str::to_string).collect(),
-            other => return Err(format!("the key `{other}` is not known")),
+            other => unreachable!("the key `{other}` is not one of the form"),
         }
-    }
-    if !interface {
-        return Err(format!("no line `//! interface: {INTERFACE}` at its start"));
     }
     if header.passes.is_empty() {
         return Err("no line `//! passes: ...` with the fragment functions".to_string());
@@ -333,6 +343,26 @@ mod tests {
         text
     }
 
+    /// The header of every post shader of the packs in `ports/` reads.
+    #[test]
+    fn the_headers_of_the_packs_read() {
+        let ports = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ports");
+        let mut read = 0;
+        for pack in std::fs::read_dir(ports).unwrap() {
+            let Ok(files) = std::fs::read_dir(pack.unwrap().path().join("shaders/XEshaders")) else {
+                continue;
+            };
+            for file in files.map(|file| file.unwrap().path()) {
+                if file.extension().is_some_and(|extension| extension == "wgsl") {
+                    let text = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
+                    parse(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+                    read += 1;
+                }
+            }
+        }
+        assert!(read >= 20, "{read} files");
+    }
+
     /// Every key, with its value read.
     #[test]
     fn the_keys_give_their_values() {
@@ -439,7 +469,7 @@ mod tests {
                 &["//! passes: main half"],
                 "the word `half` of the pass main is not known (/N or f16)",
             ),
-            (&["//! colour: red"], "the key `colour` is not known"),
+            (&["//! colour: red"], "the key `colour` is not known in this file"),
         ];
         for (lines, reason) in cases {
             assert_eq!(parse(&file(lines)).unwrap_err(), *reason, "{lines:?}");
@@ -450,7 +480,7 @@ mod tests {
         );
         assert_eq!(
             parse("//! interface: mge-xe-wgsl 2\n//! passes: main\n").unwrap_err(),
-            "no line `//! interface: mge-xe-wgsl 1` at its start"
+            "the interface `mge-xe-wgsl 2` is not mge-xe-wgsl 1"
         );
         assert_eq!(
             parse("//! interface: mge-xe-wgsl 1\n").unwrap_err(),

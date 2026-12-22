@@ -56,9 +56,9 @@
 //!   water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f`
 //!   (`getFinalWaterNormal`), `fn water_color(p: WaterPixel) -> vec4f` (`WaterPS`) and `fn
 //!   underwater_color(p: WaterPixel) -> vec4f` (`UnderwaterPS`), with the structs of
-//!   [`WATER_INTERFACE`]. Their home: the plane of the water only. The surfaces of the water
-//!   volumes and the dry spaces keep the built-ins, as Direct3D 9 has a core file of its own
-//!   for the volumes. The library is [`WATER_LIBRARY`]. Only the built-in `water_color` and
+//!   [`WATER_INTERFACE`]. Their home: the plane of the water. The standard look of the water
+//!   volumes is an optional home of `water_normal` ([`PoolHooks`]), with the drift, the speed and
+//!   the size of the look; the dry spaces keep the built-ins. The library is [`WATER_LIBRARY`]. Only the built-in `water_color` and
 //!   `underwater_color` show the terms of the debug view `water`.
 //! - `XE Mod Sky`: `fn clouds_color(p: CloudPixel) -> vec4f` (`CloudsPS`): the colour and the
 //!   alpha of a pixel of the clouds, final (no light, no tone curve, no fog after it; the draw's
@@ -90,8 +90,8 @@
 //!   caustics_reach() -> f32` (how far above the level of the sea the pass covers, in units of
 //!   the world). Their home: the pass of the sea caustics (`caustics.rs`), at the end of the
 //!   world scene and before the surfaces of the water: the plane of the sea then shows the
-//!   changed picture through its refraction. The surfaces of the water volumes keep the built-in
-//!   caustics. The struct is [`CAUSTICS_INTERFACE`], the library [`CAUSTICS_LIBRARY`]. The
+//!   changed picture through its refraction. The standard look of the water volumes is an
+//!   optional home of `caustics_factor` ([`PoolHooks`]). The struct is [`CAUSTICS_INTERFACE`], the library [`CAUSTICS_LIBRARY`]. The
 //!   built-ins give the caustics of the renderer: the factor `1 + p.caustics` and a reach of 0.
 //!   With a file, the pass also runs when `distant_land.water.caustics_intensity` is 0. A factor
 //!   is at most `2^n` with `n` the draws of the pass (1 draw, so 2, at an intensity of 1 or less).
@@ -112,6 +112,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use mge_config::shader_header::{self, Form, Layout};
 use nirender_wgpu::wgpu;
 use nirender_wgpu::wgpu::naga;
 
@@ -124,6 +125,19 @@ pub(crate) const INTERFACE: &str = "mge-xe-core 2";
 /// The interface before [`INTERFACE`]: its files load, except a Shadow file
 /// ([`SHADOW_INTERFACE_1_DROPPED`]).
 pub(crate) const INTERFACE_1: &str = "mge-xe-core 1";
+
+/// The `//!` lines of a file of hooks: the interface only.
+const HOOK_FORM: Form = Form {
+    interfaces: &[INTERFACE, INTERFACE_1],
+    keys: &[],
+    layout: Layout::Spaced,
+};
+
+/// The `//!` lines of `XE Mod Shadow Data.wgsl`.
+const DATA_FORM: Form = Form {
+    keys: &["values"],
+    ..HOOK_FORM
+};
 
 /// The folder of the files, under `Data Files`.
 const FOLDER: &str = "shaders/core-mods";
@@ -768,6 +782,45 @@ pub(crate) struct Home {
     pub check: fn(&str) -> Result<(), String>,
 }
 
+/// The hooks of sea mods in the standard look of the water volumes: a pool then has the ripples
+/// and the caustics of the sea. Each is the whole hook text of its unit ([`CoreMods::hooks`]), of
+/// a file that defines the hook; [`None`] keeps the built-in. The water shaders of mods
+/// (`shaders/water`) take neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PoolHooks {
+    /// The text with the `water_normal` of `XE Mod Water.wgsl`.
+    pub water: Option<String>,
+    /// The text with the `caustics_factor` of `XE Mod Caustics.wgsl`.
+    pub caustics: Option<String>,
+}
+
+impl PoolHooks {
+    /// The units that can join a pool, each with its hook and what the pool keeps without it.
+    const UNITS: [(ModFile, &'static str, &'static str); 2] = [
+        (ModFile::Water, "water_normal", "the built-in ripples"),
+        (ModFile::Caustics, "caustics_factor", "the built-in caustics"),
+    ];
+
+    fn slot(&mut self, file: ModFile) -> &mut Option<String> {
+        match file {
+            ModFile::Water => &mut self.water,
+            ModFile::Caustics => &mut self.caustics,
+            other => unreachable!("{} has no hook for the water volumes", other.label()),
+        }
+    }
+
+    /// The units that are in the pool.
+    fn files(&self) -> Vec<ModFile> {
+        let water = self.water.is_some().then_some(ModFile::Water);
+        let caustics = self.caustics.is_some().then_some(ModFile::Caustics);
+        water.into_iter().chain(caustics).collect()
+    }
+}
+
+/// The check of the standard look of the water volumes with the draw hooks and the hooks of sea
+/// mods ([`Homes::with_pool`]).
+pub(crate) type PoolCheck = fn(&str, &PoolHooks) -> Result<(), String>;
+
 /// The core mods of the session: the hook text for the homes of each file, and the values.
 pub(crate) struct CoreMods {
     /// The hook text of each unit, by [`ModFile`]: the hooks of its file and the built-ins of the
@@ -776,6 +829,9 @@ pub(crate) struct CoreMods {
     /// the game draws them, and the particles keep the colour of their texture stages, with no
     /// call.
     hooks: [Option<String>; UNIT_COUNT],
+    pool: PoolHooks,
+    /// The device refused a pool with the hooks of the sea mods: the session has none in it.
+    pool_refused: bool,
     shadow_values: ShadowValues,
     /// The water hooks of the plane for the debug view `water`: the built-in colour hooks with
     /// the file's other hooks ([`water_debug_hooks`]).
@@ -794,6 +850,8 @@ impl CoreMods {
     pub fn built_in() -> CoreMods {
         CoreMods {
             hooks: ModFile::ALL.map(built_in_hooks),
+            pool: PoolHooks::default(),
+            pool_refused: false,
             shadow_values: ShadowValues::default(),
             water_debug_hooks: hook_text(&WATER_HOOKS, &[], ""),
             report: Vec::new(),
@@ -865,6 +923,7 @@ impl CoreMods {
     fn of_texts(texts: Texts, homes: Homes) -> CoreMods {
         let mut mods = CoreMods::built_in();
         let mut used = Vec::new();
+        let mut for_pool = Vec::new();
         let (shadow_file, data_file) = (texts.hook_text(ModFile::Shadow), texts.shadow_data.as_deref());
         if shadow_file.is_some() || data_file.is_some() {
             match shadow_mod(shadow_file, data_file, homes.of(ModFile::Shadow)) {
@@ -933,6 +992,7 @@ impl CoreMods {
                     if let Some(line) = unit.used_line {
                         mods.report.push(format!("core mod: {}: {line}", unit.file_name));
                     }
+                    for_pool.push((file, defined.clone()));
                     if file == ModFile::Water && defined.iter().any(|hook| WATER_COLOUR_HOOKS.contains(hook)) {
                         mods.report.push("core mod: XE Mod Water.wgsl: the debug view water shows the terms of the built-in colour on the surface of the file".to_string());
                     }
@@ -941,6 +1001,9 @@ impl CoreMods {
                     .report
                     .push(format!("core mod: {}: {problem}; {}", unit.file_name, unit.fallback)),
             }
+        }
+        if let Some(check) = homes.pool {
+            mods.join_pool(&for_pool, check);
         }
         mods.report.push(if used.is_empty() {
             format!("core mods: none used (Data Files/{FOLDER}, interface {INTERFACE})")
@@ -952,10 +1015,51 @@ impl CoreMods {
         mods
     }
 
+    /// Puts the hooks of the sea mods that `check` takes into the water volumes: `files` are the
+    /// units in use with the hooks that each defines. A pool is an optional home: a file that it
+    /// does not take keeps its place in the sea. The second file is checked with the first, as two
+    /// files can have a helper of the same name.
+    fn join_pool(&mut self, files: &[(ModFile, Vec<&'static str>)], check: PoolCheck) {
+        let draw = self.draw_hooks();
+        for (file, hook, kept) in PoolHooks::UNITS {
+            let Some((_, defined)) = files.iter().find(|(used, _)| *used == file) else {
+                continue;
+            };
+            let name = file.file_name();
+            self.report.push(if !defined.contains(&hook) {
+                format!("core mod: {name}: the water volumes keep {kept}: the file has no {hook}")
+            } else {
+                let mut with = self.pool.clone();
+                *with.slot(file) = Some(self.hooks(file).to_string());
+                match check(&draw, &with) {
+                    Ok(()) => {
+                        self.pool = with;
+                        format!("core mod: {name}: the standard look of the water volumes takes its {hook}")
+                    }
+                    Err(problem) => format!("core mod: {name}: the water volumes keep {kept}: {problem}"),
+                }
+            });
+        }
+    }
+
+    /// The hooks of sea mods in the standard look of the water volumes.
+    pub fn pool_hooks(&self) -> &PoolHooks {
+        &self.pool
+    }
+
+    /// Takes the hooks of sea mods out of the water volumes; the sea keeps them.
+    fn refuse_pool(&mut self) {
+        self.pool = PoolHooks::default();
+        self.pool_refused = true;
+    }
+
     /// The hooks of the session without the file `dropped`: its hooks take the built-ins.
     fn without(&self, dropped: ModFile) -> CoreMods {
         let mut mods = CoreMods::of_texts(self.texts.without(dropped), self.homes.clone());
         mods.problems = self.problems.clone();
+        if self.pool_refused {
+            mods.refuse_pool();
+        }
         mods
     }
 
@@ -1218,9 +1322,7 @@ static UNITS: [Unit; UNIT_COUNT] = [
         optional: false,
         no_hook_joins: true,
         fallback: "the built-in water is used",
-        used_line: Some(
-            "the plane of the water takes its hooks; the water volumes and the dry spaces keep the built-in water",
-        ),
+        used_line: Some("the plane of the water takes its hooks; the dry spaces keep the built-in water"),
     },
     Unit {
         key: "Sky",
@@ -1282,7 +1384,7 @@ static UNITS: [Unit; UNIT_COUNT] = [
         optional: false,
         no_hook_joins: false,
         fallback: "the built-in caustics are used",
-        used_line: Some("the pass of the sea caustics takes its hooks; the water volumes keep the built-in caustics"),
+        used_line: Some("the pass of the sea caustics takes its hooks"),
     },
     Unit {
         key: "Lighting",
@@ -1342,17 +1444,28 @@ impl Texts {
 /// The homes of each unit, by [`ModFile`]: the shaders that a file's hooks join, each with its
 /// check.
 #[derive(Clone, Default)]
-pub(crate) struct Homes([Vec<Home>; UNIT_COUNT]);
+pub(crate) struct Homes {
+    units: [Vec<Home>; UNIT_COUNT],
+    /// The check of the optional home of the sea mods, the water volumes; [`None`] in a test
+    /// without them.
+    pool: Option<PoolCheck>,
+}
 
 impl Homes {
     /// These homes with `homes` for the unit `file`.
     pub fn with(mut self, file: ModFile, homes: &[Home]) -> Homes {
-        self.0[file as usize] = homes.to_vec();
+        self.units[file as usize] = homes.to_vec();
+        self
+    }
+
+    /// These homes with the water volumes as the optional home of the sea mods.
+    pub fn with_pool(mut self, check: PoolCheck) -> Homes {
+        self.pool = Some(check);
         self
     }
 
     fn of(&self, file: ModFile) -> &[Home] {
-        &self.0[file as usize]
+        &self.units[file as usize]
     }
 }
 
@@ -1593,6 +1706,11 @@ impl Shared {
         self.session().mods.draw_hooks()
     }
 
+    /// [`CoreMods::pool_hooks`] of the session now.
+    pub fn pool_hooks(&self) -> PoolHooks {
+        self.session().mods.pool_hooks().clone()
+    }
+
     pub fn shadow_values(&self) -> ShadowValues {
         self.session().mods.shadow_values
     }
@@ -1671,6 +1789,42 @@ impl Shared {
     /// A home dropped a unit of the world shader since the last call.
     pub fn take_world_changed(&self) -> bool {
         std::mem::take(&mut self.session().world_changed)
+    }
+
+    /// Makes the first GPU objects of the water volumes with the hooks of the sea mods (`make`
+    /// takes the draw hooks and those), under the error scopes and the build marker of
+    /// [`first_build`](Self::first_build). [`None`] when the volumes have no such hooks, and on a
+    /// fault: the hooks then leave the volumes, and the sea keeps them. A build that ends the
+    /// helper leaves the marker, and the next start does not use the files at all.
+    pub fn pool_build<T>(&self, device: &wgpu::Device, make: impl FnOnce(&str, &PoolHooks) -> T) -> Option<T> {
+        let (draw, pool) = {
+            let session = self.session();
+            let files = session.mods.pool.files();
+            if files.is_empty() {
+                return None;
+            }
+            let marked: Vec<(ModFile, String)> = DRAW_UNITS
+                .into_iter()
+                .filter(|file| session.mods.uses(*file))
+                .chain(files)
+                .map(|file| (file, session.mods.texts.hook_text(file).unwrap_or_default().to_string()))
+                .collect();
+            session.markers.write(WATER_VOLUME_HOME, &marked);
+            (session.mods.draw_hooks(), session.mods.pool.clone())
+        };
+        let (made, error) = nirender_wgpu::gpu::guarded(device, || make(&draw, &pool));
+        let mut session = self.session();
+        session.markers.remove(WATER_VOLUME_HOME);
+        let Some(error) = error else { return Some(made) };
+        let names: Vec<&str> = pool.files().into_iter().map(ModFile::file_name).collect();
+        let line = format!(
+            "core mod: {}: the water volumes failed with it on the device ({error}); they keep the built-in water",
+            names.join(", ")
+        );
+        println!("{line}");
+        session.problems.push(line);
+        session.mods.refuse_pool();
+        None
     }
 
     /// Makes the first GPU objects of `home` with the hooks of `file` (`make` takes the hook
@@ -1832,10 +1986,10 @@ fn shadow_mod(
     let mut values_line = None;
     if let Some(text) = data_file {
         let fail = |problem: String| ("Shadow Data", problem);
-        let (_, header) = header(text, &["values"]).map_err(fail)?;
-        if let Some((_, line)) = header.iter().find(|(key, _)| *key == "values") {
+        let header = shader_header::read(text, &DATA_FORM).map_err(fail)?;
+        if let Some(line) = header.first("values") {
             values = ShadowValues::parse(line).map_err(fail)?;
-            values_line = Some(line.clone());
+            values_line = Some(line.to_string());
         }
         rules(text, &[], "", &[]).map_err(fail)?;
     }
@@ -1847,8 +2001,8 @@ fn shadow_mod(
             values_line,
         });
     };
-    let (interface, _) = header(text, &[]).map_err(|problem| ("Shadow", problem))?;
-    if interface == INTERFACE_1 {
+    let header = shader_header::read(text, &HOOK_FORM).map_err(|problem| ("Shadow", problem))?;
+    if header.interface == INTERFACE_1 {
         return Err(("Shadow", SHADOW_INTERFACE_1_DROPPED.to_string()));
     }
     let (hooks, defined) = hook_file(text, &SHADOW_HOOKS, SHADOW_LIBRARY, &SHADOW_LIBRARY_NAMES, cascades(), homes)
@@ -1872,7 +2026,7 @@ fn hook_file(
     tail: &str,
     homes: &[Home],
 ) -> Result<(String, Vec<&'static str>), String> {
-    header(text, &[])?;
+    shader_header::read(text, &HOOK_FORM)?;
     let defined = rules(text, hooks, library, library_names)?;
     let mut joined = hook_text(hooks, &defined, text);
     joined.push_str(tail);
@@ -1880,51 +2034,6 @@ fn hook_file(
         (home.check)(&joined).map_err(|problem| format!("the {} fails with it: {problem}", home.name))?;
     }
     Ok((joined, defined))
-}
-
-/// The `//! key: value` lines at the start of a file, with blank lines between them: the first
-/// is the interface ([`INTERFACE`] or [`INTERFACE_1`]), the others are keys of `allowed`. A
-/// `//!` line after the first line of code is an error, so that no value is lost without a
-/// word. Gives the interface and the keys.
-fn header(text: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
-    let mut rest = text
-        .lines()
-        .map(str::trim)
-        .skip_while(|line| line.is_empty())
-        .filter(|line| !line.is_empty())
-        .peekable();
-    let mut header_lines = Vec::new();
-    while let Some(line) = rest.next_if(|line| line.starts_with("//!")) {
-        header_lines.push(&line[3..]);
-    }
-    if let Some(late) = rest.find(|line| line.starts_with("//!")) {
-        return Err(format!("the line `{late}` comes after the code: the `//!` lines come first"));
-    }
-    let mut lines = header_lines.into_iter();
-    let interface = lines
-        .next()
-        .and_then(|line| line.split_once(':'))
-        .filter(|(key, _)| key.trim() == "interface")
-        .map(|(_, value)| value.trim().to_string());
-    let interface = match interface {
-        None => return Err(format!("no line `//! interface: {INTERFACE}` at its start")),
-        Some(value) if value != INTERFACE && value != INTERFACE_1 => {
-            return Err(format!("the interface `{value}` is not {INTERFACE} or {INTERFACE_1}"));
-        }
-        Some(value) => value,
-    };
-    let mut keys = Vec::new();
-    for line in lines {
-        let Some((key, value)) = line.split_once(':') else {
-            return Err(format!("the line `//!{line}` has no `key: value`"));
-        };
-        let key = key.trim();
-        if !allowed.contains(&key) {
-            return Err(format!("the key `{key}` is not known in this file"));
-        }
-        keys.push((key.to_string(), value.trim().to_string()));
-    }
-    Ok((interface, keys))
 }
 
 /// The rule of a file, checked with naga: only the hooks of `hooks` with their signatures, the

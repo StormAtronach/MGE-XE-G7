@@ -1761,7 +1761,7 @@ fn core_file(root: &Path, name: &str) -> Option<core_files::Found> {
 /// Every shader that a core file is part of, by its name, as the device checks it, with the
 /// built-in hooks of the core mods: the check of an edited core file ([`check_core_files`]). A
 /// test of `core_files.rs` proves that each part of each core file is in one of them.
-fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] {
+fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 17] {
     fn checked(label: &str, source: &str) -> Result<(), String> {
         shader_check::check(label, source).map(drop)
     }
@@ -1799,7 +1799,19 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 16] 
             checked("water reflection level", core_files::WATER.part("level"))
         }),
         ("water volume", || {
-            checked("water volume", &water::volume_source(&built_in().draw_hooks()))
+            checked(
+                "water volume",
+                &water::volume_source(&built_in().draw_hooks(), &Default::default()),
+            )
+        }),
+        // The form that takes the hooks of sea mods, with the built-ins as the hooks.
+        ("water volume with sea hooks", || {
+            let mods = built_in();
+            let pool = core_mods::PoolHooks {
+                water: Some(mods.hooks(ModFile::Water).to_string()),
+                caustics: Some(mods.hooks(ModFile::Caustics).to_string()),
+            };
+            water::pool_check(&mods.draw_hooks(), &pool)
         }),
         ("dry spaces", || checked("dry spaces", &water::dry_source())),
         ("caustics", || {
@@ -1832,6 +1844,7 @@ fn load_core_mods(root: &Path, folder: Option<&Path>, markers: &core_mods::Build
         .with(ModFile::Particles, &particle_homes())
         .with(ModFile::Grass, &grass_homes())
         .with(ModFile::Caustics, &caustics_homes())
+        .with_pool(water::pool_check)
         .with(ModFile::Lighting, &lighting_homes());
     core_mods::CoreMods::load(&|name| core_mod_file(root, folder, name), homes, markers)
 }
@@ -1986,7 +1999,11 @@ fn check_grass(draw_hooks: &str) -> Result<(), String> {
 
 /// The standard surface of the water volumes with `draw_hooks`, as the device checks it.
 fn check_volume(draw_hooks: &str) -> Result<(), String> {
-    shader_check::check(core_mods::WATER_VOLUME_HOME, &water::volume_source(draw_hooks)).map(drop)
+    shader_check::check(
+        core_mods::WATER_VOLUME_HOME,
+        &water::volume_source(draw_hooks, &Default::default()),
+    )
+    .map(drop)
 }
 
 /// The shaders that call the lighting hooks: the draws of the game, the distant land, the
@@ -2051,8 +2068,8 @@ fn grass_homes() -> [core_mods::Home; 1] {
     }]
 }
 
-/// The shader that calls the caustics hooks: the pass of the sea caustics. The surfaces of the
-/// water volumes keep the built-in caustics.
+/// The shader that calls the caustics hooks: the pass of the sea caustics. The standard look of
+/// the water volumes takes `caustics_factor` too, when it can (`water::pool_check`).
 fn caustics_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: core_mods::CAUSTICS_HOME,
@@ -2060,8 +2077,9 @@ fn caustics_homes() -> [core_mods::Home; 1] {
     }]
 }
 
-/// The shader that calls the water hooks: the plane of the water. The surfaces of the water
-/// volumes and the dry spaces keep the built-ins.
+/// The shader that calls the water hooks: the plane of the water. The standard look of the water
+/// volumes takes `water_normal` too, when it can (`water::pool_check`); the dry spaces keep the
+/// built-ins.
 fn water_homes() -> [core_mods::Home; 1] {
     [core_mods::Home {
         name: "water plane",
@@ -6063,6 +6081,15 @@ impl DistantLand {
         }
     }
 
+    /// The colour of the water and its weight in the engine's sun, for a caustics hook.
+    fn underwater_values(&self, scene: &SceneView) -> [f32; 4] {
+        caustics::underwater_values(
+            self.environment.map_or([0.0; 3], |e| e.underwater_col),
+            self.environment.and_then(|e| e.underwater_mix()).map(|(_, weight)| weight),
+            scene.sun_direction.is_some(),
+        )
+    }
+
     /// The caustics under the sea, on the picture of the game.
     fn draw_sea_caustics(&mut self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, replay: &mut dyn Replay) {
         let frame = match self.volume_frame(scene) {
@@ -6083,11 +6110,7 @@ impl DistantLand {
             fog_color_far: w.fog_color_far,
             near_view_range: self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
             sun_color: scene.sun_color,
-            underwater: caustics::underwater_values(
-                self.environment.map_or([0.0; 3], |e| e.underwater_col),
-                self.environment.and_then(|e| e.underwater_mix()).map(|(_, weight)| weight),
-                scene.sun_direction.is_some(),
-            ),
+            underwater: self.underwater_values(scene),
         });
         let views = self.view_binding.as_ref();
         if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
@@ -6190,11 +6213,11 @@ impl DistantLand {
         let light = water::VolumeLight {
             shadow,
             lights: scene.lights.as_ref().filter(|_| self.volume_point_lights),
-            caustics: if self.volume_caustics && outdoors {
-                water::caustic_strength(self.caustics_intensity, frame.sun_vis, frame.fog_color_far)
-            } else {
-                0.0
-            },
+            // As in the sea, a caustics hook of a mod also gives its light at a strength of 0.
+            caustics: (self.volume_caustics && outdoors)
+                .then(|| water::caustic_strength(self.caustics_intensity, frame.sun_vis, frame.fog_color_far))
+                .filter(|strength| *strength > 0.0 || self.core_mods.pool_hooks().caustics.is_some()),
+            underwater: self.underwater_values(scene),
             sun_direction: scene.sun_direction.unwrap_or([0.0, 0.0, -1.0]),
         };
         let Some(water) = self.water.as_mut() else {
