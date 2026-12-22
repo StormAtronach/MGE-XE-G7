@@ -246,6 +246,7 @@ they read the depth, the held draws get the copy of the world depth made for the
 | water reflection | `before_world` | deferred ("water reflection", levels) | water in view |
 | land, statics, glows and smoke past the far plane | `before_world` | game pass | distant cell |
 | sorted blends (P4) | none: the host's table | game pass | the engine flushes its queue in the world scene |
+| grass cull | `after_world` | deferred compute | grass on, distant cell |
 | grass | `after_world` | game pass | distant cell |
 | blend | `blend` | own pass, colour only | `before_world` drew |
 | glows and smoke in the blend, caustics, far water, volumes | `draw_held` | game pass | held shapes, far water, or glows or smoke of `before_world` |
@@ -415,6 +416,11 @@ owner's D398). The instance data still has the subset number in `subset.w`.
 Depth only, as the land: its fragment stage has only the alpha test (a discard), and no colour
 target. The casters of the last cascade take at least the level of detail of the
 tunable `shadow.far_level` (the `limits.z` of their cull).
+
+The GPU chooses the grass before it draws (`statics/grass_gpu.rs`): the CPU picks the tiles that can
+be in the view, then three compute passes test each place, place the subsets and write the records.
+Each subset is one indirect draw. The grass goes to `distant_land.grass.distance` view ranges and
+gets sparser past the first.
 
 **"grass"** (fill, lines): group 0 the game view; group 1 "grass" (uniform `Grass`, sampler,
 the shadow map and its comparison sampler; frame); group 2 the statics texture layout (texture
