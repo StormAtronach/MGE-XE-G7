@@ -1,4 +1,4 @@
-# Building MGE XE
+# Building Numidium
 
 This is the source of truth for build prerequisites, targets, profiles, packaging, and
 deployment. The whole product builds from one Cargo workspace. There is no Visual Studio
@@ -186,7 +186,7 @@ It stages into `target\dist-staging\`, rebuilt from empty each run, rather than 
 so it accumulates assets that `assets/` has since dropped — staging fresh is what keeps them
 out of a release.
 
-Before it packs, `dist` refuses a staging folder with an `.fx` file in any folder: MGE XE reads
+Before it packs, `dist` refuses a staging folder with an `.fx` file in any folder: Numidium reads
 no `.fx` file, so the archive must not have one.
 
 ## Maximum-Performance Builds

@@ -1,15 +1,15 @@
-# The wgpu renderer of MGE XE G7 (test build)
+# The wgpu renderer of Numidium (test build)
 
 This file is the reference for developers and mod authors: the checks at the start, the
 `mgeXE.toml` keys, the mod API, the debug tools and the switches. The player's install,
 settings and help are in the nirender docs: `nirender docs\README.md` in the archive, or
 <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
 
-This build of MGE XE G7 has a new renderer. With it, the game draws nothing with
+This build of Numidium has a new renderer. With it, the game draws nothing with
 Direct3D: the `nirender` MWSE plugin gives the game a Direct3D 8 of its own, turns each
 draw of the game into a record, and the program `numidium.exe` draws the records with
 wgpu (Vulkan or Direct3D 12) into the window of the game, together with the distant land,
-the water, the shadows and the post shaders of MGE XE.
+the water, the shadows and the post shaders of Numidium.
 
 The names (2026-10-17): Numidium is the helper (`numidium.exe`, `mgeHost64.exe` before) and
 Akulakhan the plugin (`akulakhan.dll`, `nirender.dll` before). The Lua module of the plugin is
@@ -29,9 +29,9 @@ This section gives the checks behind them.
   is at the top of this file).
 - MWSE 2.1 with the native ABI for DLL modules. Public MWSE does not have it yet, so this
   test build ships an `MWSE.dll` in its Morrowind folder. With an MWSE.dll without the ABI
-  the renderer is not used for the session: the game runs as without MGE XE, on its own
+  the renderer is not used for the session: the game runs as without Numidium, on its own
   Direct3D 8, a box says why, and `mgeXE.log` says "MWSE has no native ABI of version 1". An
-  MWSE.dll with the ABI but without its request of MGE XE's API (request 7; our MWSE builds
+  MWSE.dll with the ABI but without its request of the MGE XE API (request 7; our MWSE builds
   before `test/abi-fixes-23` b343305464) is too old in the same way: `mgeXE.log` says "MWSE
   has no native ABI of version 1 with the request of MGE XE's API". The plugin loads as an
   MWSE plugin (`Data Files/MWSE/lib/akulakhan.dll`, `Data Files/MWSE/mods/nirender/main.lua`).
@@ -50,9 +50,9 @@ This section gives the checks behind them.
   Direct3D 12): the wgpu renderer refuses it at its start, and the game closes after the box.
   When the graphics driver gives no answer for 30 s at the start, the game closes in the same
   way. `nirender-host.log` has the details.
-- When the renderer cannot be used in a session, the game runs as it does without MGE XE:
+- When the renderer cannot be used in a session, the game runs as it does without Numidium:
   its own renderer on its own Direct3D 8, with MWSE and its mods, and no distant land and no
-  graphics of MGE XE. One box at the start says why, and `mgeXE.log` has the
+  graphics of Numidium. One box at the start says why, and `mgeXE.log` has the
   line `!! wgpu renderer: not in use, ...`. The cases:
   - `numidium.exe` or `MWSE.dll` is not in the Morrowind folder, or MWSE is turned off
     (`mwse_disabled`). A virus scanner can take a program away, and an archive can be
@@ -63,14 +63,14 @@ This section gives the checks behind them.
     side did not run (the Lua of MWSE failed to start, or
     `Data Files/MWSE/mods/nirender/main.lua` is missing).
   In such a game a mod sees `mge.enabled()` false; every other `mge` call exists and does
-  nothing, and `mge.getVersion()` gives the version of the installed MGE XE, so a mod that needs
-  MGE XE still loads (the MWSE.dll of this build).
-- The MGEXEgui checkbox "Disable MGE in-game" (the key `disabled` under `[runtime]`) gives the same game without
-  MGE XE, with no box. Change the key only with the checkbox, while the game is closed.
+  nothing, and `mge.getVersion()` gives the version of the installed Numidium, so a mod that needs
+  Numidium still loads (the MWSE.dll of this build).
+- The MGEXEgui checkbox "Disable Numidium in-game" (the key `disabled` under `[runtime]`) gives the same game without
+  Numidium, with no box. Change the key only with the checkbox, while the game is closed.
 
 ## What you get
 
-- The picture of the game as the game draws it, with MGE XE's distant land, statics,
+- The picture of the game as the game draws it, with Numidium's distant land, statics,
   grass, water, shadows and sky, and the post shader chain of `mgeXE.toml`.
 - Every post shader runs from its `.wgsl` file in `Data Files/shaders/XEshaders` (see
   `MGE XE Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
@@ -81,14 +81,14 @@ This section gives the checks behind them.
   shaders. The player's install of the packs is in
   `nirender docs\docs\INSTALL.md`, "Shader packs":
   <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#shader-packs>.
-- Multisampling as MGE XE on Direct3D 9 had it: the "Anti-aliasing" level of the MGE XE
+- Multisampling as MGE XE on Direct3D 9 had it: the "Anti-aliasing" level of the Numidium
   settings (`graphics.anti_aliasing`) gives the samples of each pixel of the world, and
   "Transparency anti-aliasing" (`graphics.transparency_antialiasing`) gives the grass and the
   distant statics alpha to coverage. The post shaders read the resolved picture and the
   nearest depth of each pixel. With "none", every pixel has one sample. On a card without the
   adapter's own format features, 8 samples run as 4 and 2 as 1 (the log line
   `samples: asked 8, using 4`).
-- A setting that a mod or the MGE XE options change while the game runs (the draw distance,
+- A setting that a mod or the Numidium options change while the game runs (the draw distance,
   the ends of the static tiers, the water options, the caustics, the lighting mode, the speed
   of the HDR) reaches the renderer at once.
 - The dynamic waves of the water (`dynamic_ripples`): the rings of rain and of the player,
@@ -97,13 +97,13 @@ This section gives the checks behind them.
   (`blur_contact_hardening`, on by default).
 - The size of the reflection in the water (`reflection_resolution`): full (the default, as on
   Direct3D 9) or half. A change acts at the next start of the game.
-- Parameters of a shader: the shader list of the MGE XE options has a Parameters button on
+- Parameters of a shader: the shader list of the Numidium options has a Parameters button on
   each row. It opens an editor for each number of that shader, a slider where a mod gives
   the range in `Data Files/shaders/XEshaders/<name>.toml` (see
   `MGE XE Post Shaders Readme.md`). Each part of the wgpu renderer that has parameters (its
   water, its lights, its distant statics, its shadow and its grass) has a row of its own, for
   example "water (Numidium)". A change lasts until the game ends.
-- Reload of a shader when its file changes (an option of the MGE XE options, off at the
+- Reload of a shader when its file changes (an option of the Numidium options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in
   `mgeXE-shaders.txt` in the Morrowind folder.
@@ -135,14 +135,14 @@ This section gives the checks behind them.
   the game's own smoke ends, and is not drawn with the camera under the water. An interior
   that is like an exterior has the lamps and the smoke of its own cell. They come from the file `distantland\lights.data`, which the generator of this build
   writes; distant land made by an earlier build is refused (see below), so generate it again.
-  Without the file, `nirender-host.log` has the line `distant lights: none`. The MGE XE GUI
+  Without the file, `nirender-host.log` has the line `distant lights: none`. MGEXEgui
   has no option for them yet; to turn them off, set `distant_lights = false` under
   `[generation.settings]` in `mgeXE.toml`, and generate again.
 - The light of each pixel uses the lights of the game: each light keeps its colour and its
   whole falloff. To get the lights as MGE XE on Direct3D 9 decodes them, set
   `per_pixel_original_lights = true` under `[distant_land]`. With it on, an install whose
   light constant is 0.000 and whose lights use a linear falloff turns every object light
-  grey (with a quadratic falloff only, the colour is kept): that is MGE XE's own rule, on
+  grey (with a quadratic falloff only, the colour is kept): that is Numidium's own rule, on
   Direct3D 9 too.
 - With `per_pixel_light_fade = true` under `[distant_land]` (off by default), each per-pixel
   point light fades to zero before 1.75 times its radius (`per_pixel_light_fade_radius`).
@@ -164,13 +164,13 @@ This section gives the checks behind them.
   all of them at the start when they fit; `"near"` keeps only those near the camera.
 - With `automatic_rebuild = true` under `[distant_land]`, the distant land is made again at
   the start when the load order or the generation settings changed, as with Direct3D 9.
-- Distant land data that this build cannot read (made by an older or newer MGE XE) is not
+- Distant land data that this build cannot read (made by an older or newer Numidium) is not
   drawn. The distant land is off for the session, and the F10 panel and `nirender-host.log`
-  tell you to generate the distant land again in the MGE XE GUI.
+  tell you to generate the distant land again in MGEXEgui.
 - While the game sends no picture for more than half a second (at its start, when it loads),
   a small line turns in the lower right corner of the window. The game is not stopped.
 - The screenshot key (PrintScreen, or the macro) writes the picture as on Direct3D 9: the
-  folder, the name and the format of the screenshot settings. The status text of MGE XE and
+  folder, the name and the format of the screenshot settings. The status text of Numidium and
   its frame rate counter show in the upper left corner, as on Direct3D 9.
 - The distant statics and the grass come from the disk while you play: a merged static is
   asked for when the camera comes within the draw distance and two more cells (the parameter
@@ -178,7 +178,7 @@ This section gives the checks behind them.
   soon as it is on the GPU, as on Direct3D 9.
 - The distant land is complete when a loaded game starts, as MGE XE on Direct3D 9 does at
   the first load: "Wait on the loading
-  screen for the distant land" in the Distant Land page of the MGE XE GUI
+  screen for the distant land" in the advanced options of the Distant land page of MGEXEgui
   (`wait_on_load` under `[distant_land]`, on for a new mgeXE.toml since 2026-11-17; a file
   that has the key keeps its value). The loading screen then stays until the distant statics
   around you are there and the helper has made the pipelines of its list (W640 part 3), at most
@@ -192,8 +192,8 @@ This section gives the checks behind them.
   (`shaders/core-mods/XE Mod Grass.wgsl`): the
   grass sinks into the ground near the end of its range, so it ends without a line; the
   red of the vertex colour of a grass mesh weights its sway; the sun light wraps past the
-  side of a blade, and some comes through from the back. The core grass is MGE XE's. The
-  file's constants turn each look off. The Distant Land page of the GUI shows whether the
+  side of a blade, and some comes through from the back. The core grass is Numidium's. The
+  file's constants turn each look off. The Settings page of MGEXEgui shows whether the
   last start loaded the file.
 - "Pause world rendering in menus" (`menu_caching` under `[runtime]`, off at the start)
   works as on Direct3D 9: in a menu the picture of the world stays still, and the renderer
@@ -202,17 +202,17 @@ This section gives the checks behind them.
   when it is there around the camera after a load or a teleport. `e.reason` is "loaded" once,
   when the distant land of the session is loaded, and "arrived" after a game load or a jump of
   the camera of more than 2 cells, when the distant statics around the camera are there, or
-  after a wait of 10 s. The mod `MGE XE Options`, which comes with MGE XE, triggers the event.
-  A "loaded" before a mod registers its handler is not given again. The event is MGE XE's: the
+  after a wait of 10 s. The mod `MGE XE Options`, which comes with Numidium, triggers the event.
+  A "loaded" before a mod registers its handler is not given again. The event is Numidium's: the
   MWSE documentation has no entry for it.
 - For mod authors: a view that a mod draws itself (a camera into a `niRenderedTexture`, as a
-  mirror, or a second camera into the screen) can get parts of MGE XE with
+  mirror, or a second camera into the screen) can get parts of Numidium with
   `mge.camera.setViewOptions(key, options, flags)` (MGE XE API version 4, in the `MWSE.dll` of
   this build): `distantLand`, `distantStatics`, `grass`, `distantWater`, `shaders` and `glows`.
   With `{ intoTextures = true }` as the flags, the options of a camera are its default for
   each texture it draws into. `full_tier_max` under `[views]` in `mgeXE.toml` (default 1,
   0 to 8) limits how many such views of a frame get the parts; 0 refuses every request.
-- MGE XE's menu background video (`Data Files\video\menu_background.bik`) plays on the wgpu
+- Numidium's menu background video (`Data Files\video\menu_background.bik`) plays on the wgpu
   renderer too, drawn as the game draws its films.
 - With the MWSE.dll of this build, the game takes the mouse only on a click in the game
   area. Until that click, and again after a drag of the title bar or a maximize, the window
@@ -321,7 +321,7 @@ of the game and of the distant land, unless its source draws it over everything.
 source is on, the overlay gives the number of segments. With no line source on, the pass makes
 nothing and costs nothing.
 
-- In a game, from the entry "MGE XE" of the mod config menu: the page `Developer`, on wgpu
+- In a game, from the entry "Numidium" of the mod config menu: the page `Developer`, on wgpu
   only, chooses the view, the terms of `water` and `post`, and the line sources
   (`MGE XE Options/debugviews.lua`). The page saves nothing: after a restart of the game each
   view and each line source is off.
@@ -392,7 +392,7 @@ did work in the span.
 ## Switches for a developer's test
 
 Never for a game. Each is an environment variable of the game process or of a replay, read
-by `numidium.exe`: by MGE XE's part, and by the nirender host crate for the two land blend
+by `numidium.exe`: by Numidium's part, and by the nirender host crate for the two land blend
 switches. The helper's other switches are in `DEVELOPERS.md` of
 the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/master/DEVELOPERS.md>.
 
@@ -422,14 +422,14 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   closes itself after n seconds, and its text is in that part's log as `box:` lines
   (always); unset or 0, the box waits for the click. The test runner sets 5.
 - `MGE_XE_NATIVE_ABI_VERSION=<n>` (d3d8.dll): MWSE's native ABI is asked at version n, so
-  an MWSE that is too old is made for a test of the game without MGE XE's renderer. Only a
+  an MWSE that is too old is made for a test of the game without Numidium's renderer. Only a
   version above d3d8.dll's own is taken; mgeXE.log has the line of its use.
 - `MGE_XE_NATIVE_REFUSE_EVENT=<id>` (d3d8.dll; 3 the resolve of the game's ids, 5 the
   player's change of cell): that needed event counts as refused after MWSE took it, for a
-  test of the switch to the game without MGE XE's renderer and of the give-back to MWSE
+  test of the switch to the game without Numidium's renderer and of the give-back to MWSE
   (MWSE.log). It can only turn the renderer off; mgeXE.log has the line of its use.
 - `MGE_XE_GPU_TIME=1` (the helper): GPU time stamps of the parts of the frame, live and in a
-  replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. MGE XE's
+  replay. The plugin's `DEVELOPERS.md` tells where the numbers come and what they cost. Numidium's
   work in encoders of its own before the frame (the shadow map, the reflection, the statics
   cull) has stamps of the kind `Before`, in the line `gpu of the parts before the frame: shadow
   map ..., reflection ...; T timed frames`. Off by default.

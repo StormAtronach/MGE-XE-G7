@@ -1,9 +1,9 @@
 # Water shaders of mods
 
 A mod can give the surface of a water volume a pixel shader of its own: foam, lava, ice,
-anything. MGE XE does not ship such looks. It gives the place to plug them in.
+anything. Numidium does not ship such looks. It gives the place to plug them in.
 
-A mod ships one file for each shader, `Data Files\shaders\water\<name>.wgsl`. MGE XE does not
+A mod ships one file for each shader, `Data Files\shaders\water\<name>.wgsl`. Numidium does not
 read the `.fx` files that mods made for the old Direct3D 9 renderer. The file name, without
 `.wgsl`, is the name of the shader. It has at most 31 characters.
 

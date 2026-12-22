@@ -1,13 +1,13 @@
 # Post shaders for the wgpu renderer
 
-The wgpu renderer of MGE XE runs the shader chain of `mgeXE.toml` (`[shaders] chain`) with
+The wgpu renderer of Numidium runs the shader chain of `mgeXE.toml` (`[shaders] chain`) with
 shaders written in WGSL. An effect file of Direct3D 9 (`.fx`, HLSL) does not run there. For
 each name of the chain the renderer takes the file `Data Files/shaders/XEshaders/<name>.wgsl`.
 A name with no such file is skipped, also when a file `<name>.fx` is there: the log has the
 line `post: no file <name>.wgsl; skipped`, and `mgeXE-shaders.txt` has "The wgpu renderer has
 no file <name>.wgsl." The renderer has no copy of a shader of its own.
 
-MGE XE's package has these files in `Data Files/shaders/XEshaders`. It has no `.fx` files
+Numidium's package has these files in `Data Files/shaders/XEshaders`. It has no `.fx` files
 there:
 - the nine stock shaders: `Bloom Fine.wgsl`, `Bloom Soft.wgsl`, `Depth of Field.wgsl`,
   `Eye Adaptation (HDR).wgsl`, `SSAO Fast.wgsl`, `SSAO HQ.wgsl`, `Sunshafts.wgsl`,
@@ -26,7 +26,7 @@ The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu sh
 the mod. A mod without its pack runs no shader on wgpu: the log names each one that is skipped.
 A mod's file with the name of a stock shader (the Sunshafts of the STEP Shaders Compilation and
 of Watch the Skies, the Eye Adaptation (HDR) and SSAO HQ of STEP, Krokantor's Underwater
-Effects) has a `.wgsl` file of that name in the mod's pack: the pack must be after MGE XE in the
+Effects) has a `.wgsl` file of that name in the mod's pack: the pack must be after Numidium in the
 mod order, as the mod's `.fx` is, so that its file wins. Without the pack, the stock shader of
 our package runs.
 
@@ -67,7 +67,7 @@ The log lines start with `post:`. A shader without a category stays where the ch
 on Direct3D 9: it takes the place of the shader with a category before it.
 
 A mod needs a `.wgsl` file for each shader. It can also have an `.fx` file with the same name,
-for an older MGE XE on Direct3D 9. This MGE XE does not read the `.fx`.
+for an older MGE XE on Direct3D 9. This Numidium does not read the `.fx`.
 
 ## The file
 
@@ -96,9 +96,9 @@ has in its annotations. The rest of the file is WGSL.
 | `disable_sunglare` | no | `true` takes the sun glare of the game out of the frame, when the shader is in the chain at the start of the game (as MGE XE on Direct3D 9: a shader that a mod loads later does not change the sun glare) |
 | `texture` | no | up to ten files under `Data Files/textures`, with commas, bound as `tex1` to `tex10` in their order: DDS files, or TGA files (true colour, 24 or 32 bits). A file that is not found reads black |
 | `variables` | no | the variables that a mod sets from Lua: see "A shader that a mod drives from Lua" |
-| `settings` | no | the variables that a player adjusts and that MGE XE keeps between game sessions, with commas: see "Settings" |
+| `settings` | no | the variables that a player adjusts and that Numidium keeps between game sessions, with commas: see "Settings" |
 
-MGE XE on the game side (d3d8.dll) reads these lines with the same parser as the renderer
+Numidium on the game side (d3d8.dll) reads these lines with the same parser as the renderer
 (mge-config's `post_header`): a file that one of them refuses, the other refuses too.
 
 The last pass of a shader is its picture, which the next shader reads as `lastshader`. The
@@ -141,9 +141,9 @@ The renderer puts a common part before the file. A shader does not declare these
   `textureLoad(depthframe, vec2i, 0)` reads one texel.
 - `target_size()` and `target_rcpres()`: the size of the target of this pass and 1 over it
   (`rcpres()` is always 1 over the size of the picture).
-- The variables of MGE XE, in the uniform `u`:
+- The variables of Numidium, in the uniform `u`:
 
-| HLSL of MGE XE | WGSL here |
+| HLSL of Numidium | WGSL here |
 |---|---|
 | `mview[row][col]`, `mproj[row][col]` | `mview(row, col)`, `mproj(row, col)` |
 | `eyevec`, `sunvis` | `u.eyevec.xyz`, `u.eyevec.w` |
@@ -160,7 +160,7 @@ The renderer puts a common part before the file. A shader does not declare these
 | `rcpres` | `rcpres()` |
 
 - The helpers `saturate(x)` for a number and `saturate3(x)` for a `vec3f`.
-- The weather of the game, which no variable of MGE XE has (W622):
+- The weather of the game, which no variable of Numidium has (W622):
   - `weather_known()`: false without the weather record (an older d3d8.dll or capture); the
     functions below then give weather 0;
   - `weather_now()` and `weather_next()`: the index of the weather now and of the weather it
@@ -198,7 +198,7 @@ size and format.
 
 ## A shader that a mod drives from Lua
 
-A mod can load a shader and set its variables with the MWSE functions of MGE XE.
+A mod can load a shader and set its variables with the MWSE functions of Numidium.
 `docs/shader-mod-reference.md` has a list of these functions.
 
 ```lua
@@ -207,14 +207,14 @@ shader.intensity = 0.5
 shader.enabled = true
 ```
 
-This works with the wgpu renderer too. MGE XE reads the variables of the file that the
+This works with the wgpu renderer too. Numidium reads the variables of the file that the
 renderer runs, keeps what the mod sets, and sends it to the renderer. With
 `my_shader.wgsl`, the Lua object has the variables of its line `variables` (`f32` is a
 number, `f32[N]` a list of N numbers, `vec2` to `vec4` a vector, and `vecK[N]` a list of N
 vectors), with the values after `=` before a mod sets them, and `mgeflags` when the header
 has it; the category, `priority_adjust`, `requires_hdr` and `disable_sunglare` come from
 the header too. Without a `.wgsl` file, the shader does not load: `mge.shaders.load` and
-`mge.shaders.find` give `nil`, also when a file `my_shader.fx` is there. MGE XE does not
+`mge.shaders.find` give `nil`, also when a file `my_shader.fx` is there. Numidium does not
 read the `.fx` file. The renderer loads the shader of that name
 when a mod loads it: the file `my_shader.wgsl`. A shader that a mod loaded is
 on until the mod turns it off, and has its place in the chain by its category, as on
@@ -270,7 +270,7 @@ Lua or a menu of a mod:
 //! settings: radius, strength
 ```
 
-MGE XE keeps their values between game sessions in the file `<name>.values.toml` beside the
+Numidium keeps their values between game sessions in the file `<name>.values.toml` beside the
 shader file (`Data Files/shaders/XEshaders`). Under Mod Organizer 2, a new values file goes
 into the overwrite folder, and a values file that is already in a mod's folder is changed
 there. The file has one line `name = number` for each setting. It reads the file when the shader loads, and
@@ -303,12 +303,12 @@ compile error in the log count the common part first: the message says which lin
 the first line of the file.
 
 The renderer also writes the result of each shader into `mgeXE-shaders.txt` in the folder
-of the game, with the line numbers of your file. The MGE XE options read it: see the next
+of the game, with the line numbers of your file. The Numidium options read it: see the next
 part.
 
 ## Edit a shader while the game runs
 
-The MGE XE options (the mod configuration menu, then MGE XE) have the list of the loaded post
+The Numidium options (the mod configuration menu, then Numidium) have the list of the loaded post
 shaders on the page Effects.
 
 - **Reload when the file changes.** With the setting "Reload a shader when its file
@@ -320,8 +320,8 @@ shaders on the page Effects.
   `MWSE.log`.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
   variable of the shader that a mod can set (the variables of its header; not
-  the variables that MGE XE sets itself, such as `time` or `eyepos`). A change is in the
-  picture at once. MGE XE keeps the values of the line `settings` (see "Settings"). The
+  the variables that Numidium sets itself, such as `time` or `eyepos`). A change is in the
+  picture at once. Numidium keeps the values of the line `settings` (see "Settings"). The
   other values are not saved: they are for a look by eye. The button
   "Reload" of the window loads the shader again by hand.
 
@@ -346,4 +346,4 @@ they are not editable in the window.
 
 Each part of the wgpu renderer that has parameters (its water, its lights, its distant
 statics, its shadow and its grass) has a row of its own in the list, for example "water
-(Numidium)". Their parameters are in `tunables.toml` of the MGE XE options, in the same form.
+(Numidium)". Their parameters are in `tunables.toml` of the Numidium options, in the same form.

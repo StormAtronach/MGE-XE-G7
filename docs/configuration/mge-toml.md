@@ -1,6 +1,6 @@
-# MGE XE TOML configuration reference
+# Numidium TOML configuration reference
 
-MGE XE stores its settings in `mgeXE.toml` at the Morrowind root. The active
+Numidium stores its settings in `mgeXE.toml` at the Morrowind root. The active
 schema is `schema_version = 3`. The executable components never read, migrate,
 overwrite, or delete the obsolete `MGE3\MGE.ini`.
 
@@ -172,14 +172,14 @@ fixed amount of work in each frame instead of a time. Read by numidium.exe when 
 outside the range reads as the default, `0.5`, with a warning. For a test, `MGE_XE_MADE_LEVELS_MS` overrides it.
 
 `render.indexed_skinning` has no obsolete INI predecessor. It enables the
-indexed bone-palette skinning path: MGE XE rebuilds Morrowind's skin partitions
+indexed bone-palette skinning path: Numidium rebuilds Morrowind's skin partitions
 around an eight-entry palette so each skinned mesh draws in fewer partitions.
 It defaults to `false` and is read once at process start, so changing it takes
 effect only after a full game restart. It is never applied to partitions that
 have already been built.
 
 The feature also needs the matching custom DXVK `d3d9.dll`, which supplies the
-eight-entry fixed-function matrix palette. MGE XE checks for it at runtime and
+eight-entry fixed-function matrix palette. Numidium checks for it at runtime and
 stays on the stock skinning path when it, or any of the engine patches, is
 unavailable. Set `render.indexed_skinning = true` to opt in; leaving it at the
 default `false` is the documented rollback and is safe with the custom DXVK
@@ -237,7 +237,7 @@ still installed.
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
 | (new, no INI key) | `distant_land.wait_on_load` (default `true` since 2026-11-17, the owner's D581; `false` before) |
 | (new, no INI key) | `distant_land.land_blend` (default `false`, W811) |
-| (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of MGE XE that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
+| (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of Numidium that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
 
 `src/default.toml` describes each of these new keys, and `render.camera_relative` too.
 
@@ -276,7 +276,7 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   `one`, `two`, `three` or `four` the window waits for the next refresh of the screen (the
   present mode `Fifo`), so the frame rate is capped at the refresh rate; the wgpu renderer has
   no interval of 2 or more refreshes, so the four values are the same. Read by numidium.exe
-  when it starts; the in-game menu of MGE XE does not change it. For a test, `MGE_XE_PRESENT`
+  when it starts; the in-game menu of Numidium does not change it. For a test, `MGE_XE_PRESENT`
   (`immediate`, `mailbox`, `fifo`, `auto`) sets the present mode over the key;
   nirender-host.log names the present mode in use.
 
@@ -309,7 +309,7 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
     limit of its stages and no tone curve. A lit particle takes only the lights that the game
     gives its draw: none of the world's other lights, and without `per_pixel_light_fade`. The
     particle systems of the sky do not change.
-  - `true` lights each pixel of a particle as MGE XE does, with the tone curve. This can make
+  - `true` lights each pixel of a particle as Numidium does, with the tone curve. This can make
     fire brighter, but a light very close to a particle can leave a hard edge across it and a
     white centre.
 

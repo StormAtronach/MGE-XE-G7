@@ -1,6 +1,6 @@
 # Guide: Distant Land Mod Metadata (`-metadata.toml`)
 
-MGE XE supports plugin-specific configuration files using the `-metadata.toml` format. This allows mod authors to ship custom distant land generation settings packaged directly with their mods, eliminating the need for users to manually edit global or legacy `.ovr` files.
+Numidium supports plugin-specific configuration files using the `-metadata.toml` format. This allows mod authors to ship custom distant land generation settings packaged directly with their mods, eliminating the need for users to manually edit global or legacy `.ovr` files.
 
 This guide explains how to structure, configure, and ship `-metadata.toml` files for your Morrowind mods.
 
@@ -8,7 +8,7 @@ This guide explains how to structure, configure, and ship `-metadata.toml` files
 
 ## 1. File Naming and Location
 
-To be discovered by MGE XE, the metadata file must reside in the **same directory** as your plugin and match the plugin's file stem:
+To be discovered by Numidium, the metadata file must reside in the **same directory** as your plugin and match the plugin's file stem:
 
 * **Plugin**: `<Data Files>\MyMod.esp`  
   **Metadata**: `<Data Files>\MyMod-metadata.toml`
@@ -21,8 +21,8 @@ OpenMW `.omwaddon` package is never a plugin input.
 
 ### Discovery Rules
 1. **Load Order**: Only metadata files associated with **currently active plugins** in the user's load order are read.
-2. **Coexistence**: The file is shared with other tools (such as MWSE). MGE XE only reads the `[tools.mge-xe.distantland]` table; all other sections are ignored.
-3. **Fail-Soft**: If the file contains syntax errors, MGE XE logs a warning and skips the file but continues generating distant land.
+2. **Coexistence**: The file is shared with other tools (such as MWSE). Numidium only reads the `[tools.mge-xe.distantland]` table; all other sections are ignored.
+3. **Fail-Soft**: If the file contains syntax errors, Numidium logs a warning and skips the file but continues generating distant land.
 
 ### Legacy override files in `mge3`
 
@@ -49,7 +49,7 @@ distant smoke away, put "nosmoke" in its file name.
 The generator's ordered override-file list also accepts TOML documents using the same
 `[tools.mge-xe.distantland]` schema. These explicitly selected files are global rather than tied
 to an active plugin, and malformed configured files stop generation with an error instead of being
-skipped. MGE XE ships `MGE3\MGE XE Default Statics Classifiers.toml` as an enabled-by-default,
+skipped. Numidium ships `MGE3\MGE XE Default Statics Classifiers.toml` as an enabled-by-default,
 commented example. That file also holds the names that mark distant water (see
 [Distant Water](#distant-water-toolsmge-xedistantlandwater)).
 
@@ -57,7 +57,7 @@ commented example. That file also holds the names that mark distant water (see
 
 ## 2. TOML Structure
 
-All MGE XE distant land directives must be placed under the `[tools.mge-xe.distantland]` namespace. Below is a complete example showing all supported configuration keys:
+All Numidium distant land directives must be placed under the `[tools.mge-xe.distantland]` namespace. Below is a complete example showing all supported configuration keys:
 
 ```toml
 [tools.mge-xe.distantland]
@@ -124,7 +124,7 @@ linked_objects = ["foo_lighthouse_lamp", "foo_lighthouse_door"] # Objects sharin
 
 ### Per-Mesh Overrides (`statics = { ... }`)
 
-`statics` is a table whose keys are VFS-relative mesh paths (case-insensitive). MGE XE's TOML 1.1
+`statics` is a table whose keys are VFS-relative mesh paths (case-insensitive). Numidium's TOML 1.1
 parser accepts the compact multiline inline-table form shown above.
 
 > [!TIP]  
@@ -138,7 +138,7 @@ Each mesh path maps to a table containing one or more of the following propertie
 | `ignore` | boolean | If `true`, the mesh is entirely excluded from distant land generation. |
 | `grass_density` | integer | Grass density percentage (`0` to `100`). Only valid when `type = "grass"`. |
 | `reduction` | integer | Mesh simplification percentage (`0` to `100`). `0` disables simplification (same as legacy `.ovr` `use_old_reduction`). |
-| `ignore_script` | boolean | If `true`, MGE XE ignores any scripts attached to references of this mesh (disabling dynamic script visibility checks for it, same as legacy `.ovr` `no_script`). |
+| `ignore_script` | boolean | If `true`, Numidium ignores any scripts attached to references of this mesh (disabling dynamic script visibility checks for it, same as legacy `.ovr` `no_script`). |
 | `water` | boolean | `true` makes the mesh distant water even if nothing in it is named as water; every shape that is not under a body name is drawn as water. `false` keeps the mesh an ordinary static whatever its names say. Omit it to let the names decide (see below). |
 | `water_color` | array of three numbers | The colour of the water of a water mesh: red, green and blue, each from `0` to `1`. Omit it to take the colour from the mesh (see below). |
 | `wv` | string | The look line of a water mesh, for a mesh that cannot be edited: the text that the mesh would have after `wv:`, for example `"flow=0,-140 glow=0.3"`. It replaces the look line in the mesh. Omit it to take the look line from the mesh (see below). |
@@ -147,11 +147,11 @@ Each mesh path maps to a table containing one or more of the following propertie
 ### Distant Water (`[tools.mge-xe.distantland.water]`)
 
 A water volume is a mesh that a mod turns into water the player can swim in. Near the player
-the game draws it and MGE XE shades its surface as water. Far away it is a distant static, and
+the game draws it and Numidium shades its surface as water. Far away it is a distant static, and
 this table tells the generator which distant statics are water, so that they are drawn with
 the same shading instead of their texture.
 
-The names are one convention for all mods. MGE XE ships the table below in
+The names are one convention for all mods. Numidium ships the table below in
 `MGE3\MGE XE Default Statics Classifiers.toml`, so a mod whose meshes use these names needs no
 file of its own. There is no separate water rules file. The default file is an entry of the
 override-file list: the names apply only while that list is enabled and the file is in it.
@@ -181,7 +181,7 @@ A word counts only when no letter stands directly before or after it.
 
 A dry space is a closed shape inside which there is no water: the inside of a boat whose floor
 lies under the water line. Near the player the mod that owns the mesh reports the shape to
-MGE XE. Far away the boat is a distant static, and the generator keeps the shape with it, so
+Numidium. Far away the boat is a distant static, and the generator keeps the shape with it, so
 that the sea, distant water volumes and the caustics are not drawn inside the boat there
 either. The shape needs no texture and no UVs. It must be closed, and it is not simplified.
 
@@ -326,7 +326,7 @@ When distant land is generated, overrides from different sources are merged in a
 
 ## 5. Cache Invalidation and Staleness
 
-MGE XE tracks the normalized path and content hash of all discovered
+Numidium tracks the normalized path and content hash of all discovered
 `-metadata.toml` files.
 
 * If you add, edit, or delete a `-metadata.toml` file, the distant land generator detects that the load-order fingerprint has changed.

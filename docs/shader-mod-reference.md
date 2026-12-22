@@ -49,7 +49,7 @@ makes the renderer refuse the file. The guide has more under "The file" and "Set
 | `disable_sunglare` | `true` or `false` | `true` turns off the game's sun glare. It counts only for a shader that is in the chain at the start. |
 | `texture` | paths with commas | At most 10 files under `Data Files/textures`, for `tex1` to `tex10`. |
 | `variables` | `name type = numbers`, with commas | The values that Lua can set. The types are `f32`, `vec2`, `vec3` and `vec4`, and an array is `type[N]`. Numbers that you leave out are 0. A name can be used once. See [Variables in WGSL](#variables-in-wgsl). |
-| `settings` | names with commas | The variables that MGE XE saves between sessions. Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |
+| `settings` | names with commas | The variables that Numidium saves between sessions. Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |
 
 The bits of `mgeflags`:
 
@@ -88,7 +88,7 @@ guide has the names of the same values in HLSL.
 | `u.hdr` | `vec4f` | The brightness of the picture. See the next table. |
 | `u.fogcol.xyz` | `vec3f` | The far fog colour of the weather, before the scattering changes it. It is 0 in a plain interior. |
 | `u.fogcol.w` | `f32` | The start of the far fog, in world units. With `use_expfog()`, it is the start of the exponential fog. |
-| `u.fognearcol.xyz` | `vec3f` | The game's fog colour. MGE XE changes it for the scattering. |
+| `u.fognearcol.xyz` | `vec3f` | The game's fog colour. Numidium changes it for the scattering. |
 | `u.fognearcol.w` | `f32` | The end of the far fog, in world units. With `use_expfog()`, it is the divisor of the exponential fog: the fog leaves `exp(-(distance - start) / divisor)` of the colour. |
 | `u.fog_near.x`, `u.fog_near.y` | `f32` | The start and the end of the near fog, in world units. |
 | `u.fog_near.zw` | `vec2f` | 1 over the size of the picture in pixels. `rcpres()` gives the same. |
@@ -98,7 +98,7 @@ guide has the names of the same values in HLSL.
 | `u.switches.w` | `f32` | Always 0, with no use. Can change. |
 | `u.weather` | `vec4f` | The weather now (x), the next weather (y), the ratio of the change (z), and 1 in w when the game has sent its weather. Read it with the `weather_` functions. |
 
-The fog distances come from MGE XE when distant land is on and the cell has distant land.
+The fog distances come from Numidium when distant land is on and the cell has distant land.
 Otherwise, they come from the game's fog. When that fog is off, they are so far away
 (1e9 and 2e9) that no pixel has fog.
 
@@ -214,7 +214,7 @@ build: `nirender docs\docs\INSTALL.md` in the archive, or
 | `mge.shaders.hdrReactionSpeed` | The HDR reaction time, in seconds. |
 | `mge.render.shaders` | True while the chain of post shaders is on. Lua can set it. |
 | `mge.macros.toggleShaders()` | Changes `mge.render.shaders` to its other value, and sets a status text. |
-| `mge.camera.setViewOptions(key, { shaders = true }, flags)` | Turns on the post shaders for a view that a mod draws itself. `key` is its `niRenderedTexture` or its `niCamera`, but not the world camera. The table names all the parts of MGE XE that the view gets, and each call for the same view replaces the whole table. With nil in its place, the view has no options. `mge.render.shaders` must be true too, and `full_tier_max` under `[views]` in `mgeXE.toml` limits how many of these views a frame can have. It returns false if MGE XE refuses the key. [RENDERER.md](../RENDERER.md) has the other parts and `flags`. |
+| `mge.camera.setViewOptions(key, { shaders = true }, flags)` | Turns on the post shaders for a view that a mod draws itself. `key` is its `niRenderedTexture` or its `niCamera`, but not the world camera. The table names all the parts of Numidium that the view gets, and each call for the same view replaces the whole table. With nil in its place, the view has no options. `mge.render.shaders` must be true too, and `full_tier_max` under `[views]` in `mgeXE.toml` limits how many of these views a frame can have. It returns false if MGE XE refuses the key. [RENDERER.md](../RENDERER.md) has the other parts and `flags`. |
 | `mge.camera.getViewOptions(key, flags)` | Returns a table with the options that were set for the key, or nil if it has none. |
 | `mge.render.updateHDR` | True while the HDR measure is on (see `u.hdr`). Lua can set it. |
 | `handle.enabled` | True while the shader is on. Lua can set it. |
@@ -244,7 +244,7 @@ The type letters, and the Lua values that set them:
 - `reload()` gives true on this renderer, also when the new file is missing, has a wrong header
   or does not compile. `mgeXE-shaders.txt` in the game folder has the result. After a missing
   file or a wrong header, the handle has no variables until a reload finds a correct file.
-- MGE XE cuts the names of shaders and variables to 63 characters when it sends them to the
+- Numidium cuts the names of shaders and variables to 63 characters when it sends them to the
   renderer.
 - Do not name a variable `enabled`, `name`, `orderPriority`, `variables` or `reload`, because
   the handle has its own members with these names.
@@ -573,7 +573,7 @@ A mod can give these files in `Data Files/shaders/core-mods`. Each starts with t
 
 The sun colour and the ambient light that the hooks get are the game's: the colours of the
 weather (Morrowind.ini, or `tes3weather` from a mod), in each mode of per-pixel lighting.
-MGE XE's per-weather multipliers of them are removed (W814).
+Numidium's per-weather multipliers of them are removed (W814).
 
 ### Shadow
 
@@ -675,7 +675,7 @@ another one, the file is dropped.
 
 ### Sky
 
-The hook runs in the world shader. It colours each pixel of the clouds where MGE XE draws its
+The hook runs in the world shader. It colours each pixel of the clouds where Numidium draws its
 own sky. The guide says when that is, under "The clouds hook". Without a file that defines
 the hook, the game draws the clouds. `CloudPixel` and `cloud_texture` are in
 `host/src/shader.wgsl` of nirender, `sky_fog_color` is in `shaders/core/XE Mod Sky.wgsl`, and

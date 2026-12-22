@@ -1,18 +1,19 @@
-# MGE XE G7 fork
+# Numidium
 
-This is a fork of [MGE XE](https://github.com/Hrnchamd/MGE%20XE), the graphics
-extender for *The Elder Scrolls III: Morrowind*.
+Numidium is a graphics extender for *The Elder Scrolls III: Morrowind*.
 
-It's branched from the prior [MGE XE Unofficial
-Fork](https://github.com/NullCascade/MGE%20XE) and includes features from it.
+It is based on [MGE XE](https://github.com/Hrnchamd/MGE%20XE), the Morrowind
+Graphics Extender, through the [MGE XE Unofficial
+Fork](https://github.com/NullCascade/MGE%20XE) and the MGE XE G7 fork. Some
+files and folders still have their MGE XE names, so that existing installs and
+mods keep working.
 
-This is NOT an official MGE XE release. It is my personal fork and it will have
-rough edges. Please report problems here rather than on the official MGE XE
-page.
+Numidium is a project of its own and has rough edges. Please report problems
+here, not on the MGE XE page.
 
 ## What it does
 
-MGE XE extends Morrowind's visuals with distant land, animated grass, per-pixel
+Numidium extends Morrowind's visuals with distant land, animated grass, per-pixel
 lighting, post-process shaders, and much more. It provides a GUI for configuring
 various graphics-related settings and additionally enables the scripting
 interface that MWSE Lua mods depend on.
@@ -109,9 +110,9 @@ We do this by:
 ## The wgpu renderer (test build)
 
 With this build, the game draws through the `nirender` MWSE plugin and `numidium.exe` with
-wgpu instead of Direct3D. The archive includes the plugin. You can play without MGE XE,
-with no distant land and no MGE XE graphics. To do so, close the game, start `MGEXEgui.exe`,
-and tick "Disable MGE in-game" on the page "Game and help", under
+wgpu instead of Direct3D. The archive includes the plugin. You can play without Numidium,
+with no distant land and no Numidium graphics. To do so, close the game, start `MGEXEgui.exe`,
+and tick "Disable Numidium in-game" on the page "Game and help", under
 "Fix a problem". How to install and use it, its known issues and
 how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
 or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the
@@ -149,7 +150,7 @@ screen.
   2.5 beta 19, needed for MWSE.
 - [MWSE 2.1](https://www.nexusmods.com/morrowind/mods/45468) with the native ABI
   for DLL modules. The archive has this `MWSE.dll`; without it the game runs
-  without MGE XE.
+  without Numidium.
 
 ## Install
 

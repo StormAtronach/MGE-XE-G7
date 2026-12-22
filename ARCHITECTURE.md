@@ -1,6 +1,6 @@
-# MGE XE Architecture
+# Numidium Architecture
 
-MGE XE (Morrowind Graphics Extender XE) is a graphics extension for The Elder Scrolls III:
+Numidium, which is based on MGE XE, is a graphics extension for The Elder Scrolls III:
 Morrowind. It has no source-level access to the game; everything it does is achieved by
 **replacing `d3d8.dll`** in the Morrowind directory, intercepting the game's Direct3D 8 and
 DirectInput 8 calls, and reading/writing the game process's memory directly. On top of that
@@ -36,10 +36,10 @@ This document is the architecture reference. Subsystem deep-dives live in
   geometry format.
 - [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) — indexed matrix-palette skinning:
   the Morrowind engine hooks, vertex packer, capability handshake, and DXVK dependency of the
-  old code. MGE XE no longer has this path.
+  old code. Numidium no longer has this path.
 - [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) — native main-depth
   extraction, INTZ conversion, MSAA resolve interop, and replay fallback policy of the old
-  code. MGE XE no longer has this path.
+  code. Numidium no longer has this path.
 
 ---
 
@@ -51,7 +51,7 @@ A configured installation runs up to three processes:
 ┌──────────────────────────────────┐      spawn + inherited handles
 │ Morrowind.exe (32-bit)           │ ───────────────────────────────┐
 │                                  │                                ▼
-│  d3d8.dll   (MGE XE runtime)     │   shared memory   ┌─────────────────────────┐
+│  d3d8.dll   (Numidium runtime)   │   shared memory   ┌─────────────────────────┐
 │   ├─ proxydx: D3D8→D3D9 proxy    │ ◄───────────────► │ numidium.exe (64-bit)  │
 │   ├─ DistantLand renderer        │   RPC events      │  ├─ IPC server          │
 │   ├─ MWBridge (memory access)    │                   │  ├─ quadtrees/culling   │
@@ -79,7 +79,7 @@ The first diagram above shows the game and the helper of the old Direct3D 9 path
 removed. Now `d3d8.dll` makes no Direct3D device (namespace `Deviceless`), the MWSE plugin
 `akulakhan.dll` gives the game its Direct3D 8 and streams each frame through shared memory,
 and `numidium.exe --live` draws the frame with wgpu, with the distant land, water, shadows
-and post shaders of MGE XE. There is no IPC host. See
+and post shaders of Numidium. There is no IPC host. See
 [`docs/architecture/wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) and, for developers
 and mod authors, [`RENDERER.md`](RENDERER.md). The player's docs are in the nirender plugin:
 <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
@@ -92,7 +92,7 @@ process must remain Win32.
 
 | Path | Written by | Read by | Purpose |
 | --- | --- | --- | --- |
-| `mgeXE.toml` | MGEXEgui (and `MGEAPI::saveConfig`) | d3d8.dll and mgeHost64 through `mge-config`; distantland loader for the owned job table | Versioned MGE XE settings plus the independently versioned `[generation]` job. Parseable documents load known values tolerantly and normalize on save; malformed TOML remains read-only. Every existing save also completes the owned schema: entries the file omits are inserted from the embedded template with its comments, existing entries keep their comments, values, and order, and `[generation]` plus unknown root tables are untouched. Opening a document never writes. Restore Defaults preserves the raw generation table; exported copies omit it. The old `MGE3\MGE.ini` is ignored and never migrated, overwritten, or deleted. |
+| `mgeXE.toml` | MGEXEgui (and `MGEAPI::saveConfig`) | d3d8.dll and mgeHost64 through `mge-config`; distantland loader for the owned job table | Versioned Numidium settings plus the independently versioned `[generation]` job. Parseable documents load known values tolerantly and normalize on save; malformed TOML remains read-only. Every existing save also completes the owned schema: entries the file omits are inserted from the embedded template with its comments, existing entries keep their comments, values, and order, and `[generation]` plus unknown root tables are untouched. Opening a document never writes. Restore Defaults preserves the raw generation table; exported copies omit it. The old `MGE3\MGE.ini` is ignored and never migrated, overwritten, or deleted. |
 | `MGE3\MGE XE Default Statics Classifiers.toml` | shipped assets | generator | Default global distant-land overrides, enabled in new generation jobs and written as a commented example of the mod-metadata schema. External GUI localization files are intentionally not supported in this schema revision. |
 | `Data Files\distantland\…` | MGEXEgui, or mgeHost64 startup generation (committed in place, one exclusive writer) | d3d8.dll + mgeHost64 host | Generated distant-land data set. See [distantland-data.md](docs/architecture/distantland-data.md). |
 | `Data Files\shaders\core` / `core-mods` / `XEshaders` | shipped assets / users | `numidium.exe --live`; d3d8.dll also reads the `//!` lines and the values files in `XEshaders` | WGSL shaders: the renderer's core files (also built into `numidium.exe`), the hook files of core mods, and post-process shaders. |
@@ -549,7 +549,7 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) | Serialized `terrain_occlusion.bin` format, validation, and fallback contract. |
 | [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) | Old code, which W327 removed. Indexed matrix-palette skinning: engine hooks, packer, capability gate, rollback. |
 | [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) | Old code, which W327 removed. Native depth extraction: INTZ conversion, DXVK MSAA resolve, provenance gates, replay fallback. |
-| [`dxvk-ppl-interop.md`](docs/architecture/dxvk-ppl-interop.md) | Old code: MGE XE no longer has these interfaces. Cross-repo ABI with our DXVK fork: shared headers, capability negotiation, packet semantics, silent-breakage list. |
+| [`dxvk-ppl-interop.md`](docs/architecture/dxvk-ppl-interop.md) | Old code: Numidium no longer has these interfaces. Cross-repo ABI with our DXVK fork: shared headers, capability negotiation, packet semantics, silent-breakage list. |
 | [`mwse-api.md`](docs/architecture/mwse-api.md) | Cross-binary MWSE contract: versioned vtable, opcode surface, 0.9.4a fallback, silent-breakage list. |
 | [`mwbridge.md`](docs/architecture/mwbridge.md) | Engine memory map and patches: the 20 static anchors verified against Morrowind 1.6.1820, and the two-phase install. |
 

@@ -19,7 +19,7 @@ short form.
 
 - **The folder and the name.** `Data Files/shaders/core-mods/XE Mod <name>.wgsl`, with the
   same name as the `.fx` file of Direct3D 9. A mod can also have the `.fx` file beside it, for
-  an older MGE XE on Direct3D 9. This MGE XE does not read the `.fx`.
+  an older MGE XE on Direct3D 9. This Numidium does not read the `.fx`.
 - **The header.** The file starts with the line `//! interface: mge-xe-core 2`. A file with
   `mge-xe-core 1` also loads, except an `XE Mod Shadow.wgsl` (see the shadow hooks). A file
   without this line, or with another number, is not used. All the `//!` lines of a file come
@@ -73,7 +73,7 @@ At its start the renderer writes one line for each event:
 - `core mod: XE Mod Water.wgsl: the debug view water shows the terms of the built-in colour on
   the surface of the file`: the water file defines `water_color` or `underwater_color` (see
   "The water debug views");
-- `core mod: XE Mod Sky.wgsl: the clouds take its clouds_color where the sky of MGE XE is drawn
+- `core mod: XE Mod Sky.wgsl: the clouds take its clouds_color where the sky of Numidium is drawn
   (distant land with the scattering, in a place like an exterior)`: the sky file is in use;
 - `core mod: XE Mod Sky.wgsl: <reason>; the clouds stay as the game draws them`: the sky file
   is dropped, and why. A sky file without `clouds_color` is listed as `(no hook)` and changes
@@ -367,7 +367,7 @@ it stands for:
 | `water_is_interior() -> bool` | none | True in a plain interior. False in an exterior and in an interior that behaves as an exterior. |
 
 `water_sun_color()` and `water_ambient_color()` are the game's sun and ambient light of the
-weather, in each mode of per-pixel lighting. (Before W814, MGE XE's per-weather light
+weather, in each mode of per-pixel lighting. (Before W814, Numidium's per-weather light
 multipliers scaled them while per-pixel lighting was on; W814 removed the multipliers.)
 
 A value that the built-in derives from these values (the sunlight factor, the wind factor) is
@@ -398,7 +398,7 @@ fn water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f {
 | --- | --- | --- | --- |
 | `clouds_color` | `fn clouds_color(p: CloudPixel) -> vec4f` | The colour and the alpha of a pixel of the clouds. | `CloudsPS` |
 
-- **Where it acts.** On the draws of the clouds of the game's sky, where the sky of MGE XE is
+- **Where it acts.** On the draws of the clouds of the game's sky, where the sky of Numidium is
   drawn: distant land on with the atmosphere scattering, in an exterior or an interior that
   behaves like one. That is where Direct3D 9 runs `CloudsPS`. In other places, and without a
   file that defines the hook, the clouds stay as the game draws them.
@@ -540,7 +540,7 @@ push of the player, the side of a blade that the camera sees, the shadow, the fo
 
 - **Where they act.** On the grass of the near cells and its picture in the views of a mod. The
   home is the grass shader only.
-- **The built-ins** give MGE XE's grass: no sink, the move unchanged, and `facing` with 0.3 of
+- **The built-ins** give Numidium's grass: no sink, the move unchanged, and `facing` with 0.3 of
   it on the back (`-0.3 * facing` where `facing` is below 0).
 - **The light** goes on to the shadow: the shadow of a blade is scaled by it, as Direct3D 9
   scales it by the sun light of the blade.
