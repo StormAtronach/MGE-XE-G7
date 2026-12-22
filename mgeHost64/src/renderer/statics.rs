@@ -1168,7 +1168,7 @@ struct Gpu {
     /// The groups of the main view's grass, with the shadow map and the history that each binds:
     /// the map of one texel and no history until the first frame with them. The history goes
     /// from one of its two textures to the other in each frame (`shadow_temporal.rs`), so the
-    /// last [`GRASS_GROUPS_KEPT`] groups are kept.
+    /// last `GRASS_GROUPS_KEPT` groups are kept.
     grass_groups: Vec<GrassGroup>,
     grass_layout: wgpu::BindGroupLayout,
     grass_sampler: wgpu::Sampler,

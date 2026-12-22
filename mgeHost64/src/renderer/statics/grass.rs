@@ -190,7 +190,7 @@ impl GrassTile {
 }
 
 /// The grass places of one cell of the world, in tile order, with the tiles. The list holds
-/// indexes into [`Catalog::grass`].
+/// indexes into `Catalog::grass`.
 #[derive(Default)]
 pub(super) struct GrassCell {
     pub(super) places: Vec<u32>,
