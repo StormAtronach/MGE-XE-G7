@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mge_config::AutoDistances;
 use mge_config::ffi::FfiDocument;
+use mge_config::pbr_sets;
 use mge_config::post_header::{self, Header};
 use mge_config::post_values::{self, Saver};
 
@@ -127,6 +128,25 @@ pub unsafe extern "C" fn mge_config_auto_distances(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mge_config_pbr_materials(document: *const FfiDocument) -> u32 {
     u32::from(unsafe { mge_config::ffi::pbr_materials(document) })
+}
+
+/// The layout of the PBR maps of the texture `name`, from the files of the texture sets
+/// ([`pbr_sets`]). The plugin calls it as `MGE_PbrSet` (exports.def) for each texture. The files
+/// are read at the first call.
+///
+/// # Safety
+/// - `name` must be null or a valid, NUL-terminated C string pointer.
+/// - `out` must be null or a valid, writable pointer for `size` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_pbr_set(name: *const c_char, out: *mut pbr_sets::Answer, size: u32) -> u32 {
+    static SETS: OnceLock<pbr_sets::Sets> = OnceLock::new();
+    install_panic_hook();
+    let sets = SETS.get_or_init(|| {
+        let (sets, lines) = pbr_sets::Sets::read(Path::new(pbr_sets::FOLDER));
+        lines.iter().for_each(|line| log_line(line));
+        sets
+    });
+    unsafe { pbr_sets::answer(sets, name, out, size) }
 }
 
 /// Retrieves a string value at key `path`.

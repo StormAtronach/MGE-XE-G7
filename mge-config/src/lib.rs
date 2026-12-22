@@ -2,6 +2,7 @@ mod auto_distances;
 mod bindings;
 mod document;
 pub mod ffi;
+pub mod pbr_sets;
 pub mod post_header;
 pub mod post_values;
 mod schema;

@@ -123,6 +123,10 @@ the same mapping ten times.
 | (new, no INI key) | `render.mip_budget_ms` |
 | (new, no INI key) | `render.pbr_materials` |
 
+`render.pbr_materials` (default `false`) lights the textures that have PBR maps with them, on the
+wgpu renderer. [PBR texture sets](../pbr-texture-sets.md) says how to install a set. Read when the
+game starts.
+
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws
 whose order cannot show, so that fewer calls draw them; `engine` draws each at its place, with
