@@ -140,9 +140,7 @@ use nirender_wgpu::draw_bits::{
 };
 use nirender_wgpu::matrix::multiply;
 use nirender_wgpu::stamps::StampKind;
-use nirender_wgpu::stream_records::{
-    CLASS_LANDSCAPE, CLASS_OBJECT, CLASS_SKY_FIRST, CLASS_SKY_LAST, CLASS_SUN_GLARE, CLASS_UNKNOWN, CLASS_WATER_PLANE,
-};
+use nirender_wgpu::stream_records::{CLASS_LANDSCAPE, CLASS_OBJECT, CLASS_SKY_FIRST, CLASS_SKY_LAST, CLASS_UNKNOWN};
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, ExtensionSettings, FrameParameters, HostReadiness, LightData,
     PictureRequest, ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade, WorldEndStage,
@@ -1254,7 +1252,7 @@ struct WorldAnswers {
 }
 
 /// The plan of a picture (W341 step B): made at `before_world` from the frame's answers, the
-/// picture's scene and the environment, and kept for the picture's later calls (`draw_class`,
+/// picture's scene and the environment, and kept for the picture's later calls (`draw_water_plane`,
 /// the held calls, `after_world`). `frame` makes one too, so that no call takes the plan of the
 /// frame before. It never gives more than the frame's answers promised. It keeps the decisions;
 /// the values of the water (the camera, the sun, the fog) are those of each call's scene.
@@ -3780,6 +3778,10 @@ impl Extension for DistantLand {
         // to turn it off when its chain at the start has such a shader
         // (`MWPatches::disableSunglare`).
         let no_glare = post && self.post.as_ref().is_some_and(|post| post.no_sun_glare);
+        if no_glare {
+            pass_report::on_request(&[part::SUN_GLARE]);
+            pass_report::note_skipped(part::SUN_GLARE, "a post shader draws its own sun");
+        }
         // The shadow map: its matrices from the camera and the sun of this frame.
         let mut values = [[0.0f32; 4]; 32];
         let mut shadow_map = None;
@@ -3865,8 +3867,7 @@ impl Extension for DistantLand {
             clouds: sky.is_some() && self.core_mods.uses(ModFile::Sky),
             particles: self.core_mods.uses(ModFile::Particles),
             blend: distant,
-            // The water plane of the game is class 10; the glare of the sun is class 8.
-            watched: (if water { 1 << CLASS_WATER_PLANE } else { 0 }) | (if no_glare { 1 << CLASS_SUN_GLARE } else { 0 }),
+            hide_sun_glare: no_glare,
             values,
             texture: history_texture,
             shadow_map,
@@ -3877,19 +3878,18 @@ impl Extension for DistantLand {
                 || self.picture_without_ui_wanted()
                 || self.end_tone().is_some()
                 || self.temporal_frame.is_some(),
-            // The surface of the water (`Environment::mirror_level`): what blends on its far
-            // side goes into the picture before the water, so the water shows it, and what
-            // blends on the side of the camera goes over the water.
-            class_plane: (water && !in_volume).then(|| {
-                let level = self.environment.map_or(-1.0, |e| e.surface_level()) as f64;
-                (
-                    CLASS_WATER_PLANE,
+            water_plane: water.then(|| nirender_wgpu::WaterPlane {
+                // The surface of the water (`Environment::mirror_level`): what blends on its far
+                // side goes into the picture before the water, so the water shows it, and what
+                // blends on the side of the camera goes over the water.
+                split: (!in_volume).then(|| {
+                    let level = self.environment.map_or(-1.0, |e| e.surface_level()) as f64;
                     if self.under_water() {
                         [0.0, 0.0, -1.0, level]
                     } else {
                         [0.0, 0.0, 1.0, -level]
-                    },
-                )
+                    }
+                }),
             }),
             hold: self.volumes_ready || (self.water_on && self.water_enabled && self.water.is_none()),
             lights: (self.volume_point_lights && near_volumes && self.volumes_ready)
@@ -5291,19 +5291,7 @@ impl Extension for DistantLand {
     }
 
     /// The water plane of MGE XE in place of the water plane of the game.
-    fn draw_class(&mut self, class: u32, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, _replay: &mut dyn Replay) {
-        match class {
-            CLASS_WATER_PLANE => {}
-            // The glare of the sun is watched only when a post shader draws its own sun
-            // (`FrameParameters::watched`): its draws go, and nothing is drawn in their place.
-            CLASS_SUN_GLARE => {
-                pass_report::on_request(&[part::SUN_GLARE]);
-                pass_report::note_skipped(part::SUN_GLARE, "a post shader draws its own sun");
-                return;
-            }
-            // No other class is watched.
-            _ => return,
-        }
+    fn draw_water_plane(&mut self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, _replay: &mut dyn Replay) {
         pass_report::on_request(&[part::WATER_PLANE]);
         if skipped("water") {
             pass_report::note_skipped(part::WATER_PLANE, "left out by MGE_XE_SKIP");
@@ -5364,7 +5352,6 @@ impl Extension for DistantLand {
                     depth: self.temporal_frame.is_some(),
                 }
             }
-            ReadingCall::Class(class) if class != CLASS_WATER_PLANE => Reads::NONE,
             _ => Reads::ALL,
         }
     }
