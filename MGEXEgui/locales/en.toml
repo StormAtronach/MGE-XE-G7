@@ -60,7 +60,7 @@ render_grass = "Grass"
 render_grass_tip = "Draws the grass that the distant land generator made. Distant land must be on."
 grass_core_mod = "Grass core mod: %{file} loaded at the last start"
 grass_core_mod_none = "Grass core mod: none at the last start"
-grass_core_mod_tip = "The looks of the grass of Remiros' Groundcover (the soft end, the sway by the vertex colour, the wrap light) are a core mod: the file XE Mod Grass.wgsl in Data Files/shaders/core-mods, from the pack \"Remiros Groundcover - wgpu shaders\". MGE XE records the core mods of each start."
+grass_core_mod_tip = "A core mod replaces a part of MGE XE's own shaders. For grass, the file is XE Mod Grass.wgsl in Data Files/shaders/core-mods. The pack \"Remiros Groundcover - wgpu shaders\" has one, made for the grass of Remiros' Groundcover. This line shows whether the game loaded such a file the last time it started."
 
 [distant.blocked]
 format = "Generated data is format %{version}, which this version of MGE XE cannot use. Run the distant land generator first."
@@ -109,7 +109,7 @@ tone_curve = "Tone curve"
 
 [distant.automatic]
 enabled = "Auto set other distances"
-enabled_tip = "Works out the fog and the end distances of distant objects from one base distance. When you change that base in the game, the others follow."
+enabled_tip = "MGE XE works out the fog distances, and how far away distant objects are drawn, from one base distance. You then have only that distance to adjust. The list on the right chooses which distance is the base."
 by_draw_distance = "By Draw Distance"
 by_draw_distance_tip = "Uses Cell Draw Distance as the base to calculate fog and static distances."
 by_fog_end = "By Above Water Fog End"
@@ -120,8 +120,8 @@ by_no_pop_tip = "Uses Above Water Fog End as the base and keeps every static tie
 [distant.statics]
 enabled = "Use distant statics"
 enabled_tip = "Draws generated distant objects such as trees and buildings."
-far_tip = "The smallest object that the far tier draws, in game units. A smaller size draws more objects and lowers the frame rate. You set the end distance in the game."
-very_far_tip = "The smallest object that the very far tier draws, in game units. A smaller size draws more objects and lowers the frame rate. You set the end distance in the game."
+far_tip = "Distant objects are in three groups: near, far and very far. This is the smallest object that the far group shows, in game units. A smaller number shows more objects and lowers the frame rate. To change how far away the group ends, use the MGE XE page of the Mod Configuration Menu (MCM) in the game."
+very_far_tip = "Distant objects are in three groups: near, far and very far. This is the smallest object that the very far group shows, in game units. A smaller number shows more objects and lowers the frame rate. To change how far away the group ends, use the MGE XE page of the Mod Configuration Menu (MCM) in the game."
 
 [distant.fog]
 exponential = "High quality (exponential) fog"
@@ -412,10 +412,10 @@ very_high = "Very High"
 custom = "Custom"
 
 [shaders.warnings]
-not_found = "not found from here"
-not_found_tip = "MGEXEgui cannot find or read this shader's .wgsl file. If the shader comes from a mod, MGEXEgui may see the file only when you start it from Mod Organizer. The name stays in the list."
-bad_header = "wrong first lines"
-bad_header_tip = "The game does not accept the first lines of this shader's .wgsl file, so it skips the shader. You cannot add it to the active list. Reason: %{reason}"
+not_found = "file not found"
+not_found_tip = "MGEXEgui cannot find or read this shader's .wgsl file. If the shader comes from a mod in Mod Organizer, start MGEXEgui from Mod Organizer so that it can see the file. The shader stays in your list."
+bad_header = "cannot be used"
+bad_header_tip = "The game skips this shader because it cannot read the first lines of its .wgsl file. An update of the mod may fix this, and its author can use this reason: %{reason}"
 
 [generator.actions]
 cancel_run = "Cancel"
@@ -430,9 +430,9 @@ newer_format = "The existing distant-land output uses a newer format. Update MGE
 
 [generator.generating]
 title = "Generating distant land"
-hint = "This can take several minutes. The window cannot be closed until it finishes."
+hint = "This can take several minutes. The window stays open until it is finished."
 cancelling = "Cancelling after this stage…"
-writing = "Writing the files. You cannot cancel now, because stopping would remove your distant land."
+writing = "Almost done, writing the files. Please let this step finish, because stopping now would remove your distant land."
 
 [generator.finished]
 title = "Distant land generated"
@@ -467,7 +467,7 @@ legacy_job_notice = "A legacy distantland-job.json was found. Reselect and save 
 legacy_cleanup_failed = "The new settings were saved, but the legacy job file could not be removed: %{error}"
 plugin_sync_failed = "The plugin list could not be read from Morrowind.ini, so nothing was saved: %{error}"
 result_save_failed = "Distant land was generated, but its settings could not be saved: %{error}"
-cancelled = "Cancelled. Your distant land did not change."
+cancelled = "Cancelled. Your distant land is the same as before."
 
 [generator.stages]
 starting = "Starting…"
@@ -616,7 +616,7 @@ downscale = "Downscale all"
 distant_land = "Distant land"
 settings = "Settings"
 game = "Game and help"
-look_in_game = "You set the look in the game, where you can see it change. Open Mod Config, then MGE XE."
+look_in_game = "The Mod Configuration Menu (MCM) in the game has more MGE XE options, such as water, fog, weather and shadows. When you change them there, you see the result right away."
 shaders = "Shaders"
 
 [shader_mods.post]
@@ -625,7 +625,7 @@ fx_only = "Shader files for Direct3D 9 only: %{count}. Numidium cannot use them.
 
 [shader_mods.core]
 title = "Core mods at the last start"
-hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+hint = "A core mod replaces a part of MGE XE's own shaders, such as the water or the grass. To install one, put its .wgsl file in Data Files/shaders/core-mods. The list above shows what the game loaded the last time it started."
 last_start = "Core mods at the last start: %{names}"
 last_start_none = "Core mods at the last start: none"
 last_start_no_start = "Core mods: no start recorded yet"
@@ -668,12 +668,12 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 title = "Getting started"
 graphics = "2. Choose your screen, quality and speed settings on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Game and help page. You set the look in the game."
+adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Game and help page. To adjust water, fog, weather and shadows, use the MGE XE page of the Mod Configuration Menu (MCM) in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
 title = "Shaders"
-management = "The configuration utility manages the active chain."
+management = "On the Shaders page, you choose which post shaders run and in what order. A post shader changes the finished picture, for example to add bloom."
 runtime = "The game compiles the shaders. Its MGE XE options, in the mod configuration menu, can reload a shader when you save the file. They also show the error when a shader does not compile."
 
 [instructions.troubleshooting]
@@ -686,7 +686,7 @@ regenerate = "• Re-generate distant land after changing installed world conten
 [startup]
 failed = "MGE XE configuration failed: %{error}"
 dialog_title = "MGE XE configuration"
-morrowind_running = "Morrowind is running. Close the game before changing MGE XE settings."
+morrowind_running = "Morrowind is running. Please close the game first, then open this window again."
 working_directory = "Could not use %{path} as the working directory: %{error}"
 already_open = "The MGE XE configuration utility is already open."
 could_not_start = "Could not start the configuration utility: %{error}"
@@ -705,7 +705,7 @@ error = "Error"
 [messages]
 settings_loaded = "Settings loaded. Save writes your changes."
 settings_saved = "Settings saved."
-morrowind_running = "Morrowind is running. Close the game before changing MGE XE settings."
+morrowind_running = "Morrowind is running. Please close the game first, then you can change the MGE XE settings here."
 config_save_failed = "Could not save configuration: %{error}"
 registry_save_failed = "Configuration files were saved, but the Morrowind display settings could not be written: %{error}"
 dismiss = "Click to dismiss"
@@ -801,7 +801,7 @@ hint = "Find a setting"
 title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
-in_game = "In the game: Mod Config, MGE XE"
+in_game = "Only in the game: MCM, MGE XE page"
 
 [generator.state]
 made = "Generated %{date}."
@@ -847,10 +847,10 @@ back_tip = "Goes back to the page. An editor drops the changes that you have not
 materials = "Use PBR texture maps"
 materials_tip = "Lights a texture with its PBR maps (metal, roughness, normal) if it has them. Install a PBR texture set first. Use only one set at a time."
 green = "Texture set made for"
-green_tip = "The page of your texture set says which shaders it is made for. With the wrong choice, shiny surfaces look rough and rough ones look shiny."
+green_tip = "The download page of your texture set says which shaders it is made for. If shiny things look rough and rough things look shiny in the game, try the other choice."
 roughness = "OpenMW-PBR by wareya"
 smoothness = "zesterer's shaders (such as MET)"
-warning = "To see the maps on Project Atlas textures, turn Project Atlas off. A large set needs more graphics memory."
+warning = "Project Atlas replaces many textures with its own, and your PBR set may have no maps for them. Turn Project Atlas off to see the maps there. A large PBR set also needs more graphics memory."
 
 [graphics.quality]
 title = "Quality and speed"

@@ -61,7 +61,7 @@ auto_rebuild_tip = "Reconstruit automatiquement les paysages distants au démarr
 wait_on_load_tip = "Après le chargement d'une partie, l'écran de chargement reste jusqu'à ce que les objets distants autour du joueur soient prêts (5 s au plus). Sans cette option, ils apparaissent à mesure qu'ils arrivent après le chargement. Une porte ou un voyage en jeu n'attend pas."
 grass_core_mod = "Mod de cœur de l'herbe : %{file} chargé au dernier démarrage"
 grass_core_mod_none = "Mod de cœur de l'herbe : aucun au dernier démarrage"
-grass_core_mod_tip = "Les rendus de l'herbe de Remiros' Groundcover (la fin douce, l'ondulation par la couleur des sommets, l'éclairage enveloppant) sont un mod de cœur : le fichier XE Mod Grass.wgsl dans Data Files/shaders/core-mods, du pack \"Remiros Groundcover - wgpu shaders\". MGE XE enregistre les mods de cœur de chaque démarrage."
+grass_core_mod_tip = "Un core mod remplace une partie des shaders de MGE XE. Pour l'herbe, c'est le fichier XE Mod Grass.wgsl dans Data Files/shaders/core-mods. Le pack « Remiros Groundcover - wgpu shaders » en contient un, fait pour l'herbe de Remiros' Groundcover. Cette ligne indique si le jeu a chargé un tel fichier à son dernier démarrage."
 
 [distant.blocked]
 format = "Les données générées utilisent le format %{version}, incompatible avec cette version de MGE XE. Exécutez d’abord le générateur de paysages distants."
@@ -116,7 +116,7 @@ by_draw_distance = "Selon l'affichage"
 by_fog_end = "Selon le brouillard"
 by_no_pop = "Brouillard, sans pop-in"
 
-enabled_tip = "Règle le brouillard et les distances de fin des objets distants à partir d'une seule distance de base. En jeu, vous changez cette base et les autres suivent."
+enabled_tip = "MGE XE calcule les distances du brouillard et la distance d'affichage des objets distants à partir d'une seule distance de base. Vous n'avez alors que celle-ci à régler. La liste à droite choisit quelle distance sert de base."
 by_draw_distance_tip = "Utilise la distance d'affichage en cellules comme base pour calculer les distances du brouillard et des statiques."
 by_fog_end_tip = "Utilise la fin du brouillard hors de l'eau comme base et donne la même valeur à la distance d'affichage."
 by_no_pop_tip = "Utilise la fin du brouillard hors de l'eau comme base et affiche tous les niveaux de statiques jusqu'à cette limite afin qu'ils s'estompent dans le brouillard. Réduit les performances."
@@ -125,8 +125,8 @@ by_no_pop_tip = "Utilise la fin du brouillard hors de l'eau comme base et affich
 enabled = "Utiliser les objets distants"
 
 enabled_tip = "Affiche les objets distants générés, comme les arbres et les bâtiments."
-far_tip = "Le plus petit objet du niveau lointain, en unités de jeu. Une taille plus petite affiche plus d'objets et coûte en vitesse. La distance de fin se règle en jeu."
-very_far_tip = "Le plus petit objet du niveau très lointain, en unités de jeu. Une taille plus petite affiche plus d'objets et coûte en vitesse. La distance de fin se règle en jeu."
+far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
+very_far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe très lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
 
 [distant.fog]
 exponential = "Brouillard (exponentiel) de haute qualité"
@@ -415,10 +415,10 @@ very_high = "Très haute"
 custom = "Personnalisée"
 
 [shaders.warnings]
-not_found = "introuvable d'ici"
-not_found_tip = "MGEXEgui ne peut pas trouver ou lire le fichier .wgsl de ce shader d'ici. C'est peut-être le fichier d'un mod que MGEXEgui ne voit que s'il est lancé depuis Mod Organizer. Le nom reste dans la liste."
-bad_header = "en-tête incorrect"
-bad_header_tip = "Le jeu n'accepte pas les premières lignes du fichier .wgsl de ce shader. Il ignore donc ce shader, et vous ne pouvez pas l'ajouter à la liste active. Raison (en anglais) : %{reason}"
+not_found = "fichier introuvable"
+not_found_tip = "MGEXEgui ne trouve pas ou ne peut pas lire le fichier .wgsl de ce shader. Si le shader vient d'un mod de Mod Organizer, lancez MGEXEgui depuis Mod Organizer pour qu'il voie le fichier. Le shader reste dans votre liste."
+bad_header = "inutilisable"
+bad_header_tip = "Le jeu ignore ce shader, car il ne peut pas lire les premières lignes de son fichier .wgsl. Une mise à jour du mod peut régler le problème, et son auteur peut se servir de cette raison (en anglais) : %{reason}"
 
 [generator.actions]
 cancel_run = "Annuler"
@@ -434,9 +434,9 @@ newer_format = "Les paysages distants existants utilisent un format plus récent
 
 [generator.generating]
 title = "Génération des paysages distants"
-hint = "Cette opération peut prendre plusieurs minutes. La fenêtre ne peut pas être fermée avant la fin."
+hint = "Cela peut prendre plusieurs minutes. La fenêtre reste ouverte jusqu'à la fin."
 cancelling = "Annulation après cette étape…"
-writing = "Écriture des fichiers. Un arrêt maintenant supprimerait les paysages distants, donc l'opération ne peut pas être annulée."
+writing = "C'est presque fini, les fichiers sont en cours d'écriture. Laissez cette étape se terminer, car un arrêt maintenant supprimerait vos paysages distants."
 
 [generator.finished]
 title = "Paysages distants générés"
@@ -471,7 +471,7 @@ legacy_job_notice = "Un ancien fichier distantland-job.json a été trouvé. Res
 legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l’ancien fichier de tâche n’a pas pu être supprimé : %{error}"
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
 result_save_failed = "Le paysage lointain a été généré, mais ses réglages n'ont pas pu être enregistrés : %{error}"
-cancelled = "Annulé. Les paysages distants n'ont pas changé."
+cancelled = "Annulé. Vos paysages distants sont les mêmes qu'avant."
 
 [generator.stages]
 starting = "Démarrage…"
@@ -623,7 +623,7 @@ downscale = "Réduire toutes les textures"
 distant_land = "Paysages distants"
 settings = "Réglages"
 game = "Jeu et aide"
-look_in_game = "L'apparence se règle en jeu, où vous la voyez changer : Mod Config, MGE XE."
+look_in_game = "Le menu de configuration des mods (MCM), en jeu, contient d'autres options de MGE XE, comme l'eau, le brouillard, la météo et les ombres. Vous y voyez tout de suite le résultat de vos changements."
 shaders = "Shaders"
 
 [config]
@@ -659,12 +659,12 @@ clear_unknown_tip = "Laisse les paramètres du générateur de paysages distants
 title = "Commencer"
 graphics = "2. Choisissez l'écran, la qualité et la vitesse sur la page Réglages."
 generate = "1. Générez les paysages distants sur la page Paysages distants, et attendez la fin."
-adjust = "3. Choisissez les shaders de post-traitement sur la page Shaders. Les touches et les macros sont sur la page Jeu et aide. L'apparence se règle en jeu."
+adjust = "3. Choisissez les shaders de post-traitement sur la page Shaders. Les touches et les macros sont sur la page Jeu et aide. Pour régler l'eau, le brouillard, la météo et les ombres, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
 save = "4. Cliquez sur Enregistrer dans la barre du bas, puis démarrez Morrowind comme d'habitude."
 
 [instructions.shaders]
 title = "Shaders"
-management = "L'utilitaire de configuration gère la chaîne active."
+management = "Sur la page Shaders, vous choisissez les shaders de post-traitement actifs et leur ordre. Un tel shader modifie l'image terminée, par exemple pour ajouter un effet de bloom."
 runtime = "Le jeu compile les shaders. En jeu, les options de MGE XE (dans le menu de configuration des mods) peuvent recharger un shader quand vous enregistrez son fichier. Elles affichent l'erreur d'un shader qui ne compile pas."
 
 [instructions.troubleshooting]
@@ -677,7 +677,7 @@ regenerate = "• Régénérez les paysages distants après toute modification d
 [startup]
 failed = "Échec de la configuration MGE XE : %{error}"
 dialog_title = "Configuration MGE XE"
-morrowind_running = "Morrowind est en cours d'exécution. Fermez le jeu avant de modifier les paramètres du MGE XE."
+morrowind_running = "Morrowind est en cours d'exécution. Fermez d'abord le jeu, puis ouvrez à nouveau cette fenêtre."
 working_directory = "Impossible d'utiliser %{path} comme répertoire de travail : %{error}"
 already_open = "L'utilitaire de configuration MGE XE est déjà ouvert."
 could_not_start = "Impossible de démarrer l'utilitaire de configuration : %{error}"
@@ -696,7 +696,7 @@ error = "Erreur"
 [messages]
 settings_loaded = "Réglages chargés. Enregistrer écrit vos modifications."
 settings_saved = "Paramètres enregistrés."
-morrowind_running = "Morrowind est en cours d'exécution. Fermez le jeu avant de modifier les paramètres de MGE XE."
+morrowind_running = "Morrowind est en cours d'exécution. Fermez d'abord le jeu, puis vous pourrez modifier ici les réglages de MGE XE."
 config_save_failed = "Impossible d'enregistrer la configuration : %{error}"
 registry_save_failed = "Les fichiers de configuration ont été enregistrés, mais les paramètres d'affichage de Morrowind n'ont pas pu être écrits : %{error}"
 dismiss = "Cliquer pour fermer"
@@ -760,7 +760,7 @@ fx_only = "Shaders de Direct3D 9 sans version wgpu : %{count}. Ils ne font rien 
 
 [shader_mods.core]
 title = "Core mods au dernier démarrage"
-hint = "Les core mods sont des fichiers .wgsl dans Data Files/shaders/core-mods. À chaque démarrage, le jeu note ceux qu'il charge."
+hint = "Un core mod remplace une partie des shaders de MGE XE, comme l'eau ou l'herbe. Pour en installer un, placez son fichier .wgsl dans Data Files/shaders/core-mods. La liste ci-dessus montre ce que le jeu a chargé à son dernier démarrage."
 last_start = "Core mods au dernier démarrage : %{names}"
 last_start_none = "Core mods au dernier démarrage : aucun"
 last_start_no_start = "Core mods : aucun démarrage enregistré"
@@ -818,7 +818,7 @@ hint = "Trouver un réglage"
 title = "Réglages trouvés"
 none = "Aucun réglage trouvé."
 open_tip = "Ouvre la page de ce réglage."
-in_game = "En jeu : Mod Config, MGE XE"
+in_game = "Seulement en jeu : MCM, page MGE XE"
 
 [generator.state]
 made = "Générés le %{date}."
@@ -864,10 +864,10 @@ back_tip = "Revient à la page. Un éditeur abandonne les changements que vous n
 materials = "Utiliser les cartes de textures PBR"
 materials_tip = "Éclaire les textures qui ont des cartes PBR (métal, rugosité, normales) avec celles-ci. Installez d'abord un pack de textures PBR, un seul à la fois."
 green = "Pack de textures conçu pour"
-green_tip = "La page du pack de textures indique pour quels shaders il est conçu. Avec le mauvais choix, brillant et rugueux sont inversés."
+green_tip = "La page de téléchargement de votre pack de textures indique pour quels shaders il est conçu. Si, en jeu, les objets brillants semblent rugueux et inversement, essayez l'autre choix."
 roughness = "OpenMW-PBR de wareya"
 smoothness = "Shaders de zesterer (comme MET)"
-warning = "Désactivez Project Atlas pour voir les cartes sur ses textures. Un grand pack demande plus de mémoire graphique."
+warning = "Project Atlas remplace beaucoup de textures par les siennes, et votre pack PBR n'a peut-être pas de cartes pour elles. Désactivez Project Atlas pour voir les cartes à ces endroits. Un grand pack PBR demande aussi plus de mémoire graphique."
 
 [graphics.quality]
 title = "Qualité et vitesse"

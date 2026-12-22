@@ -61,7 +61,7 @@ auto_rebuild_tip = "Automatycznie przebudowuje odległy teren przy starcie gry p
 wait_on_load_tip = "Po wczytaniu gry ekran ładowania pozostaje, dopóki odległe obiekty wokół gracza nie będą gotowe (najwyżej 5 s). Bez tej opcji pojawiają się po wczytaniu, w miarę jak docierają. Drzwi lub podróż w trakcie gry nie czekają."
 grass_core_mod = "Mod rdzenia trawy: %{file} wczytany przy ostatnim uruchomieniu"
 grass_core_mod_none = "Mod rdzenia trawy: brak przy ostatnim uruchomieniu"
-grass_core_mod_tip = "Wygląd trawy Remiros' Groundcover (łagodny koniec, kołysanie według koloru wierzchołków, oświetlenie otulające) to mod rdzenia: plik XE Mod Grass.wgsl w Data Files/shaders/core-mods, z paczki \"Remiros Groundcover - wgpu shaders\". MGE XE zapisuje mody rdzenia każdego uruchomienia."
+grass_core_mod_tip = "Core mod zastępuje część shaderów MGE XE. Dla trawy jest to plik XE Mod Grass.wgsl w Data Files/shaders/core-mods. Zawiera go paczka „Remiros Groundcover - wgpu shaders”, przeznaczona dla trawy z Remiros' Groundcover. Ta linia pokazuje, czy gra wczytała taki plik przy ostatnim uruchomieniu."
 
 [distant.blocked]
 format = "Wygenerowane dane mają format %{version}, którego ta wersja MGE XE nie obsługuje. Najpierw uruchom generator odległego terenu."
@@ -116,7 +116,7 @@ by_draw_distance = "Według zasięgu"
 by_fog_end = "Według mgły"
 by_no_pop = "Mgła, bez wyskakiwania"
 
-enabled_tip = "Ustawia mgłę i odległości końcowe odległych obiektów na podstawie jednej odległości bazowej. W grze zmieniasz tę bazę, a pozostałe podążają za nią."
+enabled_tip = "MGE XE oblicza odległości mgły i zasięg rysowania odległych obiektów na podstawie jednej odległości bazowej. Wtedy ustawiasz tylko ją. Lista po prawej wybiera, która odległość jest bazą."
 by_draw_distance_tip = "Używa zasięgu rysowania w komórkach jako bazy do obliczenia odległości mgły i obiektów statycznych."
 by_fog_end_tip = "Używa końca mgły nad wodą jako bazy i ustawia taką samą odległość rysowania."
 by_no_pop_tip = "Używa końca mgły nad wodą jako bazy i rysuje wszystkie poziomy obiektów aż do końca mgły, dzięki czemu płynnie zanikają we mgle. Obniża wydajność."
@@ -125,8 +125,8 @@ by_no_pop_tip = "Używa końca mgły nad wodą jako bazy i rysuje wszystkie pozi
 enabled = "Użyj odległych obiektów"
 
 enabled_tip = "Rysuje wygenerowane odległe obiekty, takie jak drzewa i budynki."
-far_tip = "Najmniejszy obiekt dalekiego poziomu, w jednostkach gry. Mniejszy rozmiar rysuje więcej obiektów i spowalnia grę. Odległość końcową ustawia się w grze."
-very_far_tip = "Najmniejszy obiekt bardzo dalekiego poziomu, w jednostkach gry. Mniejszy rozmiar rysuje więcej obiektów i spowalnia grę. Odległość końcową ustawia się w grze."
+far_tip = "Odległe obiekty tworzą trzy grupy: bliską, daleką i bardzo daleką. To najmniejszy obiekt pokazywany w grupie dalekiej, w jednostkach gry. Mniejsza liczba pokazuje więcej obiektów i obniża liczbę klatek. Odległość, na której grupa się kończy, zmienisz w grze, na stronie MGE XE menu konfiguracji modów (MCM)."
+very_far_tip = "Odległe obiekty tworzą trzy grupy: bliską, daleką i bardzo daleką. To najmniejszy obiekt pokazywany w grupie bardzo dalekiej, w jednostkach gry. Mniejsza liczba pokazuje więcej obiektów i obniża liczbę klatek. Odległość, na której grupa się kończy, zmienisz w grze, na stronie MGE XE menu konfiguracji modów (MCM)."
 
 [distant.fog]
 exponential = "Wysokiej jakości (wykładnicza) mgła"
@@ -415,10 +415,10 @@ very_high = "Bardzo wysokie"
 custom = "Własne"
 
 [shaders.warnings]
-not_found = "nie znaleziono stąd"
-not_found_tip = "MGEXEgui nie może stąd znaleźć lub odczytać pliku .wgsl tego shadera. Może to być plik moda, który MGEXEgui widzi tylko po uruchomieniu z Mod Organizera. Nazwa pozostaje na liście."
-bad_header = "błędne pierwsze linie"
-bad_header_tip = "Gra nie akceptuje pierwszych linii pliku .wgsl tego shadera. Dlatego pomija ten shader i nie można go dodać do aktywnej listy. Powód (po angielsku): %{reason}"
+not_found = "brak pliku"
+not_found_tip = "MGEXEgui nie może znaleźć lub odczytać pliku .wgsl tego shadera. Jeśli shader pochodzi z moda w Mod Organizerze, uruchom MGEXEgui z Mod Organizera, aby widział ten plik. Shader pozostaje na liście."
+bad_header = "nie można użyć"
+bad_header_tip = "Gra pomija ten shader, bo nie może odczytać pierwszych linii jego pliku .wgsl. Aktualizacja moda może to naprawić, a autorowi pomoże ten powód (po angielsku): %{reason}"
 
 [generator.actions]
 cancel_run = "Anuluj"
@@ -434,9 +434,9 @@ newer_format = "Istniejący odległy teren używa nowszego formatu. Zaktualizuj 
 
 [generator.generating]
 title = "Generowanie odległego terenu"
-hint = "Może to potrwać kilka minut. Okna nie można zamknąć przed zakończeniem."
+hint = "Może to potrwać kilka minut. Okno pozostanie otwarte do końca."
 cancelling = "Anulowanie po tym etapie…"
-writing = "Zapisywanie plików. Zatrzymanie teraz usunęłoby odległy teren, więc nie można anulować."
+writing = "Prawie gotowe, trwa zapisywanie plików. Pozwól zakończyć ten krok, bo zatrzymanie teraz usunęłoby odległy teren."
 
 [generator.finished]
 title = "Wygenerowano odległy teren"
@@ -471,7 +471,7 @@ legacy_job_notice = "Znaleziono stary plik distantland-job.json. Wybierz ponowni
 legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć starego pliku zadania: %{error}"
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
 result_save_failed = "Odległy teren został wygenerowany, ale nie udało się zapisać jego ustawień: %{error}"
-cancelled = "Anulowano. Odległy teren się nie zmienił."
+cancelled = "Anulowano. Odległy teren jest taki sam jak wcześniej."
 
 [generator.stages]
 starting = "Uruchamianie…"
@@ -623,7 +623,7 @@ downscale = "Zmniejsz wszystkie tekstury"
 distant_land = "Odległy teren"
 settings = "Ustawienia"
 game = "Gra i pomoc"
-look_in_game = "Wygląd ustawia się w grze, gdzie widać zmiany: Mod Config, MGE XE."
+look_in_game = "Menu konfiguracji modów (MCM) w grze ma więcej opcji MGE XE, takich jak woda, mgła, pogoda i cienie. Gdy je tam zmieniasz, od razu widzisz efekt."
 shaders = "Shadery"
 
 [config]
@@ -659,12 +659,12 @@ clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmia
 title = "Pierwsze kroki"
 graphics = "2. Wybierz ekran, jakość i szybkość na stronie Ustawienia."
 generate = "1. Wygeneruj odległy teren na stronie Odległy teren i poczekaj, aż się skończy."
-adjust = "3. Wybierz shadery post-processingu na stronie Shadery. Klawisze i makra są na stronie Gra i pomoc. Wygląd ustawia się w grze."
+adjust = "3. Wybierz shadery post-processingu na stronie Shadery. Klawisze i makra są na stronie Gra i pomoc. Wodę, mgłę, pogodę i cienie ustawisz w grze, na stronie MGE XE menu konfiguracji modów (MCM)."
 save = "4. Kliknij Zapisz na pasku u dołu, a potem uruchom Morrowinda jak zwykle."
 
 [instructions.shaders]
 title = "Shadery"
-management = "Narzędzie konfiguracyjne zarządza aktywnym łańcuchem."
+management = "Na stronie Shadery wybierasz, które shadery post-processingu działają i w jakiej kolejności. Taki shader zmienia gotowy obraz, na przykład dodaje efekt bloom."
 runtime = "Gra kompiluje shadery. W grze opcje MGE XE (w menu konfiguracji modów) mogą ponownie wczytać shader, gdy zapiszesz jego plik. Pokazują błąd shadera, który się nie kompiluje."
 
 [instructions.troubleshooting]
@@ -677,7 +677,7 @@ regenerate = "• Wygeneruj ponownie odległy teren po zmianie zainstalowanej za
 [startup]
 failed = "Konfiguracja MGE XE nie powiodła się: %{error}"
 dialog_title = "Konfiguracja MGE XE"
-morrowind_running = "Morrowind jest uruchomiony. Zamknij grę przed zmianą ustawień MGE XE."
+morrowind_running = "Morrowind jest uruchomiony. Najpierw zamknij grę, a potem otwórz to okno ponownie."
 working_directory = "Nie można użyć %{path} jako katalogu roboczego: %{error}"
 already_open = "Narzędzie konfiguracyjne MGE XE jest już otwarte."
 could_not_start = "Nie można uruchomić narzędzia konfiguracyjnego: %{error}"
@@ -696,7 +696,7 @@ error = "Błąd"
 [messages]
 settings_loaded = "Ustawienia wczytane. Przycisk Zapisz zapisuje zmiany."
 settings_saved = "Ustawienia zostały zapisane."
-morrowind_running = "Morrowind jest uruchomiony. Zamknij grę przed zmianą ustawień MGE XE."
+morrowind_running = "Morrowind jest uruchomiony. Najpierw zamknij grę, a potem możesz tu zmienić ustawienia MGE XE."
 config_save_failed = "Nie można zapisać konfiguracji: %{error}"
 registry_save_failed = "Pliki konfiguracyjne zostały zapisane, ale nie można zapisać ustawień wyświetlania Morrowinda: %{error}"
 dismiss = "Kliknij, aby odrzucić"
@@ -760,7 +760,7 @@ fx_only = "Pliki shaderów Direct3D 9 bez wersji wgpu: %{count}. Nie działają 
 
 [shader_mods.core]
 title = "Core mods przy ostatnim uruchomieniu"
-hint = "Core mods to pliki .wgsl w Data Files/shaders/core-mods. Przy każdym uruchomieniu gra zapisuje, które wczytała."
+hint = "Core mod zastępuje część shaderów MGE XE, na przykład wodę lub trawę. Aby go zainstalować, umieść jego plik .wgsl w Data Files/shaders/core-mods. Lista powyżej pokazuje, co gra wczytała przy ostatnim uruchomieniu."
 last_start = "Core mods przy ostatnim uruchomieniu: %{names}"
 last_start_none = "Core mods przy ostatnim uruchomieniu: brak"
 last_start_no_start = "Core mods: nie zapisano jeszcze uruchomienia"
@@ -818,7 +818,7 @@ hint = "Znajdź ustawienie"
 title = "Pasujące ustawienia"
 none = "Brak pasujących ustawień."
 open_tip = "Otwiera stronę tego ustawienia."
-in_game = "W grze: Mod Config, MGE XE"
+in_game = "Tylko w grze: MCM, strona MGE XE"
 
 [generator.state]
 made = "Wygenerowano: %{date}."
@@ -864,10 +864,10 @@ back_tip = "Wraca do strony. Edytor odrzuca zmiany niezatwierdzone przyciskiem G
 materials = "Użyj map tekstur PBR"
 materials_tip = "Oświetla tekstury, które mają mapy PBR (metal, chropowatość, normalne), z ich użyciem. Najpierw zainstaluj zestaw tekstur PBR, jeden naraz."
 green = "Zestaw tekstur dla"
-green_tip = "Strona zestawu tekstur podaje, dla jakich shaderów jest przeznaczony. Przy złym wyborze połysk i chropowatość są zamienione."
+green_tip = "Strona pobierania zestawu tekstur podaje, dla jakich shaderów jest przeznaczony. Jeśli w grze błyszczące rzeczy wyglądają na chropowate i odwrotnie, wypróbuj drugą opcję."
 roughness = "OpenMW-PBR od wareya"
 smoothness = "Shadery zesterer (np. MET)"
-warning = "Wyłącz Project Atlas, aby zobaczyć mapy na jego teksturach. Duży zestaw wymaga więcej pamięci graficznej."
+warning = "Project Atlas zastępuje wiele tekstur własnymi, a zestaw PBR może nie mieć dla nich map. Wyłącz Project Atlas, aby zobaczyć tam mapy. Duży zestaw PBR wymaga też więcej pamięci graficznej."
 
 [graphics.quality]
 title = "Jakość i szybkość"
