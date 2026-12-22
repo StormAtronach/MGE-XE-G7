@@ -117,9 +117,11 @@ fn arguments() -> Result<(PathBuf, bool), String> {
     Ok((root, no_mutex))
 }
 
+/// The icon of the window. Windows shrinks it for the title bar, so it is the medallion, which
+/// stays clear at 16 pixels. AppIcon.ico has the drawing for the large sizes.
 pub(crate) fn load_icon() -> Option<Arc<IconData>> {
-    let image_bytes: &[u8] = include_bytes!("../AppIcon.ico");
-    let image = image::load_from_memory_with_format(image_bytes, image::ImageFormat::Ico)
+    let image_bytes: &[u8] = include_bytes!("../WindowIcon.png");
+    let image = image::load_from_memory_with_format(image_bytes, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
 

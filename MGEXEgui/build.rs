@@ -6,6 +6,9 @@ fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         let mut resource = winres::WindowsResource::new();
         resource.set_icon("AppIcon.ico");
+        // Task Manager and the taskbar show this name.
+        resource.set("FileDescription", "Numidium");
+        resource.set("ProductName", "Numidium");
         resource.set_manifest_file("app.manifest");
         resource.compile().expect("failed to compile MGEXEgui Windows resources");
     }
