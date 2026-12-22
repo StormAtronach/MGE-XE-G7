@@ -1,7 +1,7 @@
 # AgX of Filament
 
-The tone curve `agx` of `render.tone_curve` (`tone_agx` of `TONE_CURVES` in
-mgeHost64/src/renderer.rs) takes the constants of the AgX tone mapper of Filament.
+The tone curve `agx` of `render.tone_curve` (`tone_agx` of the part `tone` in
+assets/Data Files/shaders/core/XE Mod World.wgsl) takes the constants of the AgX tone mapper of Filament.
 
 - Source: https://github.com/google/filament, the file filament/src/ToneMapper.cpp, lines
   691-788, at the commit 0880ea059b9f62f135bd5f5446c9b514326c435d (its last change, read

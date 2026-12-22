@@ -400,7 +400,7 @@ pub(super) fn stored_blit_source() -> String {
 }
 
 /// The copy of a picture with the tone step at the end of a global mode (W766 commit 6):
-/// `tone_step` of [`super::TONE_CURVES`] with the curve `TONE_CHOICE`. The step gives values from
+/// `tone_step` of [`super::tone_curves`] with the curve `TONE_CHOICE`. The step gives values from
 /// 0 to 1, as the store of "mge" does.
 const TONE_BLIT_SHADER: &str = concat!(
     blit_head!(),
@@ -417,7 +417,7 @@ const TONE_BLIT_SHADER: &str = concat!(
 pub(super) fn tone_blit_source(choice: f32) -> String {
     format!(
         "const TONE_CHOICE: f32 = {choice:?};\n{TONE_BLIT_SHADER}{}",
-        super::TONE_CURVES
+        super::tone_curves()
     )
 }
 

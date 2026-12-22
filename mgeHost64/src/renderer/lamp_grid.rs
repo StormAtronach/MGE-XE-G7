@@ -17,7 +17,7 @@
 //!
 //! The pixel shaders of the land and the statics add the light of the lamps of their small cell
 //! (`lamp_light` of [`LAMP_LIGHT_WGSL`]) with the light functions of the near lights of the game
-//! ([`super::LIGHT_FUNCTIONS`]): one light near and far. The lamps light when the frame is dark
+//! ([`super::light_functions`]): one light near and far. The lamps light when the frame is dark
 //! enough ([`darkness_gate`]), and only in an exterior. The light of a lamp whose record
 //! flickers or pulses moves with the game's time ([`LAMP_MOTION_WGSL`]). The design: the
 //! Architect's page `distant-lights-from-fork-2026-11-12.md`, sections 2.1, 2.2, 2.4 and 2.8.
@@ -830,7 +830,7 @@ fn lamp_motion(flags: u32, phase: f32, time: f32, depth: f32) -> f32 {
 ";
 
 /// The light of the lamps at a pixel, for a shader that starts with the view group and has
-/// [`super::LIGHT_FUNCTIONS`]: the walk of the grid to the pixel's small cell, and each lamp of
+/// [`super::light_functions`]: the walk of the grid to the pixel's small cell, and each lamp of
 /// its list by the light function of a near light of the game, with the facing and the fade over
 /// the last quarter of the lamp's end. The same walk gives the light in the air for the haze
 /// (D498), without the facing and only from the lights at or above the water plane (D526).
@@ -992,13 +992,13 @@ pub fn light_luminance(sun_color: [f32; 3], sun_vis: f32, ambient: [f32; 3]) -> 
     0.299 * light[0] + 0.587 * light[1] + 0.114 * light[2]
 }
 
-/// The code of the lamps' light for a shader of the view group: [`super::LIGHT_FUNCTIONS`],
+/// The code of the lamps' light for a shader of the view group: [`super::light_functions`],
 /// [`LAMP_MOTION_WGSL`] and [`LAMP_LIGHT_WGSL`], with the side of a cell ([`super::cell_wgsl`]).
 pub fn light_wgsl() -> String {
     format!(
         "{}{}{LAMP_MOTION_WGSL}{LAMP_LIGHT_WGSL}",
         super::cell_wgsl(),
-        super::LIGHT_FUNCTIONS
+        super::light_functions()
     )
 }
 

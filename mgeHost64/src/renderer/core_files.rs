@@ -114,12 +114,17 @@ pub(crate) static LANDSCAPE: CoreFile = core_file!("XE Mod Landscape.wgsl", &["l
 /// The sky (`XE Mod Sky.fx`): the sky dome, and the built-in clouds hook.
 pub(crate) static SKY: CoreFile = core_file!("XE Mod Sky.wgsl", &["sky", "clouds_color"]);
 
+/// The light of the game's own draws (`PerPixelPS` of `XE FixedFuncEmu.fx`): the falloff of a
+/// light, which the distant lamps share; the tone curves, which the tone step at the end of the
+/// frame shares; and the draw part of the world shader.
+pub(crate) static WORLD: CoreFile = core_file!("XE Mod World.wgsl", &["lights", "tone", "shade"]);
+
 /// The parts that the other core files share (`XE Common.fx`): the view group, the formula of
 /// the scattering, and the fog.
 pub(crate) static COMMON: CoreFile = core_file!("XE Common.wgsl", &["view", "scattering", "fog"]);
 
 /// Every core file.
-static FILES: [&CoreFile; 12] = [
+static FILES: [&CoreFile; 13] = [
     &GRASS,
     &SHADOW,
     &SHADOWMAP,
@@ -131,6 +136,7 @@ static FILES: [&CoreFile; 12] = [
     &STATICS,
     &LANDSCAPE,
     &SKY,
+    &WORLD,
     &COMMON,
 ];
 
@@ -619,8 +625,8 @@ fn reads_during(run: impl FnOnce()) -> Vec<(&'static str, String)> {
 mod tests {
     use super::{
         BUILD_LINE, CAUSTICS, COMMON, Choice, CoreFile, EntryForm, FILES, Found, GRASS, LANDSCAPE, SHADOW, SHADOWMAP, SKY,
-        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, choose, lf, parts_of, reads_during,
-        stored_entry, with_candidate,
+        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, WORLD, choose, lf, parts_of,
+        reads_during, stored_entry, with_candidate,
     };
     use nirender_wgpu::wgpu::naga;
     use std::cell::Cell;
@@ -691,6 +697,11 @@ mod tests {
         assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x36e6_cc97_06ea_76c5);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
+        // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs, moved
+        // word for word (audit D1).
+        assert_eq!(fnv(WORLD.part("lights")), 0x9d64_dea7_ec23_3e3e);
+        assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
+        assert_eq!(fnv(WORLD.part("shade")), 0xbe09_713c_7888_c0da);
         // The z axis of the camera of each view (`camera_z`, audit C7).
         assert_eq!(fnv(COMMON.part("view")), 0xc243_fb0c_1460_f0b8);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);

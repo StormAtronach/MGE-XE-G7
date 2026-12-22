@@ -1,7 +1,7 @@
 # Khronos PBR Neutral
 
-The tone curve `khronos_pbr_neutral` of `render.tone_curve` (`TONE_CURVES` in
-mgeHost64/src/renderer.rs) is a WGSL port of the function PBRNeutralToneMapping.
+The tone curve `khronos_pbr_neutral` of `render.tone_curve` (the part `tone` in
+assets/Data Files/shaders/core/XE Mod World.wgsl) is a WGSL port of the function PBRNeutralToneMapping.
 
 - Source: https://github.com/KhronosGroup/ToneMapping, the file PBR_Neutral/pbrNeutral.glsl at
   the commit 180b1a7bddec33f73fe41712a2963cc3ad8e5547.

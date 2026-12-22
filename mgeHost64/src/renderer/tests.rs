@@ -608,7 +608,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         let source = world_source(hooks.hooks(ModFile::Shadow), None);
         assert_eq!(source.matches("fn shadow_filter(").count(), 1);
         assert_eq!(source.matches("fn shadow_of_cascades(").count(), 1);
-        assert!(!DRAW_SHADER.contains("fn shadow_filter(") && !DRAW_SHADER.contains("fn shadow_of_cascades("));
+        assert!(!draw_shade().contains("fn shadow_filter(") && !draw_shade().contains("fn shadow_of_cascades("));
     }
 
     /// The cone of a spot light has one home, `nirender_wgpu::spot`: the draw part calls it in
@@ -618,11 +618,11 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     #[test]
     fn the_draw_shader_takes_the_cone_of_the_crate() {
         assert_eq!(
-            DRAW_SHADER.matches("spot_cone(light, ").count(),
+            draw_shade().matches("spot_cone(light, ").count(),
             3,
             "one call in each form of light_terms, one in pbr_light_terms"
         );
-        assert!(!DRAW_SHADER.contains("fn spot_cone") && !DRAW_SHADER.contains("light.cone.x"));
+        assert!(!draw_shade().contains("fn spot_cone") && !draw_shade().contains("light.cone.x"));
         let source = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         assert_eq!(source.matches(nirender_wgpu::spot::WGSL).count(), 1);
         assert_eq!(source.matches("fn spot_cone").count(), 1);
@@ -635,12 +635,12 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     #[test]
     fn the_world_mode_keeps_the_draws_lights_with_no_end() {
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("if world && light.position.w != 3.0 && light.cone.w > 0.0 {")
                 .count(),
             1
         );
-        assert!(!DRAW_SHADER.contains("if world && light.position.w != 3.0 {"));
+        assert!(!draw_shade().contains("if world && light.position.w != 3.0 {"));
     }
 
     /// The draw part reads each bit of `counts.w` and `light_range.w` by its name in
@@ -649,15 +649,15 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     #[test]
     fn the_draw_shader_reads_the_bits_by_their_names() {
         for field in ["draw.counts.w & ", "draw.light_range.w & "] {
-            assert!(DRAW_SHADER.contains(field), "{field}");
-            for (at, _) in DRAW_SHADER.match_indices(field) {
-                let next = DRAW_SHADER[at + field.len()..].chars().next().unwrap();
-                assert!(!next.is_ascii_digit(), "{}", &DRAW_SHADER[at..at + field.len() + 8]);
+            assert!(draw_shade().contains(field), "{field}");
+            for (at, _) in draw_shade().match_indices(field) {
+                let next = draw_shade()[at + field.len()..].chars().next().unwrap();
+                assert!(!next.is_ascii_digit(), "{}", &draw_shade()[at..at + field.len() + 8]);
             }
         }
         assert_eq!(nirender_wgpu::draw_bits::EXTENSION_OWN & nirender_wgpu::PBR_BIT, 0);
-        assert!(!DRAW_SHADER.contains("& PBR_BIT"));
-        assert_eq!(DRAW_SHADER.matches("draw_pbr()").count(), 2);
+        assert!(!draw_shade().contains("& PBR_BIT"));
+        assert_eq!(draw_shade().matches("draw_pbr()").count(), 2);
     }
 
     /// W755 v3.4 A: "bright" divides the diffuse and the specular light of each light by pi, the
@@ -667,20 +667,20 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_bright_pbr_light_divides_by_pi() {
         assert!((0.318_309_88_f32 - std::f32::consts::FRAC_1_PI).abs() < 1e-7);
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("let brdf_scale = select(1.0, 0.31830988, bright);")
                 .count(),
             1
         );
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("let radiance = strength * brdf_scale * pbr_linear(colour_scale * light.diffuse.rgb);")
                 .count(),
             1
         );
-        assert!(!DRAW_SHADER.contains("let radiance = strength * pbr_linear("));
+        assert!(!draw_shade().contains("let radiance = strength * pbr_linear("));
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("terms.a = strength * pbr_linear(light.ambient.rgb);")
                 .count(),
             1
@@ -694,16 +694,16 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     /// `clear`: the crate's fragment stage has the same line.
     #[test]
     fn the_suns_shadow_takes_the_suns_light_of_a_pbr_pixel() {
-        assert_eq!(DRAW_SHADER.matches("sun_diffuse += terms.d;").count(), 1);
+        assert_eq!(draw_shade().matches("sun_diffuse += terms.d;").count(), 1);
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));")
                 .count(),
             1
         );
-        assert_eq!(DRAW_SHADER.matches("pbr_lit = true;").count(), 1);
-        assert_eq!(DRAW_SHADER.matches("&& shadow_v > 0.0 && !pbr_lit {").count(), 1);
-        assert!(!DRAW_SHADER.contains("&& shadow_v > 0.0 {"));
+        assert_eq!(draw_shade().matches("pbr_lit = true;").count(), 1);
+        assert_eq!(draw_shade().matches("&& shadow_v > 0.0 && !pbr_lit {").count(), 1);
+        assert!(!draw_shade().contains("&& shadow_v > 0.0 {"));
 
         let crate_shader = include_str!("../../../../nirender-plugin/host/src/shader.wgsl");
         assert_eq!(
@@ -713,7 +713,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             1
         );
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("return clamp((fog.y - fog_distance) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);")
                 .count(),
             1
@@ -729,25 +729,25 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     #[test]
     fn the_suns_specular_light_takes_the_draws_diffuse_colour() {
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("\nfn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {")
                 .count(),
             1
         );
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("    return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));\n}")
                 .count(),
             1
         );
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);")
                 .count(),
             1
         );
-        assert!(!DRAW_SHADER.contains("pbr_sun_specular = sun_specular;"));
-        assert_eq!(DRAW_SHADER.matches("pbr_specular = specular;").count(), 1);
+        assert!(!draw_shade().contains("pbr_sun_specular = sun_specular;"));
+        assert_eq!(draw_shade().matches("pbr_specular = specular;").count(), 1);
     }
 
     /// The draw part has the vertex stage's colour of a draw with no lights, so the crate does
@@ -758,9 +758,9 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     /// draw (W755) makes its ambient light at the pixel, with the occlusion of its spec map.
     #[test]
     fn the_draw_shader_makes_the_no_lights_colour_in_the_vertex_stage() {
-        assert_eq!(DRAW_SHADER.matches("fn extension_no_lights_shade(").count(), 1);
+        assert_eq!(draw_shade().matches("fn extension_no_lights_shade(").count(), 1);
         assert_eq!(
-            DRAW_SHADER
+            draw_shade()
                 .matches("if no_lights && !pbr && (draw.light_range.w & FLAT_BIT) == 0u {")
                 .count(),
             1
@@ -778,7 +778,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         let fields = ["counts.w", "flags.x", "flags.y", "light_range.w"];
         // The test can show a miss: the draw part reads each of the four.
         for field in fields {
-            assert!(DRAW_SHADER.contains(format!("draw.{field}").as_str()), "{field}");
+            assert!(draw_shade().contains(format!("draw.{field}").as_str()), "{field}");
         }
         let world = world_source(core_mods::CoreMods::built_in().hooks(ModFile::Shadow), None);
         let (_, after) = world
@@ -804,7 +804,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
     fn the_draw_shader_tests_the_views_of_the_world_variants() {
         use nirender_wgpu::debug_lines::{view_id, world_variant};
         assert_eq!(world_variant(view_id::FOG), view_id::FOG);
-        assert_eq!(DRAW_SHADER.matches("VIEW_FOG").count(), 0);
+        assert_eq!(draw_shade().matches("VIEW_FOG").count(), 0);
         let mut tests = 0;
         for (id, name) in [
             (view_id::LIGHTS, "VIEW_LIGHTS"),
@@ -813,11 +813,11 @@ fn clouds_color(p: CloudPixel) -> vec4f {
             (view_id::WATER, "VIEW_WATER"),
             (view_id::POST, "VIEW_POST"),
         ] {
-            let count = DRAW_SHADER.matches(&format!("DEBUG_VIEW == {name}")).count();
+            let count = draw_shade().matches(&format!("DEBUG_VIEW == {name}")).count();
             assert_eq!(count != 0, world_variant(id) != view_id::NONE, "{name}");
             tests += count;
         }
-        assert_eq!(DRAW_SHADER.matches("DEBUG_VIEW").count(), tests);
+        assert_eq!(draw_shade().matches("DEBUG_VIEW").count(), tests);
 
         let shadow = core_mods::CoreMods::built_in().hooks(ModFile::Shadow).to_string();
         let source = world_source(&shadow, None);
@@ -4351,7 +4351,7 @@ mod tone_curve_tests {
     use super::super::*;
     use mge_config::ToneCurve;
 
-    /// The CPU's copy of `tone_curve` of [`TONE_CURVES`] (the curve of MGE XE), in f64.
+    /// The CPU's copy of `tone_curve` of [`tone_curves`] (the curve of MGE XE), in f64.
     fn tone_curve(c: [f64; 3]) -> [f64; 3] {
         c.map(|v| {
             let x = v.clamp(0.0, 2.2);
@@ -4381,7 +4381,7 @@ mod tone_curve_tests {
         color.map(|v| v + (new_peak - v) * g)
     }
 
-    /// The CPU's copy of `tone_step` of [`TONE_CURVES`], in f64, with its `TONE_EXPOSURE` of 1.
+    /// The CPU's copy of `tone_step` of [`tone_curves`], in f64, with its `TONE_EXPOSURE` of 1.
     fn tone_step(choice: f32, c: [f64; 3]) -> [f64; 3] {
         tone_step_with(choice, c, AGX_OUTSET)
     }
@@ -4411,7 +4411,7 @@ mod tone_curve_tests {
         [-0.016493938717834573, -0.016493938717834257, 1.2519364065950405],
     ];
 
-    /// The CPU's copy of `tone_agx` of [`TONE_CURVES`], in f64, with the outset matrix `outset`.
+    /// The CPU's copy of `tone_agx` of [`tone_curves`], in f64, with the outset matrix `outset`.
     fn agx(linear: [f64; 3], outset: [[f64; 3]; 3]) -> [f64; 3] {
         let srgb_to_rec2020 = [[0.6274, 0.0691, 0.0164], [0.3293, 0.9195, 0.0880], [0.0433, 0.0113, 0.8956]];
         let rec2020_to_srgb = [
@@ -4447,7 +4447,7 @@ mod tone_curve_tests {
     /// 0 to 1. The null: Khronos PBR Neutral and no curve differ at 0.5, 1 and 2.
     #[test]
     fn the_tone_step_at_the_end_gives_its_numbers() {
-        assert_eq!(TONE_CURVES.matches("const TONE_EXPOSURE: f32 = 1.0;").count(), 1);
+        assert_eq!(tone_curves().matches("const TONE_EXPOSURE: f32 = 1.0;").count(), 1);
         let greys = [0.0, 0.5, 1.0, 2.0, 4.0];
         let numbers = [
             (ToneCurve::KhronosPbrNeutral, [0.0, 0.455910, 0.938215, 0.993486, 0.998725]),
@@ -4481,9 +4481,9 @@ mod tone_curve_tests {
     #[test]
     fn the_draws_take_the_curve_in_the_mode_mge_only() {
         let call = "if !MGE_XE_TONE_AT_END {\n            lit = tone_curve(shaded);";
-        assert_eq!(DRAW_SHADER.matches(call).count(), 1);
-        assert_eq!(DRAW_SHADER.matches("tone_curve(").count(), 1);
-        assert_eq!(DRAW_SHADER.matches("var lit = shaded;").count(), 1);
+        assert_eq!(draw_shade().matches(call).count(), 1);
+        assert_eq!(draw_shade().matches("tone_curve(").count(), 1);
+        assert_eq!(draw_shade().matches("var lit = shaded;").count(), 1);
     }
 
     /// The tone step "agx" (W766 commit 8) at the greys 0, 0.18, 0.5, 1, 2, 4 and 16 and at two
@@ -4581,10 +4581,10 @@ mod tone_curve_tests {
     /// The world shader holds the curves.
     #[test]
     fn the_world_shader_holds_the_tone_curves() {
-        assert!(draw_shader_text("", None).contains(TONE_CURVES));
+        assert!(draw_shader_text("", None).contains(tone_curves()));
     }
 
-    /// The GPU's `tone_curve` and `tone_step` ([`TONE_CURVES`]) give the CPU's copies (the step for
+    /// The GPU's `tone_curve` and `tone_step` ([`tone_curves`]) give the CPU's copies (the step for
     /// the four values), at the greys from 0 to 3 in steps of 0.05 and at three colours, within 1e-4: a
     /// twentieth of a level of 8 bits. `cargo test -p mgeHost64 -- --ignored`.
     #[test]
@@ -4601,8 +4601,9 @@ mod tone_curve_tests {
                 cases.push([r, g, b, choice]);
             }
         }
+        let curves = tone_curves();
         let code = format!(
-            "{TONE_CURVES}
+            "{curves}
 @group(0) @binding(0) var<storage, read> cases: array<vec4f>;
 @group(0) @binding(1) var<storage, read_write> curves: array<vec4f>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{

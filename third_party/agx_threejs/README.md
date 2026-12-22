@@ -1,7 +1,7 @@
 # AgX of three.js
 
-The tone curve `agx` of `render.tone_curve` (`tone_agx` of `TONE_CURVES` in
-mgeHost64/src/renderer.rs) follows the function AgXToneMapping of three.js, in its order of steps.
+The tone curve `agx` of `render.tone_curve` (`tone_agx` of the part `tone` in
+assets/Data Files/shaders/core/XE Mod World.wgsl) follows the function AgXToneMapping of three.js, in its order of steps.
 
 - Source: https://github.com/mrdoob/three.js, the file
   src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js at the commit

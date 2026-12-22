@@ -266,7 +266,7 @@ mod tests {
     /// shader's VIEW_SHADOW_LAYERS branch: red, green, blue and yellow from the near one).
     #[test]
     fn the_shadow_boxes_have_the_colours_of_the_layers_view() {
-        let shader = include_str!("../renderer.rs").replace('\r', "");
+        let shader = super::super::draw_shade();
         let colors: Vec<String> = SHADOW_BOX_COLORS
             .iter()
             .map(|c| {

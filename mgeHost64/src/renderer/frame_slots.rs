@@ -123,7 +123,7 @@ mod tests {
             };
             assert_eq!(wgsl, row, "cascade {cascade}");
         }
-        assert!(super::super::DRAW_SHADER.contains(
+        assert!(super::super::draw_shade().contains(
             "select(FRAME_SHADOW_CASCADES_01 + 4u * cascade, FRAME_SHADOW_CASCADES_23 + 4u * (cascade - 2u), cascade >= 2u)"
         ));
     }
