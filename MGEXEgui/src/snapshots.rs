@@ -392,6 +392,7 @@ fn the_views_of_the_generator() {
         ),
         (
             Phase::Finished {
+                made: true,
                 warnings: Vec::new(),
                 gpu_memory: Some(estimate),
                 vram_bytes: Some(8 * 1024 * MIB),

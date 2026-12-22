@@ -50,6 +50,8 @@ pub(crate) enum Phase {
     },
     /// A run finished and left a valid tree.
     Finished {
+        /// False when the distant land was already up to date.
+        made: bool,
         warnings: Vec<String>,
         gpu_memory: Option<DistantLandGpuMemoryEstimate>,
         /// Dedicated VRAM of the detected GPU, for the memory-pressure warning.
@@ -219,10 +221,11 @@ impl GuiApp {
                 writing,
             } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
             Phase::Finished {
+                made,
                 warnings,
                 gpu_memory,
                 vram_bytes,
-            } => render_finished(ui, warnings, *gpu_memory, *vram_bytes),
+            } => render_finished(ui, *made, warnings, *gpu_memory, *vram_bytes),
             Phase::Failed { message } => render_failed(ui, message),
         };
         match act {
@@ -289,12 +292,18 @@ impl GuiApp {
                 ctx.request_repaint_after(Duration::from_millis(100));
                 return;
             }
-            Some(Outcome::Success { warnings, gpu_memory }) => {
+            Some(Outcome::Success {
+                made,
+                warnings,
+                gpu_memory,
+            }) => {
                 match self.save_generation_result() {
-                    Ok(()) => self.set_success(t!("generator.messages.generated").into_owned()),
+                    Ok(()) if made => self.set_success(t!("generator.messages.generated").into_owned()),
+                    Ok(()) => self.set_success(t!("generator.finished.unchanged_title").into_owned()),
                     Err(error) => self.set_error(t!("generator.messages.result_save_failed", error = format!("{error:#}"))),
                 }
                 Phase::Finished {
+                    made,
                     warnings,
                     gpu_memory,
                     vram_bytes: crate::platform::gpu_dedicated_video_memory_bytes(),
@@ -666,6 +675,7 @@ fn render_memory_report(ui: &mut Ui, gpu_memory: Option<DistantLandGpuMemoryEsti
 
 fn render_finished(
     ui: &mut Ui,
+    made: bool,
     warnings: &[String],
     gpu_memory: Option<DistantLandGpuMemoryEstimate>,
     vram_bytes: Option<u64>,
@@ -678,9 +688,17 @@ fn render_finished(
     });
     CentralPanel::default().show(ui, |ui| {
         ui.add_space(12.0);
-        ui.heading(t!("generator.finished.title"));
+        let (title, message) = if made {
+            (t!("generator.finished.title"), t!("generator.finished.message"))
+        } else {
+            (
+                t!("generator.finished.unchanged_title"),
+                t!("generator.finished.unchanged_message"),
+            )
+        };
+        ui.heading(title);
         ui.add_space(8.0);
-        ui.label(t!("generator.finished.message"));
+        ui.label(message);
         ui.add_space(8.0);
         // One scroll area for everything below the message. The memory card is a fixed
         // few rows but the warning list is unbounded, and nesting two vertical scroll
@@ -861,6 +879,7 @@ mod tests {
             app.ui.distant.generator.unwrap().force_rebuild
         };
         let success = Outcome::Success {
+            made: true,
             warnings: Vec::new(),
             gpu_memory: None,
         };

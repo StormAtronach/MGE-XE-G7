@@ -39,6 +39,8 @@ pub enum Outcome {
     /// missing, unreadable, or written by an older schema. The report is advisory, so that
     /// only costs the finished page its estimate. The output itself is still good.
     Success {
+        /// False when the tree was already up to date, and the run wrote nothing.
+        made: bool,
         warnings: Vec<String>,
         gpu_memory: Option<DistantLandGpuMemoryEstimate>,
     },
@@ -142,11 +144,13 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob, cancel: Arc<AtomicBo
                 .map(|warning| format!("{}: {}", warning.code, warning.message))
                 .collect();
             Outcome::Success {
+                made: true,
                 warnings,
                 gpu_memory: Some(report.report.metrics.gpu_memory),
             }
         }
         Ok(GenerationOutcome::AlreadyValid { status }) => Outcome::Success {
+            made: false,
             warnings: Vec::new(),
             // Nothing was generated, so the estimate has to come off disk. A decode failure
             // here is not an error worth surfacing: it means an older or hand-edited report,
