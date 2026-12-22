@@ -26,11 +26,8 @@ OpenMW `.omwaddon` package is never a plugin input.
 
 ### Legacy override files in `mge3`
 
-Older mods ship an `.ovr` file meant to be added to the override list by hand. With
-`[generation.settings] discover_override_files = true` (off by default) the generator also
-applies every `.ovr` and `.toml` file in the `mge3` folder of the game, after the configured
-list and sorted by name. A file that cannot be read is skipped with a warning. Prefer the
-plugin metadata of this guide for new mods.
+Older mods ship an `.ovr` file in the `mge3` folder. The generator does not look for these files:
+add the file to the override list by hand. Prefer the plugin metadata of this guide for new mods.
 
 ### Distant lights
 

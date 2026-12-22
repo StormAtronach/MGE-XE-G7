@@ -79,7 +79,6 @@ pub fn write_generation_settings_canonical(writer: &mut CanonicalWriter, setting
         deep_water_static_cull_depth,
         static_texture_sizing,
         distant_lights: _,
-        discover_override_files: _,
     } = settings;
     let StaticTextureSizingSettings {
         mode,
@@ -133,7 +132,6 @@ pub fn write_generation_settings_canonical(writer: &mut CanonicalWriter, setting
     writer.write_bool(true);
     // The place of the setting `bake_lights`, which went in W449.
     writer.write_bool(true);
-    // `discover_override_files`: the overrides that it finds reach the units through their
-    // identities.
+    // The place of the setting `discover_override_files`, which went in W843.
     writer.write_bool(false);
 }

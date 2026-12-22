@@ -426,10 +426,6 @@ const SETTINGS_KEY_COMMENTS: &[(&str, &str)] = &[
         "distant_lights",
         "Write the lamps and the smoke sources for the distant lights of the renderer.",
     ),
-    (
-        "discover_override_files",
-        "Legacy support: also apply every .ovr and .toml file in the mge3 folder.",
-    ),
 ];
 
 /// One-line explanations emitted above each key of the `static_texture_sizing` table.

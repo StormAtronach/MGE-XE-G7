@@ -459,19 +459,6 @@ fn run_generation(
                 identities.record_override(apply_override_source_with_identity(path, &mut builder)?);
             }
         }
-        // Legacy support: the override files of old mods in the mge3 folder of the game, after
-        // the list. A file that cannot be read is skipped with a warning, as plugin metadata is.
-        if job.settings.discover_override_files {
-            for path in discover_override_files(job, &vfs) {
-                match apply_override_source_with_identity(&path, &mut builder) {
-                    Ok(identity) => {
-                        crate::logging::info!("Applied the override file {} found in mge3", path.display());
-                        identities.record_override(identity);
-                    }
-                    Err(error) => crate::logging::warn!("Skipped the override file {}: {error}", path.display()),
-                }
-            }
-        }
         // Plugin metadata merges after all configured override sources, in load order, so mods
         // override the global override-file layer.
         if job.settings.use_plugin_metadata {
@@ -1190,50 +1177,6 @@ fn run_generation(
         report: report_data,
         warnings,
     }))
-}
-
-/// The `.ovr` and `.toml` files in the `mge3` folder of the game that the override list does not
-/// name, sorted by name: the legacy rules of old mods (`discover_override_files`).
-fn discover_override_files(job: &GenerationJob, vfs: &Vfs) -> Vec<std::path::PathBuf> {
-    let game = job
-        .morrowind_ini
-        .as_ref()
-        .and_then(|ini| ini.parent().map(Path::to_path_buf))
-        .or_else(|| vfs.data_dirs().first().and_then(|data| data.parent().map(Path::to_path_buf)));
-    let Some(game) = game else { return Vec::new() };
-    let listed: Vec<String> = job.settings.override_files.iter().map(|path| normalized(path)).collect();
-    let Ok(entries) = fs::read_dir(game.join("mge3")) else {
-        return Vec::new();
-    };
-    let mut found: Vec<std::path::PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            path.extension().is_some_and(|extension| {
-                ["ovr", "toml"]
-                    .iter()
-                    .any(|wanted| extension.to_string_lossy().eq_ignore_ascii_case(wanted))
-            })
-        })
-        .filter(|path| {
-            !listed
-                .iter()
-                .any(|listed| listed.ends_with(&normalized_name(path)) && listed.contains("mge3"))
-        })
-        .collect();
-    found.sort_by_key(|path| normalized(path));
-    found
-}
-
-fn normalized(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").to_ascii_lowercase()
-}
-
-fn normalized_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default()
 }
 
 fn artifact_from_atlas_written(written: WrittenFile) -> Result<storage::state::RequiredArtifact> {

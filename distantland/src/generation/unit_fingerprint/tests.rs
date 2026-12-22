@@ -162,14 +162,11 @@ fn the_identity_of_the_default_settings_is_kept() {
 }
 
 #[test]
-fn settings_identity_ignores_the_lights_and_the_found_overrides() {
+fn settings_identity_ignores_the_lights() {
     let defaults = GenerationSettings::default();
     let mut lights = defaults.clone();
     lights.distant_lights = !defaults.distant_lights;
-    let mut found = defaults.clone();
-    found.discover_override_files = !defaults.discover_override_files;
     assert_eq!(fingerprint_settings(&lights), fingerprint_settings(&defaults));
-    assert_eq!(fingerprint_settings(&found), fingerprint_settings(&defaults));
 }
 
 #[test]

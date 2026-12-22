@@ -196,11 +196,6 @@ pub struct GenerationSettings {
     /// like exteriors (the placed lights of the load order: place, radius, colour, flags, record)
     /// into `lights.data`, for the distant lights of the renderer.
     pub distant_lights: bool,
-    /// Legacy support: also applies every `.ovr` and `.toml` file in the `mge3` folder of the
-    /// game, after `override_files`, so that an old mod with only an override file works
-    /// without editing the list. Off by default: the list and the plugin metadata are the
-    /// way to give rules.
-    pub discover_override_files: bool,
 }
 
 impl Default for GenerationSettings {
@@ -245,7 +240,6 @@ impl Default for GenerationSettings {
             deep_water_static_cull_depth: 128.0,
             static_texture_sizing: StaticTextureSizingSettings::default(),
             distant_lights: true,
-            discover_override_files: false,
         }
     }
 }
