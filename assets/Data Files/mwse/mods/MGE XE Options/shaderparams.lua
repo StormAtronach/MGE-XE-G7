@@ -293,6 +293,8 @@ local function createRow(parent, entry, menu)
 	head.childAlignY = 0.5
 	local label = head:createLabel{text = entry.label}
 	label.color = tes3ui.getPalette("header_color")
+	label.widthProportional = 1.0
+	label.wrapText = true
 	if entry.about and entry.about ~= "" then
 		label:register("help", function()
 			local tooltip = tes3ui.createTooltipMenu()
@@ -301,9 +303,8 @@ local function createRow(parent, entry, menu)
 		end)
 	end
 	local right = head:createBlock{}
-	right.widthProportional = 1.0
+	right.autoWidth = true
 	right.autoHeight = true
-	right.childAlignX = 1.0
 	right.childAlignY = 0.5
 
 	if entry.note then
@@ -400,7 +401,8 @@ function this.open(target)
 	menu.width = 540
 	-- No taller than the screen, with room for the title above the window.
 	local _, screenHeight = tes3ui.getViewportSize()
-	menu.height = math.min(screenHeight - 60, 130 + 44 * math.max(1, #entries))
+	menu.height = math.min(screenHeight - 60, 130 + 36 * math.max(1, #entries))
+	menu.alpha = 1.0 -- the text of the menu behind the window does not show through
 	menu.minWidth = 440
 	menu.minHeight = 240
 	-- At the left of the screen, so that the picture stays in view.

@@ -137,9 +137,9 @@ return {
 	["WeatherFogRatio"] = "Distance du brouillard",
 	["WeatherOffsetHelp"] = "Déplace le début du brouillard, en pourcentage.",
 	["WeatherWind"] = "Vent sur l'herbe",
-	["AutoDistancesOn"] = "Les autres distances sont automatiques. Vous pouvez changer cela dans le configurateur, page Réglages.",
+	["AutoDistancesOn"] = "Certaines distances sont automatiques et ne sont donc pas affichées ici. Vous pouvez changer cela dans le configurateur, page Réglages.",
 	["RendererParameters"] = "Paramètres du moteur de rendu",
 	["Weather"] = "Météo",
 	["volumeHelp"] = "Les bassins et cascades ajoutés par des mods.",
-	["DebugNotSaved"] = "Tout se désactive quand vous quittez.",
+	["DebugNotSaved"] = "Les vues et les lignes de débogage se désactivent quand vous quittez.",
 }

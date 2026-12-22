@@ -77,7 +77,7 @@ return {
 	["DebugLines_shadow-boxes"] = "Boxes of the shadow layers",
 	["DebugLines_bounds"] = "Bounds of the instances",
 	["DebugLines_lua"] = "Shapes that mods send",
-	["DebugNotSaved"] = "Everything here turns off when you quit.",
+	["DebugNotSaved"] = "The debug views and lines turn off when you quit.",
 
 	["fpsCounter"] = "Display FPS",
 	["crosshairAutoHide"] = "Auto-hide crosshair",
@@ -179,7 +179,7 @@ return {
 	["Weather7"] = "Blight",
 	["Weather8"] = "Snow",
 	["Weather9"] = "Blizzard",
-	["AutoDistancesOn"] = "The other distances are automatic. You can change that in the configurator, on the Settings page.",
+	["AutoDistancesOn"] = "Some distances are automatic, so they are not shown here. You can change that in the configurator, on the Settings page.",
 	["RendererParameters"] = "Renderer parameters",
 	["Weather"] = "Weather",
 	["volumeHelp"] = "Pools and waterfalls that mods add.",

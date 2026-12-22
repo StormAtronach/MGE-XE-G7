@@ -51,7 +51,7 @@ step = 0.1
 
 [[parameter]]
 name = "lights.point.size"
-label = "Distant lights: point size"
+label = "Light point: size"
 about = "Size of the point of light of a distant lamp, in game units."
 start = 28.0
 least = 4.0
@@ -60,7 +60,7 @@ step = 1.0
 
 [[parameter]]
 name = "lights.point.strength"
-label = "Distant lights: point strength"
+label = "Light point: brightness"
 about = "Brightness of the points of light. 0 turns them off."
 start = 1.0
 least = 0.0
@@ -69,7 +69,7 @@ step = 0.1
 
 [[parameter]]
 name = "lights.point.pixels"
-label = "Distant lights: least point size"
+label = "Light point: smallest size"
 about = "Smallest size of a point on the screen, in pixels."
 start = 4.0
 least = 1.0
@@ -78,7 +78,7 @@ step = 0.5
 
 [[parameter]]
 name = "lights.point.glass"
-label = "Distant lights: point hand-over"
+label = "Light point: hand-over size"
 about = "Size of the lamp on the screen, in pixels, at which its point is gone."
 start = 2.0
 least = 0.5
@@ -87,7 +87,7 @@ step = 0.25
 
 [[parameter]]
 name = "lights.lamps.strength"
-label = "Distant lights: lamplight strength"
+label = "Lamps: light on the land"
 about = "Light of distant lamps on the land and objects at night. 0 turns it off."
 start = 1.0
 least = 0.0
@@ -96,7 +96,7 @@ step = 0.1
 
 [[parameter]]
 name = "lights.lamps.haze"
-label = "Distant lights: lamp haze in the fog"
+label = "Lamps: glow in the fog"
 about = "How much distant lamps colour the fog at night. 0 turns it off."
 start = 0.5
 least = 0.0
@@ -105,7 +105,7 @@ step = 0.05
 
 [[parameter]]
 name = "lights.lamps.flicker"
-label = "Distant lights: lamp flicker depth"
+label = "Lamps: flicker"
 about = "How far a flickering lamp dims. 0.4 dims it to 0.6."
 start = 0.4
 least = 0.0
@@ -114,7 +114,7 @@ step = 0.05
 
 [[parameter]]
 name = "lights.smoke.strength"
-label = "Distant smoke: opacity"
+label = "Smoke: opacity"
 about = "Opacity of distant smoke. 0 turns it off."
 start = 0.35
 least = 0.0
@@ -123,7 +123,7 @@ step = 0.05
 
 [[parameter]]
 name = "lights.smoke.rise"
-label = "Distant smoke: rise"
+label = "Smoke: height"
 about = "Height of a smoke column, in game units. A fire has half of it."
 start = 700.0
 least = 0.0
@@ -132,7 +132,7 @@ step = 50.0
 
 [[parameter]]
 name = "lights.smoke.size"
-label = "Distant smoke: puff size"
+label = "Smoke: puff size"
 about = "Size of a puff at the top of its column, in game units."
 start = 300.0
 least = 20.0
@@ -141,7 +141,7 @@ step = 10.0
 
 [[parameter]]
 name = "lights.smoke.drift"
-label = "Distant smoke: wind drift"
+label = "Smoke: wind drift"
 about = "How far strong wind carries the smoke, in game units."
 start = 250.0
 least = 0.0
@@ -285,7 +285,7 @@ step = 1.0
 
 [[parameter]]
 name = "lights.particles"
-label = "Particles: light for each pixel"
+label = "Per-pixel particles"
 about = "1 lights each pixel. 0 lights only the corners, as the original game does."
 start = 0.0
 least = 0.0

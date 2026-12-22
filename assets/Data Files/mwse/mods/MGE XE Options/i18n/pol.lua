@@ -137,9 +137,9 @@ return {
 	["WeatherFogRatio"] = "Odległość mgły",
 	["WeatherOffsetHelp"] = "Przesuwa początek mgły, w procentach.",
 	["WeatherWind"] = "Wiatr trawy",
-	["AutoDistancesOn"] = "Pozostałe odległości są automatyczne. Możesz to zmienić w konfiguratorze, na stronie Ustawienia.",
+	["AutoDistancesOn"] = "Niektóre odległości są automatyczne, więc nie ma ich tutaj. Możesz to zmienić w konfiguratorze, na stronie Ustawienia.",
 	["RendererParameters"] = "Parametry renderera",
 	["Weather"] = "Pogoda",
 	["volumeHelp"] = "Zbiorniki i wodospady dodane przez mody.",
-	["DebugNotSaved"] = "Wszystko wyłącza się po wyjściu z gry.",
+	["DebugNotSaved"] = "Widoki i linie debugowania wyłączają się po wyjściu z gry.",
 }
