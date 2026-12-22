@@ -13,7 +13,7 @@
 	- also: a second key that the same control sets.
 	- page: the page of the menu (menu.lua). common: the row is also on the page Common.
 	- control: "onoff", "slider", "dropdown", or "shaders" (the shader list, built by hand).
-	- label, help: the keys of the texts in i18n.
+	- label, help: the keys of the texts in i18n. A row whose label says enough has no help.
 	- min, max, step, decimals: the range of the setting, and the steps of its slider.
 	- sliderMin, sliderMax: a shorter range for the slider, of the values that players use. The
 	  row then has an input box, which takes any value from min to max.
@@ -135,7 +135,7 @@ end
 local rows = {
 	-- Display
 	{ key = "render.fps_counter", page = "display", common = true, control = "onoff",
-		label = "fpsCounter", help = "fpsCounterHelp", binding = feature("fpsCounter") },
+		label = "fpsCounter", binding = feature("fpsCounter") },
 	{ key = "runtime.crosshair_autohide", page = "display", control = "onoff",
 		label = "crosshairAutoHide", help = "crosshairAutoHideHelp",
 		binding = feature("crosshairAutoHide", function(on)
@@ -149,7 +149,7 @@ local rows = {
 		binding = feature("pauseRenderingInMenus") },
 	{ key = "render.ui_scale", page = "display", common = true, control = "slider",
 		min = 0.5, max = 5.0, step = 0.05, decimals = 2,
-		label = "UIScale", help = "UIScaleHelp",
+		label = "UIScale",
 		binding = {
 			get = function() return mge.getUIScale() end,
 			set = function(value)
@@ -176,7 +176,7 @@ local rows = {
 			end,
 		} },
 	{ key = "runtime.custom_camera", page = "display", control = "onoff",
-		label = "CustomCamera", help = "CustomCameraHelp", available = hasD3d8,
+		label = "CustomCamera", available = hasD3d8,
 		binding = menuSwitch(customCamera) },
 	{ key = "runtime.camera_x", page = "display", control = "slider",
 		min = -500, max = 500, step = 1, decimals = 0,
@@ -253,24 +253,24 @@ local rows = {
 		binding = weather("getDistantFog", "setDistantFog", "offset") },
 	{ key = "distant_land.weather.*.wind", page = "sky", control = "slider",
 		min = 0.0, max = 1.0, step = 0.01, decimals = 2,
-		label = "WeatherWind", help = "WeatherWindHelp",
+		label = "WeatherWind",
 		binding = weather("getWind", "setWind", "speed") },
 	{ key = "distant_land.grass.interior_wind", page = "sky", control = "slider",
 		min = 0.0, max = 1.0, step = 0.01, decimals = 2,
-		label = "InteriorWind", help = "InteriorWindHelp", available = hasD3d8,
+		label = "InteriorWind", available = hasD3d8,
 		binding = menuNumber(interiorWind) },
 
 	-- Water
 	{ key = "distant_land.water.reflect_land", page = "water", common = true, control = "onoff",
-		label = "reflectiveWater", help = "reflectiveWaterHelp", binding = feature("reflectiveWater") },
+		label = "reflectiveWater", binding = feature("reflectiveWater") },
 	{ key = "distant_land.water.reflect_near_statics", page = "water", control = "onoff",
-		label = "reflectNearStatics", help = "reflectNearStaticsHelp", binding = feature("reflectNearStatics") },
+		label = "reflectNearStatics", binding = feature("reflectNearStatics") },
 	{ key = "distant_land.water.reflect_interiors", page = "water", control = "onoff",
-		label = "reflectInterior", help = "reflectInteriorHelp", binding = feature("reflectInterior") },
+		label = "reflectInterior", binding = feature("reflectInterior") },
 	{ key = "distant_land.water.reflect_sky", page = "water", control = "onoff",
-		label = "reflectSky", help = "reflectSkyHelp", binding = feature("reflectSky") },
+		label = "reflectSky", binding = feature("reflectSky") },
 	{ key = "distant_land.water.blur_reflections", page = "water", control = "onoff",
-		label = "blurReflections", help = "blurReflectionsHelp",
+		label = "blurReflections",
 		binding = feature("blurReflections", reloadDistantLand) },
 	{ key = "distant_land.water.blur_contact_hardening", page = "water", control = "onoff",
 		label = "blurContact", help = "blurContactHelp", available = hasD3d8,
@@ -280,7 +280,7 @@ local rows = {
 		binding = menuSwitch(dynamicRipples) },
 	{ key = "distant_land.water.wave_height", page = "water", common = true, control = "slider",
 		min = 0, max = 250, step = 1, decimals = 0,
-		label = "WaveHeight", help = "WaveHeightHelp", binding = distant("waterWaveHeight") },
+		label = "WaveHeight", binding = distant("waterWaveHeight") },
 	{ key = "distant_land.water.caustics_intensity", page = "water", control = "slider",
 		min = 0, max = 100, step = 1, decimals = 0,
 		label = "CausticsStrength", help = "CausticsStrengthHelp", binding = distant("waterCaustics") },
@@ -291,26 +291,26 @@ local rows = {
 		label = "volumeReflection", help = "volumeReflectionHelp", available = hasD3d8,
 		binding = menuNumber(volumeReflectionCells) },
 	{ key = "distant_land.water.volume_shadows", page = "water", control = "onoff",
-		label = "volumeShadows", help = "volumeShadowsHelp", available = hasD3d8,
+		label = "volumeShadows", help = "volumeHelp", available = hasD3d8,
 		binding = menuSwitch(volumeShadows) },
 	{ key = "distant_land.water.volume_point_lights", page = "water", control = "onoff",
-		label = "volumePointLights", help = "volumePointLightsHelp", available = hasD3d8,
+		label = "volumePointLights", help = "volumeHelp", available = hasD3d8,
 		binding = menuSwitch(volumePointLights) },
 	{ key = "distant_land.water.volume_caustics", page = "water", control = "onoff",
-		label = "volumeCaustics", help = "volumeCausticsHelp", available = hasD3d8,
+		label = "volumeCaustics", help = "volumeHelp", available = hasD3d8,
 		binding = menuSwitch(volumeCaustics) },
 
 	-- Light and shadow
 	{ key = "distant_land.shadows.enabled", page = "light", common = true, control = "onoff",
-		label = "shadows", help = "shadowsHelp", binding = feature("shadows") },
+		label = "shadows", binding = feature("shadows") },
 	{ key = "distant_land.shadows.cast_characters", page = "light", control = "onoff",
-		label = "shadowCastCharacters", help = "shadowCastCharactersHelp", available = hasD3d8,
+		label = "shadowCastCharacters", available = hasD3d8,
 		binding = menuSwitch(shadowCastCharacters) },
 	{ key = "distant_land.shadows.cast_objects", page = "light", control = "onoff",
-		label = "shadowCastObjects", help = "shadowCastObjectsHelp", available = hasD3d8,
+		label = "shadowCastObjects", available = hasD3d8,
 		binding = menuSwitch(shadowCastObjects) },
 	{ key = "distant_land.shadows.cast_terrain", page = "light", control = "onoff",
-		label = "shadowCastTerrain", help = "shadowCastTerrainHelp", available = hasD3d8,
+		label = "shadowCastTerrain", available = hasD3d8,
 		binding = menuSwitch(shadowCastTerrain) },
 	{ key = "distant_land.shadows.actor_distance", page = "light", control = "slider",
 		min = 0, max = 8192, step = 256, decimals = 0,
@@ -352,7 +352,7 @@ local rows = {
 
 	-- Effects
 	{ key = "render.enable_shaders", page = "effects", common = true, control = "onoff",
-		label = "shaders", help = "shadersHelp", binding = feature("shaders") },
+		label = "shaders", binding = feature("shaders") },
 	{ key = "render.hdr_reaction_time", page = "effects", control = "slider",
 		min = 0.01, max = 30.0, step = 0.1, decimals = 2,
 		label = "HDRReactionSpeed", help = "HDRReactionSpeedHelp",

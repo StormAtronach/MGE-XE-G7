@@ -326,18 +326,15 @@ shaders on the page Effects.
   "Reload" of the window loads the shader again by hand.
 
 Each number has an input box, which takes any value, and the buttons - and +. A file
-`<name>.toml` beside the shader (`XEshaders/<name>.toml`) describes the parameters, and a
-parameter with a range also gets a slider. The range is only for the slider:
+`<name>.toml` beside the shader (`XEshaders/<name>.toml`) describes the parameters:
 
 ```toml
 [[parameter]]
 name = "strength"       # the name of the variable in the header
 label = "Strength"      # the text of its row; the name without it
-about = "How much of the tint is in the picture."
+about = "How much of the tint is in the picture."  # shows when the mouse is on the name
 start = 0.5             # the value of the button "Reset"; the first value without it
-least = 0.0             # least, most and step together give a slider
-most = 1.0
-step = 0.05
+step = 0.05             # the step of the buttons - and +
 ```
 
 The rows of the parameters that the file names come first, in its order. An entry of a
@@ -345,5 +342,5 @@ vector (`float3`) is for each of its parts. An array, a matrix and a text are li
 they are not editable in the window.
 
 Each part of the wgpu renderer that has parameters (its water, its lights, its distant
-statics, its shadow and its grass) has a row of its own in the list, for example "water
-(Numidium)". Their parameters are in `tunables.toml` of the Numidium options, in the same form.
+statics, its shadow and its grass) has a row of its own on the page Developer, for
+example "water". Their parameters are in `tunables.toml` of the Numidium options, in the same form.

@@ -1,8 +1,8 @@
 # The parameters of the wgpu renderer that a person can change while the game runs, to find
 # a good value by eye. This file is the one list of them:
 # - the renderer (mgeHost64) has it built in, for the names, the ranges and the start values;
-# - the parameters window of the MGE XE options reads it for its sliders (the row
-#   of each part, for example "water (Numidium)", of the shader list opens it). A post
+# - the parameters window of the MGE XE options reads it for its rows (the page
+#   Developer has a button Parameters for each part, for example "water"). A post
 #   shader has a file of the same form beside it: XEshaders/<name>.toml.
 # A change of this file needs a new build of numidium.exe: the two must have the same list.
 #
@@ -11,12 +11,12 @@
 #
 # Each parameter: its name (the code of the renderer reads it by this name), a label and a
 # text for the window, the start value, the least and the most value, and the step of the
-# slider. Each key on a line of its own, a text between quotation marks.
+# buttons - and +. The text is a tooltip: one or two short sentences. Each key on a line of its own, a text between quotation marks.
 
 [[parameter]]
 name = "water.blur.angle"
 label = "Reflection blur: angle"
-about = "How wide a point of the water mirrors, in radians, without wind. Only for the blur that is sharp at the waterline."
+about = "Blur without wind, in radians."
 start = 0.004
 least = 0.0
 most = 0.05
@@ -25,7 +25,7 @@ step = 0.0005
 [[parameter]]
 name = "water.blur.wind"
 label = "Reflection blur: wind"
-about = "How much the wind adds to the angle."
+about = "How much the wind adds to the blur."
 start = 0.18
 least = 0.0
 most = 2.0
@@ -34,7 +34,7 @@ step = 0.02
 [[parameter]]
 name = "water.blur.stretch"
 label = "Reflection blur: stretch"
-about = "The most that the blur is taller than wide, for a flat look at the water."
+about = "How much taller than wide the blur gets at a flat angle."
 start = 2.0
 least = 1.0
 most = 6.0
@@ -43,7 +43,7 @@ step = 0.1
 [[parameter]]
 name = "water.light.colour"
 label = "Light under water: colour"
-about = "How much faster a glow under water loses the colours that the water has less of. 1 follows the fog colour only; more makes the glow take the colour of the water sooner."
+about = "How soon a light under water takes the colour of the water. 1 follows only the fog colour."
 start = 3.0
 least = 1.0
 most = 8.0
@@ -52,7 +52,7 @@ step = 0.1
 [[parameter]]
 name = "lights.point.size"
 label = "Distant lights: point size"
-about = "The size across of the point of light of a distant lamp, in world units."
+about = "Size of the point of light of a distant lamp, in game units."
 start = 28.0
 least = 4.0
 most = 128.0
@@ -61,7 +61,7 @@ step = 1.0
 [[parameter]]
 name = "lights.point.strength"
 label = "Distant lights: point strength"
-about = "How bright the point of light of a distant lamp is in the dark. 0 has none."
+about = "Brightness of the points of light. 0 turns them off."
 start = 1.0
 least = 0.0
 most = 6.0
@@ -70,7 +70,7 @@ step = 0.1
 [[parameter]]
 name = "lights.point.pixels"
 label = "Distant lights: least point size"
-about = "The least size across of a point on the screen, in pixels: a far point stays this size and gets dimmer."
+about = "Smallest size of a point on the screen, in pixels."
 start = 4.0
 least = 1.0
 most = 16.0
@@ -79,7 +79,7 @@ step = 0.5
 [[parameter]]
 name = "lights.point.glass"
 label = "Distant lights: point hand-over"
-about = "The size across, in pixels, of a lamp's glass from which no point shows. The point comes in from there to half of it."
+about = "Size of the lamp on the screen, in pixels, at which its point is gone."
 start = 2.0
 least = 0.5
 most = 8.0
@@ -88,7 +88,7 @@ step = 0.25
 [[parameter]]
 name = "lights.lamps.strength"
 label = "Distant lights: lamplight strength"
-about = "How bright the light of the distant lamps is on the land and the distant statics, times the darkness of the night. 0 has none."
+about = "Light of distant lamps on the land and objects at night. 0 turns it off."
 start = 1.0
 least = 0.0
 most = 4.0
@@ -97,7 +97,7 @@ step = 0.1
 [[parameter]]
 name = "lights.lamps.haze"
 label = "Distant lights: lamp haze in the fog"
-about = "How much the light of the distant lamps colours the fog around them, at night. 0 has none."
+about = "How much distant lamps colour the fog at night. 0 turns it off."
 start = 0.5
 least = 0.0
 most = 2.0
@@ -106,7 +106,7 @@ step = 0.05
 [[parameter]]
 name = "lights.lamps.flicker"
 label = "Distant lights: lamp flicker depth"
-about = "How far the light of a distant lamp that flickers or pulses goes down: 0.4 takes it down to 0.6 of itself. 0 has none."
+about = "How far a flickering lamp dims. 0.4 dims it to 0.6."
 start = 0.4
 least = 0.0
 most = 1.0
@@ -115,7 +115,7 @@ step = 0.05
 [[parameter]]
 name = "lights.smoke.strength"
 label = "Distant smoke: opacity"
-about = "The largest opacity of a puff of the smoke over the distant fires and smoke effects. 0 has no smoke."
+about = "Opacity of distant smoke. 0 turns it off."
 start = 0.35
 least = 0.0
 most = 1.0
@@ -124,7 +124,7 @@ step = 0.05
 [[parameter]]
 name = "lights.smoke.rise"
 label = "Distant smoke: rise"
-about = "How high a column of distant smoke rises over its source, in world units. A fire's column rises half of it."
+about = "Height of a smoke column, in game units. A fire has half of it."
 start = 700.0
 least = 0.0
 most = 3000.0
@@ -133,7 +133,7 @@ step = 50.0
 [[parameter]]
 name = "lights.smoke.size"
 label = "Distant smoke: puff size"
-about = "The size across of a puff of distant smoke at the top of its column, in world units. A puff starts at a fifth of it."
+about = "Size of a puff at the top of its column, in game units."
 start = 300.0
 least = 20.0
 most = 1500.0
@@ -142,7 +142,7 @@ step = 10.0
 [[parameter]]
 name = "lights.smoke.drift"
 label = "Distant smoke: wind drift"
-about = "How far the wind takes a puff of distant smoke over its rise, in world units, at a wind of 10 or more."
+about = "How far strong wind carries the smoke, in game units."
 start = 250.0
 least = 0.0
 most = 1500.0
@@ -151,7 +151,7 @@ step = 10.0
 [[parameter]]
 name = "statics.margin"
 label = "Distant statics: request margin"
-about = "The whole cells beyond the draw distance within which a distant static is asked for, so that it is on the GPU before it comes into view. More cells read the statics earlier and hold more of them."
+about = "Cells beyond the draw distance that load early. More uses more memory."
 start = 2.0
 least = 0.0
 most = 4.0
@@ -159,8 +159,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.far_level"
-label = "Shadow: far casters' detail"
-about = "The least level of detail of the distant statics that cast in the last cascade of the shadow map. 2: the coarsest (a static with no triangles at a level keeps the next finer one, never finer than the level of its distance). 0: the level of the distance only."
+label = "Far detail"
+about = "2 uses the coarsest shapes for far shadows. 0 follows the distance."
 start = 0.0
 least = 0.0
 most = 2.0
@@ -168,8 +168,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.snap"
-label = "Shadow: texel snap"
-about = "2: the shadow map snaps to its texels from a point near the camera, so the shadow moves smoothly when the sun turns and stays still when the camera moves. 1: it snaps from the world's origin, and the shadow's edges flicker when the sun turns. 0: no snap, and the shadow's edges flicker when the camera moves."
+label = "Texel snap"
+about = "2 keeps the edges still. 1 flickers when the sun moves, and 0 when the camera moves."
 start = 2.0
 least = 0.0
 most = 2.0
@@ -177,8 +177,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.bias"
-label = "Shadow: receiver bias"
-about = "The distance in world units that a surface moves toward the sun before it is compared with the shadow map. More removes acne (stripes of shadow on lit surfaces) and moves the shadow away from the foot of its caster."
+label = "Bias"
+about = "More removes stripes on lit surfaces, but moves shadows away from their objects."
 start = 1.0
 least = 0.0
 most = 16.0
@@ -186,8 +186,8 @@ step = 0.25
 
 [[parameter]]
 name = "shadow.normal_offset"
-label = "Shadow: normal offset"
-about = "The distance in texels of the shadow map that a surface moves along its normal before it is compared, more on surfaces that face away from the sun. More removes acne on steep surfaces."
+label = "Normal offset"
+about = "More removes stripes on steep surfaces."
 start = 2.0
 least = 0.0
 most = 4.0
@@ -195,8 +195,8 @@ step = 0.25
 
 [[parameter]]
 name = "shadow.kernel"
-label = "Shadow: soft edge"
-about = "5: the edge of the shadow is the tent filter of 5 x 5 texels (9 bilinear compares). 3: the tent of 3 x 3 texels (4 bilinear compares). 1: one bilinear compare, a harder edge."
+label = "Soft edge"
+about = "5 is the softest and 1 the hardest."
 start = 5.0
 least = 1.0
 most = 5.0
@@ -204,8 +204,8 @@ step = 2.0
 
 [[parameter]]
 name = "shadow.terrain"
-label = "Shadow: terrain casts"
-about = "1: the terrain casts a shadow, where the setting of the terrain's shadow is on: the game's land in the loaded cells, and the meshes of the distant land outside them. 0: the terrain casts no shadow, as OpenMW by default."
+label = "Terrain casts"
+about = '1 on, 0 off. Needs the setting "Terrain casts shadows".'
 start = 1.0
 least = 0.0
 most = 1.0
@@ -213,8 +213,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.receiver_plane"
-label = "Shadow: receiver plane"
-about = "1: each tap of the filter compares at the depth of the receiver's surface at the tap, against the hatch at the edges of shadows on sloped surfaces (the draws of the game). 0: all taps compare at the depth of the pixel's middle."
+label = "Slope correction"
+about = "1 on, 0 off. Removes hatching on slopes."
 start = 1.0
 least = 0.0
 most = 1.0
@@ -222,8 +222,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.first_end"
-label = "Shadow: first cascade end"
-about = "The far end of the first cascade of the shadow map along the view, in world units. The next cascades end at equal ratios to the end of the shadow. More moves the first change of the shadow's detail away from the camera, with larger texels near the camera."
+label = "First cascade end"
+about = "In game units. More keeps detail farther away, but coarser near you."
 start = 1000.0
 least = 200.0
 most = 2000.0
@@ -231,8 +231,8 @@ step = 100.0
 
 [[parameter]]
 name = "shadow.blend"
-label = "Shadow: cascade blend"
-about = "The last part of each cascade of the shadow map in which it blends into the next one. More makes the change of the shadow's detail softer, with two reads of the map over more of the view."
+label = "Cascade blend"
+about = "More hides the change of detail better, but costs more."
 start = 0.2
 least = 0.05
 most = 0.5
@@ -240,8 +240,8 @@ step = 0.05
 
 [[parameter]]
 name = "shadow.caster_reach"
-label = "Shadow: caster reach"
-about = "How long a shadow the renderer looks for, in world units: a caster out of view casts when its shadow, that long, can fall into the view. Less draws fewer casters, and long shadows of what is out of view disappear. 0 casts only what is inside the shadow map's own boxes."
+label = "Caster reach"
+about = "Longest shadow from objects out of view, in game units. Less is faster."
 start = 8192.0
 least = 0.0
 most = 8192.0
@@ -249,8 +249,8 @@ step = 256.0
 
 [[parameter]]
 name = "shadow.temporal"
-label = "Shadow: temporal history"
-about = "1: the shadow of each pixel keeps a history over the frames, read at the place where its point was in the frame before, so the edges of the shadows glide when the sun turns in place of pulsing. A receiver keeps the history only within the clamp of its own shadow of the frame, and where its point was another surface it keeps its own. 0: each frame's own shadow, with no history and no cost."
+label = "Smoothing over time"
+about = "1 on, 0 off. Steadies the edges when the sun moves."
 start = 1.0
 least = 0.0
 most = 1.0
@@ -258,8 +258,8 @@ step = 1.0
 
 [[parameter]]
 name = "shadow.temporal_alpha"
-label = "Shadow: history's new part"
-about = "The part of each frame's own shadow in the history of the shadow. Less is smoother and slower to follow a change; more follows sooner and pulses more."
+label = "Smoothing: new part"
+about = "Less is smoother, but follows changes more slowly."
 start = 0.15
 least = 0.05
 most = 0.5
@@ -267,8 +267,8 @@ step = 0.01
 
 [[parameter]]
 name = "shadow.temporal_clamp"
-label = "Shadow: history's clamp"
-about = "How far the shadow of a receiver may go from its own shadow of the frame toward the history, 0 to 1. 0 is each frame's own shadow; more lets the history smooth more, and lets a moving shadow lag more."
+label = "Smoothing: limit"
+about = "0 turns the smoothing off. More is smoother, but moving shadows lag."
 start = 0.25
 least = 0.0
 most = 1.0
@@ -276,8 +276,8 @@ step = 0.05
 
 [[parameter]]
 name = "grass.shadow"
-label = "Grass: shadow"
-about = "2: the shadow on the grass fades at the edge of the shadow map and in the fog, as the shadow on the ground under it. 1: as Direct3D 9, without the fade. 0: no shadow on the grass."
+label = "Shadow"
+about = "2 fades with distance. 1 does not fade. 0 is off."
 start = 2.0
 least = 0.0
 most = 2.0
@@ -286,7 +286,7 @@ step = 1.0
 [[parameter]]
 name = "lights.particles"
 label = "Particles: light for each pixel"
-about = "1: each pixel of a particle takes its lights, as MGE XE does. 0: a particle takes its lights at its four corners, as in the original engine, with the colour kept between 0 and 1 and no tone curve. It starts from the setting per_pixel_particles of mgeXE.toml, and acts only with per-pixel lighting."
+about = "1 lights each pixel. 0 lights only the corners, as the original game does."
 start = 0.0
 least = 0.0
 most = 1.0

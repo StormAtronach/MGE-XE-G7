@@ -18,15 +18,15 @@
 		[[parameter]]
 		name = "intensity"      # the name of the variable
 		label = "Intensity"     # the text of its row; the name without it
-		about = "..."           # one line that says what it is
+		about = "..."           # what it is: a tooltip of the name
 		start = 0.5             # the value of the button "Reset"; the first value without it
-		least = 0.0             # with least, most and step, the row has a slider
+		step = 0.05             # the step of the buttons - and +
+		least = 0.0             # the range (only for a part of the renderer)
 		most = 2.0
-		step = 0.05
 
 	An entry of a vector is for each of its parts. Each number has an input box and the
-	buttons - and +. The box takes any value. Only a range from the file gives a slider: no
-	range is guessed.
+	buttons - and +. The box takes any value of a post shader; the renderer keeps
+	its own parameters to their range and to whole steps.
 
 	The values of a group are not saved, and neither are the values of a shader's variables.
 	The exception is the settings of a shader (the line `//! settings:` of its WGSL file):
@@ -108,7 +108,7 @@ end
 local firstValues = {}
 
 -- A row of the window: `label`, `about`, `get()`, `set(value)`, `start`, and for a number
--- `least`, `most`, `step`, `integer`; `toggle` for a switch; `note` for a row with a text
+-- `step`, `integer`, and `least` and `most` when it has a range; `toggle` for a switch; `note` for a row with a text
 -- only.
 local function entriesOfGroup(group)
 	local entries = {}
@@ -116,7 +116,7 @@ local function entriesOfGroup(group)
 		if (p.name:match("^([^.]+)%.") or p.name) == group then
 			table.insert(entries, {
 				label = p.label or p.name, about = p.about, start = p.start,
-				least = p.least, most = p.most, step = p.step, limited = true,
+				least = p.least, most = p.most, step = p.step,
 				get = function() return builtinValues[p.name] or p.start end,
 				set = function(value)
 					builtinValues[p.name] = value
@@ -157,10 +157,7 @@ local function entriesOfShader(shader)
 		entry.label = entry.label or key
 		entry.about = entry.about or p.about
 		entry.start = type(p.start) == entry.kind and p.start or first[key]
-		if entry.kind == "number" and type(p.least) == "number" and type(p.most) == "number"
-			and type(p.step) == "number" and p.step > 0 and p.most > p.least then
-			entry.least, entry.most, entry.step = p.least, p.most, p.step
-		elseif entry.kind == "number" and type(p.step) == "number" and p.step > 0 then
+		if entry.kind == "number" and type(p.step) == "number" and p.step > 0 then
 			entry.step = p.step
 		end
 		table.insert(entries, entry)
@@ -233,8 +230,8 @@ local function createRow(parent, entry, menu)
 	block.flowDirection = "top_to_bottom"
 	block.widthProportional = 1.0
 	block.autoHeight = true
-	block.paddingAllSides = 8
-	block.borderBottom = 6
+	block.paddingAllSides = 4
+	block.borderBottom = 2
 
 	local head = block:createBlock{}
 	head.widthProportional = 1.0
@@ -242,6 +239,13 @@ local function createRow(parent, entry, menu)
 	head.childAlignY = 0.5
 	local label = head:createLabel{text = entry.label}
 	label.color = tes3ui.getPalette("header_color")
+	if entry.about and entry.about ~= "" then
+		label:register("help", function()
+			local tooltip = tes3ui.createTooltipMenu()
+			tooltip.maxWidth = 360
+			tooltip:createLabel{text = entry.about}.wrapText = true
+		end)
+	end
 	local right = head:createBlock{}
 	right.widthProportional = 1.0
 	right.autoHeight = true
@@ -250,35 +254,27 @@ local function createRow(parent, entry, menu)
 
 	if entry.note then
 		right:createLabel{text = entry.note}
-		if entry.about and entry.about ~= "" then
-			local about = block:createLabel{text = entry.about}
-			about.wrapText = true
-			about.widthProportional = 1.0
-		end
 		return nil
 	end
 
 	-- The element that shows the value: a label for a switch, the input box for a number.
 	local valueText
-	local slider
 	local function text(value)
 		if entry.toggle then return i18n(value and "On" or "Off") end
 		return shown(value)
 	end
-	local function stepsOf(value)
-		return math.max(0, math.floor((math.min(entry.most, value) - entry.least) / entry.step + 0.5))
-	end
-	-- Sets the value and gives back what was set. The range of a post shader is only for its
-	-- slider; the renderer keeps its own parameters to their range and to whole steps.
+	-- Sets the value and gives back what was set.
 	local function set(value)
 		if entry.integer then value = math.floor(value + 0.5) end
-		if entry.limited then value = entry.least + stepsOf(value) * entry.step end
+		if entry.least then
+			value = math.max(entry.least, math.min(entry.most, value))
+			value = entry.least + math.floor((value - entry.least) / entry.step + 0.5) * entry.step
+		end
 		entry.set(value)
 		return value
 	end
 	local function apply(value)
 		valueText.text = text(set(value))
-		if slider then slider.widget.current = stepsOf(entry.get()) end
 		menu:updateLayout()
 	end
 
@@ -303,10 +299,7 @@ local function createRow(parent, entry, menu)
 		-- Each valid number acts while it is typed. Enter shows the value as it was set.
 		valueText:registerAfter("textUpdated", function(e)
 			local value = tonumber(valueText.text)
-			if value then
-				set(value)
-				if slider then slider.widget.current = stepsOf(entry.get()) end
-			end
+			if value then set(value) end
 		end)
 		local function nudge(by)
 			tes3ui.acquireTextInput(nil)
@@ -320,28 +313,6 @@ local function createRow(parent, entry, menu)
 	end
 	local reset = createThinButton(right, i18n("Reset"), 60)
 	reset.borderLeft = 6
-
-	if entry.about and entry.about ~= "" then
-		local about = block:createLabel{text = entry.about}
-		about.wrapText = true
-		about.widthProportional = 1.0
-	end
-
-	if entry.least then
-		local steps = stepsOf(entry.most)
-		slider = block:createSlider{
-			id = "MGE-XE-Params:" .. entry.label,
-			current = math.max(0, math.min(steps, stepsOf(entry.get()))),
-			max = steps,
-			step = 1,
-			jump = math.max(1, math.floor(steps / 10)),
-		}
-		slider.widthProportional = 1.0
-		slider.borderTop = 6
-		slider:register("PartScrollBar_changed", function(e)
-			apply(entry.least + slider.widget.current * entry.step)
-		end)
-	end
 
 	local function toStart() apply(entry.start) end
 	reset:register("mouseClick", function(e) toStart() end)
@@ -367,7 +338,7 @@ function this.open(target)
 	menu.width = 540
 	-- No taller than the screen, with room for the title above the window.
 	local _, screenHeight = tes3ui.getViewportSize()
-	menu.height = math.min(760, screenHeight - 60, 230 + 96 * math.max(1, #entries))
+	menu.height = math.min(screenHeight - 60, 170 + 44 * math.max(1, #entries))
 	menu.minWidth = 440
 	menu.minHeight = 240
 	-- At the left of the screen, so that the picture stays in view.

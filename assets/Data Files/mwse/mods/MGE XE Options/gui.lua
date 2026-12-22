@@ -7,7 +7,10 @@
 	changes asks Keep or Undo after the close: mwse.mcm cannot stop a close.
 
 	The automatic distances follow the setup program's switch and mode (autodistances.lua).
-	While the switch is on, the distances that the rule sets are shown and cannot be changed.
+	While the switch is on, the distances that the rule sets are not shown.
+
+	The menu shows only what a player can act on: a page or a row has a help text only when its
+	name does not say enough, and a line without news is empty.
 ]]--
 
 local this = {}
@@ -24,17 +27,20 @@ local i18n = mwse.loadTranslations("MGE XE Options")
 -- The pages, in their order. A page with `wgpu` shows only on the wgpu renderer.
 local pages = {
 	{ id = "common", label = "PageCommon", help = "PageCommonHelp" },
-	{ id = "display", label = "PageDisplay", help = "PageDisplayHelp" },
-	{ id = "distantLand", label = "PageDistantLand", help = "PageDistantLandHelp" },
-	{ id = "sky", label = "PageSky", help = "PageSkyHelp" },
-	{ id = "water", label = "PageWater", help = "PageWaterHelp" },
-	{ id = "light", label = "PageLight", help = "PageLightHelp" },
+	{ id = "display", label = "PageDisplay" },
+	{ id = "distantLand", label = "PageDistantLand" },
+	{ id = "sky", label = "PageSky" },
+	{ id = "water", label = "PageWater" },
+	{ id = "light", label = "PageLight" },
 	{ id = "effects", label = "PageEffects", help = "PageEffectsHelp" },
 	{ id = "developer", label = "PageDeveloper", help = "DebugNotSaved", wgpu = true },
 }
 
 -- The state of the automatic distances, read again when a page is made.
 local autoState = { on = false, mode = 0 }
+
+-- The weather whose settings the page of the sky shows (0 to 9), set when a page is made.
+local shownWeather = 0
 
 -- The template of the menu, for a new make of its page after an Undo.
 local template = nil
@@ -128,14 +134,16 @@ local function weatherLabel(weather)
 	return i18n(string.format("Weather%d", weather))
 end
 
--- The text of a derived row, at the end of its description.
-local function derivedText()
-	return i18n(autoState.mode == 0 and "DerivedFromDrawDistance" or "DerivedFromFogEnd")
+-- Shows the current value of a dropdown. The dropdown keeps the option of its first make, and
+-- the value can have changed since then (an Undo, another mod).
+local function showDropdownValue(dropdown)
+	dropdown.selectedOption = dropdown:getOption()
+	dropdown.elements.textBox.text = dropdown.selectedOption and dropdown.selectedOption.label or ""
 end
 
 -- Puts an input box beside a slider whose range is shorter than the setting's own: the box
 -- takes any value that the setting allows. A typed value acts on Enter, because a distance
--- would jump on the way to it ("1" before "12"). A derived row has no box.
+-- would jump on the way to it ("1" before "12").
 local function addValueBox(component, name, row)
 	local updateValueLabel = component.updateValueLabel
 	function component:updateValueLabel()
@@ -159,9 +167,6 @@ local function addValueBox(component, name, row)
 	local postCreate = component.postCreate
 	function component:postCreate()
 		postCreate(self)
-		if self:checkDisabled() then
-			return
-		end
 		self.elements.sliderBlock.childAlignY = 0.5
 		local box = self.elements.sliderBlock:createTextInput{ text = "", numeric = true, createBorder = true }
 		box.parent.widthProportional = nil
@@ -197,7 +202,6 @@ local function addControl(parent, row, weather, label)
 
 	-- A slider gives its value while it is dragged; the value acts when the slider is let go.
 	local pending = nil
-	local derived = row.field ~= nil and function() return autodistances.derives(autoState, row.field) end
 	local data = {
 		label = label,
 		description = row.help and i18n(row.help) or nil,
@@ -217,17 +221,13 @@ local function addControl(parent, row, weather, label)
 			pending = nil
 			apply(name, row, value)
 		end,
-		postCreate = markShown,
-	}
-	if derived then
-		data.checkDisabled = derived
-		data.getMouseOverText = function(self)
-			if derived() then
-				return string.format("%s\n\n%s", self.description or "", derivedText())
+		postCreate = function(self)
+			markShown(self)
+			if row.field and autodistances.derives(autoState, row.field) then
+				self.elements.outerContainer.visible = false
 			end
-			return self.description
-		end
-	end
+		end,
+	}
 
 	local component
 	if row.control == "onoff" then
@@ -245,7 +245,7 @@ local function addControl(parent, row, weather, label)
 			return string.format(labelFormat, value)
 		end
 		if row.sliderMax then
-			data.description = string.format("%s\n\n%s", data.description, i18n("TypeValue"))
+			data.description = string.format("%s %s", data.description, i18n("TypeValue"))
 		end
 		component = parent:createSlider(data)
 		if row.sliderMax then
@@ -256,12 +256,9 @@ local function addControl(parent, row, weather, label)
 		for _, option in ipairs(row.options) do
 			table.insert(data.options, { label = i18n(option.label), value = option.value })
 		end
-		-- The dropdown keeps the option of its first make; the value can have changed since then
-		-- (an Undo, another mod).
 		data.postCreate = function(self)
 			markShown(self)
-			self.selectedOption = self:getOption()
-			self.elements.textBox.text = self.selectedOption and self.selectedOption.label or ""
+			showDropdownValue(self)
 		end
 		component = parent:createDropdown(data)
 	end
@@ -269,16 +266,19 @@ local function addControl(parent, row, weather, label)
 end
 
 -- The line of the changes that are not kept, with Keep and Undo. It also reads the state of
--- the automatic distances again, before the rows of its page are made.
+-- the automatic distances and the weather again, before the rows of its page are made.
 local function addChangeLine(page)
 	page:createCategory{
 		postCreate = function(self)
 			autoState = autodistances.state()
+			local weather = tes3.getCurrentWeather()
+			shownWeather = weather and weather.index or 0
 			local block = self.elements.subcomponentsContainer:createBlock{}
 			block.widthProportional = 1.0
 			block.autoHeight = true
+			-- The height stays the same without changes, so the rows below do not move.
+			block.minHeight = 30
 			block.childAlignY = 0.5
-			block.borderBottom = 6
 			local label = block:createLabel{}
 			label.widthProportional = 1.0
 			local keep = block:createButton{ text = i18n("Keep") }
@@ -286,11 +286,7 @@ local function addChangeLine(page)
 
 			local function show()
 				local count = changes.count(currentValue)
-				if count == 0 then
-					label.text = i18n("NoChanges")
-				else
-					label.text = i18n("ChangesNotKept", { count = count })
-				end
+				label.text = count > 0 and i18n("ChangesNotKept", { count = count }) or ""
 				keep.visible = count > 0
 				undo.visible = count > 0
 				block:getTopLevelMenu():updateLayout()
@@ -308,17 +304,14 @@ local function addChangeLine(page)
 	}
 end
 
--- One line on the state of the automatic distances: the setup program owns it.
+-- While the automatic distances are on, one line in place of the rows that they set.
 local function addAutoDistanceLine(page)
 	page:createCategory{
 		postCreate = function(self)
-			local text
 			if not autoState.on then
-				text = i18n("AutoDistancesOff")
-			else
-				text = i18n("AutoDistancesOn" .. autoState.mode)
+				return
 			end
-			local label = self.elements.subcomponentsContainer:createLabel{ text = text }
+			local label = self.elements.subcomponentsContainer:createLabel{ text = i18n("AutoDistancesOn") }
 			label.wrapText = true
 			label.borderBottom = 6
 		end,
@@ -344,6 +337,18 @@ local function createRow(parent)
 	return row
 end
 
+-- A row with a place for a name and the button Parameters.
+local function createParametersRow(parent)
+	local row = createRow(parent)
+	local nameBlock = row:createBlock{}
+	nameBlock.widthProportional = 1.0
+	nameBlock.autoHeight = true
+	local params = createThinButton(row, i18n("Parameters"))
+	params.minWidth = 90
+	params.borderRight = 10
+	return nameBlock, params
+end
+
 -- The shader list: a click on a name turns the shader on or off; Parameters opens its values.
 -- mwse.mcm has no list with a button for each row, so the list is made by hand.
 local function addShaderList(page)
@@ -351,18 +356,8 @@ local function addShaderList(page)
 		label = i18n("ShaderList"),
 		postCreate = function(self)
 			local parent = self.elements.subcomponentsContainer
-			local function addShaderRow()
-				local row = createRow(parent)
-				local nameBlock = row:createBlock{}
-				nameBlock.widthProportional = 1.0
-				nameBlock.autoHeight = true
-				local params = createThinButton(row, i18n("Parameters"))
-				params.minWidth = 90
-				params.borderRight = 10
-				return nameBlock, params
-			end
 			for _, shader in pairs(mge.shaders.list) do
-				local nameBlock, params = addShaderRow()
+				local nameBlock, params = createParametersRow(parent)
 				local text = nameBlock:createTextSelect{ text = shader.name }
 				local function showState()
 					text.widget.state = shader.enabled and tes3.uiState.normal or tes3.uiState.disabled
@@ -379,19 +374,27 @@ local function addShaderList(page)
 				settings[name] = settings[name] or { get = function() return shader.enabled end, components = {} }
 				params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
 			end
-			-- The parts of the wgpu renderer itself that have parameters (its water).
+		end,
+	}
+end
+
+-- For the author of a shader: the parameters of the renderer itself, and the switch that loads
+-- a shader again when its file changes. The switch is this mod's own setting, not a setting of
+-- mgeXE.toml.
+local function addAuthorTools(page)
+	page:createCategory{
+		label = i18n("RendererParameters"),
+		postCreate = function(self)
+			local parent = self.elements.subcomponentsContainer
 			for _, group in ipairs(shaderparams.builtinGroups()) do
-				local nameBlock, params = addShaderRow()
-				nameBlock:createLabel{ text = group .. " " .. i18n("BuiltinSuffix") }
+				local nameBlock, params = createParametersRow(parent)
+				nameBlock:createLabel{ text = group }
 				params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ group = group } end)
 			end
 
-			-- A shader is loaded again when its file changes: for the author of a shader. The
-			-- switch is this mod's own setting, not a setting of mgeXE.toml.
 			local row = createRow(parent)
 			row.borderTop = 12
-			local label = row:createLabel{ text = i18n("HotReload") }
-			label.widthProportional = 1.0
+			row:createLabel{ text = i18n("HotReload") }.widthProportional = 1.0
 			local toggle = createThinButton(row, "")
 			local function showToggle()
 				toggle.text = hotreload.config.hotReload and i18n("On") or i18n("Off")
@@ -418,7 +421,13 @@ local function addDebugViews(page)
 			local help = parent:createLabel{}
 			help.wrapText = true
 			help.borderTop = 4
+			-- The row of the terms of the views of the water and of the post chain, by view: only
+			-- the shown view has its row.
+			local termRows = {}
 			local function showView()
+				for name, termRow in pairs(termRows) do
+					termRow.visible = debugviews.view() == name
+				end
 				viewButton.text = i18n("DebugView_" .. debugviews.view())
 				help.text = i18n("DebugViewHelp_" .. debugviews.view())
 			end
@@ -429,11 +438,12 @@ local function addDebugViews(page)
 				parent:getTopLevelMenu():updateLayout()
 			end)
 
-			-- The terms of the views of the water and of the post chain.
 			for _, name in ipairs({ "water", "post" }) do
 				local key = name == "water" and "DebugWaterTerm" or "DebugPostTerm"
 				local termRow = createRow(parent)
 				termRow.borderTop = 8
+				termRow.visible = debugviews.view() == name
+				termRows[name] = termRow
 				termRow:createLabel{ text = i18n(key) }.widthProportional = 1.0
 				local value = termRow:createLabel{}
 				value.borderRight = 10
@@ -474,6 +484,45 @@ local function addDebugViews(page)
 	}
 end
 
+-- The settings of the weathers: a choice of the weather, and the settings of that one only.
+local function addWeathers(page)
+	local blocks = {}
+	page:createDropdown{
+		label = i18n("Weather"),
+		options = (function()
+			local options = {}
+			for weather = 0, 9 do
+				table.insert(options, { label = weatherLabel(weather), value = weather })
+			end
+			return options
+		end)(),
+		variable = mwse.mcm.createCustom{
+			getter = function() return shownWeather end,
+			setter = function(_, weather)
+				shownWeather = weather
+				for blockWeather, block in pairs(blocks) do
+					block.visible = blockWeather == weather
+				end
+				blocks[weather]:getTopLevelMenu():updateLayout()
+			end,
+		},
+		postCreate = showDropdownValue,
+	}
+	for weather = 0, 9 do
+		local category = page:createCategory{
+			postCreate = function(self)
+				blocks[weather] = self.elements.outerContainer
+				blocks[weather].visible = weather == shownWeather
+			end,
+		}
+		for _, row in ipairs(bindings) do
+			if row.weathers then
+				addControl(category, row, weather, i18n(row.label))
+			end
+		end
+	end
+end
+
 -- Adds the controls of a row to a page.
 local function addRow(page, row)
 	if not row.available() then
@@ -482,9 +531,10 @@ local function addRow(page, row)
 	if row.control == "shaders" then
 		addShaderList(page)
 	elseif row.weathers then
-		local category = page:createCategory{ label = i18n(row.label), description = i18n(row.help) }
-		for weather = 0, 9 do
-			addControl(category, row, weather, weatherLabel(weather))
+		-- The first of these rows adds them all.
+		if not page.hasWeathers then
+			page.hasWeathers = true
+			addWeathers(page)
 		end
 	else
 		addControl(page, row, nil, i18n(row.label))
@@ -563,7 +613,7 @@ function this.register()
 		if not pageInfo.wgpu or wgpu then
 			local page = template:createSideBarPage{
 				label = i18n(pageInfo.label),
-				description = i18n(pageInfo.help),
+				description = pageInfo.help and i18n(pageInfo.help),
 			}
 			addChangeLine(page)
 			if pageInfo.id == "distantLand" or pageInfo.id == "sky" then
@@ -575,6 +625,7 @@ function this.register()
 				end
 			end
 			if pageInfo.id == "developer" then
+				addAuthorTools(page)
 				addDebugViews(page)
 			end
 		end
