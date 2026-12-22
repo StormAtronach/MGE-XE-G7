@@ -39,9 +39,11 @@ const fn no_control(key: &'static str, label: &'static str) -> SettingLabel {
     SettingLabel { key, label, page: None }
 }
 
-use Pane::{Advanced, Controls, Display, DistantLand, Effects, Help, LightAndShadow, SkyAndWeather, Water};
+use Pane::{Advanced, Controls, Display, Distances, DistantLand, Effects, Help, LightAndShadow, SkyAndWeather, Water};
 
 pub(crate) const LABELS: &[SettingLabel] = &[
+    // The generator: one name for the whole `[generation]` table.
+    no_control("generation", "setting.generation"),
     // Display.
     row("Morrowind.ini [Application] Screen Width", "setting.screen_width", Display),
     row("Morrowind.ini [Application] Screen Height", "setting.screen_height", Display),
@@ -84,24 +86,24 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     ),
     no_control("Morrowind.ini [General] Show FPS", "setting.morrowind_fps"),
     // Distant land.
-    row("distant_land.enabled", "distant.enabled", DistantLand),
-    row("distant_land.water_without_land", "distant.water_without_land", DistantLand),
-    row("distant_land.render_grass", "distant.render_grass", DistantLand),
+    row("distant_land.enabled", "distant.enabled", Distances),
+    row("distant_land.water_without_land", "distant.water_without_land", Distances),
+    row("distant_land.render_grass", "distant.render_grass", Distances),
     row("distant_land.automatic_rebuild", "distant.auto_rebuild", DistantLand),
     row("distant_land.wait_on_load", "distant.wait_on_load", DistantLand),
-    row("distant_land.draw_distance", "distant.draw_distance.cells", DistantLand),
-    row("gui.auto_distances", "distant.automatic.enabled", DistantLand),
-    row("gui.auto_distance_mode", "setting.auto_distance_mode", DistantLand),
-    row("distant_land.statics", "distant.statics.enabled", DistantLand),
-    row("distant_land.near_static_end", "setting.near_static_end", DistantLand),
-    row("distant_land.far_static_min_size", "setting.far_static_min_size", DistantLand),
-    row("distant_land.far_static_end", "setting.far_static_end", DistantLand),
+    row("distant_land.draw_distance", "distant.draw_distance.cells", Distances),
+    row("gui.auto_distances", "distant.automatic.enabled", Distances),
+    row("gui.auto_distance_mode", "setting.auto_distance_mode", Distances),
+    row("distant_land.statics", "distant.statics.enabled", Distances),
+    row("distant_land.near_static_end", "setting.near_static_end", Distances),
+    row("distant_land.far_static_min_size", "setting.far_static_min_size", Distances),
+    row("distant_land.far_static_end", "setting.far_static_end", Distances),
     row(
         "distant_land.very_far_static_min_size",
         "setting.very_far_static_min_size",
-        DistantLand,
+        Distances,
     ),
-    row("distant_land.very_far_static_end", "setting.very_far_static_end", DistantLand),
+    row("distant_land.very_far_static_end", "setting.very_far_static_end", Distances),
     // Water.
     row("distant_land.water.reflect_sky", "setting.reflect_sky", Water),
     row("distant_land.water.reflect_land", "setting.reflect_land", Water),

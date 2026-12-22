@@ -391,7 +391,7 @@ the terrain and 128 static-shard paths directly.
 Generation itself lives in the **`distantland/` subtree** — a set of root-workspace
 member crates, documented by `distantland/ARCHITECTURE.md`: ESM/ESP parsing, terrain
 mesh/atlas building, static mesh reduction, and the output-contract types that both the
-GUI's generator window and the host's startup generation drive.
+GUI's Distant land page and the host's startup generation drive.
 
 ---
 
@@ -445,7 +445,7 @@ Key contracts:
   shards, `usage.data` and `lights.data` itself, with no IPC client.
 
 Generation runs through `distantland::ensure_generated`, called in-process by
-`MGEXEgui.exe`'s generator window or by `numidium.exe`'s startup-generation worker. Output commits
+`MGEXEgui.exe`'s Distant land page or by `numidium.exe`'s startup-generation worker. Output commits
 in place through the exclusive writer lock and sole `generation_state.bin`
 publication authority; journal/index, staging, quarantine, and directory promotion are retired.
 

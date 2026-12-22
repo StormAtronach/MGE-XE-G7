@@ -77,8 +77,6 @@ missing_other = "%{count} required distant-land items are missing, including %{i
 
 [distant.draw_distance]
 title = "Draw distance"
-generator = "Distant land generator…"
-generator_tip = "Opens the generator that creates the files required by Distant Land."
 cells = "Cell Draw Distance"
 distance_tip = "Sets the maximum draw distance for distant terrain and objects, in exterior cells."
 
@@ -510,28 +508,16 @@ bad_header_tip = "The game does not accept the first lines of this shader's .wgs
 chain_applied = "Shader chain applied."
 
 [generator]
-title = "MGE XE Distant Land Generator"
-
-[generator.tabs]
-plugins = "Plugins"
-landscape = "Landscape"
-statics = "Statics"
-grass = "Grass"
-advanced = "Advanced"
 
 [generator.actions]
-save_generate = "Save & Generate…"
 cancel_run = "Cancel"
-game_closed = "Morrowind must be closed while the generator runs."
+game_closed = "Close Morrowind first. These settings are saved when you generate."
 force_rebuild = "Force rebuild"
 force_rebuild_tip = "Rebuilds all distant-land files from scratch, even when existing files already match your current settings."
 back_to_settings = "Back to settings"
+generate = "Generate"
 
 [generator.precheck]
-found_title = "Existing distant land found"
-blocked_title = "Cannot generate distant land"
-old_or_corrupt = "Distant land files already exist, but are either incomplete, corrupt, or from an older version of MGE. They will be replaced if generation succeeds.\n\nDo you wish to continue?"
-different_version = "Distant land files already exist, but are from a different version of MGE. They will be replaced if generation succeeds.\n\nDo you wish to continue?"
 newer_format = "The existing distant-land output uses a newer format. Update MGE-XE before generating. This version will not replace it."
 
 [generator.generating]
@@ -542,7 +528,7 @@ writing = "Writing the files. A stop now would remove the distant land, so the r
 
 [generator.finished]
 title = "Distant land generated"
-message = "The new distant land is active. You can close this window."
+message = "The new distant land is active."
 warnings = "%{count} warning(s):"
 memory_title = "Estimated distant-land GPU memory"
 memory_static_geometry = "Static geometry"
@@ -559,16 +545,11 @@ memory_unavailable = "Memory estimate unavailable. Force a rebuild to create a c
 [generator.failed]
 title = "Generation failed"
 
-[generator.close_question]
-title = "Save the generator settings before the window closes?"
-line = "The settings of this window have changes that are not saved."
-
 [generator.messages]
 worker_stopped = "The generation worker stopped unexpectedly."
 generated = "Distant land generated and activated."
 output_in_use = "Distant-land output is in use. Close Morrowind first, then retry generation."
 settings_save_blocked = "Settings could not be saved, so generation did not start: %{error}"
-settings_save_failed = "The generator settings could not be saved: %{error}"
 invalid_settings = "These settings cannot generate distant land: %{error}"
 job_read_failed = "The [generation] table in mgeXE.toml could not be read. Fix the TOML file before saving: %{error}"
 job_save_blocked_invalid = "Fix the invalid TOML in mgeXE.toml before saving [generation]."
@@ -607,7 +588,7 @@ medium = "Medium"
 low = "Low"
 
 [generator.landscape]
-generate = "Generate Terrain"
+generate = "Generate terrain"
 generate_tip = "Includes distant terrain meshes and textures in the generated output. Disabling it leaves the terrain options unchanged."
 terrain = "Terrain"
 max_texture = "Max terrain texture size"
@@ -618,44 +599,39 @@ detail = "Terrain detail"
 detail_hint = "Higher presets create finer terrain meshes and use more memory."
 
 [generator.plugins]
-select = "Select plugins to use in distant land setup"
 selected_count = "%{selected} of %{total} selected"
 none_found = "No plugins found in the data directories."
-use_load_order = "Use current load order"
-sort_view = "Sort view"
-sort_name = "by name"
-sort_type = "by type"
-sort_load_order = "by load order"
-sort_tip = "Changes only how this list is displayed. Saved plugin order always follows load order."
 in_grass_list = "selected as grass"
 looks_like_grass = "(grass)"
-looks_like_grass_tip = "This plugin places grass in bulk. Select groundcover on the Grass tab instead, because putting it in the main load order loses most of its grass."
+looks_like_grass_tip = "This plugin places grass in bulk. Pick it in the Grass list instead, because most of its grass is lost while it is here."
 
-auto_sync = "Sync to load order"
+auto_sync = "Follow the game's load order"
 auto_sync_tip = "Reads the active plugin list from Morrowind.ini every time distant land generates, including automatic rebuilds at startup. Leave this option enabled to pick up newly installed mods automatically, or turn it off to keep the selection above unchanged."
+title = "Plugins"
+new = "new"
 
 [generator.dirs]
-button = "Data directories…"
-title = "Data directories"
+button = "Plugin folders…"
+title = "Plugin folders"
 hint = "Searches these folders after Data Files for plugins, archives, meshes, and textures. Later entries win."
 none = "No extra directories."
 add_title = "Add a data directory"
 no_plugins = "No plugins found directly in that folder. Subfolders are not searched, so if it holds variant subfolders, add the one you use instead. Meshes and textures are still picked up."
 
 [generator.statics]
-detail = "Detail"
+detail = "Statics"
 min_size = "Minimum static size"
 min_size_hint = "Measured in game units. Smaller values include more statics."
-textures = "Texture limits"
+textures = "Static texture limits"
 max_atlas = "Max atlas size"
 max_atlas_hint = "Sets each atlas page size. %{max} is recommended."
 max_texture_short = "Max texture short axis"
 max_texture_short_hint = "Sets the size cap for ordinary textures and atlas tiles."
 max_texture_long = "Max texture long axis"
 max_texture_long_hint = "Raise above the short axis to keep pre-made atlases sharp."
-grass_density = "% grass density"
+grass_density = "Amount of grass"
 grass_density_hint = "Percentage of generated grass to keep."
-include = "Include"
+include = "Statics to include"
 large_interiors = "Include large interiors"
 behaves_exterior = "Include interiors behaving like exteriors"
 interiors_water = "Include interiors with water"
@@ -664,7 +640,7 @@ activators = "Include activators"
 activators_tip = "Includes activator objects as distant statics."
 misc = "Include misc objects"
 misc_tip = "Includes containers, lights, and other miscellaneous objects as distant statics."
-mesh = "Mesh simplification"
+mesh = "Static mesh simplification"
 target_error = "Static target error"
 target_error_hint = "Allowed error relative to object size, where 0.01 is 1%."
 normals_weight = "Preserve normals weight"
@@ -685,14 +661,13 @@ edit_list = "Edit list"
 edit_list_hint = "Opens the selected override file in your default text editor."
 
 [generator.grass]
-select = "Select grass/groundcover plugins"
 selected_count = "%{selected} of %{total} selected"
-none_found = "No grass plugins found. If your groundcover lives outside Data Files, add its folder under 'Data directories…'."
+none_found = "No grass plugins found. If your groundcover is outside Data Files, add its folder with \"Plugin folders…\"."
 in_load_order = "in load order"
 scanning = "Looking for grass plugins…"
 rescan = "Rescan"
-sort_tip = "Changes only how this list is displayed. Grass plugins are always saved with masters first."
-standard_usage = "Select the groundcover plugins you want, then click Save & Generate."
+title = "Grass"
+rescan_tip = "Looks for plugins and for grass again."
 
 [generator.advanced]
 build_options = "Build options"
@@ -729,7 +704,6 @@ downscale_opaque = "Downscale opaque"
 downscale = "Downscale all"
 
 [pages]
-home = "Home"
 display = "Display"
 distant_land = "Distant land"
 water = "Water"
@@ -740,38 +714,7 @@ controls = "Controls"
 shader_mods = "Shader mods"
 advanced = "Advanced"
 help = "Help"
-
-[home]
-core_mods = "Core mods at the last start: %{names}"
-core_mods_none = "Core mods at the last start: none"
-core_mods_no_start = "Core mods: no start recorded yet"
-
-[home.distant]
-title = "Distant land"
-on = "Distant land is on, and its generated files are complete."
-off = "Distant land is off. Its generated files are complete."
-made = "Generated %{date}."
-made_one = "Generated %{date} from 1 plugin."
-made_other = "Generated %{date} from %{count} plugins."
-time_unknown = "at an unknown time"
-unchanged = "No plugin added or removed since then, and the order is the same."
-changed_one = "1 plugin added or removed since then."
-changed_other = "%{count} plugins added or removed since then."
-order_changed = "The order of the plugins changed since then."
-no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
-load_order_unreadable = "The current load order cannot be read: %{error}"
-changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
-
-[home.mods]
-title = "Mods"
-
-[home.first_time]
-title = "First time"
-display = "1 Display"
-distant_land = "2 Distant land"
-shader_mods = "3 Shader mods"
-start = "Then start the game the usual way."
-generate = "Run the distant land generator (step 2) first: see Distant land above."
+distances = "Distances"
 
 [shader_mods.post]
 title = "Post shaders"
@@ -785,6 +728,9 @@ fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do no
 [shader_mods.core]
 title = "Core mods at the last start"
 hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+last_start = "Core mods at the last start: %{names}"
+last_start_none = "Core mods at the last start: none"
+last_start_no_start = "Core mods: no start recorded yet"
 
 [config]
 language = "Language"
@@ -821,8 +767,8 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"
-graphics = "1. Choose the display and image-quality options on the Display page."
-generate = "2. Generate distant land from the Home page or the Distant land page, and wait until it finishes."
+graphics = "2. Choose the display and image-quality options on the Display page."
+generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
 adjust = "3. Set the distances, the water, the light and the fog on their pages."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
@@ -950,9 +896,38 @@ key_remap = "Key remap"
 camera_x = "Third-person camera: X offset"
 camera_y = "Third-person camera: Y offset"
 camera_z = "Third-person camera: Z offset"
+generation = "Distant land generator"
 
 [find]
 hint = "Find a setting"
 title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
+
+[generator.state]
+made = "Generated %{date}."
+made_one = "Generated %{date} from 1 plugin."
+made_other = "Generated %{date} from %{count} plugins."
+time_unknown = "at an unknown time"
+changed_one = "1 plugin added or removed since then."
+changed_other = "%{count} plugins added or removed since then."
+order_changed = "The order of the plugins changed since then."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
+load_order_unreadable = "The current load order cannot be read: %{error}"
+changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
+blocked = "Cannot generate distant land"
+missing = "Distant land is not ready."
+out_of_date = "Distant land is out of date."
+ready = "Distant land is ready."
+ready_off = "Distant land is ready, but it is switched off."
+unknown = "Distant land may be out of date."
+what_changed = "What changed?"
+added = "Added"
+removed = "Removed"
+none = "There is no distant land yet."
+none_hint = "Pick the grass if you use any, then click Generate."
+
+[generator.options]
+title = "Advanced options"
+tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
+rebuild = "Rebuild"

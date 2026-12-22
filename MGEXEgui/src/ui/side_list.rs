@@ -16,9 +16,10 @@ const ENTRY_H: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Pane {
-    Home,
-    Display,
+    /// The generator: the page that the window opens on (D1495).
     DistantLand,
+    Display,
+    Distances,
     Water,
     LightAndShadow,
     SkyAndWeather,
@@ -32,9 +33,9 @@ pub(crate) enum Pane {
 impl Pane {
     /// The pages in the order of the side list.
     pub(crate) const ALL: [Self; 11] = [
-        Self::Home,
-        Self::Display,
         Self::DistantLand,
+        Self::Display,
+        Self::Distances,
         Self::Water,
         Self::LightAndShadow,
         Self::SkyAndWeather,
@@ -47,9 +48,9 @@ impl Pane {
 
     pub(crate) fn translation_key(self) -> &'static str {
         match self {
-            Self::Home => "pages.home",
-            Self::Display => "pages.display",
             Self::DistantLand => "pages.distant_land",
+            Self::Display => "pages.display",
+            Self::Distances => "pages.distances",
             Self::Water => "pages.water",
             Self::LightAndShadow => "pages.light_and_shadow",
             Self::SkyAndWeather => "pages.sky_and_weather",
@@ -93,6 +94,11 @@ impl GuiApp {
 
         let selected_pane = self.ui.selected_pane;
         let finding = !self.ui.find.trim().is_empty();
+        // Its Generate button stays in view, so the page scrolls its own part.
+        if selected_pane == Pane::DistantLand && !finding {
+            self.show_generator(ui);
+            return;
+        }
         egui::ScrollArea::vertical()
             .content_margin(egui::Margin::symmetric(6, 6))
             .auto_shrink([false, false])
@@ -102,9 +108,10 @@ impl GuiApp {
                     return;
                 }
                 match selected_pane {
-                    Pane::Home => self.show_home(ui),
                     Pane::Display => self.show_display(ui),
-                    Pane::DistantLand => self.show_distant_land(ui),
+                    // Drawn above, with its own scrolling.
+                    Pane::DistantLand => {}
+                    Pane::Distances => self.show_distances(ui),
                     Pane::Water => self.show_water(ui),
                     Pane::LightAndShadow => self.show_light_and_shadow(ui),
                     Pane::SkyAndWeather => self.show_sky_and_weather(ui),

@@ -72,11 +72,14 @@ impl Run {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    /// A run with no worker, for the snapshot tests of the progress view. Its channel is closed.
+    /// A run with no worker, for the snapshot tests of the progress view. Its channel stays
+    /// open, as while a worker runs.
     #[cfg(test)]
     pub fn without_worker() -> Self {
+        let (sender, receiver) = mpsc::channel();
+        std::mem::forget(sender);
         Self {
-            receiver: mpsc::channel().1,
+            receiver,
             cancel: Arc::default(),
         }
     }

@@ -1,20 +1,13 @@
-//! Classification of an existing live distant-land tree, run when the generator
-//! window opens.
+//! Classification of an existing live distant-land tree, run when the Distant land page opens.
 //!
-//! A complete tree at the current format version can be reused as a cache.
-//! Anything else needs consent; a tree from a *newer* format must never be
-//! replaced. Nothing here mutates the tree.
+//! A complete tree at the current format version can be reused as a cache. A run replaces
+//! anything else; a tree from a *newer* format must never be replaced. Nothing here mutates the
+//! tree.
 
 use std::time::Duration;
 
 use distantland::output_index::{OutputValidation, open_output_snapshot};
 use distantland::{MGE_DL_VERSION, OutputPaths};
-
-/// Prompt text for a tree that is incomplete, corrupt, or from an older MGE.
-pub const MSG_OLD_OR_CORRUPT: &str = "generator.precheck.old_or_corrupt";
-
-/// Prompt text for a complete tree that announces a different MGE version.
-pub const MSG_DIFFERENT_VERSION: &str = "generator.precheck.different_version";
 
 /// Refusal text for a tree written by a newer format than this build knows.
 pub const MSG_NEWER_FORMAT: &str = "generator.precheck.newer_format";
@@ -24,10 +17,9 @@ pub const MSG_NEWER_FORMAT: &str = "generator.precheck.newer_format";
 pub enum ExistingTree {
     /// No tree, or a complete tree at the current version. Safe to reuse as cache.
     Reuse,
-    /// Tree present but incomplete/corrupt. Consent needed, "old/corrupt" wording.
-    PromptOldCorrupt,
-    /// Complete tree from a different MGE version. Consent needed, "different" wording.
-    PromptDifferent,
+    /// Incomplete or corrupt, or from another MGE version. A run replaces it, and never reads it
+    /// as a cache.
+    Replace,
     /// Tree announces a newer format and must not be replaced by this writer.
     RefuseNewer,
 }
@@ -35,7 +27,7 @@ pub enum ExistingTree {
 /// Inspect the live tree under `<root>\Data Files` and decide how to treat it.
 ///
 /// The snapshot open takes the output lock briefly (2 s timeout), so this runs
-/// once when the window opens rather than per frame. A held lock means Morrowind is
+/// once when the page opens rather than per frame. A held lock means Morrowind is
 /// running. Treat that as "not reusable", which is the safe answer: the run itself
 /// re-checks the lock and refuses with a clearer message.
 pub fn classify(paths: &OutputPaths) -> ExistingTree {
@@ -52,31 +44,11 @@ pub fn classify(paths: &OutputPaths) -> ExistingTree {
         return if open_output_snapshot(&paths.output_root, Duration::from_secs(2), OutputValidation::Routine).is_ok() {
             ExistingTree::Reuse
         } else {
-            ExistingTree::PromptOldCorrupt
+            ExistingTree::Replace
         };
     }
-    // What is left announces a superseded version, or carries no readable version
-    // at all. It is never reused as a cache; the user consents to a clean rebuild
-    // that replaces it. A complete old tree gets the "different version" wording,
-    // a partial one "old/corrupt".
-    if has_complete_terrain_contract(paths) {
-        ExistingTree::PromptDifferent
-    } else {
-        ExistingTree::PromptOldCorrupt
-    }
-}
-
-/// The seven files a complete legacy terrain tree contains. Used only
-/// to pick the wording for a tree this build cannot read anyway, so it stays a
-/// plain file check rather than a contract validation.
-fn has_complete_terrain_contract(paths: &OutputPaths) -> bool {
-    paths.version_path.exists()
-        && paths.terrain_path.exists()
-        && paths.terrain_atlas_path.exists()
-        && paths.terrain_material_path.exists()
-        && paths.terrain_material_flags_path.exists()
-        && paths.terrain_patch_albedo_path.exists()
-        && paths.terrain_blend_patterns_path.exists()
+    // What is left announces a superseded version, or carries no readable version at all.
+    ExistingTree::Replace
 }
 
 #[cfg(test)]
@@ -146,30 +118,30 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_tree_opens_straight_into_editing() {
+    fn an_absent_tree_needs_no_rebuild() {
         let tree = TempTree::new("absent");
         assert_eq!(classify(&tree.paths()), ExistingTree::Reuse);
     }
 
     #[test]
-    fn an_incomplete_current_tree_prompts_as_old_or_corrupt() {
+    fn an_incomplete_current_tree_is_replaced() {
         let tree = TempTree::new("incomplete");
         let paths = tree.write_version(MGE_DL_VERSION);
-        assert_eq!(classify(&paths), ExistingTree::PromptOldCorrupt);
+        assert_eq!(classify(&paths), ExistingTree::Replace);
     }
 
     #[test]
-    fn a_complete_superseded_tree_prompts_as_a_different_version() {
+    fn a_complete_superseded_tree_is_replaced() {
         let tree = TempTree::new("legacy");
         let paths = tree.write_terrain_contract(LEGACY_VERSION);
-        assert_eq!(classify(&paths), ExistingTree::PromptDifferent);
+        assert_eq!(classify(&paths), ExistingTree::Replace);
     }
 
     #[test]
-    fn a_partial_superseded_tree_prompts_as_old_or_corrupt() {
+    fn a_partial_superseded_tree_is_replaced() {
         let tree = TempTree::new("partial-legacy");
         let paths = tree.write_version(LEGACY_VERSION);
-        assert_eq!(classify(&paths), ExistingTree::PromptOldCorrupt);
+        assert_eq!(classify(&paths), ExistingTree::Replace);
     }
 
     #[test]
@@ -180,14 +152,14 @@ mod tests {
     }
 
     /// Regression guard: classification is a read. Whatever the answer, the
-    /// user's tree is untouched, and declining the prompt leaves it byte-identical.
+    /// user's tree is untouched.
     #[test]
     fn classification_never_mutates_the_tree() {
         let tree = TempTree::new("no-mutate");
         let paths = tree.write_terrain_contract(LEGACY_VERSION);
         let before = snapshot(&paths.distantland_dir);
 
-        assert_eq!(classify(&paths), ExistingTree::PromptDifferent);
+        assert_eq!(classify(&paths), ExistingTree::Replace);
 
         assert_eq!(snapshot(&paths.distantland_dir), before);
     }

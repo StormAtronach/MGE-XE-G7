@@ -78,10 +78,8 @@ missing_other = "Отсутствуют обязательные элемент�
 
 [distant.draw_distance]
 title = "Дальность прорисовки"
-generator = "Генератор удалённого ландшафта…"
 cells = "Дальность прорисовки в ячейках"
 
-generator_tip = "Открывает генератор, создающий файлы, необходимые для работы Distant Land."
 distance_tip = "Задаёт максимальную дальность прорисовки удалённого ландшафта и объектов в ячейках внешнего мира."
 
 [distant.water]
@@ -511,29 +509,17 @@ bad_header_tip = "Игра не принимает первые строки ф�
 chain_applied = "Применена цепочка шейдеров."
 
 [generator]
-title = "Генератор удалённого ландшафта MGE XE"
-
-[generator.tabs]
-plugins = "Плагины"
-landscape = "Ландшафт"
-statics = "Статические объекты"
-grass = "Трава"
-advanced = "Дополнительно"
 
 [generator.actions]
-save_generate = "Сохранить и сгенерировать…"
 cancel_run = "Cancel"
-game_closed = "Morrowind must be closed while the generator runs."
+game_closed = "Close Morrowind first. These settings are saved when you generate."
 force_rebuild = "Принудительно перестроить"
 back_to_settings = "Вернуться к настройкам"
 
 force_rebuild_tip = "Пересоздаёт все файлы удалённого ландшафта с нуля, даже если текущие файлы соответствуют настройкам."
+generate = "Сохранить и сгенерировать…"
 
 [generator.precheck]
-found_title = "Обнаружен существующий удалённый ландшафт"
-blocked_title = "Невозможно сгенерировать удалённый ландшафт"
-old_or_corrupt = "Файлы удалённого ландшафта уже существуют, но они неполны, повреждены или созданы старой версией MGE. Они будут заменены, если генерация завершится успешно.\n\nПродолжить?"
-different_version = "Файлы удалённого ландшафта уже существуют, но созданы другой версией MGE. Они будут заменены, если генерация завершится успешно.\n\nПродолжить?"
 newer_format = "Существующий удалённый ландшафт использует более новый формат. Обновите MGE-XE перед генерацией; эта версия не будет заменять его."
 
 [generator.generating]
@@ -544,7 +530,7 @@ writing = "Writing the files. A stop now would remove the distant land, so the r
 
 [generator.finished]
 title = "Удалённый ландшафт сгенерирован"
-message = "Новый удалённый ландшафт активирован. Это окно можно закрыть."
+message = "The new distant land is active."
 warnings = "Предупреждений: %{count}"
 memory_title = "Оценка видеопамяти для удалённого ландшафта"
 memory_static_geometry = "Геометрия статики"
@@ -574,7 +560,6 @@ legacy_cleanup_failed = "Новые настройки сохранены, но 
 plugin_sync_failed = "Не удалось прочитать список плагинов из Morrowind.ini, поэтому ничего не сохранено: %{error}"
 result_save_failed = "Дальний ландшафт создан, но его настройки не удалось сохранить: %{error}"
 cancelled = "Cancelled. The distant land did not change."
-settings_save_failed = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Запуск…"
@@ -617,14 +602,8 @@ detail_hint = "Более высокие уровни делают сетку л
 generate_tip = "Добавляет меши и текстуры дальнего ландшафта. Отключение не изменяет настройки ландшафта."
 
 [generator.plugins]
-select = "Выберите плагины для генерации удалённого ландшафта"
 selected_count = "%{selected} из %{total} выбрано"
 none_found = "В каталогах данных плагины не найдены."
-use_load_order = "Использовать текущий порядок загрузки"
-sort_view = "Сортировать вид"
-sort_name = "по имени"
-sort_type = "по типу"
-sort_load_order = "по порядку загрузки"
 in_grass_list = "выбран как трава"
 looks_like_grass = "(трава)"
 looks_like_grass_tip = "Этот плагин массово размещает траву. Выбирайте траву на вкладке «Трава», так как в основном порядке загрузки большая часть травы пропадает."
@@ -632,7 +611,8 @@ looks_like_grass_tip = "Этот плагин массово размещает 
 auto_sync = "Синхронизировать с порядком загрузки"
 auto_sync_tip = "Читает активный список плагинов из Morrowind.ini при каждой генерации, включая автоперестроение при запуске. Оставьте включённым для автоматического учёта новых модов или выключите, чтобы сохранить выбор выше."
 
-sort_tip = "Меняет только отображение списка. Сохранённый порядок всегда соответствует порядку загрузки."
+title = "Плагины"
+new = "new"
 
 [generator.dirs]
 button = "Каталоги данных…"
@@ -686,14 +666,13 @@ misc_tip = "Добавляет контейнеры, источники свет
 use_overrides_tip = "Применяет файлы переопределений по порядку при классификации и создании дальних объектов."
 
 [generator.grass]
-select = "Выберите плагины травы или растительности"
 selected_count = "%{selected} из %{total} выбрано"
 none_found = "Плагины травы не найдены. Если растительность лежит вне Data Files, добавьте её папку через «Каталоги данных…»."
 in_load_order = "в порядке загрузки"
 scanning = "Поиск плагинов травы…"
 rescan = "Пересканировать"
-sort_tip = "Меняет только отображение списка. Плагины травы всегда сохраняются мастер-файлами вперёд."
-standard_usage = "Отметьте нужные плагины травы и нажмите «Сохранить и сгенерировать»."
+title = "Трава"
+rescan_tip = "Looks for plugins and for grass again."
 
 [generator.advanced]
 build_options = "Варианты сборки"
@@ -731,7 +710,6 @@ downscale = "Уменьшать все текстуры"
 
 [pages]
 distant_land = "Удалённый ландшафт"
-home = "Home"
 display = "Display"
 water = "Water"
 light_and_shadow = "Light and shadow"
@@ -741,6 +719,7 @@ controls = "Controls"
 shader_mods = "Shader mods"
 advanced = "Advanced"
 help = "Help"
+distances = "Distances"
 
 [config]
 language = "Язык"
@@ -773,8 +752,8 @@ clear_unknown_tip = "Оставляет настройки генератора 
 
 [instructions.getting_started]
 title = "Начало работы"
-graphics = "1. Choose the display and image-quality options on the Display page."
-generate = "2. Сгенерируйте удалённый ландшафт на вкладке «Удалённый ландшафт» и дождитесь завершения."
+graphics = "2. Choose the display and image-quality options on the Display page."
+generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
 adjust = "3. Настройте дальний рендеринг, туман, воду и освещение по вкусу."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
@@ -875,38 +854,6 @@ frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 g
 [graphics.post_shaders]
 title = "Post shaders"
 
-[home]
-core_mods = "Core mods at the last start: %{names}"
-core_mods_none = "Core mods at the last start: none"
-core_mods_no_start = "Core mods: no start recorded yet"
-
-[home.distant]
-title = "Distant land"
-on = "Distant land is on, and its generated files are complete."
-off = "Distant land is off. Its generated files are complete."
-made = "Generated %{date}."
-made_one = "Generated %{date} from 1 plugin."
-made_other = "Generated %{date} from %{count} plugins."
-time_unknown = "at an unknown time"
-unchanged = "No plugin added or removed since then, and the order is the same."
-changed_one = "1 plugin added or removed since then."
-changed_other = "%{count} plugins added or removed since then."
-order_changed = "The order of the plugins changed since then."
-no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
-load_order_unreadable = "The current load order cannot be read: %{error}"
-changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
-
-[home.mods]
-title = "Mods"
-
-[home.first_time]
-title = "First time"
-display = "1 Display"
-distant_land = "2 Distant land"
-generate = "Run the distant land generator (step 2) first: see Distant land above."
-shader_mods = "3 Shader mods"
-start = "Then start the game the usual way."
-
 [shader_mods.post]
 title = "Post shaders"
 none = "No post shaders in Data Files/shaders/XEshaders."
@@ -919,6 +866,9 @@ fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do no
 [shader_mods.core]
 title = "Core mods at the last start"
 hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+last_start = "Core mods at the last start: %{names}"
+last_start_none = "Core mods at the last start: none"
+last_start_no_start = "Core mods: no start recorded yet"
 
 [config.toml_only]
 title = "Settings in mgeXE.toml only"
@@ -965,6 +915,7 @@ key_remap = "Key remap"
 camera_x = "Third-person camera: X offset"
 camera_y = "Third-person camera: Y offset"
 camera_z = "Third-person camera: Z offset"
+generation = "Distant land generator"
 
 [find]
 hint = "Find a setting"
@@ -972,6 +923,30 @@ title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
 
-[generator.close_question]
-title = "Save the generator settings before the window closes?"
-line = "The settings of this window have changes that are not saved."
+[generator.state]
+made = "Generated %{date}."
+made_one = "Generated %{date} from 1 plugin."
+made_other = "Generated %{date} from %{count} plugins."
+time_unknown = "at an unknown time"
+changed_one = "1 plugin added or removed since then."
+changed_other = "%{count} plugins added or removed since then."
+order_changed = "The order of the plugins changed since then."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
+load_order_unreadable = "The current load order cannot be read: %{error}"
+changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
+blocked = "Невозможно сгенерировать удалённый ландшафт"
+missing = "Distant land is not ready."
+out_of_date = "Distant land is out of date."
+ready = "Distant land is ready."
+ready_off = "Distant land is ready, but it is switched off."
+unknown = "Distant land may be out of date."
+what_changed = "What changed?"
+added = "Added"
+removed = "Removed"
+none = "There is no distant land yet."
+none_hint = "Pick the grass if you use any, then click Generate."
+
+[generator.options]
+title = "Advanced options"
+tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
+rebuild = "Rebuild"

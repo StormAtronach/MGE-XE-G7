@@ -1,4 +1,4 @@
-//! The `Data directories…` dialog, shared by the Plugins and Grass tabs.
+//! The `Plugin folders…` dialog: the data directories beside `Data Files`.
 //!
 //! These directories supply BSAs, meshes, and textures in addition to plugins,
 //! so a groundcover folder added here contributes its meshes too.

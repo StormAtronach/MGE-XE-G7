@@ -1,4 +1,4 @@
-//! The generator's Advanced tab: build options, control-map budgets, terrain
+//! The advanced options of the build: build options, control-map budgets, terrain
 //! mesh weights, and static texture sizing.
 //!
 //! Every row shares one form: a fixed label column, a control on a common
@@ -18,7 +18,7 @@ use distantland::{
     GenerationSettings, MAX_TERRAIN_CONTROL_TEXTURE_SIZE, SUPPORTED_STATIC_TEXTURE_SHORT_SIZES, StaticTextureSizingMode,
     TextureDedupeMode,
 };
-use eframe::egui::{ComboBox, DragValue, ScrollArea, Ui};
+use eframe::egui::{ComboBox, DragValue, Ui};
 use rust_i18n::t;
 
 use crate::{
@@ -49,22 +49,16 @@ const MAX_CONTROL_TEXTURE_SIZE: u32 = 65536;
 /// than an unusable epsilon.
 const MIN_MERGE_RADIUS: f64 = 1.0;
 
-pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
-    ScrollArea::vertical()
-        .id_salt("generator_advanced")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let max_texture_dimension = generator.max_texture_dimension;
-            let settings = &mut generator.job.settings;
-            ui.add_space(2.0);
-            build_options_card(ui, settings);
-            ui.add_space(3.0);
-            control_map_card(ui, settings, max_texture_dimension);
-            ui.add_space(3.0);
-            terrain_mesh_card(ui, settings);
-            ui.add_space(3.0);
-            texture_sizing_card(ui, settings);
-        });
+pub(super) fn section(ui: &mut Ui, generator: &mut GeneratorState) {
+    let max_texture_dimension = generator.max_texture_dimension;
+    let settings = &mut generator.job.settings;
+    build_options_card(ui, settings);
+    ui.add_space(3.0);
+    control_map_card(ui, settings, max_texture_dimension);
+    ui.add_space(3.0);
+    terrain_mesh_card(ui, settings);
+    ui.add_space(3.0);
+    texture_sizing_card(ui, settings);
 }
 
 fn build_options_card(ui: &mut Ui, settings: &mut GenerationSettings) {

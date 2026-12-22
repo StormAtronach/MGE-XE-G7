@@ -78,10 +78,8 @@ missing_other = "Brakuje %{count} wymaganych elementów odległego terenu, w tym
 
 [distant.draw_distance]
 title = "Zasięg rysowania"
-generator = "Generator odległego terenu…"
 cells = "Zasięg rysowania w komórkach"
 
-generator_tip = "Otwiera generator tworzący pliki wymagane przez odległy teren."
 distance_tip = "Ustawia maksymalny zasięg rysowania odległego terenu i obiektów, w komórkach zewnętrznych."
 
 [distant.water]
@@ -511,29 +509,17 @@ bad_header_tip = "Gra nie akceptuje pierwszych linii pliku .wgsl tego shadera. D
 chain_applied = "Zastosowano łańcuch shaderów."
 
 [generator]
-title = "Generator odległego terenu MGE XE"
-
-[generator.tabs]
-plugins = "Pluginy"
-landscape = "Teren"
-statics = "Obiekty statyczne"
-grass = "Trawa"
-advanced = "Zaawansowane"
 
 [generator.actions]
-save_generate = "Zapisz i wygeneruj…"
 cancel_run = "Cancel"
-game_closed = "Morrowind must be closed while the generator runs."
+game_closed = "Close Morrowind first. These settings are saved when you generate."
 force_rebuild = "Wymuś przebudowę"
 back_to_settings = "Powrót do ustawień"
 
 force_rebuild_tip = "Przebudowuje wszystkie pliki odległego terenu od nowa, nawet jeśli istniejące odpowiadają bieżącym ustawieniom."
+generate = "Zapisz i wygeneruj…"
 
 [generator.precheck]
-found_title = "Znaleziono istniejący odległy teren"
-blocked_title = "Nie można wygenerować odległego terenu"
-old_or_corrupt = "Pliki odległego terenu już istnieją, ale są niekompletne, uszkodzone lub pochodzą ze starszej wersji MGE. Zostaną zastąpione, jeśli generowanie zakończy się pomyślnie.\n\nCzy chcesz kontynuować?"
-different_version = "Pliki odległego terenu już istnieją, ale pochodzą z innej wersji MGE. Zostaną zastąpione, jeśli generowanie zakończy się pomyślnie.\n\nCzy chcesz kontynuować?"
 newer_format = "Istniejący odległy teren używa nowszego formatu. Zaktualizuj MGE-XE przed generowaniem; ta wersja go nie zastąpi."
 
 [generator.generating]
@@ -544,7 +530,7 @@ writing = "Writing the files. A stop now would remove the distant land, so the r
 
 [generator.finished]
 title = "Wygenerowano odległy teren"
-message = "Nowy odległy teren jest aktywny. Możesz zamknąć to okno."
+message = "The new distant land is active."
 warnings = "Ostrzeżenia (%{count}):"
 memory_title = "Szacowana pamięć GPU odległego terenu"
 memory_static_geometry = "Geometria statyczna"
@@ -574,7 +560,6 @@ legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć 
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
 result_save_failed = "Odległy teren został wygenerowany, ale nie udało się zapisać jego ustawień: %{error}"
 cancelled = "Cancelled. The distant land did not change."
-settings_save_failed = "The generator settings could not be saved: %{error}"
 
 [generator.stages]
 starting = "Uruchamianie…"
@@ -617,14 +602,8 @@ detail_hint = "Wyższe ustawienia tworzą dokładniejsze siatki terenu i zużywa
 generate_tip = "Uwzględnia siatki i tekstury odległego terenu. Wyłączenie nie zmienia ustawień terenu."
 
 [generator.plugins]
-select = "Wybierz pluginy używane do generowania odległego terenu"
 selected_count = "Wybrano %{selected} z %{total}"
 none_found = "W katalogach danych nie znaleziono żadnych wtyczek."
-use_load_order = "Użyj aktualnej kolejności ładowania"
-sort_view = "Sortuj widok"
-sort_name = "według nazwy"
-sort_type = "według typu"
-sort_load_order = "według kolejności ładowania"
 in_grass_list = "wybrano jako trawę"
 looks_like_grass = "(trawa)"
 looks_like_grass_tip = "Ta wtyczka masowo rozmieszcza trawę. Zaznacz roślinność na karcie Trawa, bo w głównej kolejności ładowania większość trawy przepada."
@@ -632,7 +611,8 @@ looks_like_grass_tip = "Ta wtyczka masowo rozmieszcza trawę. Zaznacz roślinno�
 auto_sync = "Synchronizuj z kolejnością ładowania"
 auto_sync_tip = "Odczytuje aktywną listę wtyczek z Morrowind.ini przy każdym generowaniu, także podczas automatycznej przebudowy przy starcie. Pozostaw włączone, aby automatycznie uwzględniać nowe mody, lub wyłącz, aby zachować powyższy wybór."
 
-sort_tip = "Zmienia tylko sposób wyświetlania listy. Zapisana kolejność zawsze odpowiada kolejności ładowania."
+title = "Pluginy"
+new = "new"
 
 [generator.dirs]
 button = "Katalogi danych…"
@@ -686,14 +666,13 @@ misc_tip = "Uwzględnia pojemniki, światła i inne różne obiekty jako odległ
 use_overrides_tip = "Stosuje pliki nadpisujące w kolejności podczas klasyfikacji i generowania odległych obiektów."
 
 [generator.grass]
-select = "Wybierz wtyczki z trawą lub roślinnością"
 selected_count = "Wybrano %{selected} z %{total}"
 none_found = "Nie znaleziono wtyczek z trawą. Jeśli roślinność jest poza Data Files, dodaj jej folder w „Katalogi danych…”."
 in_load_order = "w kolejności ładowania"
 scanning = "Wyszukiwanie wtyczek z trawą…"
 rescan = "Skanuj ponownie"
-sort_tip = "Zmienia tylko sposób wyświetlania listy. Wtyczki trawy są zawsze zapisywane z mistrzami na początku."
-standard_usage = "Wybierz żądane wtyczki z roślinnością, a potem kliknij Zapisz i wygeneruj."
+title = "Trawa"
+rescan_tip = "Looks for plugins and for grass again."
 
 [generator.advanced]
 build_options = "Opcje budowania"
@@ -731,7 +710,6 @@ downscale = "Zmniejsz wszystkie tekstury"
 
 [pages]
 distant_land = "Odległy teren"
-home = "Home"
 display = "Display"
 water = "Water"
 light_and_shadow = "Light and shadow"
@@ -741,6 +719,7 @@ controls = "Controls"
 shader_mods = "Shader mods"
 advanced = "Advanced"
 help = "Help"
+distances = "Distances"
 
 [config]
 language = "Język"
@@ -773,8 +752,8 @@ clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmia
 
 [instructions.getting_started]
 title = "Pierwsze kroki"
-graphics = "1. Choose the display and image-quality options on the Display page."
-generate = "2. Wygeneruj odległy teren na karcie Odległy teren i poczekaj na zakończenie."
+graphics = "2. Choose the display and image-quality options on the Display page."
+generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
 adjust = "3. Dostosuj renderowanie odległe, mgłę, wodę i oświetlenie do własnych upodobań."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
@@ -875,38 +854,6 @@ frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 g
 [graphics.post_shaders]
 title = "Post shaders"
 
-[home]
-core_mods = "Core mods at the last start: %{names}"
-core_mods_none = "Core mods at the last start: none"
-core_mods_no_start = "Core mods: no start recorded yet"
-
-[home.distant]
-title = "Distant land"
-on = "Distant land is on, and its generated files are complete."
-off = "Distant land is off. Its generated files are complete."
-made = "Generated %{date}."
-made_one = "Generated %{date} from 1 plugin."
-made_other = "Generated %{date} from %{count} plugins."
-time_unknown = "at an unknown time"
-unchanged = "No plugin added or removed since then, and the order is the same."
-changed_one = "1 plugin added or removed since then."
-changed_other = "%{count} plugins added or removed since then."
-order_changed = "The order of the plugins changed since then."
-no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
-load_order_unreadable = "The current load order cannot be read: %{error}"
-changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
-
-[home.mods]
-title = "Mods"
-
-[home.first_time]
-title = "First time"
-display = "1 Display"
-distant_land = "2 Distant land"
-generate = "Run the distant land generator (step 2) first: see Distant land above."
-shader_mods = "3 Shader mods"
-start = "Then start the game the usual way."
-
 [shader_mods.post]
 title = "Post shaders"
 none = "No post shaders in Data Files/shaders/XEshaders."
@@ -919,6 +866,9 @@ fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do no
 [shader_mods.core]
 title = "Core mods at the last start"
 hint = "Core mods are .wgsl files in Data Files/shaders/core-mods. The game records the ones that it loads at each start."
+last_start = "Core mods at the last start: %{names}"
+last_start_none = "Core mods at the last start: none"
+last_start_no_start = "Core mods: no start recorded yet"
 
 [config.toml_only]
 title = "Settings in mgeXE.toml only"
@@ -965,6 +915,7 @@ key_remap = "Key remap"
 camera_x = "Third-person camera: X offset"
 camera_y = "Third-person camera: Y offset"
 camera_z = "Third-person camera: Z offset"
+generation = "Distant land generator"
 
 [find]
 hint = "Find a setting"
@@ -972,6 +923,30 @@ title = "Settings that match"
 none = "No setting matches."
 open_tip = "Opens the page of this setting."
 
-[generator.close_question]
-title = "Save the generator settings before the window closes?"
-line = "The settings of this window have changes that are not saved."
+[generator.state]
+made = "Generated %{date}."
+made_one = "Generated %{date} from 1 plugin."
+made_other = "Generated %{date} from %{count} plugins."
+time_unknown = "at an unknown time"
+changed_one = "1 plugin added or removed since then."
+changed_other = "%{count} plugins added or removed since then."
+order_changed = "The order of the plugins changed since then."
+no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
+load_order_unreadable = "The current load order cannot be read: %{error}"
+changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
+blocked = "Nie można wygenerować odległego terenu"
+missing = "Distant land is not ready."
+out_of_date = "Distant land is out of date."
+ready = "Distant land is ready."
+ready_off = "Distant land is ready, but it is switched off."
+unknown = "Distant land may be out of date."
+what_changed = "What changed?"
+added = "Added"
+removed = "Removed"
+none = "There is no distant land yet."
+none_hint = "Pick the grass if you use any, then click Generate."
+
+[generator.options]
+title = "Advanced options"
+tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
+rebuild = "Rebuild"

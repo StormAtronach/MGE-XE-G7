@@ -1,4 +1,4 @@
-//! The generator's Landscape tab: the terrain half of the output.
+//! The advanced options of the landscape: the terrain half of the output.
 //!
 //! Two deliberate departures:
 //! - **No `Auto` terrain-detail item.** It was a UI-only sentinel that mapped
@@ -45,7 +45,7 @@ const DETAIL_ORDER: [TerrainDetail; 5] = [
     TerrainDetail::Low,
 ];
 
-pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
+pub(super) fn section(ui: &mut Ui, generator: &mut GeneratorState) {
     let atlas_options = capped_size_options(SUPPORTED_TERRAIN_ATLAS_SIZES, generator.max_texture_dimension);
     // The four fields the page owns, taken apart so the two column closures hold
     // disjoint borrows of the settings.
@@ -57,7 +57,6 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
         ..
     } = &mut generator.job.settings;
 
-    ui.add_space(2.0);
     // The page's master switch: it only gates the group, and never clears or
     // resets the values inside it.
     tooltip(

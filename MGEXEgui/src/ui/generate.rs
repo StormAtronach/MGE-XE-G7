@@ -1,14 +1,12 @@
-//! The distant-land generation dialog: a native child window opened from the
-//! Distant Land tab.
-//!
-//! On backends without multi-viewport support the same code renders as an
-//! embedded `egui::Window`.
+//! The Distant land page: the distant land generator. It is the page that the window opens on
+//! (D1495). The settings, the progress and the result of a run show in the page.
 
 mod advanced;
 mod dirs;
 mod grass;
 mod grass_scan;
 mod landscape;
+mod page;
 mod plugins;
 mod statics;
 mod widgets;
@@ -17,55 +15,31 @@ use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use distantland::{
     DistantLandGpuMemoryEstimate, GenerationJob, OutputPaths, morrowind_data_dirs,
     parse_morrowind_game_files_with_data_dirs, resolve_generation_job_paths, sync_plugins_from_load_order,
 };
-use eframe::egui::{
-    Align, Button, CentralPanel, Color32, Context, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
-    ViewportBuilder, ViewportCommand, ViewportId,
-};
+use eframe::egui::{Align, Button, CentralPanel, Color32, Context, Layout, Panel, ProgressBar, RichText, ScrollArea, Ui};
 use rust_i18n::t;
 
 use crate::{
-    app::{CloseAction, GuiApp, close_action},
+    app::GuiApp,
     distant::PluginChanges,
     generate::{self, Message, Outcome},
     job,
-    plugins::{PluginUniverse, SortMode},
+    plugins::PluginUniverse,
     precheck::{self, ExistingTree},
     style,
-    ui::tooltip,
 };
 
 use dirs::PluginDirsEditor;
 use grass_scan::GrassScan;
 
-use super::{
-    save_bar::{CloseAnswer, QUESTION_W, close_buttons},
-    widgets::selectable_value,
-};
-
-/// The generator's tabs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GenTab {
-    Plugins,
-    Grass,
-    Landscape,
-    Statics,
-    Advanced,
-}
-
 pub(crate) enum Phase {
-    /// An incompatible tree is already installed: explain what a run would
-    /// replace and ask for consent before showing the settings at all.
-    Consent { message: &'static str },
-    /// The installed tree is from a newer format this build must not replace.
-    Blocked { message: &'static str },
-    /// Editing settings across the tabs; footer active.
+    /// The settings of the generator.
     Editing,
-    /// A run is in flight: the settings are gone and a close is refused. Until
+    /// A run is in flight: the settings are gone and a close of the window is refused. Until
     /// the run writes, a Cancel stops it at the start of its next stage.
     Generating {
         run: generate::Run,
@@ -83,125 +57,111 @@ pub(crate) enum Phase {
         /// machines); the warning then falls back to fixed byte thresholds.
         vram_bytes: Option<u64>,
     },
-    /// A run failed; the window explains why and offers a way back to editing.
+    /// A run failed; the page explains why and offers a way back to the settings.
     Failed { message: String },
 }
 
 pub(crate) struct GeneratorState {
-    /// The working copy the tabs edit, in persisted (relative-path) form. The run
+    /// The working copy that the page edits, in persisted (relative-path) form. The run
     /// form (absolute `output_root`, pinned `Morrowind.ini`, `force_rebuild`) is
     /// derived at Generate time and never written back.
     pub(crate) job: GenerationJob,
-    /// The plugin universe the Plugins tab edits. It is the live selection state,
-    /// folded back into `job.plugins`/`job.data_dirs` by `commit_plugins` on the
-    /// way to a save or a run. The job carries only the chosen subset, while the
-    /// page needs every plugin on disk.
+    /// The plugins on disk and the live selection, folded back into
+    /// `job.plugins`/`job.data_dirs` by `committed_job` on the way to a save or a run. The job
+    /// carries only the chosen subset, while the page needs every plugin.
     pub(crate) universe: PluginUniverse,
-    /// The `Data directories…` dialog's working copy, when open. Reachable from
-    /// both the Plugins and Grass tabs, because the directories are one shared list.
+    /// The settings and picks of the last load or save, as [`Self::edits`] gives them.
+    saved_edits: String,
+    /// The `Plugin folders…` dialog's working copy, when open.
     pub(crate) dirs_editor: Option<PluginDirsEditor>,
     /// Background groundcover classification of the whole universe, feeding the
-    /// Grass tab's filter and the Plugins tab's annotations.
+    /// Grass list's filter and the Plugins list's annotations.
     pub(crate) grass_scan: GrassScan,
-    /// The Grass tab's own view order. Separate from `universe.sort` because
-    /// `apply_sort` reorders `entries` in place, so a shared field would make
-    /// each tab silently reorder the other.
-    pub(crate) grass_sort: SortMode,
-    /// Selected row of the Statics tab's override-file list. Purely a view
+    /// Selected row of the override-file list. Purely a view
     /// concern: the files themselves live in `job.settings.override_files`,
     /// and the index is re-bounds-checked on use rather than kept in step.
     pub(crate) override_selected: Option<usize>,
-    /// Footer "Force rebuild": a run-only modifier, never persisted. Cleared from
+    /// "Force rebuild": a run-only modifier, never persisted. Cleared from
     /// the saved file by `job::save`'s `finalize_for_persist`.
     pub(crate) force_rebuild: bool,
-    /// Set when the user consented to replacing an incompatible live tree. That
-    /// tree must not then serve as a generation cache, so the run, and only the
-    /// run, is forced to rebuild.
-    pub(crate) cache_source_incompatible: bool,
-    /// The first native viewport frame is rendered while hidden on Windows, then
-    /// the next frame reveals it. This mirrors the pending upstream eframe fix
-    /// for white flashes when creating non-root viewports.
-    pub(crate) viewport_ready: bool,
-    pub(crate) tab: GenTab,
+    /// The distant land that is installed, as the page opened or as the last run left it. Only
+    /// a tree of this version may serve as a cache of a run, and a newer one is never replaced.
+    pub(crate) existing: ExistingTree,
+    /// The "Advanced options" are unfolded.
+    pub(crate) advanced_open: bool,
     pub(crate) phase: Phase,
-    /// In-window error line (validation / save failure). Empty means none,
-    /// shown in the footer so the message is not stranded on the parent window
-    /// behind this one.
+    /// The error line over Generate (validation / save failure). Empty means none.
     pub(crate) error: String,
-    /// In-window information line (a save, a cancelled run). Empty means none.
+    /// The information line over Generate (a cancelled run). Empty means none.
     pub(crate) notice: String,
-    /// The close question is open: the window closed with unsaved settings.
-    pub(crate) close_question: bool,
-    /// Largest square texture the default adapter can create, queried once per
-    /// window open. `None` when it could not be queried (rare). Caps the
-    /// atlas/control-map size pickers on the Landscape, Statics, and Advanced
-    /// tabs. See [`crate::platform::max_texture_dimension`].
-    pub(crate) max_texture_dimension: Option<u32>,
+    /// Largest square texture the default adapter can create, queried once. `None` when it
+    /// could not be queried (rare). Caps the atlas/control-map size pickers.
+    /// See [`crate::platform::max_texture_dimension`].
+    max_texture_dimension: Option<u32>,
 }
 
 impl GeneratorState {
-    /// Open the generator seeded from the app's loaded job, in whichever phase
-    /// the already-installed distant land calls for.
+    /// The page's state from the app's loaded job.
     ///
-    /// Both the classification and the plugin scan happen here, once per open
-    /// rather than once per frame. The scan is also where the job's saved
+    /// Both the classification of the installed distant land and the plugin scan happen here,
+    /// once rather than once per frame. The scan is also where the job's saved
     /// selection is reconciled against what is actually installed.
-    pub(crate) fn open(root: &Path, job: &GenerationJob) -> Self {
-        let paths = OutputPaths::new(root.join(job::RUNTIME_OUTPUT_ROOT));
-        let phase = match precheck::classify(&paths) {
-            ExistingTree::Reuse => Phase::Editing,
-            ExistingTree::PromptOldCorrupt => Phase::Consent {
-                message: precheck::MSG_OLD_OR_CORRUPT,
-            },
-            ExistingTree::PromptDifferent => Phase::Consent {
-                message: precheck::MSG_DIFFERENT_VERSION,
-            },
-            ExistingTree::RefuseNewer => Phase::Blocked {
-                message: precheck::MSG_NEWER_FORMAT,
-            },
+    pub(crate) fn open(root: &Path, job: &GenerationJob, max_texture_dimension: Option<u32>) -> Self {
+        let universe = PluginUniverse::load(root, job);
+        let mut grass_scan = GrassScan::default();
+        grass_scan.start(universe.plugin_paths(), universe.data_dirs());
+        let mut generator = Self {
+            job: job.clone(),
+            universe,
+            saved_edits: String::new(),
+            dirs_editor: None,
+            grass_scan,
+            override_selected: None,
+            force_rebuild: false,
+            existing: precheck::classify(&OutputPaths::new(root.join(job::RUNTIME_OUTPUT_ROOT))),
+            advanced_open: false,
+            phase: Phase::Editing,
+            error: String::new(),
+            notice: String::new(),
+            max_texture_dimension,
         };
-
-        let mut generator = Self::new(root, job, phase);
-        generator.max_texture_dimension = crate::platform::max_texture_dimension();
-        // Kicked here rather than when the Grass tab is first shown: the Plugins
-        // tab annotates rows from the same result, and it is the tab that opens.
-        let (paths, data_dirs) = (generator.universe.plugin_paths(), generator.universe.data_dirs());
-        generator.grass_scan.start(paths, data_dirs);
+        generator.saved_edits = generator.edits();
         generator
     }
 
-    /// The window in `phase`, before its grass scan starts, with no texture limit. The snapshot
-    /// tests make the window with this, and set a fixed texture limit; they start no scan thread.
-    pub(crate) fn new(root: &Path, job: &GenerationJob, phase: Phase) -> Self {
-        Self {
-            job: job.clone(),
-            universe: PluginUniverse::load(root, job),
-            dirs_editor: None,
-            grass_scan: GrassScan::default(),
-            grass_sort: SortMode::Name,
-            override_selected: None,
-            force_rebuild: false,
-            cache_source_incompatible: false,
-            viewport_ready: false,
-            tab: GenTab::Plugins,
-            phase,
-            error: String::new(),
-            notice: String::new(),
-            close_question: false,
-            max_texture_dimension: None,
-        }
+    /// Takes the settings and the picks of `job` again, and drops the player's changes.
+    fn reset(&mut self, root: &Path, job: &GenerationJob) {
+        self.job = job.clone();
+        self.universe = PluginUniverse::load(root, job);
+        self.grass_scan.start(self.universe.plugin_paths(), self.universe.data_dirs());
+        self.dirs_editor = None;
+        self.override_selected = None;
+        self.error.clear();
+        self.saved_edits = self.edits();
     }
 
-    /// Fold the live plugin selection back into the job. Called on the way to a
-    /// save or a run, so the two always agree with what the page is showing.
+    /// The settings and the player's picks as text, to find a change of them. It reads no file:
+    /// the save bar asks for it in each frame.
+    fn edits(&self) -> String {
+        let mut job = self.job.clone();
+        self.universe.write_picks(&mut job);
+        job::saved_form(&job).unwrap_or_default()
+    }
+
+    /// Looks for plugins and for grass again.
+    fn rescan(&mut self) {
+        self.universe.rescan();
+        self.grass_scan
+            .rescan(self.universe.plugin_paths(), self.universe.data_dirs());
+    }
+
+    /// The job that a save writes, with the live plugin selection in it.
     ///
-    /// Under `auto_sync_plugins` the plugin list is then re-derived from the live
+    /// Under `auto_sync_plugins` the plugin list is re-derived from the live
     /// `Morrowind.ini`, discarding the list `write_into` just produced. That keeps
     /// **one producer** of a synced list: `mgeHost64` calls the same helper with
     /// the same `data_dirs`, and the two must agree byte-for-byte or their cache
     /// fingerprints diverge and each launch regenerates over the other's output.
-    /// Deriving it here rather than in `begin_generation` is also what keeps
-    /// Save-and-close from persisting a stale list.
     ///
     /// `data_dirs` is read back off the job rather than recomputed, so the layers
     /// fed to the helper are exactly the ones just written to the file, the same
@@ -212,124 +172,85 @@ impl GeneratorState {
     /// Returns an error if the load order cannot be read. Save and Generate both
     /// abort: silently generating from an empty or stale selection is worse than
     /// refusing, and `seed_from_active`'s quiet fallback to an empty set is only
-    /// appropriate for the editor's opening state.
-    fn commit_plugins(&mut self, root: &Path) -> Result<()> {
-        self.job = self.committed_job(root)?;
-        Ok(())
-    }
-
-    /// The job that a save writes: [`Self::commit_plugins`] on a copy, which leaves the window
-    /// as it is.
+    /// appropriate for the page's opening state.
     fn committed_job(&self, root: &Path) -> Result<GenerationJob> {
         let mut job = self.job.clone();
         self.universe.write_into(&mut job);
-        sync_plugins(&mut job, root)?;
+        sync_plugins(&mut job, root).map_err(|error| {
+            anyhow!(
+                "{}",
+                t!("generator.messages.plugin_sync_failed", error = format!("{error:#}"))
+            )
+        })?;
         Ok(job)
     }
 
-    /// Refuses a write of mgeXE.toml while Morrowind runs, and says why in the
-    /// window. The game's own Save refuses a file that another program wrote
-    /// after the game loaded it, and a run writes distant-land files that the
-    /// game reads.
-    fn refuse_while_game_runs(&mut self, game_running: bool) -> bool {
-        if game_running {
-            self.notice.clear();
-            self.error = t!("messages.morrowind_running").into_owned();
-        }
-        game_running
+    fn is_running(&self) -> bool {
+        matches!(self.phase, Phase::Generating { .. })
     }
 }
 
-/// The in-window error line for a failed load-order sync. The window stays open:
-/// the fix is on disk (an unreadable `Morrowind.ini`), not in the settings.
-fn plugin_sync_error(error: &anyhow::Error) -> String {
-    t!("generator.messages.plugin_sync_failed", error = format!("{error:#}")).into_owned()
-}
-
-/// A footer/decision outcome bubbled out of the pure render helpers so the
-/// `&mut self` actions (save, generate, close) run after the `GeneratorState`
-/// borrow is released.
+/// An outcome bubbled out of the render helpers so the
+/// `&mut self` actions (save, generate) run after the page is drawn.
 enum Act {
     /// Save the generator settings, then run (D1199: no run without a save).
     Generate,
     /// Ask the run in flight to stop at the start of its next stage.
     CancelRun,
-    Close,
-    /// Return from the `Failed` state to editing.
+    /// Return from the result of a run to the settings.
     Back,
-    /// Consent given to replace an incompatible live tree: proceed to editing,
-    /// with the old tree barred from serving as a cache.
-    AcceptIncompatible,
 }
 
 impl GuiApp {
-    /// Called every frame from `show_dialogs`. Drains worker events, then renders
-    /// the child window while it is open.
-    pub(crate) fn show_generator(&mut self, ctx: &Context) {
-        if self.ui.distant.generator.is_none() {
-            return;
-        }
-        self.pump_generator(ctx);
-        self.pump_grass_scan(ctx);
-        let Some(generator) = self.ui.distant.generator.as_ref() else {
-            return;
+    /// The Distant land page.
+    pub(crate) fn show_generator(&mut self, ui: &mut Ui) {
+        // Out of `self` while the page draws, because the page also reads and edits the app.
+        let mut generator = match self.ui.distant.generator.take() {
+            Some(generator) => generator,
+            None => GeneratorState::open(self.store.root(), &self.job, self.machine.max_texture_dimension()),
         };
-        let viewport_ready = generator.viewport_ready;
 
-        let mut builder = ViewportBuilder::default()
-            .with_title(t!("generator.title"))
-            .with_inner_size([580.0, 500.0])
-            .with_min_inner_size([520.0, 420.0])
-            .with_clamp_size_to_monitor_size(true)
-            .with_visible(viewport_ready);
-        if let Some(icon) = crate::load_icon() {
-            builder = builder.with_icon(icon);
-        }
-
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("mge_distant_generator"), builder, |ui, _class| {
-            self.generator_body(ui)
-        });
-
-        if let Some(generator) = self.ui.distant.generator.as_mut()
-            && !generator.viewport_ready
-        {
-            generator.viewport_ready = true;
-            ctx.request_repaint();
-        }
-    }
-
-    /// Open the generator from the Distant Land tab's button. No-op if already
-    /// open (the button is disabled meanwhile, but guard anyway).
-    pub(crate) fn open_generator(&mut self) {
-        if self.ui.distant.generator.is_some() {
-            return;
-        }
-        self.ui.distant.generator = Some(GeneratorState::open(self.store.root(), &self.job));
-    }
-
-    /// Fold in a finished groundcover scan. Unlike [`Self::pump_generator`] this
-    /// runs in every phase. The scan is kicked as the window opens, which may be
-    /// while the precheck consent prompt is still up.
-    fn pump_grass_scan(&mut self, ctx: &Context) {
-        let Some(generator) = self.ui.distant.generator.as_mut() else {
-            return;
+        let act = match &mut generator.phase {
+            Phase::Editing => self.show_generator_settings(ui, &mut generator),
+            Phase::Generating {
+                run,
+                index,
+                label,
+                writing,
+            } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
+            Phase::Finished {
+                warnings,
+                gpu_memory,
+                vram_bytes,
+            } => render_finished(ui, warnings, *gpu_memory, *vram_bytes),
+            Phase::Failed { message } => render_failed(ui, message),
         };
-        if generator.grass_scan.poll() {
-            // Nothing else drives a repaint while the user is only reading, so
-            // without this the annotations would wait for the next input event.
-            ctx.request_repaint_after(Duration::from_millis(100));
+        match act {
+            None => {}
+            Some(Act::Back) => generator.phase = Phase::Editing,
+            Some(Act::Generate) => self.save_and_generate(&mut generator),
+            Some(Act::CancelRun) => {
+                if let Phase::Generating { run, .. } = &generator.phase {
+                    run.request_cancel();
+                }
+            }
         }
+        self.ui.distant.generator = Some(generator);
     }
 
-    /// Drain the worker channel and drive terminal transitions. Kept separate from
-    /// rendering so the `&mut self` reconciliation runs without holding a borrow of
-    /// the generator state.
-    fn pump_generator(&mut self, ctx: &Context) {
+    /// Reads the results of the background work: the grass scan and the worker of a run. Called
+    /// in every frame, on every page.
+    pub(crate) fn pump_generator(&mut self, ctx: &Context) {
         let mut result: Option<Outcome> = None;
         {
             let Some(generator) = self.ui.distant.generator.as_mut() else {
                 return;
             };
+            if generator.grass_scan.poll() {
+                // Nothing else drives a repaint while the user is only reading, so
+                // without this the annotations would wait for the next input event.
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
             let Phase::Generating {
                 run,
                 index,
@@ -362,191 +283,115 @@ impl GuiApp {
             }
         }
 
-        match result {
+        let phase = match result {
             // Still running: keep the loop alive so progress advances without input.
-            None => ctx.request_repaint_after(Duration::from_millis(100)),
+            None => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                return;
+            }
             Some(Outcome::Success { warnings, gpu_memory }) => {
-                let result_saved = self.save_generation_result();
-                if let Some(generator) = self.ui.distant.generator.as_mut() {
-                    generator.error.clear();
-                    generator.phase = Phase::Finished {
-                        warnings,
-                        gpu_memory,
-                        vram_bytes: crate::platform::gpu_dedicated_video_memory_bytes(),
-                    };
-                }
-                match result_saved {
+                match self.save_generation_result() {
                     Ok(()) => self.set_success(t!("generator.messages.generated").into_owned()),
                     Err(error) => self.set_error(t!("generator.messages.result_save_failed", error = format!("{error:#}"))),
                 }
+                Phase::Finished {
+                    warnings,
+                    gpu_memory,
+                    vram_bytes: crate::platform::gpu_dedicated_video_memory_bytes(),
+                }
             }
             // The run wrote nothing: back to the settings, and nothing to reconcile.
-            Some(Outcome::Cancelled) => {
-                if let Some(generator) = self.ui.distant.generator.as_mut() {
-                    generator.error.clear();
-                    generator.notice = t!("generator.messages.cancelled").into_owned();
-                    generator.phase = Phase::Editing;
-                }
-            }
-            Some(Outcome::OutputInUse) => {
-                if let Some(generator) = self.ui.distant.generator.as_mut() {
-                    generator.error.clear();
-                    generator.phase = Phase::Failed {
-                        message: t!("generator.messages.output_in_use").into_owned(),
-                    };
-                }
-            }
-            Some(Outcome::Failure { message }) => {
-                if let Some(generator) = self.ui.distant.generator.as_mut() {
-                    generator.error.clear();
-                    generator.phase = Phase::Failed { message };
-                }
-            }
-        }
-    }
-
-    fn generator_body(&mut self, ui: &mut Ui) {
-        let Some(mut generator) = self.ui.distant.generator.take() else {
-            return;
+            Some(Outcome::Cancelled) => Phase::Editing,
+            Some(Outcome::OutputInUse) => Phase::Failed {
+                message: t!("generator.messages.output_in_use").into_owned(),
+            },
+            Some(Outcome::Failure { message }) => Phase::Failed { message },
         };
-
-        // Close vetoing: refuse `WM_CLOSE` mid-run, and ask about unsaved settings.
-        // Otherwise let the window close.
-        let close_requested = ui.ctx().input(|i| i.viewport().close_requested());
-        if close_requested {
-            let running = matches!(generator.phase, Phase::Generating { .. });
-            if running || !self.generator_close_request(&mut generator) {
-                ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
-            } else {
-                return; // dropped: the window closes
+        if let Some(generator) = self.ui.distant.generator.as_mut() {
+            match &phase {
+                Phase::Finished { .. } => generator.existing = ExistingTree::Reuse,
+                Phase::Editing => generator.notice = t!("generator.messages.cancelled").into_owned(),
+                _ => {}
             }
-        }
-        if generator.close_question {
-            let save_allowed = !self.game_running();
-            if let Some(answer) = generator_close_question(ui.ctx(), save_allowed)
-                && self.answer_generator_close(&mut generator, answer)
-            {
-                return; // dropped: the window closes
-            }
-        }
-
-        match render_phase(ui, &mut generator) {
-            None => self.ui.distant.generator = Some(generator),
-            Some(Act::Back) => {
-                generator.phase = Phase::Editing;
-                generator.error.clear();
-                self.ui.distant.generator = Some(generator);
-            }
-            Some(Act::AcceptIncompatible) => {
-                generator.cache_source_incompatible = true;
-                generator.phase = Phase::Editing;
-                self.ui.distant.generator = Some(generator);
-            }
-            Some(Act::Close) => {} // dropped: the window closes next frame
-            Some(Act::Generate) => {
-                // D1199: no run without a save, and a failed save stops the run.
-                if self.save_generator_settings(&mut generator, "generator.messages.settings_save_blocked") {
-                    self.begin_generation(&mut generator);
-                }
-                self.ui.distant.generator = Some(generator);
-            }
-            Some(Act::CancelRun) => {
-                if let Phase::Generating { run, .. } = &generator.phase {
-                    run.request_cancel();
-                }
-                self.ui.distant.generator = Some(generator);
-            }
+            generator.phase = phase;
         }
     }
 
-    fn persist_generator_job(&mut self, generation_job: &GenerationJob) -> Result<Option<String>> {
+    /// Whether a run is in flight: the window must stay open until it ends.
+    pub(crate) fn generator_running(&self) -> bool {
+        self.ui.distant.generator.as_ref().is_some_and(GeneratorState::is_running)
+    }
+
+    /// Whether the generator has changes that are not saved.
+    pub(crate) fn generator_changed(&self) -> bool {
+        let generator = self.ui.distant.generator.as_ref();
+        generator.is_some_and(|generator| generator.edits() != generator.saved_edits)
+    }
+
+    /// Saves the generator settings when they have changes: the generator's part of a save.
+    pub(crate) fn save_changed_generator(&mut self) -> Result<()> {
+        if !self.generator_changed() {
+            return Ok(());
+        }
+        let Some(mut generator) = self.ui.distant.generator.take() else {
+            return Ok(());
+        };
+        let result = self.save_generator_settings(&mut generator);
+        self.ui.distant.generator = Some(generator);
+        result
+    }
+
+    /// Takes the settings of the loaded job again: the generator's part of Undo and Reload.
+    pub(crate) fn reset_generator(&mut self) {
+        if let Some(generator) = self.ui.distant.generator.as_mut() {
+            generator.reset(self.store.root(), &self.job);
+        }
+    }
+
+    /// Saves the generator settings to the `[generation]` table of mgeXE.toml. The caller
+    /// checks that the game does not run.
+    fn save_generator_settings(&mut self, generator: &mut GeneratorState) -> Result<()> {
         if self.job_writes_disabled {
             bail!("{}", t!("generator.messages.job_save_blocked_invalid"));
         }
-        let document = job::serialize_for_persist(generation_job)?;
-        self.store.save_generation_job(&document)?;
-        self.job = generation_job.clone();
+        let job = generator.committed_job(self.store.root())?;
+        self.store.save_generation_job(&job::serialize_for_persist(&job)?)?;
+        generator.job = job.clone();
+        generator.saved_edits = generator.edits();
+        self.job = job;
         self.refresh_plugin_changes();
-        Ok(job::remove_legacy(self.store.root())
-            .err()
-            .map(|error| t!("generator.messages.legacy_cleanup_failed", error = format!("{error:#}")).into_owned()))
+        if let Err(error) = job::remove_legacy(self.store.root()) {
+            self.set_warning(t!("generator.messages.legacy_cleanup_failed", error = format!("{error:#}")));
+        }
+        Ok(())
     }
 
-    /// Saves the generator settings to the `[generation]` table of mgeXE.toml. Returns false,
-    /// with the reason in the window, while the game runs, when the load order cannot be read,
-    /// or when the save fails; `failure` is the locale key of the last case.
-    fn save_generator_settings(&mut self, generator: &mut GeneratorState, failure: &str) -> bool {
-        if generator.refuse_while_game_runs(self.machine.game_running()) {
-            return false;
-        }
-        let root = self.store.root().to_owned();
-        if let Err(error) = generator.commit_plugins(&root) {
-            generator.error = plugin_sync_error(&error);
-            return false;
-        }
-
-        generator.error.clear();
+    /// Generate: saves the generator settings, then starts the run. The reason of a refusal
+    /// shows over the button.
+    fn save_and_generate(&mut self, generator: &mut GeneratorState) {
         generator.notice.clear();
-        match self.persist_generator_job(&generator.job) {
-            Ok(warning) => {
-                if let Some(warning) = warning {
-                    self.set_warning(warning);
-                }
-                true
-            }
-            Err(error) => {
-                generator.error = t!(failure, error = format!("{error:#}")).into_owned();
-                false
-            }
+        generator.error.clear();
+        // The game reads the files that a run writes, and its own save refuses an mgeXE.toml
+        // that another program wrote after the game read it.
+        if self.machine.game_running() {
+            generator.error = t!("messages.morrowind_running").into_owned();
+            return;
         }
-    }
-
-    /// Whether the generator settings differ from the saved `[generation]` table. It reads the
-    /// load order and the data folders, so it runs at a close of the window only, not in each
-    /// frame (verdict 1069). A load order that cannot be read counts as changed: the save then
-    /// shows its error.
-    fn generator_settings_changed(&self, generator: &GeneratorState) -> bool {
-        let root = self.store.root();
-        let same = generator.committed_job(root).and_then(|current| {
-            let mut saved = self.job.clone();
-            sync_plugins(&mut saved, root)?;
-            job::same_when_saved(&current, &saved)
-        });
-        !same.unwrap_or(false)
-    }
-
-    /// Answers a close of the generator window by piece 3's rules (`close_action`): with no
-    /// change it closes; with changes it saves when "Always save on exit" is on, else it asks.
-    /// Returns true when the window may close now.
-    pub(crate) fn generator_close_request(&mut self, generator: &mut GeneratorState) -> bool {
-        let changed = self.generator_settings_changed(generator);
-        let game_running = changed && self.machine.game_running();
-        match close_action(changed, game_running, self.settings.mge.gui.save_on_exit) {
-            CloseAction::Close => true,
-            // A failed save shows its error, and the window stays open.
-            CloseAction::SaveAndClose => self.save_generator_settings(generator, CLOSE_SAVE_FAILED),
-            CloseAction::Ask { .. } => {
-                generator.close_question = true;
-                false
-            }
+        // D1199: no run without a save, and a failed save stops the run.
+        if let Err(error) = self.save_generator_settings(generator) {
+            generator.error = t!("generator.messages.settings_save_blocked", error = format!("{error:#}")).into_owned();
+            return;
         }
-    }
-
-    /// The answer to the close question. Returns true when the window may close now.
-    pub(crate) fn answer_generator_close(&mut self, generator: &mut GeneratorState, answer: CloseAnswer) -> bool {
-        generator.close_question = false;
-        match answer {
-            CloseAnswer::Cancel => false,
-            CloseAnswer::DontSave => true,
-            CloseAnswer::Save => self.save_generator_settings(generator, CLOSE_SAVE_FAILED),
+        if let Err(error) = self.begin_generation(generator) {
+            generator.error = t!("generator.messages.invalid_settings", error = format!("{error:#}")).into_owned();
         }
     }
 
     /// Derives the run job from the saved settings and spawns the worker. The
     /// persisted file keeps relative paths and no `force_rebuild`, while the
     /// in-memory run job gets the absolute output root, the discovered
-    /// `Morrowind.ini`, and the footer's `force_rebuild`.
-    fn begin_generation(&mut self, generator: &mut GeneratorState) {
+    /// `Morrowind.ini`, and the page's `force_rebuild`.
+    fn begin_generation(&mut self, generator: &mut GeneratorState) -> Result<()> {
         let root = self.store.root().to_owned();
 
         // Pin generation to the install the GUI is editing so the VFS resolves the
@@ -559,17 +404,13 @@ impl GuiApp {
         }
         run.output_root = Some(root.join(job::RUNTIME_OUTPUT_ROOT));
         resolve_generation_job_paths(&mut run, &root);
-        // The footer checkbox, plus the precheck's verdict: an incompatible live
-        // tree the user agreed to replace must not also be read back as a cache.
+        // The player's checkbox, plus the precheck's verdict: a tree of another version must
+        // not be read back as a cache.
         // Both apply to the run job only, because `finalize_for_persist` already
         // stripped `force_rebuild` from the file, so startup generation never
         // inherits either.
-        run.settings.force_rebuild = generator.force_rebuild || generator.cache_source_incompatible;
-
-        if let Err(error) = run.validate_for_generation() {
-            generator.error = t!("generator.messages.invalid_settings", error = format!("{error:#}")).into_owned();
-            return;
-        }
+        run.settings.force_rebuild = generator.force_rebuild || generator.existing != ExistingTree::Reuse;
+        run.validate_for_generation()?;
 
         generator.phase = Phase::Generating {
             run: generate::spawn(run),
@@ -577,14 +418,12 @@ impl GuiApp {
             label: t!("generator.stages.starting").into_owned(),
             writing: false,
         };
+        Ok(())
     }
 }
 
-/// The error line of a failed save at a close of the window.
-const CLOSE_SAVE_FAILED: &str = "generator.messages.settings_save_failed";
-
 /// Under `auto_sync_plugins`, takes the job's plugin list from the live `Morrowind.ini`, as
-/// mgeHost64 does (see [`GeneratorState::commit_plugins`]).
+/// mgeHost64 does (see [`GeneratorState::committed_job`]).
 fn sync_plugins(job: &mut GenerationJob, root: &Path) -> Result<()> {
     if job.auto_sync_plugins {
         let data_dirs = job.data_dirs.clone();
@@ -618,7 +457,7 @@ fn planned_plugin_names(job: &GenerationJob, root: &Path) -> Result<Vec<String>>
 }
 
 impl GuiApp {
-    /// Compares the plugins of the last run with the plugins that a run takes now, for Home.
+    /// Compares the plugins of the last run with the plugins that a run takes now, for the state line.
     /// It reads Morrowind.ini, so it runs at the start, at a reload, after a run and after a
     /// save of the generator settings, not in each frame.
     pub(crate) fn refresh_plugin_changes(&mut self) {
@@ -632,59 +471,9 @@ impl GuiApp {
     }
 }
 
-/// The question at a close of the generator window with unsaved settings: Save, Don't save or
-/// Cancel, as the main window's close question. Save is off while the game runs.
-pub(crate) fn generator_close_question(ctx: &Context, save_allowed: bool) -> Option<CloseAnswer> {
-    let mut answer = None;
-    let response = Modal::new(Id::new("generator_close_question")).show(ctx, |ui| {
-        ui.set_width(QUESTION_W);
-        ui.label(RichText::new(t!("generator.close_question.title")).strong());
-        ui.add_space(6.0);
-        ui.label(t!("generator.close_question.line"));
-        if !save_allowed {
-            ui.add_space(4.0);
-            ui.label(RichText::new(t!("save_bar.game_running")).color(style::WARN));
-        }
-        ui.add_space(10.0);
-        answer = close_buttons(ui, save_allowed);
-    });
-    if response.should_close() && answer.is_none() {
-        answer = Some(CloseAnswer::Cancel);
-    }
-    answer
-}
-
-/// Draws the window's body for its phase.
-fn render_phase(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
-    match &mut generator.phase {
-        Phase::Consent { message } => render_consent(ui, message),
-        Phase::Blocked { message } => render_blocked(ui, message),
-        Phase::Editing => render_editing(ui, generator),
-        Phase::Generating {
-            run,
-            index,
-            label,
-            writing,
-        } => render_generating(ui, *index, label, run.cancel_requested(), *writing),
-        Phase::Finished {
-            warnings,
-            gpu_memory,
-            vram_bytes,
-        } => render_finished(ui, warnings, *gpu_memory, *vram_bytes),
-        Phase::Failed { message } => render_failed(ui, message),
-    }
-}
-
-/// Draws the window's body as [`GuiApp::show_generator`] does, and ignores the clicks. For the
-/// snapshot tests.
-#[cfg(test)]
-pub(crate) fn render_for_snapshot(ui: &mut Ui, generator: &mut GeneratorState) {
-    let _ = render_phase(ui, generator);
-}
-
 /// The footer used by every phase whose controls are a single right-aligned
-/// button row. `render_editing` builds its own because it also carries
-/// left-aligned controls and the error line.
+/// button row. The settings page builds its own because it also carries
+/// left-aligned text and the error line.
 ///
 /// The `ui.horizontal` wrapper is load-bearing: a bare
 /// `right_to_left(Align::Center)` layout placed straight into the panel expands
@@ -699,100 +488,6 @@ fn button_footer(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
         });
         ui.add_space(4.0);
     });
-}
-
-/// Opening state for an incompatible live tree: what is installed, what a run
-/// would do to it, and the choice. Nothing has been touched at this point, and
-/// declining closes the window without touching anything either.
-fn render_consent(ui: &mut Ui, message: &str) -> Option<Act> {
-    let mut act = None;
-    button_footer(ui, |ui| {
-        if ui.button(t!("common.actions.cancel")).clicked() {
-            act = Some(Act::Close);
-        }
-        if ui.button(t!("common.actions.continue")).clicked() {
-            act = Some(Act::AcceptIncompatible);
-        }
-    });
-    CentralPanel::default().show(ui, |ui| {
-        ui.add_space(12.0);
-        ui.heading(t!("generator.precheck.found_title"));
-        ui.add_space(8.0);
-        ui.colored_label(style::WARN, t!(message));
-    });
-    act
-}
-
-/// The installed tree is newer than this build understands; the window stays up to say why.
-fn render_blocked(ui: &mut Ui, message: &str) -> Option<Act> {
-    let mut act = None;
-    button_footer(ui, |ui| {
-        if ui.button(t!("common.actions.close")).clicked() {
-            act = Some(Act::Close);
-        }
-    });
-    CentralPanel::default().show(ui, |ui| {
-        ui.add_space(12.0);
-        ui.heading(t!("generator.precheck.blocked_title"));
-        ui.add_space(8.0);
-        ui.colored_label(style::BAD, t!(message));
-    });
-    act
-}
-
-fn render_editing(ui: &mut Ui, generator: &mut GeneratorState) -> Option<Act> {
-    let mut act = None;
-
-    Panel::bottom("gen_footer").show_separator_line(true).show(ui, |ui| {
-        ui.add_space(4.0);
-        if !generator.error.is_empty() {
-            ui.colored_label(style::BAD, generator.error.as_str());
-        }
-        if !generator.notice.is_empty() {
-            ui.label(generator.notice.as_str());
-        }
-        style::hint(ui, t!("generator.actions.game_closed"));
-        ui.horizontal(|ui| {
-            tooltip(
-                ui.checkbox(&mut generator.force_rebuild, t!("generator.actions.force_rebuild")),
-                t!("generator.actions.force_rebuild_tip"),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t!("common.actions.cancel")).clicked() {
-                    act = Some(Act::Close);
-                }
-                if ui.button(t!("generator.actions.save_generate")).clicked() {
-                    act = Some(Act::Generate);
-                }
-            });
-        });
-        ui.add_space(4.0);
-    });
-
-    CentralPanel::default().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            selectable_value(ui, &mut generator.tab, GenTab::Plugins, t!("generator.tabs.plugins"));
-            selectable_value(ui, &mut generator.tab, GenTab::Grass, t!("generator.tabs.grass"));
-            selectable_value(ui, &mut generator.tab, GenTab::Landscape, t!("generator.tabs.landscape"));
-            selectable_value(ui, &mut generator.tab, GenTab::Statics, t!("generator.tabs.statics"));
-            selectable_value(ui, &mut generator.tab, GenTab::Advanced, t!("generator.tabs.advanced"));
-        });
-        ui.separator();
-        // Each page owns its own scrolling: Plugins fills the body height and
-        // scrolls only its list, Landscape is short enough to need none, and
-        // Statics and Advanced are whole-page scrollers. A shared outer
-        // `ScrollArea` would make `available_height` meaningless for the first
-        // kind.
-        match generator.tab {
-            GenTab::Plugins => plugins::page(ui, generator),
-            GenTab::Grass => grass::page(ui, generator),
-            GenTab::Landscape => landscape::page(ui, generator),
-            GenTab::Statics => statics::page(ui, generator),
-            GenTab::Advanced => advanced::page(ui, generator),
-        }
-    });
-
-    act
 }
 
 /// The run's progress, and its Cancel until the run begins to write.
@@ -973,8 +668,8 @@ fn render_finished(
 ) -> Option<Act> {
     let mut act = None;
     button_footer(ui, |ui| {
-        if ui.button(t!("common.actions.close")).clicked() {
-            act = Some(Act::Close);
+        if ui.button(t!("generator.actions.back_to_settings")).clicked() {
+            act = Some(Act::Back);
         }
     });
     CentralPanel::default().show(ui, |ui| {
@@ -1003,9 +698,6 @@ fn render_finished(
 fn render_failed(ui: &mut Ui, message: &str) -> Option<Act> {
     let mut act = None;
     button_footer(ui, |ui| {
-        if ui.button(t!("common.actions.close")).clicked() {
-            act = Some(Act::Close);
-        }
         if ui.button(t!("generator.actions.back_to_settings")).clicked() {
             act = Some(Act::Back);
         }
@@ -1031,10 +723,10 @@ mod tests {
     use super::*;
     use crate::snapshots::{Fixture, RunningGame};
 
-    fn open(app: &GuiApp, fixture: &Fixture) -> GeneratorState {
-        let mut generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing);
-        generator.max_texture_dimension = Some(4096);
-        generator
+    /// The app with the generator open, as after the first frame of the page.
+    fn open(app: &mut GuiApp) -> &mut GeneratorState {
+        let state = GeneratorState::open(app.store.root(), &app.job, None);
+        app.ui.distant.generator.insert(state)
     }
 
     fn file(fixture: &Fixture) -> Vec<u8> {
@@ -1050,101 +742,115 @@ mod tests {
     }
 
     /// Gives the fixture a load order of one plugin. A save refuses a job with no plugins, and
-    /// the fixture of the pictures has none.
+    /// the fixture has none.
     fn add_load_order(fixture: &Fixture) {
         fs::write(fixture.root.join("Data Files").join("Morrowind.esm"), b"").unwrap();
         fs::write(fixture.root.join("Morrowind.ini"), "[Game Files]\nGameFile0=Morrowind.esm\n").unwrap();
     }
 
-    /// The null: a close with no change closes, asks nothing and writes nothing. The fixture has
-    /// no plugins, so a save would fail: the compare must not need a job that a save accepts.
+    /// The null: a page that only opened has no change, so a close asks nothing and writes
+    /// nothing.
     #[test]
-    fn a_close_of_the_generator_with_no_change_writes_nothing() {
+    fn a_close_with_no_change_of_the_generator_writes_nothing() {
         let fixture = Fixture::new("generator-close-null");
-        let ctx = egui::Context::default();
-        let mut app = fixture.app(&ctx);
-        let mut generator = open(&app, &fixture);
+        let mut app = fixture.app(&egui::Context::default());
+        open(&mut app);
         let before = file(&fixture);
 
-        assert!(!app.generator_settings_changed(&generator));
-        assert!(app.generator_close_request(&mut generator));
-        assert!(!generator.close_question);
+        assert!(app.unsaved_changes().is_empty());
+        assert!(app.close_request());
         assert_eq!(file(&fixture), before);
     }
 
+    /// The save bar names a change of the settings and of the picks, and no longer when the
+    /// change is undone by hand or by Undo.
     #[test]
-    fn a_change_of_the_generator_settings_and_its_undo_are_seen() {
+    fn a_change_of_the_generator_and_its_undo_are_seen() {
         let fixture = Fixture::new("generator-change");
-        let ctx = egui::Context::default();
-        let app = fixture.app(&ctx);
-        let mut generator = open(&app, &fixture);
+        add_load_order(&fixture);
+        let mut app = fixture.app(&egui::Context::default());
 
-        let saved = change(&mut generator);
-        assert!(app.generator_settings_changed(&generator));
+        let saved = change(open(&mut app));
+        assert_eq!(app.unsaved_changes(), ["generation"]);
+        assert!(!app.close_request());
+        assert!(app.ui.save_bar.close_question);
+
+        let generator = app.ui.distant.generator.as_mut().unwrap();
         generator.job.settings.grass_density = saved;
-        assert!(!app.generator_settings_changed(&generator));
+        assert!(app.unsaved_changes().is_empty());
+
+        let generator = app.ui.distant.generator.as_mut().unwrap();
+        generator.universe.entries[0].grass = true;
+        change(generator);
+        assert_eq!(app.unsaved_changes(), ["generation"]);
+        app.undo_changes();
+        assert!(app.unsaved_changes().is_empty());
+        let generator = app.ui.distant.generator.as_ref().unwrap();
+        assert_eq!(generator.job.settings.grass_density, saved);
+        assert!(!generator.universe.entries[0].grass);
     }
 
-    /// A close with a change asks. Cancel keeps the window, Don't save closes it, and neither
-    /// writes; Save writes the change and closes it.
     #[test]
-    fn the_answers_to_the_generator_close_question() {
-        let fixture = Fixture::new("generator-close-answers");
+    fn a_save_writes_the_change_of_the_generator() {
+        let fixture = Fixture::new("generator-save");
         add_load_order(&fixture);
-        let ctx = egui::Context::default();
-        let mut app = fixture.app(&ctx);
-        let mut generator = open(&app, &fixture);
-        let saved = change(&mut generator);
+        let mut app = fixture.app(&egui::Context::default());
+        let saved = change(open(&mut app));
+
+        app.save_changed_generator().unwrap();
+        assert!(app.unsaved_changes().is_empty());
+        assert_eq!(job::load(&fixture.root).job.settings.grass_density, saved / 2.0);
+
+        // With no change, a save writes nothing more.
+        let before = file(&fixture);
+        app.save_changed_generator().unwrap();
+        assert_eq!(file(&fixture), before);
+    }
+
+    /// A save that fails keeps the change: here the load order has no plugin.
+    #[test]
+    fn a_failed_save_keeps_the_change_of_the_generator() {
+        let fixture = Fixture::new("generator-save-fails");
+        let mut app = fixture.app(&egui::Context::default());
+        change(open(&mut app));
         let before = file(&fixture);
 
-        assert!(!app.generator_close_request(&mut generator));
-        assert!(generator.close_question);
+        assert!(app.save_changed_generator().is_err());
+        assert_eq!(app.unsaved_changes(), ["generation"]);
         assert_eq!(file(&fixture), before);
-
-        assert!(!app.answer_generator_close(&mut generator, CloseAnswer::Cancel));
-        assert!(!generator.close_question);
-        assert!(app.answer_generator_close(&mut generator, CloseAnswer::DontSave));
-        assert_eq!(file(&fixture), before);
-
-        assert!(app.answer_generator_close(&mut generator, CloseAnswer::Save));
-        assert_ne!(file(&fixture), before);
-        assert_eq!(job::load(&fixture.root).job.settings.grass_density, saved / 2.0);
-        assert!(!app.generator_settings_changed(&generator));
     }
 
-    /// "Always save on exit" saves the generator settings at a close too, and asks nothing.
+    /// While the game runs, Generate writes nothing, starts no run, and says why.
     #[test]
-    fn a_close_with_save_on_exit_saves_the_generator_settings() {
-        let fixture = Fixture::new("generator-close-save-on-exit");
+    fn with_the_game_running_generate_does_nothing() {
+        let fixture = Fixture::new("generator-running-game");
         add_load_order(&fixture);
-        let ctx = egui::Context::default();
-        let mut app = fixture.app(&ctx);
-        app.settings.mge.gui.save_on_exit = true;
-        let mut generator = open(&app, &fixture);
-        let saved = change(&mut generator);
-
-        assert!(app.generator_close_request(&mut generator));
-        assert!(!generator.close_question);
-        assert_eq!(job::load(&fixture.root).job.settings.grass_density, saved / 2.0);
-    }
-
-    /// While the game runs, the close question asks, and Save writes nothing and keeps the
-    /// window open with the reason.
-    #[test]
-    fn with_the_game_running_the_generator_close_does_not_save() {
-        let fixture = Fixture::new("generator-close-running");
-        let ctx = egui::Context::default();
-        let mut app = fixture.app_with(&ctx, Box::new(RunningGame));
-        app.settings.mge.gui.save_on_exit = true;
-        let mut generator = open(&app, &fixture);
-        change(&mut generator);
+        let mut app = fixture.app_with(&egui::Context::default(), Box::new(RunningGame));
+        change(open(&mut app));
         let before = file(&fixture);
 
-        assert!(!app.generator_close_request(&mut generator));
-        assert!(generator.close_question);
-        assert!(!app.answer_generator_close(&mut generator, CloseAnswer::Save));
+        let mut generator = app.ui.distant.generator.take().unwrap();
+        app.save_and_generate(&mut generator);
+        assert!(!generator.is_running());
         assert!(!generator.error.is_empty());
         assert_eq!(file(&fixture), before);
+    }
+
+    /// The window stays open while a run is in flight, and asks nothing.
+    #[test]
+    fn a_close_during_a_run_is_refused() {
+        let fixture = Fixture::new("generator-close-run");
+        let mut app = fixture.app(&egui::Context::default());
+        open(&mut app).phase = Phase::Generating {
+            run: generate::Run::without_worker(),
+            index: 0,
+            label: String::new(),
+            writing: false,
+        };
+
+        assert!(!app.close_request());
+        assert!(!app.ui.save_bar.close_question);
+        assert!(!app.ui.feedback.text.is_empty());
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub struct GenerationReportData {
     pub request_fingerprint: String,
     /// Content identity of the resolved active load order.
     pub load_order_identity: String,
-    /// File names of the plugins of the run, in load order. The GUI's Home page compares them
+    /// File names of the plugins of the run, in load order. The GUI's Distant land page compares them
     /// with the current load order; `load_order_identity` is a hash and cannot give a count.
     pub plugins: Vec<String>,
     pub settings: GenerationSettings,

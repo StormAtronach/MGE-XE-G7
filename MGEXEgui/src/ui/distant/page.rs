@@ -1,4 +1,4 @@
-//! The pages of the distant land and its looks: Distant land, Water, Light and shadow, and
+//! The pages of the distant land and its looks: Distances, Water, Light and shadow, and
 //! Sky and weather.
 
 use eframe::egui::{self, Align, DragValue, Layout, RichText, Ui};
@@ -129,32 +129,12 @@ fn draw_distance_card(
     ui: &mut Ui,
     settings: &mut DistantLandSettings,
     enablement: DistantEnablement,
-    generator_open: bool,
     set_by_hand: &mut bool,
-) -> bool {
-    let mut open_generator = false;
+) {
     style::card(ui, t!("distant.draw_distance.title"), |ui| {
-        // On its own row the card is two rows deep like `Automatic distances`
-        // opposite, so the two columns start on a common line.
-        //
-        // Deliberately outside every distant-land enablement gate: you need the
-        // generator exactly when distant land is not generated yet, which is
-        // also when the rest of the tab is disabled. Disabled while the
-        // generator window is open (it is non-modal, so the tab stays readable
-        // behind it); the window being open is not the same as a run being in
-        // flight.
-        if tooltip(
-            ui.add_enabled(!generator_open, egui::Button::new(t!("distant.draw_distance.generator"))),
-            t!("distant.draw_distance.generator_tip"),
-        )
-        .clicked()
-        {
-            open_generator = true;
-        }
         // Gate the whole row rather than just the spinner, so the caption
         // greys out with it. The other cards get this from the card-wide
-        // `add_enabled_ui`, which this one cannot use because the generator
-        // button must stay enabled when distant land is off.
+        // `add_enabled_ui`.
         ui.add_enabled_ui(enablement.distant_land && enablement.draw_distance, |ui| {
             let row = ui.horizontal(|ui| {
                 spinner_width(ui, SPIN_W);
@@ -168,8 +148,6 @@ fn draw_distance_card(
             ui.add_enabled_ui(enablement.distant_land, |ui| derived_line(ui, enablement, set_by_hand));
         }
     });
-
-    open_generator
 }
 
 fn water_card(ui: &mut Ui, settings: &mut WaterSettings, enablement: DistantEnablement) {
@@ -615,9 +593,9 @@ impl GuiApp {
         )
     }
 
-    /// The Distant land page: the switch, the loading, the generator, the distances and the
+    /// The Distances page: the switch, the grass, the distances and the
     /// distant statics.
-    pub(crate) fn show_distant_land(&mut self, ui: &mut Ui) {
+    pub(crate) fn show_distances(&mut self, ui: &mut Ui) {
         // Why an unusable generated set cannot be turned on, carried twice: as
         // a hover tooltip, so the reason is legible before the click, and
         // through `set_error` on the bounced tick.
@@ -649,23 +627,6 @@ impl GuiApp {
         tooltip(
             ui.add_enabled(
                 self.settings.mge.distant_land.enabled,
-                egui::Checkbox::new(
-                    &mut self.settings.mge.distant_land.automatic_rebuild,
-                    t!("distant.auto_rebuild"),
-                ),
-            ),
-            t!("distant.auto_rebuild_tip"),
-        );
-        tooltip(
-            ui.add_enabled(
-                self.settings.mge.distant_land.enabled,
-                egui::Checkbox::new(&mut self.settings.mge.distant_land.wait_on_load, t!("distant.wait_on_load")),
-            ),
-            t!("distant.wait_on_load_tip"),
-        );
-        tooltip(
-            ui.add_enabled(
-                self.settings.mge.distant_land.enabled,
                 egui::Checkbox::new(&mut self.settings.mge.distant_land.render_grass, t!("distant.render_grass")),
             ),
             t!("distant.render_grass_tip"),
@@ -686,15 +647,7 @@ impl GuiApp {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
 
         let mut set_by_hand = false;
-        if draw_distance_card(
-            ui,
-            &mut self.settings.mge.distant_land,
-            enablement,
-            self.ui.distant.generator.is_some(),
-            &mut set_by_hand,
-        ) {
-            self.open_generator();
-        }
+        draw_distance_card(ui, &mut self.settings.mge.distant_land, enablement, &mut set_by_hand);
         ui.add_space(3.0);
         automatic_distances_card(ui, &mut self.settings.mge.gui, enablement);
         ui.add_space(3.0);

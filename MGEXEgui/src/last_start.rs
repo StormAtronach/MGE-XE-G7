@@ -88,19 +88,19 @@ impl LastStart {
         }
     }
 
-    /// The line of the core mods for the Home page.
+    /// The line of the core mods for the Shader mods page.
     pub fn core_mods_line(last: Option<&Self>) -> String {
         let loaded = Self::loaded_core_mods(last);
         if last.is_none() {
-            t!("home.core_mods_no_start").into_owned()
+            t!("shader_mods.core.last_start_no_start").into_owned()
         } else if loaded.is_empty() {
-            t!("home.core_mods_none").into_owned()
+            t!("shader_mods.core.last_start_none").into_owned()
         } else {
-            t!("home.core_mods", names = loaded.join(", ")).into_owned()
+            t!("shader_mods.core.last_start", names = loaded.join(", ")).into_owned()
         }
     }
 
-    /// The line of the renderer on the Home page.
+    /// The line of the renderer on the Help page.
     pub fn summary(last: Option<&Self>) -> String {
         let Some(last) = last else {
             return t!("graphics.renderer.last_start_none").into_owned();
@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(LastStart::grass_line(None), none);
     }
 
-    /// W336 piece 6: the Home page names the core mods of a wgpu start, as the grass line does.
+    /// W336 piece 6: the Shader mods page names the core mods of a wgpu start, as the grass line does.
     #[test]
     fn the_core_mods_line_names_the_core_mods_of_a_wgpu_start() {
         let with =
@@ -176,15 +176,15 @@ mod tests {
         let two = with("wgpu", "core_mods = [\"XE Mod Water.wgsl\", \"XE Mod Grass.wgsl\"]");
         assert_eq!(
             LastStart::core_mods_line(Some(&two)),
-            t!("home.core_mods", names = "XE Mod Water.wgsl, XE Mod Grass.wgsl")
+            t!("shader_mods.core.last_start", names = "XE Mod Water.wgsl, XE Mod Grass.wgsl")
         );
-        let none = t!("home.core_mods_none");
+        let none = t!("shader_mods.core.last_start_none");
         assert_eq!(LastStart::core_mods_line(Some(&with("wgpu", "core_mods = []"))), none);
         assert_eq!(
             LastStart::core_mods_line(Some(&with("plain", "core_mods = [\"XE Mod Grass.wgsl\"]"))),
             none
         );
-        assert_eq!(LastStart::core_mods_line(None), t!("home.core_mods_no_start"));
+        assert_eq!(LastStart::core_mods_line(None), t!("shader_mods.core.last_start_no_start"));
     }
 
     #[test]

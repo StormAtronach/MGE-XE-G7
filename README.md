@@ -164,9 +164,9 @@ The install steps of the test archive with the wgpu renderer (its name ends in
 
 After installing run `MGEXEgui.exe` from the Morrowind folder:
 
-1. Set your resolution and graphics options on the Display page. Prefer
+1. Generate distant land on the Distant land page, which opens first. This part can take a while.
+2. Set your resolution and graphics options on the Display page. Prefer
    borderless windowed mode if possible.
-2. Generate distant land on the Home page or the Distant land page. This part can take a while.
 
 Re-run the generator whenever you add or remove mods that change the world, or
 enable automatic regeneration.

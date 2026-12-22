@@ -172,8 +172,13 @@ impl GuiApp {
     }
 
     /// Answers a request to close the main window, by the owner's close rules
-    /// (`close_action`). Returns true when the window may close now.
+    /// (`close_action`). Returns true when the window may close now. A run of the generator keeps
+    /// it open.
     pub(crate) fn close_request(&mut self) -> bool {
+        if self.generator_running() {
+            self.set_warning(t!("generator.generating.hint"));
+            return false;
+        }
         let has_changes = !self.unsaved_changes().is_empty();
         // A fresh check, not the bar's cached one: it decides whether a save may run.
         let game_running = has_changes && self.machine.game_running();

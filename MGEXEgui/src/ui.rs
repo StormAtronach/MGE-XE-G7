@@ -2,7 +2,6 @@ mod config;
 mod distant;
 mod generate;
 mod graphics;
-mod home;
 mod input;
 mod save_bar;
 mod shaders;
@@ -26,7 +25,7 @@ use crate::{
 use config::ConfigUiState;
 use distant::DistantUiState;
 #[cfg(test)]
-pub(crate) use generate::{GenTab, GeneratorState, Phase, generator_close_question, render_for_snapshot};
+pub(crate) use generate::{GeneratorState, Phase};
 use graphics::GraphicsUiState;
 use input::InputDialogs;
 pub(crate) use save_bar::SAVE_BAR_HEIGHT;
@@ -71,7 +70,7 @@ impl UiState {
         status_expiry: Instant,
     ) -> Self {
         Self {
-            selected_pane: Pane::Home,
+            selected_pane: Pane::DistantLand,
             feedback: FeedbackState {
                 title: t!("feedback.information").into_owned(),
                 text: t!("messages.settings_loaded").into_owned(),
@@ -106,7 +105,6 @@ impl UiState {
 
 impl GuiApp {
     pub(crate) fn show_dialogs(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        self.show_generator(ctx);
         self.show_weather_dialog(ctx);
         self.show_resolution_dialog(ctx);
         self.show_macro_dialog(ctx);

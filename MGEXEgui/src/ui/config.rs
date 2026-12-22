@@ -8,6 +8,7 @@ use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
+    last_start::LastStart,
     localization::{self, AUTO_LOCALE},
     platform,
     setting_facts::{self, Place},
@@ -39,7 +40,7 @@ pub(crate) struct ConfigUiState {
 const QUESTION_W: f32 = 370.0;
 const QUESTION_BTN_W: f32 = 85.0;
 
-/// The open log file. Like the generator and the shader windows this is a real
+/// The open log file. Like the shader window this is a real
 /// second OS window rather than a floating `egui::Window`, so its state lives
 /// here and the viewport is drawn from it every frame.
 pub(crate) struct LogViewerState {
@@ -254,6 +255,13 @@ impl GuiApp {
             self.set_save_on_exit(save_on_exit);
         }
         ui.add_space(3.0);
+        style::card(ui, t!("graphics.renderer.title"), |ui| {
+            tooltip(
+                ui.label(LastStart::summary(self.last_start.as_ref())),
+                t!("graphics.renderer.last_start_tip"),
+            );
+        });
+        ui.add_space(3.0);
         if let Some(log_name) = logs_card(ui) {
             self.open_log(log_name);
         }
@@ -440,10 +448,11 @@ impl GuiApp {
                     self.settings = settings;
                     self.sync_derived_settings();
                     self.mark_settings_loaded();
-                    self.last_start = crate::last_start::LastStart::load();
+                    self.last_start = LastStart::load();
                     let job_load = crate::job::load(self.store.root());
                     self.job = job_load.job;
                     self.job_writes_disabled = job_load.error.is_some();
+                    self.reset_generator();
                     self.refresh_plugin_changes();
                     if let Some(error) = job_load.error {
                         self.set_error(error);

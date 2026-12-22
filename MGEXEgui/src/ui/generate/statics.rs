@@ -1,4 +1,4 @@
-//! The generator's Statics tab: what becomes a distant static, and how hard it
+//! The advanced options of the statics: what becomes a distant static, and how hard it
 //! is simplified.
 //!
 //! Departures:
@@ -39,39 +39,33 @@ const COMMAND_WIDTH: f32 = 156.0;
 /// Height of the override-file list, four rows at the current density.
 const LIST_HEIGHT: f32 = 92.0;
 
-pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
-    ScrollArea::vertical()
-        .id_salt("generator_statics")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let GeneratorState {
-                job,
-                override_selected,
-                error,
-                max_texture_dimension,
-                ..
-            } = generator;
-            let settings = &mut job.settings;
+pub(super) fn section(ui: &mut Ui, generator: &mut GeneratorState) {
+    let GeneratorState {
+        job,
+        override_selected,
+        error,
+        max_texture_dimension,
+        ..
+    } = generator;
+    let settings = &mut job.settings;
 
-            ui.add_space(2.0);
-            // One closure, not `split`'s two: both arms borrow the same
-            // `settings`, which two closures could not do.
-            columns_equal_height(
-                ui,
-                Id::new("generator_statics_cards"),
-                2,
-                |ui, index, min_height| match index {
-                    0 => detail_card(ui, settings, min_height),
-                    _ => include_card(ui, settings, min_height),
-                },
-            );
-            ui.add_space(3.0);
-            texture_card(ui, settings, *max_texture_dimension);
-            ui.add_space(3.0);
-            mesh_card(ui, settings);
-            ui.add_space(6.0);
-            override_group(ui, settings, override_selected, error);
-        });
+    // One closure, not `split`'s two: both arms borrow the same
+    // `settings`, which two closures could not do.
+    columns_equal_height(
+        ui,
+        Id::new("generator_statics_cards"),
+        2,
+        |ui, index, min_height| match index {
+            0 => detail_card(ui, settings, min_height),
+            _ => include_card(ui, settings, min_height),
+        },
+    );
+    ui.add_space(3.0);
+    texture_card(ui, settings, *max_texture_dimension);
+    ui.add_space(3.0);
+    mesh_card(ui, settings);
+    ui.add_space(6.0);
+    override_group(ui, settings, override_selected, error);
 }
 
 fn detail_card(ui: &mut Ui, settings: &mut GenerationSettings, min_height: f32) -> f32 {

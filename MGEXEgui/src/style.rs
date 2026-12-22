@@ -16,6 +16,8 @@ pub const MUTED: Color32 = Color32::from_rgb(155, 162, 174);
 pub const ACCENT: Color32 = Color32::from_rgb(61, 61, 61);
 pub const ACCENT_DARK: Color32 = Color32::from_rgb(56, 56, 56);
 pub const GOOD: Color32 = Color32::from_rgb(71, 195, 142);
+/// The button of the page's one main action.
+pub const GO: Color32 = Color32::from_rgb(45, 125, 90);
 pub const WARN: Color32 = Color32::from_rgb(245, 181, 76);
 pub const BAD: Color32 = Color32::from_rgb(244, 100, 100);
 

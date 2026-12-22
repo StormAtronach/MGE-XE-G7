@@ -1,4 +1,4 @@
-//! Off-screen snapshot tests of the main window and the generator window (the owner's D1204).
+//! Off-screen snapshot tests of the main window (the owner's D1204).
 //!
 //! egui_kittest draws each view with egui-wgpu into a texture in memory and compares it with the
 //! PNG of the same name in `tests/snapshots`. Nothing reads the screen and no window opens. A view
@@ -24,15 +24,11 @@ use crate::{
     last_start::LastStart,
     localization::LOCALE_OVERRIDE,
     platform::{DisplayMode, Monitor, RegistrySettings},
-    precheck,
-    ui::{GenTab, GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W, generator_close_question, render_for_snapshot},
+    ui::{GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W},
 };
 
 /// The start size of the main window (main.rs), with the side list and the save bar.
 const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0 + SIDE_LIST_W, 524.0 + SAVE_BAR_HEIGHT);
-
-/// The start size of the generator window (`GuiApp::show_generator`).
-const GENERATOR_WINDOW_SIZE: egui::Vec2 = egui::vec2(580.0, 500.0);
 
 /// The texture limit of the generator's size pickers, in place of the GPU's.
 const MAX_TEXTURE_DIMENSION: u32 = 16384;
@@ -76,6 +72,10 @@ impl Machine for FixedMachine {
         false
     }
 
+    fn max_texture_dimension(&self) -> Option<u32> {
+        Some(MAX_TEXTURE_DIMENSION)
+    }
+
     fn save_pixel_shader(&self, _disable_mge: bool) -> anyhow::Result<()> {
         Ok(())
     }
@@ -103,6 +103,10 @@ impl Machine for RunningGame {
 
     fn game_running(&self) -> bool {
         true
+    }
+
+    fn max_texture_dimension(&self) -> Option<u32> {
+        FixedMachine.max_texture_dimension()
     }
 
     fn save_pixel_shader(&self, disable_mge: bool) -> anyhow::Result<()> {
@@ -205,8 +209,8 @@ fn the_pages_of_the_main_window() {
         .build_eframe(|creation| fixture.app(&creation.egui_ctx));
     let mut results = SnapshotResults::new();
 
-    // The window opens on Home.
-    assert_eq!(harness.state().ui.selected_pane, Pane::Home);
+    // The window opens on the generator (D1495).
+    assert_eq!(harness.state().ui.selected_pane, Pane::DistantLand);
     for pane in Pane::ALL {
         let name = page_picture(pane);
         harness.state_mut().ui.selected_pane = pane;
@@ -215,28 +219,6 @@ fn the_pages_of_the_main_window() {
         // A page that only shows the settings makes no change: the save bar stays empty.
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
-
-    // Home after a run of the generator: its time, its plugins, and the changes since. The
-    // fixture has no distant land, so the state is set here and put back after the picture.
-    let pane = harness.state().ui.selected_pane;
-    let status = harness.state().ui.distant.status.clone();
-    let distant = &mut harness.state_mut().ui.distant;
-    distant.status.complete = true;
-    distant.status.missing.clear();
-    distant.status.last_run = Some(LastRun {
-        made: Some("2026-12-10 23:40".to_owned()),
-        plugins: Some(["Morrowind.esm", "Tribunal.esm", "Bloodmoon.esm"].map(str::to_owned).to_vec()),
-    });
-    distant.plugin_changes = Some(Ok(PluginChanges {
-        added_or_removed: 1,
-        order_changed: true,
-    }));
-    harness.state_mut().ui.selected_pane = Pane::Home;
-    harness.run();
-    snapshot(&mut harness, &mut results, "main_home_last_run");
-    harness.state_mut().ui.distant.status = status;
-    harness.state_mut().ui.distant.plugin_changes = None;
-    harness.state_mut().ui.selected_pane = pane;
 
     // "Find a setting" lists the settings that match, over the page; a click opens the page of
     // the setting and empties the field.
@@ -258,24 +240,9 @@ fn the_pages_of_the_main_window() {
     results.unwrap();
 }
 
-/// The generator window alone, drawn as eframe draws its viewport. The app is there for its
-/// clear colour: eframe clears every viewport of the GUI with it.
-struct GeneratorWindow {
-    app: GuiApp,
-    generator: GeneratorState,
-}
-
-impl eframe::App for GeneratorWindow {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        render_for_snapshot(ui, &mut self.generator);
-        if self.generator.close_question {
-            generator_close_question(ui.ctx(), true);
-        }
-    }
-
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        self.app.clear_color(visuals)
-    }
+/// The state of the Distant land page, which the harness shows.
+fn generator<'a>(harness: &'a mut Harness<'_, GuiApp>) -> &'a mut GeneratorState {
+    harness.state_mut().ui.distant.generator.as_mut().unwrap()
 }
 
 /// The progress view at `stage`.
@@ -293,36 +260,83 @@ fn generating(stage: GenerationStage, cancel_requested: bool, writing: bool) -> 
     }
 }
 
-#[test]
-fn the_views_of_the_generator_window() {
-    let fixture = Fixture::new("generator");
-    let mut harness = Harness::builder().with_size(GENERATOR_WINDOW_SIZE).build_eframe(|creation| {
-        // The app installs the style and the locale, and loads the job, as before a real open.
-        let app = fixture.app(&creation.egui_ctx);
-        let mut generator = GeneratorState::new(&fixture.root, &app.job, Phase::Editing);
-        generator.max_texture_dimension = Some(MAX_TEXTURE_DIMENSION);
-        GeneratorWindow { app, generator }
-    });
-    let mut results = SnapshotResults::new();
+/// The plugins of [`the_views_of_the_generator`], in load order.
+const PLUGINS: [&str; 7] = [
+    "Morrowind.esm",
+    "Tribunal.esm",
+    "Bloodmoon.esm",
+    "Example Land.esm",
+    "Example Town.esp",
+    "Example Trees.esp",
+    "Example Grass.esp",
+];
 
-    for (tab, name) in [
-        (GenTab::Plugins, "generator_plugins"),
-        (GenTab::Grass, "generator_grass"),
-        (GenTab::Landscape, "generator_landscape"),
-        (GenTab::Statics, "generator_statics"),
-        (GenTab::Advanced, "generator_advanced"),
-    ] {
-        harness.state_mut().generator.tab = tab;
+#[test]
+fn the_views_of_the_generator() {
+    let fixture = Fixture::new("generator");
+    let mut ini = "[Game Files]\n".to_owned();
+    for (index, plugin) in PLUGINS.iter().enumerate() {
+        // The load order is the masters, then the plugins, each by the time of the file.
+        let file = std::fs::File::create(fixture.root.join("Data Files").join(plugin)).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + index as u64))
+            .unwrap();
+        ini += &format!("GameFile{index}={plugin}\n");
+    }
+    std::fs::write(fixture.root.join("Morrowind.ini"), ini).unwrap();
+
+    let mut harness = Harness::builder()
+        .with_size(MAIN_WINDOW_SIZE)
+        .build_eframe(|creation| fixture.app(&creation.egui_ctx));
+    let mut results = SnapshotResults::new();
+    harness.run();
+    // The scan for grass runs in a thread, and the page shows whether it runs.
+    while generator(&mut harness).grass_scan.is_running() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
         harness.run();
-        snapshot(&mut harness, &mut results, name);
     }
 
-    // The question at a close with unsaved generator settings.
-    harness.state_mut().generator.tab = GenTab::Plugins;
-    harness.state_mut().generator.close_question = true;
+    // Out of date after a run, with a grass plugin that the player picked.
+    let distant = &mut harness.state_mut().ui.distant;
+    distant.status.complete = true;
+    distant.status.version = Some(distantland::MGE_DL_VERSION);
+    distant.status.missing.clear();
+    distant.status.last_run = Some(LastRun {
+        made: Some("2026-12-10 23:40".to_owned()),
+        plugins: Some(PLUGINS[..5].iter().map(|&name| name.to_owned()).collect()),
+    });
+    distant.plugin_changes = Some(Ok(PluginChanges {
+        added: vec!["Example Trees.esp".to_owned()],
+        removed: vec!["Example Old Town.esp".to_owned()],
+        order_changed: true,
+    }));
+    let universe = &mut generator(&mut harness).universe;
+    universe.entries.last_mut().unwrap().grass = true;
+    universe.refresh_enabled();
     harness.run();
-    snapshot(&mut harness, &mut results, "generator_close_question");
-    harness.state_mut().generator.close_question = false;
+    snapshot(&mut harness, &mut results, "generator_out_of_date");
+    // The pick is a change of the generator, and only that.
+    assert_eq!(harness.state().unsaved_changes(), ["generation"]);
+
+    harness.get_by_label(&t!("generator.state.what_changed")).click();
+    harness.run();
+    snapshot(&mut harness, &mut results, "generator_what_changed");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+
+    // Ready, with the plugins picked by hand.
+    harness.state_mut().ui.distant.plugin_changes = Some(Ok(PluginChanges::default()));
+    harness.state_mut().settings.mge.distant_land.enabled = true;
+    harness.get_by_label(&t!("generator.plugins.auto_sync")).click();
+    harness.run();
+    snapshot(&mut harness, &mut results, "generator_by_hand");
+
+    // The advanced options, in a window that is tall enough for all of them.
+    harness.get_by_label(&t!("generator.options.title")).click();
+    harness.run();
+    harness.set_size(egui::vec2(MAIN_WINDOW_SIZE.x, 1700.0));
+    harness.run();
+    snapshot(&mut harness, &mut results, "generator_advanced_options");
+    harness.set_size(MAIN_WINDOW_SIZE);
 
     let estimate = DistantLandGpuMemoryEstimate {
         static_geometry_bytes: 1536 * MIB,
@@ -354,21 +368,10 @@ fn the_views_of_the_generator_window() {
             },
             "generator_failed",
         ),
-        (
-            Phase::Consent {
-                message: precheck::MSG_OLD_OR_CORRUPT,
-            },
-            "generator_consent",
-        ),
-        (
-            Phase::Blocked {
-                message: precheck::MSG_NEWER_FORMAT,
-            },
-            "generator_blocked",
-        ),
     ] {
-        harness.state_mut().generator.phase = phase;
-        harness.run();
+        generator(&mut harness).phase = phase;
+        // Not `run`: the page draws again all the time while a run is in flight.
+        harness.run_steps(8);
         snapshot(&mut harness, &mut results, name);
     }
 

@@ -14,13 +14,13 @@ pub(crate) struct DistantUiState {
     /// Written back after every generation run (`ui/generate.rs`), read by the
     /// settings tab.
     pub(crate) status: DistantLandStatus,
-    /// The change of the load order since the last run, for Home: `None` when there is no run
+    /// The change of the load order since the last run, for the state line: `None` when there is no run
     /// or its report has no plugin list; an error when the load order cannot be read. It reads
     /// Morrowind.ini, so it is kept, not made in each frame (`GuiApp::refresh_plugin_changes`).
     pub(crate) plugin_changes: Option<Result<PluginChanges, String>>,
     /// The weather fog/wind window, when open. `None` while closed.
     weather: Option<weather::WeatherEditorState>,
-    /// The distant-land generation window, when open. `None` while closed.
+    /// The state of the Distant land page. `None` until the page shows the first time.
     /// Owned by `ui/generate.rs`.
     pub(crate) generator: Option<GeneratorState>,
 }

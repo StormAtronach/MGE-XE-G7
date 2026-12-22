@@ -27,7 +27,7 @@ pub struct DistantLandStatus {
     pub last_run: Option<LastRun>,
 }
 
-/// The last generation run, as the Home page shows it.
+/// The last generation run, as the Distant land page shows it.
 #[derive(Clone, Debug, Default)]
 pub struct LastRun {
     /// The local time of `generation_state.bin`, as "2026-11-28 18:00". `None` when it cannot
@@ -40,30 +40,44 @@ pub struct LastRun {
 
 /// The change of the load order since a run, by the file names of the plugins. The case of a
 /// name does not count, as on Windows. A change in the content of a plugin does not show here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginChanges {
-    /// The names in only one of the two lists.
-    pub added_or_removed: usize,
+    /// The names in the current list only, in its order.
+    pub added: Vec<String>,
+    /// The names in the run's list only, in its order.
+    pub removed: Vec<String>,
     /// The names in both lists are in another order.
     pub order_changed: bool,
 }
 
 impl PluginChanges {
     pub fn between(run: &[String], current: &[String]) -> Self {
-        let run: Vec<String> = run.iter().map(|name| name.to_ascii_lowercase()).collect();
-        let current: Vec<String> = current.iter().map(|name| name.to_ascii_lowercase()).collect();
-        let run_names: HashSet<&String> = run.iter().collect();
-        let current_names: HashSet<&String> = current.iter().collect();
-
-        let kept_in_run_order: Vec<&String> = run.iter().filter(|name| current_names.contains(name)).collect();
-        let kept_in_current_order: Vec<&String> = current.iter().filter(|name| run_names.contains(name)).collect();
-        let removed = run.len() - kept_in_run_order.len();
-        let added = current.len() - kept_in_current_order.len();
+        let lower = |names: &[String]| -> Vec<String> { names.iter().map(|name| name.to_ascii_lowercase()).collect() };
+        let (run_lower, current_lower) = (lower(run), lower(current));
+        // The names of `list` that `other` has, in lower case, and the ones that it has not.
+        let split = |list: &[String], other: &[String]| -> (Vec<String>, Vec<String>) {
+            let other: HashSet<&String> = other.iter().collect();
+            let (kept, only): (Vec<_>, Vec<_>) = list
+                .iter()
+                .map(|name| (name.to_ascii_lowercase(), name))
+                .partition(|(lower, _)| other.contains(lower));
+            (
+                kept.into_iter().map(|(lower, _)| lower).collect(),
+                only.into_iter().map(|(_, name)| name.clone()).collect(),
+            )
+        };
+        let (kept_in_run_order, removed) = split(run, &current_lower);
+        let (kept_in_current_order, added) = split(current, &run_lower);
 
         Self {
-            added_or_removed: added + removed,
+            added,
+            removed,
             order_changed: kept_in_run_order != kept_in_current_order,
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && !self.order_changed
     }
 }
 
@@ -203,26 +217,33 @@ mod tests {
     }
 
     #[test]
-    fn the_plugin_changes_count_names_and_see_the_order() {
+    fn the_plugin_changes_name_the_plugins_and_see_the_order() {
         let run = names(&["Morrowind.esm", "Tribunal.esm", "A.esp"]);
         let between = |current: &[&str]| PluginChanges::between(&run, &names(current));
-        let changes = |added_or_removed, order_changed| PluginChanges {
-            added_or_removed,
+        let changes = |added: &[&str], removed: &[&str], order_changed| PluginChanges {
+            added: names(added),
+            removed: names(removed),
             order_changed,
         };
 
-        assert_eq!(between(&["Morrowind.esm", "Tribunal.esm", "A.esp"]), changes(0, false));
+        assert!(between(&["Morrowind.esm", "Tribunal.esm", "A.esp"]).is_empty());
         // The case of a name does not count.
-        assert_eq!(between(&["morrowind.ESM", "Tribunal.esm", "a.esp"]), changes(0, false));
+        assert!(between(&["morrowind.ESM", "Tribunal.esm", "a.esp"]).is_empty());
         assert_eq!(
             between(&["Morrowind.esm", "Tribunal.esm", "A.esp", "B.esp"]),
-            changes(1, false)
+            changes(&["B.esp"], &[], false)
         );
-        assert_eq!(between(&["Morrowind.esm", "A.esp"]), changes(1, false));
-        // One removed and one added: a rename counts twice.
-        assert_eq!(between(&["Morrowind.esm", "Tribunal.esm", "B.esp"]), changes(2, false));
-        assert_eq!(between(&["Morrowind.esm", "A.esp", "Tribunal.esm"]), changes(0, true));
-        assert_eq!(between(&["A.esp", "Morrowind.esm", "B.esp"]), changes(2, true));
+        assert_eq!(between(&["Morrowind.esm", "A.esp"]), changes(&[], &["Tribunal.esm"], false));
+        // A rename is one removed and one added.
+        assert_eq!(
+            between(&["Morrowind.esm", "Tribunal.esm", "B.esp"]),
+            changes(&["B.esp"], &["A.esp"], false)
+        );
+        assert_eq!(between(&["Morrowind.esm", "A.esp", "Tribunal.esm"]), changes(&[], &[], true));
+        assert_eq!(
+            between(&["A.esp", "Morrowind.esm", "B.esp"]),
+            changes(&["B.esp"], &["Tribunal.esm"], true)
+        );
     }
 
     #[test]

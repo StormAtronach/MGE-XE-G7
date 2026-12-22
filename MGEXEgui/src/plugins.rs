@@ -32,14 +32,6 @@ impl PluginKind {
             None
         }
     }
-
-    /// Lower sorts earlier in the `by type` view: masters, then plugins.
-    fn sort_rank(self) -> u8 {
-        match self {
-            Self::Esm => 0,
-            Self::Esp => 1,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -62,23 +54,14 @@ pub(crate) struct PluginEntry {
     modified: SystemTime,
 }
 
-/// Display order for the list. Purely a view setting, see [`PluginUniverse::write_into`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SortMode {
-    Name,
-    Type,
-    LoadOrder,
-}
-
 pub(crate) struct PluginUniverse {
     /// Morrowind install root: `Morrowind.ini` and `Data Files` hang off it.
     root: PathBuf,
     /// Data directories beyond the base `Data Files`, edited from the page's
     /// `Data directories…` dialog and persisted as `job.data_dirs`.
     pub(crate) extra_dirs: Vec<PathBuf>,
-    /// Every discovered plugin, in the current display order.
+    /// Every discovered plugin, in load order.
     pub(crate) entries: Vec<PluginEntry>,
-    pub(crate) sort: SortMode,
     /// `job.auto_sync_plugins`: the load order is authoritative and the user does
     /// not edit `enabled` directly, so anything that could stale the selection
     /// re-derives it from `Morrowind.ini` instead of restoring what was there.
@@ -115,13 +98,10 @@ impl PluginUniverse {
         }
         enforce_grass_wins(&mut entries);
 
-        let sort = SortMode::LoadOrder;
-        apply_sort(&mut entries, sort);
         Self {
             root: root.to_path_buf(),
             extra_dirs,
             entries,
-            sort,
             sync: job.auto_sync_plugins,
         }
     }
@@ -149,11 +129,6 @@ impl PluginUniverse {
         enforce_grass_wins(&mut self.entries);
     }
 
-    pub(crate) fn set_sort(&mut self, sort: SortMode) {
-        self.sort = sort;
-        apply_sort(&mut self.entries, sort);
-    }
-
     /// Check or clear every entry, except the grass picks, which are left alone
     /// in both directions.
     pub(crate) fn set_all(&mut self, enabled: bool) {
@@ -161,17 +136,6 @@ impl PluginUniverse {
             entry.enabled = enabled;
         }
         enforce_grass_wins(&mut self.entries);
-    }
-
-    /// Reset the selection to exactly the active `Morrowind.ini` load order, and
-    /// show it in that order, the page's one-click "just do the normal thing".
-    ///
-    /// Grass picks all survive: under grass-wins an active groundcover plugin is
-    /// held out of the load order rather than dropped from the grass list.
-    pub(crate) fn use_current_load_order(&mut self) {
-        seed_from_active(&self.root, &self.extra_dirs, &mut self.entries);
-        enforce_grass_wins(&mut self.entries);
-        self.set_sort(SortMode::LoadOrder);
     }
 
     /// Adopt a new set of extra data directories and rescan, keeping the check
@@ -201,7 +165,12 @@ impl PluginUniverse {
             }
         }
         enforce_grass_wins(&mut self.entries);
-        apply_sort(&mut self.entries, self.sort);
+    }
+
+    /// Reads the data directories again and keeps the picks, for a plugin that came or went
+    /// while the window is open.
+    pub(crate) fn rescan(&mut self) {
+        self.set_extra_dirs(self.extra_dirs.clone());
     }
 
     /// The base layer, always searched and therefore never addable as an extra.
@@ -232,16 +201,12 @@ impl PluginUniverse {
     /// Write the selection into the job's `plugins`, `data_dirs` and
     /// `grass_plugins`.
     ///
-    /// **Always emitted in load order, never in the order the list happens to be
-    /// showing.** `job.plugins` *is* the load order (it feeds `VfsLoadOptions`),
-    /// so writing a name-sorted view would silently reorder the game's masters.
-    /// Sorting is display-only by design.
+    /// In load order, as `entries` is: `job.plugins` *is* the load order (it feeds
+    /// `VfsLoadOptions`).
     pub(crate) fn write_into(&self, job: &mut GenerationJob) {
-        let mut picked: Vec<&PluginEntry> = self.entries.iter().filter(|entry| entry.enabled).collect();
-        picked.sort_by_key(|entry| load_order_key(entry));
         // Always `Some`: an empty selection is a distinct state from "MGE XE has
         // never recorded one", and `save` refuses to write the former.
-        job.plugins = Some(picked.into_iter().map(|entry| entry.full_path.clone()).collect());
+        job.plugins = Some(self.paths_of(|entry| entry.enabled));
 
         // Only emit explicit `data_dirs` when extras exist. A base-only install
         // lets generation derive `Data Files` from `morrowind_ini`, which keeps
@@ -264,14 +229,25 @@ impl PluginUniverse {
         //
         // `load_order_key` puts every ESM ahead of every ESP, which is the
         // realistic dependency case; the residual esp-patches-esp case still
-        // reports `grass_plugin_master_after_dependent`. It is also deterministic,
-        // which `scan_universe`'s `HashMap` order is not, so the byte-idempotent
-        // job writer is unaffected.
-        let mut grass: Vec<&PluginEntry> = self.entries.iter().filter(|entry| entry.grass).collect();
-        grass.sort_by_key(|entry| load_order_key(entry));
+        // reports `grass_plugin_master_after_dependent`.
+        let grass = self.paths_of(|entry| entry.grass);
         // `None` rather than an empty list, as with `data_dirs`: an unused
         // feature leaves nothing behind in the saved job. Both forms validate.
-        job.grass_plugins = (!grass.is_empty()).then(|| grass.into_iter().map(|entry| entry.full_path.clone()).collect());
+        job.grass_plugins = (!grass.is_empty()).then_some(grass);
+    }
+
+    /// Writes the player's picks into `job` as they are, to find a change of them: it reads no
+    /// file, so it can run in each frame. A synced plugin list is not the player's pick.
+    pub(crate) fn write_picks(&self, job: &mut GenerationJob) {
+        job.plugins = (!self.sync).then(|| self.paths_of(|entry| entry.enabled));
+        job.grass_plugins = Some(self.paths_of(|entry| entry.grass));
+        job.data_dirs = Some(self.extra_dirs.clone());
+    }
+
+    /// The paths of the entries that `picked` takes, in load order.
+    fn paths_of(&self, picked: impl Fn(&PluginEntry) -> bool) -> Vec<PathBuf> {
+        let entries = self.entries.iter().filter(|entry| picked(entry));
+        entries.map(|entry| entry.full_path.clone()).collect()
     }
 }
 
@@ -324,40 +300,6 @@ fn load_order_key(entry: &PluginEntry) -> (bool, SystemTime, String) {
     )
 }
 
-/// The three [`SortMode`] orderings, exposed for a view that sorts an index
-/// projection instead of `entries` itself.
-///
-/// The Grass tab needs its own order over a filtered subset, and [`apply_sort`]
-/// reorders the shared `entries` in place, so using it there would silently
-/// reorder the Plugins tab too. These keep both tabs' idea of "by name" and "by
-/// type" identical without exposing `kind`.
-impl PluginEntry {
-    pub(crate) fn sort_key_name(&self) -> String {
-        self.file_name.to_ascii_lowercase()
-    }
-
-    pub(crate) fn sort_key_type(&self) -> (u8, String) {
-        (self.kind.sort_rank(), self.sort_key_name())
-    }
-
-    pub(crate) fn sort_key_load_order(&self) -> (bool, SystemTime, String) {
-        load_order_key(self)
-    }
-}
-
-fn apply_sort(entries: &mut [PluginEntry], sort: SortMode) {
-    match sort {
-        SortMode::Name => entries.sort_by_key(|entry| entry.file_name.to_ascii_lowercase()),
-        SortMode::Type => entries.sort_by(|a, b| {
-            a.kind
-                .sort_rank()
-                .cmp(&b.kind.sort_rank())
-                .then_with(|| a.file_name.to_ascii_lowercase().cmp(&b.file_name.to_ascii_lowercase()))
-        }),
-        SortMode::LoadOrder => entries.sort_by_key(load_order_key),
-    }
-}
-
 fn resolve_job_dir(root: &Path, dir: &Path) -> PathBuf {
     if dir.is_absolute() {
         dir.to_path_buf()
@@ -396,7 +338,7 @@ fn all_data_dirs(root: &Path, extras: &[PathBuf]) -> Vec<PathBuf> {
     dirs
 }
 
-/// Every `.esm`/`.esp` across the data directories.
+/// Every `.esm`/`.esp` across the data directories, in load order.
 ///
 /// Deduplicated by lowercased filename, keeping the highest-priority layer's
 /// copy, Morrowind's own override semantics, and what keeps the selection past
@@ -437,7 +379,9 @@ fn scan_universe(root: &Path, extras: &[PathBuf]) -> Vec<PluginEntry> {
         }
     }
 
-    by_name.into_values().collect()
+    let mut entries: Vec<PluginEntry> = by_name.into_values().collect();
+    entries.sort_by_key(load_order_key);
+    entries
 }
 
 /// Set every check to exactly the active `Morrowind.ini` load order. A missing or
@@ -695,27 +639,6 @@ mod tests {
     }
 
     #[test]
-    fn the_saved_order_is_the_load_order_whatever_the_view_shows() {
-        let install = Install::new("write-order");
-        install.plugin("Morrowind.esm");
-        install.plugin("Tribunal.esm");
-        install.plugin("aaa_first_alphabetically.esp");
-        install.load_order(&["Morrowind.esm", "Tribunal.esm", "aaa_first_alphabetically.esp"]);
-
-        let mut universe = install.universe(&GenerationJob::default());
-        let load_order: Vec<PathBuf> = universe.entries.iter().map(|entry| entry.full_path.clone()).collect();
-
-        // Sorting by name puts the .esp first in the view. The written order must
-        // not follow it: `job.plugins` is what the VFS loads, in order.
-        universe.set_sort(SortMode::Name);
-        assert_eq!(names(&universe)[0], "aaa_first_alphabetically.esp");
-
-        let mut job = GenerationJob::default();
-        universe.write_into(&mut job);
-        assert_eq!(job.plugins, Some(load_order));
-    }
-
-    #[test]
     fn only_checked_plugins_are_written_and_a_base_install_emits_no_data_dirs() {
         let install = Install::new("write-selection");
         install.plugin("Morrowind.esm");
@@ -743,9 +666,9 @@ mod tests {
         universe.set_all(true);
         assert_eq!(universe.enabled_count(), 2);
 
-        universe.use_current_load_order();
+        // Following the load order takes the selection back from it.
+        universe.set_sync(true);
         assert_eq!(enabled(&universe), ["Morrowind.esm"]);
-        assert_eq!(universe.sort, SortMode::LoadOrder);
     }
 
     #[test]
@@ -809,7 +732,7 @@ mod tests {
         };
         let mut universe = install.universe(&job);
 
-        universe.use_current_load_order();
+        universe.set_sync(true);
         assert_eq!(grass_picks(&universe), ["Rem_GL.esp"]);
         assert_eq!(enabled(&universe), ["Morrowind.esm"]);
 
@@ -817,7 +740,7 @@ mod tests {
         // held out of the statics inputs, the whole point of grass-wins and the
         // only reachable state once a synced Plugins tab stops being editable.
         install.load_order(&["Morrowind.esm", "Rem_GL.esp"]);
-        universe.use_current_load_order();
+        universe.set_sync(true);
         assert_eq!(grass_picks(&universe), ["Rem_GL.esp"]);
         assert_eq!(enabled(&universe), ["Morrowind.esm"]);
     }

@@ -108,15 +108,14 @@ pub fn serialize_for_persist(job: &GenerationJob) -> Result<String> {
     serialize_generation_job_document(&persisted).context("serialize distant-land generation settings")
 }
 
-/// Whether `a` and `b` give the same `[generation]` table. It does not validate: a job that a
+/// The `[generation]` table of `job`, to compare two jobs. It does not validate: a job that a
 /// save refuses, as one with no plugins, still compares.
 ///
 /// # Errors
 ///
 /// Returns an error when TOML serialization fails.
-pub fn same_when_saved(a: &GenerationJob, b: &GenerationJob) -> Result<bool> {
-    let document = |job| serialize_generation_job_document(&persist_form(job));
-    Ok(document(a)? == document(b)?)
+pub fn saved_form(job: &GenerationJob) -> Result<String> {
+    serialize_generation_job_document(&persist_form(job))
 }
 
 /// `job` as a save writes it: the runtime output root and no `force_rebuild`.

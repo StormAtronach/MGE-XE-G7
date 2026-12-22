@@ -21,6 +21,9 @@ use crate::{
     ui::UiState,
 };
 
+/// The name of the generator's changes in the save bar: the `[generation]` table.
+const GENERATOR_CHANGES: &str = "generation";
+
 /// How long a non-error status message stays on screen.
 const STATUS_LIFETIME: Duration = Duration::from_secs(5);
 
@@ -73,6 +76,8 @@ pub(crate) trait Machine {
     fn last_start(&self) -> Option<LastStart>;
     /// Whether Morrowind runs. The GUI writes no file while it runs.
     fn game_running(&self) -> bool;
+    /// The largest square texture of the adapter, in texels. `None` when it cannot be queried.
+    fn max_texture_dimension(&self) -> Option<u32>;
     /// Writes the registry's `Pixelshader` flag, the part of a save outside the files.
     fn save_pixel_shader(&self, disable_mge: bool) -> Result<()>;
 }
@@ -101,6 +106,10 @@ impl Machine for WindowsMachine {
         platform::morrowind_is_running()
     }
 
+    fn max_texture_dimension(&self) -> Option<u32> {
+        platform::max_texture_dimension()
+    }
+
     fn save_pixel_shader(&self, disable_mge: bool) -> Result<()> {
         platform::save_pixel_shader(disable_mge)
     }
@@ -114,7 +123,7 @@ pub struct GuiApp {
     /// The renderer of the game's last start, read at the start and at a reload.
     pub last_start: Option<LastStart>,
     /// Distant-land generation settings, in the form they are persisted in:
-    /// paths relative as written, never rebased. The generator window seeds its
+    /// paths relative as written, never rebased. The Distant land page seeds its
     /// editable copy from this; consumers resolve against `store.root()` at the
     /// point of use, and a resolved job is never written back because absolute
     /// paths would make the file valid on one install only.
@@ -239,6 +248,9 @@ impl GuiApp {
                 .into_iter()
                 .map(str::to_owned),
         );
+        if self.generator_changed() {
+            changes.push(GENERATOR_CHANGES.to_owned());
+        }
         changes
     }
 
@@ -284,6 +296,9 @@ impl GuiApp {
         if let Err(error) = file_results.morrowind_ini {
             errors.push(format!("Morrowind.ini: {error:#}"));
         }
+        if let Err(error) = self.save_changed_generator() {
+            errors.push(format!("{}: {error:#}", t!("setting.generation")));
+        }
         match (errors.is_empty(), registry_result) {
             (true, Ok(())) => {
                 self.set_success(t!("messages.settings_saved"));
@@ -310,6 +325,7 @@ impl GuiApp {
         let adapter_changed = self.registry.adapter != self.saved.registry.adapter;
         self.settings = self.saved.settings.clone();
         self.registry = self.saved.registry;
+        self.reset_generator();
         if adapter_changed {
             let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);
             self.ui.graphics.display_modes = platform::display_modes(monitor.map(|monitor| monitor.device.as_str()));
@@ -510,11 +526,12 @@ fn load_settings(root: &Path) -> Result<(SettingsStore, AppSettings, ShaderCatal
 }
 
 impl eframe::App for GuiApp {
-    // No `logic` pass: distant-land generation pumps its own worker channel from
-    // `show_generator`, and the key remapper polls its own `KeyCapture` from
+    // No `logic` pass: `pump_generator` reads the worker channel of a generation run on every
+    // page, and the key remapper polls its own `KeyCapture` from
     // `show_remap_dialog`. Nothing is left to pump centrally.
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.pump_generator(ui.ctx());
         self.handle_close_request(ui.ctx());
         self.show_save_bar(ui);
         self.show_main_ui(ui);
