@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use eframe::egui::{self, Align, Button, ComboBox, Context, Id, Key, Layout, Modal, RichText, Ui};
-use mge_config::{Alignment, AntiAliasing, FRAME_LATENCY_RANGE, RenderSettings, Settings};
+use mge_config::{Alignment, AntiAliasing, FRAME_LATENCY_RANGE, RenderSettings, Settings, VSync};
 use rust_i18n::t;
 
 use crate::{
@@ -38,20 +38,14 @@ pub struct ResolutionState {
 const RES_DIALOG_W: f32 = 370.0;
 /// `cmbRes`: `(12, 12)`, `104 × 23`.
 const RES_COMBO_W: f32 = 104.0;
-/// `cmbRefreshRate`: `(221, 12)`, `70 × 23`.
-const REFRESH_COMBO_W: f32 = 70.0;
-const REFRESH_COMBO_X: f32 = 209.0;
 /// `tbWidth` / `tbHeight`: `(46, 48)` and `(46, 74)`, `70 × 23`. They end on
 /// `cmbRes`'s right edge rather than starting on its left one.
 const RES_FIELD_W: f32 = 70.0;
 const RES_FIELD_INDENT: f32 = RES_COMBO_W - RES_FIELD_W;
 /// `lResolution`, `lScrWdth`, and `lScrHght` all start at x = 122.
 const RES_LABEL_X: f32 = 110.0;
-/// The gap a label keeps from the control it annotates.
-const RES_LABEL_GAP: f32 = 6.0;
 /// `bOK` / `bCancel`: `85 × 23`, the same width the shader dialogs use.
 const RES_BTN_W: f32 = 85.0;
-const REFRESH_DEFAULT: &str = "graphics.display.default";
 
 /// The monitor choice: the game's `Adapter`, with the entries in the adapters' order. A saved
 /// adapter past the monitors shows as not connected; the game then uses the primary monitor
@@ -154,19 +148,6 @@ fn display_card(
                     if select_resolution.clicked() {
                         *resolution_editor = Some(ResolutionState { draft: *registry });
                     }
-                    tooltip(
-                        value_field(
-                            ui,
-                            if registry.refresh > 0 {
-                                t!("graphics.display.refresh_value", rate = registry.refresh).into_owned()
-                            } else {
-                                t!(REFRESH_DEFAULT).into_owned()
-                            },
-                            SMALL_W,
-                        ),
-                        t!("graphics.display.refresh_rate_tip"),
-                    );
-                    ui.label(t!("graphics.display.refresh_rate"));
                 });
 
                 // The pipeline settings sit under the display settings as a
@@ -209,13 +190,17 @@ fn display_card(
                 });
                 tooltip(row.response, t!("graphics.display.anisotropic_filtering_tip"));
                 let row = ui.horizontal(|ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "vsync",
-                        &mut settings.graphics.vsync,
-                        &VSYNC_VALUES,
-                        Some(PIPE_COMBO_W),
-                    );
+                    let shown = if settings.graphics.vsync.waits_for_screen() {
+                        VSync::One
+                    } else {
+                        VSync::Immediate
+                    };
+                    let mut chosen = shown;
+                    combo_value_localized_sized(ui, "vsync", &mut chosen, &VSYNC_VALUES, Some(PIPE_COMBO_W));
+                    // Only a choice writes: a file with `two` keeps its text until then.
+                    if chosen != shown {
+                        settings.graphics.vsync = chosen;
+                    }
                     ui.label(t!("graphics.display.vsync"));
                 });
                 tooltip(row.response, t!("graphics.display.vsync_tip"));
@@ -587,8 +572,8 @@ impl GuiApp {
     }
 
     /// The **Select Resolution** overlay: a fixed, centred modal reproducing the
-    /// legacy `ResolutionForm`, with the resolution and refresh-rate combos on one
-    /// row, `Screen Width` / `Screen Height` indented under them, and
+    /// legacy `ResolutionForm`, with the resolution combo,
+    /// `Screen Width` / `Screen Height` indented under it, and
     /// `OK` / `Cancel` on the bottom right. Only `OK` writes. `Cancel`, Escape,
     /// and a backdrop click discard the draft.
     pub(super) fn show_resolution_dialog(&mut self, ctx: &Context) {
@@ -614,7 +599,6 @@ impl GuiApp {
             ui.add_space(6.0);
 
             let draft = &mut state.draft;
-            let rates = refresh_rates(modes, draft.width, draft.height);
 
             ui.horizontal(|ui| {
                 // Cell widths are the legacy control origins, so the spacing token
@@ -631,9 +615,8 @@ impl GuiApp {
                                 if selectable_label(ui, selected, format!("{width} × {height}")).clicked() {
                                     draft.width = *width;
                                     draft.height = *height;
-                                    // `cmbRes_SelectedIndexChanged` rebuilt the rate
-                                    // list and kept the previous rate only when the
-                                    // new resolution still offered it.
+                                    // The renderer uses no refresh rate, so no control shows
+                                    // it. The saved rate stays while the resolution offers it.
                                     if draft.refresh != 0 && !refresh_rates(modes, *width, *height).contains(&draft.refresh)
                                     {
                                         draft.refresh = 0;
@@ -642,32 +625,7 @@ impl GuiApp {
                             }
                         });
                 });
-                res_cell(ui, REFRESH_COMBO_X - RES_LABEL_X, |ui| {
-                    ui.label(t!("graphics.display.resolution"));
-                });
-                res_cell(ui, REFRESH_COMBO_W + RES_LABEL_GAP, |ui| {
-                    // Salted with the resolution: the popup's stored size is keyed
-                    // by id, so a rate list that grows under a *stable* id keeps
-                    // the height it was first measured at. Opening the dialog on
-                    // an arbitrary windowed size (no enumerated rates, so one
-                    // `Default` row) and then picking a real resolution otherwise
-                    // leaves a three-row scroller over a ten-entry list.
-                    ComboBox::from_id_salt(("refresh_rate", draft.width, draft.height))
-                        .icon(style::combo_arrow_icon)
-                        .selected_text(refresh_caption(draft.refresh))
-                        .width(REFRESH_COMBO_W)
-                        .show_ui(ui, |ui| {
-                            if selectable_label(ui, draft.refresh == 0, t!(REFRESH_DEFAULT)).clicked() {
-                                draft.refresh = 0;
-                            }
-                            for rate in &rates {
-                                if selectable_label(ui, draft.refresh == *rate, rate.to_string()).clicked() {
-                                    draft.refresh = *rate;
-                                }
-                            }
-                        });
-                });
-                ui.label(t!("graphics.display.refresh_rate"));
+                ui.label(t!("graphics.display.resolution"));
             });
 
             ui.add_space(10.0);
@@ -759,16 +717,6 @@ fn refresh_rates(modes: &[DisplayMode], width: u32, height: u32) -> Vec<u32> {
     list.sort_unstable();
     list.dedup();
     list
-}
-
-/// Rate `0` is the registry's "let the driver pick", which the legacy combo
-/// carried as its first entry.
-fn refresh_caption(refresh: u32) -> String {
-    if refresh == 0 {
-        t!(REFRESH_DEFAULT).into_owned()
-    } else {
-        refresh.to_string()
-    }
 }
 
 /// A fixed-width column in one of the dialog's rows.

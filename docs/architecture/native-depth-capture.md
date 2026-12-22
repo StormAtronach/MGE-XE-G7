@@ -86,8 +86,7 @@ capture is enabled it then:
    `D3DUSAGE_DEPTHSTENCIL`;
 5. selects the backend from the retained DSV's actual multisample type.
 
-The DSV description is authoritative. `Configuration.AALevel` only logs a
-disagreement with the active surface.
+The DSV description is authoritative.
 
 ### 2.1 Non-MSAA
 

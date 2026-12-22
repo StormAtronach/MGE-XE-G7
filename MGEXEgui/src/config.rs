@@ -290,13 +290,9 @@ pub const AA_VALUES: [(AntiAliasing, &str); 4] = [
     (AntiAliasing::X4, "graphics.choices.4x"),
     (AntiAliasing::X8, "graphics.choices.8x"),
 ];
-pub const VSYNC_VALUES: [(VSync, &str); 5] = [
-    (VSync::Immediate, "common.choices.off"),
-    (VSync::One, "common.choices.on"),
-    (VSync::Two, "graphics.choices.x2"),
-    (VSync::Three, "graphics.choices.x3"),
-    (VSync::Four, "graphics.choices.x4"),
-];
+/// Off and on. The renderer has no wait of 2 or more refreshes: `two`, `three` and `four` of a
+/// settings file are the same as `one`, and show as on.
+pub const VSYNC_VALUES: [(VSync, &str); 2] = [(VSync::Immediate, "common.choices.off"), (VSync::One, "common.choices.on")];
 pub const ANISO_VALUES: [(Anisotropy, &str); 5] = [
     (Anisotropy::Off, "common.choices.off"),
     (Anisotropy::X2, "graphics.choices.2x"),

@@ -82,15 +82,8 @@ typedef unsigned char BYTE;
 
 struct ConfigurationStruct {
     DWORD MGEFlags;
-    BYTE AALevel;
-    BYTE ZBufFormat;
-    BYTE VWait;
-    BYTE RefreshRate;
     bool Borderless;
-    BYTE AnisoLevel;
-    BYTE ScaleFilter;
     float ScreenFOV;
-    BYTE FogMode;
     BYTE SSFormat;
     BYTE SSSuffix;
     char SSDir[208];
@@ -107,17 +100,9 @@ struct ConfigurationStruct {
     bool AutomaticDistantLandRebuild;
     // The wgpu renderer: the loading screen of a game load waits for the distant statics.
     bool DistantLandWaitOnLoad;
-    bool EnableNativeDepthCapture;
-    bool EnableNativePplPackets;
     // Restart-required: the engine patch it authorizes cannot be undone for
     // the lifetime of the process.
     bool ExpandedLightLimit;
-    // Restart-required. Standalone rather than an MGEFlags bit: that legacy
-    // bitfield is full.
-    bool EnableIndexedSkinning;
-    // The setting render.camera_relative. No code reads it: the code of the Direct3D 9
-    // path that did is gone.
-    bool EnableCameraRelativeRendering;
     // Per-pixel point lights fade to zero before this multiple of their radius.
     bool PerPixelLightFade;
     float PerPixelLightFadeRadius;
@@ -179,20 +164,6 @@ struct ConfigurationStruct {
         // drive the per-weather wind factors. Same units as the smoothed exterior wind vector.
         float InteriorWind;
     } Grass;
-
-    // Water volumes. Kept outside DL for the same layout reason as Horizon.
-    struct {
-        // How far from the eye, in cells, the water among the distant statics reflects what is
-        // on screen. Farther away it reflects the sky only.
-        float ReflectCells;
-        // Light on the surface of a water volume, each an option that is off unless it is
-        // set, and that is compiled out of the water shading when it is off: the shadows of
-        // the shadow map, the point lights of the game, and caustics on what is under the
-        // surface.
-        bool Shadows;
-        bool PointLights;
-        bool Caustics;
-    } WaterVolume;
 
     // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the
     // same layout reason as Horizon. Only the wgpu helper reads them, through the settings

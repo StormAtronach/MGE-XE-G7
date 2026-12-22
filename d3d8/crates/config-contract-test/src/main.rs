@@ -66,7 +66,7 @@ fn main() {
 
     let expected = mge_config::ConfigDocument::open(root.join(mge_config::FILE_NAME));
     let count = unsafe { mge_config_contract_binding_count() };
-    assert_eq!(count, 121, "binding row count changed; update the reviewed inventory");
+    assert_eq!(count, 108, "binding row count changed; update the reviewed inventory");
 
     let mut seen = BTreeSet::new();
     let mut dont_save = BTreeSet::new();
@@ -74,12 +74,7 @@ fn main() {
         "runtime.disabled",
         "runtime.mwse_disabled",
         "distant_land.water_without_land",
-        "graphics.anti_aliasing",
-        "graphics.z_buffer_format",
-        "graphics.vsync",
-        "graphics.refresh_rate",
         "graphics.borderless",
-        "graphics.anisotropy",
         "render.screenshot_format",
         "render.screenshot_directory",
         "render.screenshot_name",
