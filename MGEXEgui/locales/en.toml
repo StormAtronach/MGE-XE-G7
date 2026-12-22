@@ -53,11 +53,11 @@ enabled_tip = "Renders landscape and objects beyond Morrowind's normal view dist
 auto_rebuild = "Automatically rebuild outdated distant land at game startup."
 wait_on_load = "Wait on the loading screen for the distant land."
 auto_rebuild_tip = "Rebuilds distant land automatically at game startup when your plugins, assets, or generation settings change."
-wait_on_load_tip = "After a game load, the loading screen stays until the distant statics around the player are there (at most 5 s). Without it they appear as they arrive after the load. A door or a travel in play does not wait."
+wait_on_load_tip = "After you load a game, the loading screen stays up until the distant statics around you are ready, for at most 5 seconds. With this off, they appear after the load as they become ready. Doors and travel never wait."
 water_without_land = "Water without distant land"
-water_without_land_tip = "Draws MGE XE's water, with its reflections and waves, also when distant land is off."
+water_without_land_tip = "Draws MGE XE's water, with its reflections and waves, even when distant land is off."
 render_grass = "Grass"
-render_grass_tip = "Draws the grass that the distant land generator made. Needs distant land."
+render_grass_tip = "Draws the grass that the distant land generator made. Distant land must be on."
 grass_core_mod = "Grass core mod: %{file} loaded at the last start"
 grass_core_mod_none = "Grass core mod: none at the last start"
 grass_core_mod_tip = "The looks of the grass of Remiros' Groundcover (the soft end, the sway by the vertex colour, the wrap light) are a core mod: the file XE Mod Grass.wgsl in Data Files/shaders/core-mods, from the pack \"Remiros Groundcover - wgpu shaders\". MGE XE records the core mods of each start."
@@ -80,7 +80,7 @@ distance_tip = "Sets the maximum draw distance for distant terrain and objects, 
 blur_reflections = "Blur reflections"
 blur_contact_hardening = "Sharp at the waterline"
 reflection_resolution = "Reflection size"
-reflection_resolution_tip = "In Numidium: the size of the reflection in the water. Full is 1024 x 1024 pixels and half is 512 x 512. A smaller reflection is softer. A change acts at the next start of the game."
+reflection_resolution_tip = "The size of the water reflection in Numidium. Full is 1024 x 1024 pixels, and half is 512 x 512. A smaller reflection looks softer. The change takes effect the next time you start the game."
 resolution_full = "Full"
 resolution_half = "Half"
 dynamic_ripples = "Dynamic ripples"
@@ -109,7 +109,7 @@ tone_curve = "Tone curve"
 
 [distant.automatic]
 enabled = "Auto set other distances"
-enabled_tip = "Sets the fog and the end distances of the distant objects from one base distance. In the game you change that base, and the others follow."
+enabled_tip = "Works out the fog and the end distances of distant objects from one base distance. When you change that base in the game, the others follow."
 by_draw_distance = "By Draw Distance"
 by_draw_distance_tip = "Uses Cell Draw Distance as the base to calculate fog and static distances."
 by_fog_end = "By Above Water Fog End"
@@ -120,8 +120,8 @@ by_no_pop_tip = "Uses Above Water Fog End as the base and keeps every static tie
 [distant.statics]
 enabled = "Use distant statics"
 enabled_tip = "Draws generated distant objects such as trees and buildings."
-far_tip = "The smallest object of the far tier, in game units. A smaller size draws more objects and costs speed. The end distance is set in the game."
-very_far_tip = "The smallest object of the very far tier, in game units. A smaller size draws more objects and costs speed. The end distance is set in the game."
+far_tip = "The smallest object that the far tier draws, in game units. A smaller size draws more objects and lowers the frame rate. You set the end distance in the game."
+very_far_tip = "The smallest object that the very far tier draws, in game units. A smaller size draws more objects and lowers the frame rate. You set the end distance in the game."
 
 [distant.fog]
 exponential = "High quality (exponential) fog"
@@ -136,7 +136,7 @@ fog_offset = "Fog offset"
 disable_mge = "Disable MGE in-game"
 disable_mge_tip = "Disables MGE XE rendering and features while keeping the configured display mode."
 disable_mwse = "Disable MWSE support"
-disable_mwse_tip = "The game starts without MWSE and without MGE XE, because the renderer of MGE XE needs MWSE. Lua mods do not run."
+disable_mwse_tip = "The game starts without MWSE, and also without MGE XE, because MGE XE's renderer needs MWSE. Lua mods do not run."
 skip_intro = "Skip opening movie"
 skip_intro_tip = "Skips both opening movies when Morrowind starts."
 pause_menus = "Pause rendering in menus"
@@ -156,7 +156,7 @@ thread_loading_tip = "Allows Morrowind to load new cells on a separate thread. W
 subtitles = "Show subtitles"
 subtitles_tip = "Shows spoken dialogue as subtitles through Morrowind.ini."
 screenshots = "Also save Morrowind's own screenshot (BMP)"
-screenshots_tip = "MGE XE saves a screenshot at each press of PrintScreen, with this on or off. With it on, Morrowind saves its own too, a BMP file in the game folder. Most players do not need it."
+screenshots_tip = "MGE XE saves a screenshot whenever you press PrintScreen, whether this is on or off. With this on, Morrowind also saves its own, a BMP file in the game folder. Most players do not need it."
 actor_shadows = "High detail actor shadows"
 actor_shadows_tip = "Enables Morrowind's high-detail actor shadows."
 disable_audio = "Disable audio"
@@ -290,13 +290,13 @@ none = "None"
 [graphics.display]
 title = "Screen"
 resolution = "Resolution"
-resolution_tip = "Shows Morrowind's configured screen resolution or window size. It is saved in Morrowind.ini [Application], which MWSE reads in place of the registry at each start: a change that the game's options menu or the Morrowind Launcher makes to a setting in that section, for example Gamma, does not stay."
+resolution_tip = "Morrowind's screen resolution or window size. It is saved in the [Application] section of Morrowind.ini, which MWSE reads instead of the registry at each start. If the game's options menu or the Morrowind Launcher changes a setting from that section, such as Gamma, the change does not last."
 resolution_value = "%{width} × %{height}"
 refresh_rate = "Refresh rate"
 antialiasing = "Antialiasing"
 antialiasing_tip = "Smooths jagged polygon edges by increasing the multisample level."
 transparency_antialiasing = "Smooth leaf edges"
-transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences with the samples of the anti-aliasing (alpha to coverage). Needs anti-aliasing."
+transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences. It uses the samples of the antialiasing (alpha to coverage), so antialiasing must be on."
 anisotropic_filtering = "Anisotropic filtering"
 anisotropic_filtering_tip = "Sharpens textures viewed at glancing angles."
 vsync = "VSync"
@@ -310,7 +310,7 @@ monitor_entry = "%{name}, %{width} × %{height}"
 monitor_primary = "%{entry} (primary)"
 monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary monitor)"
 window = "Window"
-window_tip = "Borderless is a window without a frame, for switching to other programs quickly. Fullscreen covers the chosen monitor alone."
+window_tip = "Borderless is a window without a frame, so you can switch to other programs quickly. Fullscreen has the chosen monitor to itself."
 fullscreen = "Fullscreen"
 framed = "With a frame"
 
@@ -318,12 +318,12 @@ framed = "With a frame"
 last_start_none = "No start recorded yet"
 last_start_wgpu = "Last start: Numidium (wgpu), %{time}"
 last_start_plain = "Last start: without MGE XE (%{reason}), %{time}"
-last_start_tip = "The renderer that the game's last start chose. MGE XE writes it at each start in mgeXE-last-start.toml of the game folder."
+last_start_tip = "The renderer that the game chose at its last start. MGE XE writes it to mgeXE-last-start.toml in the game folder at each start."
 title = "Renderer"
 enable_shaders = "Enable shaders"
 enable_shaders_tip = "Applies the active post-processing shader chain. You can also toggle shaders in game with a macro."
 display_fps = "Display FPS"
-display_fps_tip = "Shows MGE XE's frame-rate counter under its on-screen messages: the counter shows only while \"On-screen messages\" is on. It is independent of Morrowind's built-in counter."
+display_fps_tip = "Shows MGE XE's frame-rate counter under its on-screen messages. The counter shows only while \"On-screen messages\" is on. It is separate from Morrowind's built-in counter."
 auto_fov = "Auto FOV"
 auto_fov_tip = "Calculates horizontal FOV from the current aspect ratio while preserving Morrowind's stock 4:3 view."
 horizontal_fov = "Horz. FOV"
@@ -336,7 +336,7 @@ ui_scaling_tip = "Scales Morrowind's menus and interface. The default is 1.0."
 
 [graphics.view]
 frame_latency = "Frames queued for the GPU"
-frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
+frame_latency_tip = "How many frames may wait for the graphics card, from 1 to 3. With 1, the mouse lags least when the graphics card is the slow part, but you get fewer frames. With 2, the game and the card both stay busy. The change takes effect the next time you start the game."
 
 [graphics.screenshots]
 title = "Screenshots"
@@ -413,13 +413,13 @@ custom = "Custom"
 
 [shaders.warnings]
 not_found = "not found from here"
-not_found_tip = "MGEXEgui cannot find or read the .wgsl file of this shader from here. It can be the file of a mod that MGEXEgui sees only when it starts from Mod Organizer. The name stays in the list."
+not_found_tip = "MGEXEgui cannot find or read this shader's .wgsl file. If the shader comes from a mod, MGEXEgui may see the file only when you start it from Mod Organizer. The name stays in the list."
 bad_header = "wrong first lines"
-bad_header_tip = "The game does not accept the first lines of this shader's .wgsl file. So it skips the shader, and you cannot add it to the active list. Reason: %{reason}"
+bad_header_tip = "The game does not accept the first lines of this shader's .wgsl file, so it skips the shader. You cannot add it to the active list. Reason: %{reason}"
 
 [generator.actions]
 cancel_run = "Cancel"
-game_closed = "Close Morrowind first. These settings are saved when you generate."
+game_closed = "Close Morrowind first. Generate also saves these settings."
 force_rebuild = "Force rebuild"
 force_rebuild_tip = "Rebuilds all distant-land files from scratch, even when existing files already match your current settings."
 back_to_settings = "Back to settings"
@@ -432,11 +432,11 @@ newer_format = "The existing distant-land output uses a newer format. Update MGE
 title = "Generating distant land"
 hint = "This can take several minutes. The window cannot be closed until it finishes."
 cancelling = "Cancelling after this stage…"
-writing = "Writing the files. A stop now would remove the distant land, so the run cannot be cancelled."
+writing = "Writing the files. You cannot cancel now, because stopping would remove your distant land."
 
 [generator.finished]
 title = "Distant land generated"
-message = "The new distant land is active."
+message = "Your new distant land is active."
 warnings = "%{count} warning(s):"
 memory_title = "Estimated distant-land GPU memory"
 memory_static_geometry = "Static geometry"
@@ -450,7 +450,7 @@ memory_very_high_generic = "Textures and terrain may not fit alongside the game 
 memory_note = "Static geometry streams in and out of video memory during play, so only part of it is resident at once. The rest of this estimate excludes the game, render targets, and driver overhead."
 memory_unavailable = "Memory estimate unavailable. Force a rebuild to create a current generation report."
 unchanged_title = "Distant land is already up to date"
-unchanged_message = "Nothing has changed since the last run, so there was nothing to make."
+unchanged_message = "Nothing has changed since the last run, so there was nothing to generate."
 
 [generator.failed]
 title = "Generation failed"
@@ -467,7 +467,7 @@ legacy_job_notice = "A legacy distantland-job.json was found. Reselect and save 
 legacy_cleanup_failed = "The new settings were saved, but the legacy job file could not be removed: %{error}"
 plugin_sync_failed = "The plugin list could not be read from Morrowind.ini, so nothing was saved: %{error}"
 result_save_failed = "Distant land was generated, but its settings could not be saved: %{error}"
-cancelled = "Cancelled. The distant land did not change."
+cancelled = "Cancelled. Your distant land did not change."
 
 [generator.stages]
 starting = "Starting…"
@@ -576,7 +576,7 @@ none_found = "No grass plugins found. If your groundcover is outside Data Files,
 scanning = "Looking for grass plugins…"
 rescan = "Rescan"
 title = "Grass"
-rescan_tip = "Looks for plugins and for grass again."
+rescan_tip = "Looks for plugins and grass again."
 
 [generator.advanced]
 build_options = "Build options"
@@ -616,12 +616,12 @@ downscale = "Downscale all"
 distant_land = "Distant land"
 settings = "Settings"
 game = "Game and help"
-look_in_game = "The look is set in the game, where you see it change: Mod Config, MGE XE."
+look_in_game = "You set the look in the game, where you can see it change. Open Mod Config, then MGE XE."
 shaders = "Shaders"
 
 [shader_mods.post]
-none = "No post shaders in Data Files/shaders/XEshaders."
-fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with Numidium."
+none = "There are no post shaders in Data Files/shaders/XEshaders."
+fx_only = "Shader files for Direct3D 9 only: %{count}. Numidium cannot use them."
 
 [shader_mods.core]
 title = "Core mods at the last start"
@@ -647,8 +647,8 @@ empty = "This log file is empty."
 
 [config.toml_only]
 title = "Settings in mgeXE.toml only"
-line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
-tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"
+line = "Some settings are only in mgeXE.toml. The defaults suit almost every player."
+tip = "To change one of these, close the game and edit mgeXE.toml in the game folder. Comments in the file explain each setting. The settings are:"
 open = "Open mgeXE.toml"
 
 [config.import_export]
@@ -666,15 +666,15 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"
-graphics = "2. Choose the screen, the quality and the speed on the Settings page."
+graphics = "2. Choose your screen, quality and speed settings on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Game and help page. The look is set in the game."
+adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Game and help page. You set the look in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
 title = "Shaders"
 management = "The configuration utility manages the active chain."
-runtime = "The game compiles the shaders. In the game, the MGE XE options (in the mod configuration menu) can load a shader again when you save its file. They show the error of a shader that does not compile."
+runtime = "The game compiles the shaders. Its MGE XE options, in the mod configuration menu, can reload a shader when you save the file. They also show the error when a shader does not compile."
 
 [instructions.troubleshooting]
 title = "Troubleshooting"
@@ -726,7 +726,7 @@ morrowind_ini_missing_owned = "%{path} is missing. MGE XE will not create a game
 display_mode_applied = "Display mode applied. Save settings to write the registry."
 
 [facts]
-next_start = "Changes act at the next start of the game."
+next_start = "Changes take effect the next time you start the game."
 
 [tests]
 english_fallback = "English fallback"
@@ -737,20 +737,20 @@ not_saved = "Not saved (%{count}): %{names}"
 more = "%{names} and %{count} more"
 all_saved = "All changes are saved."
 undo = "Undo"
-undo_tip = "Puts back the settings of the last save."
+undo_tip = "Goes back to the settings of your last save."
 save_tip = "Writes the changes to mgeXE.toml, Morrowind.ini and the game's display settings."
 game_running = "Morrowind is running. Close the game to save the changes."
 close_title = "Save the changes before the window closes?"
 dont_save = "Don't save"
 save_on_exit = "Always save on exit"
-save_on_exit_tip = "When this is on, closing the window saves the changes and asks nothing."
+save_on_exit_tip = "When this is on, closing the window saves your changes without asking."
 
 [config.question]
 title = "Replace the settings?"
 reset = "Restore defaults writes the default settings to mgeXE.toml."
 import = "Import writes the settings of the chosen file to mgeXE.toml."
 reload = "Reload reads mgeXE.toml and Morrowind.ini again."
-lost = "The changes that are not saved are lost. %{changes}"
+lost = "You will lose the changes that you have not saved. %{changes}"
 
 # The labels of settings in the save bar and in "Find a setting", where the control's own text
 # needs more words.
@@ -810,10 +810,10 @@ made_other = "Generated %{date} from %{count} plugins."
 time_unknown = "at an unknown time"
 changed_one = "1 plugin added or removed since then."
 changed_other = "%{count} plugins added or removed since then."
-order_changed = "The order of the plugins changed since then."
-no_plugin_list = "The report of this run has no plugin list. Generate again with \"Force rebuild\" on to compare the plugins with the load order."
-load_order_unreadable = "The current load order cannot be read: %{error}"
-changes_tip = "This compares the names and the order of the plugins only. The generator also sees a change in the content of a plugin."
+order_changed = "The plugin order has changed since then."
+no_plugin_list = "The report of the last run does not list its plugins. To compare them with your load order, turn on \"Force rebuild\" and generate again."
+load_order_unreadable = "MGEXEgui cannot read the current load order: %{error}"
+changes_tip = "This compares only the names and the order of the plugins. The generator also notices when the content of a plugin changes."
 blocked = "Cannot generate distant land"
 missing = "Distant land is not ready."
 out_of_date = "Distant land is out of date."
@@ -823,12 +823,12 @@ unknown = "Distant land may be out of date."
 what_changed = "What changed?"
 added = "Added"
 removed = "Removed"
-none = "There is no distant land yet."
-none_hint = "Pick the grass if you use any, then click Generate."
+none = "You have no distant land yet."
+none_hint = "If you use grass, pick it below. Then click Generate."
 
 [generator.options]
 title = "Advanced options"
-tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
+tip = "Landscape, statics, texture sizes, mesh detail, and when to rebuild distant land."
 rebuild = "Rebuild"
 
 [sections]
@@ -841,16 +841,16 @@ repair_line = "logs, reset, import, turn MGE XE or MWSE off"
 help = "Language and help"
 help_line = "language, first steps, about"
 back = "Back"
-back_tip = "Goes back to the page. An editor drops the changes that you did not confirm with Done."
+back_tip = "Goes back to the page. An editor drops the changes that you have not confirmed with Done."
 
 [pbr]
 materials = "Use PBR texture maps"
-materials_tip = "Lights the textures that have PBR maps (metal, roughness, normal) with them. Install a PBR texture set first, one at a time."
+materials_tip = "Lights a texture with its PBR maps (metal, roughness, normal) if it has them. Install a PBR texture set first. Use only one set at a time."
 green = "Texture set made for"
-green_tip = "The page of the texture set says which shaders it is made for. With the wrong choice, shiny and rough are swapped."
+green_tip = "The page of your texture set says which shaders it is made for. With the wrong choice, shiny surfaces look rough and rough ones look shiny."
 roughness = "OpenMW-PBR by wareya"
 smoothness = "zesterer's shaders (such as MET)"
-warning = "Turn Project Atlas off to see the maps on its textures. A large set needs more graphics memory."
+warning = "To see the maps on Project Atlas textures, turn Project Atlas off. A large set needs more graphics memory."
 
 [graphics.quality]
 title = "Quality and speed"

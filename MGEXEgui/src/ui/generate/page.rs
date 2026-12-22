@@ -274,10 +274,10 @@ mod tests {
         };
 
         assert_eq!(line(1, 0, false), "1 plugin added or removed since then.");
-        assert_eq!(line(0, 0, true), "The order of the plugins changed since then.");
+        assert_eq!(line(0, 0, true), "The plugin order has changed since then.");
         assert_eq!(
             line(1, 1, true),
-            "2 plugins added or removed since then. The order of the plugins changed since then."
+            "2 plugins added or removed since then. The plugin order has changed since then."
         );
     }
 }
