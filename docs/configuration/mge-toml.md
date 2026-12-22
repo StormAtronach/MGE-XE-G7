@@ -138,8 +138,8 @@ the anisotropy. For a test, `MGE_XE_TABLE_ORDER` overrides it. The helper's log 
 order in use (`table order:`) and its source (`table order from:`).
 
 `render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer. The in-game menu sets it
-too: a change between the three global modes below acts at once, and a change to or from `mge`
-at the next start of the game, because `mge` is part of the shaders of the session.
+too, from the next frame. A change to or from `mge` makes the shaders of the world again, so the
+picture can stop for a moment.
 
 `mge` is the curve of MGE XE: 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1. It acts on
 the draws that the light for each pixel shades: statics, actors, the first person view and the
@@ -162,7 +162,8 @@ step as `hdrframe`.
   gives about 0.78 after the step, and the brightest light gives about 0.98. Very bright
   colours fade toward white.
 
-A value that is not known reads as `mge`, with a warning. Read by numidium.exe when it starts.
+A value that is not known reads as `mge`, with a warning. Read by numidium.exe when it starts;
+a change of the in-game menu reaches it at once.
 
 `render.mip_budget_ms` (default `0.5`, the range `0.1` to `4.0`, or `0`): the GPU time in milliseconds
 that each frame can use to make the mip levels of textures that have only one level. A higher value

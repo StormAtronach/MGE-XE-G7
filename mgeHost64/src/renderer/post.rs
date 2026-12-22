@@ -435,6 +435,23 @@ fn lastshader_tone(main: bool, tone: Option<f32>) -> Option<f32> {
     tone.filter(|_| main)
 }
 
+/// The copies into `lastshader` for the curve `tone` of a global mode: the main view's, and a
+/// place's when it differs, which is in a global mode only.
+fn lastshader_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    tone: Option<f32>,
+) -> (wgpu::RenderPipeline, Option<wgpu::RenderPipeline>) {
+    let make = |label: &str, main: bool| {
+        let source = lastshader_source(lastshader_tone(main, tone));
+        full_screen_pipeline(device, label, &source, layout, LASTSHADER_FORMAT)
+    };
+    (
+        make("post lastshader", true),
+        (lastshader_tone(false, tone) != lastshader_tone(true, tone)).then(|| make("post lastshader of a place", false)),
+    )
+}
+
 /// The tone step at the end of the frame in a global mode, for a frame without the post chain
 /// and for the picture that a menu keeps (W766 commit 6): the picture of the scene, with its light
 /// above 1, toned into a target of the scene's format. With the chain, the copy into `lastshader`
@@ -813,6 +830,8 @@ pub struct Post {
     /// mode (W766 commit 5): a last pass in 16-bit floats can give more than 1, and the user
     /// interface of the game blends over the result. The output pass dithers once at the end.
     blit_pipeline: wgpu::RenderPipeline,
+    /// The curve of a global mode, which the two copies below hold: [`Post::set_tone`].
+    tone: Option<f32>,
     /// The copy of the picture into `lastshader` ([`PostView::lastshader`]), clamped as the blit.
     lastshader_pipeline: wgpu::RenderPipeline,
     /// The copy into `lastshader` of a place, when it differs from the main view's: in a global
@@ -1029,23 +1048,7 @@ impl Post {
         });
         let blit_pipeline =
             full_screen_pipeline(device, "post blit", &stored_blit_source(), &blit_layout, scene.target_format);
-        let lastshader_pipeline = full_screen_pipeline(
-            device,
-            "post lastshader",
-            &lastshader_source(lastshader_tone(true, tone)),
-            &blit_layout,
-            LASTSHADER_FORMAT,
-        );
-        // A place has a copy of its own only when it differs from the main view's: in a global mode.
-        let place_lastshader_pipeline = (lastshader_tone(false, tone) != lastshader_tone(true, tone)).then(|| {
-            full_screen_pipeline(
-                device,
-                "post lastshader of a place",
-                &lastshader_source(lastshader_tone(false, tone)),
-                &blit_layout,
-                LASTSHADER_FORMAT,
-            )
-        });
+        let (lastshader_pipeline, place_lastshader_pipeline) = lastshader_pipelines(device, &blit_layout, tone);
         let debug = 0.0f32;
         let debug_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post debug"),
@@ -1108,6 +1111,7 @@ impl Post {
             depth_pipeline,
             depth_layout,
             blit_pipeline,
+            tone,
             lastshader_pipeline,
             place_lastshader_pipeline,
             blit_layout,
@@ -1394,6 +1398,16 @@ impl Post {
             scene
                 .queue
                 .write_buffer(&self.debug_uniform, 0, bytemuck::cast_slice(&[term, 0.0, 0.0, 0.0]));
+        }
+    }
+
+    /// Takes the curve of the tone step at the end (`tone` of [`Post::new`]) when the settings
+    /// changed it.
+    pub fn set_tone(&mut self, device: &wgpu::Device, tone: Option<f32>) {
+        if tone != self.tone {
+            self.tone = tone;
+            (self.lastshader_pipeline, self.place_lastshader_pipeline) =
+                lastshader_pipelines(device, &self.blit_layout, tone);
         }
     }
 

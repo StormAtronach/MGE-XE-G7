@@ -1387,7 +1387,10 @@ impl Volumes {
                     shader,
                     debug: self.debug,
                 };
-                debug_assert_eq!(scene.tone_at_end, self.tone_at_end, "one tone mode in a session");
+                debug_assert_eq!(
+                    scene.tone_at_end, self.tone_at_end,
+                    "the water is made again with the tone mode"
+                );
                 pass.set_pipeline(self.pipeline(scene.device, key));
                 // A water shader of a mod has the base texture of the baked mesh.
                 let mesh = match (&water.texture, shader) {
@@ -1463,7 +1466,10 @@ impl Volumes {
                     shader,
                     debug: self.debug,
                 };
-                debug_assert_eq!(scene.tone_at_end, self.tone_at_end, "one tone mode in a session");
+                debug_assert_eq!(
+                    scene.tone_at_end, self.tone_at_end,
+                    "the water is made again with the tone mode"
+                );
                 pass.set_pipeline(self.pipeline(scene.device, key));
                 let mesh = if shader == 0 {
                     self.plain_mesh.clone()

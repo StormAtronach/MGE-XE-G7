@@ -132,7 +132,7 @@ return {
 	["lightFadeRadius"] = "Smooth light falloff: reach",
 	["lightFadeRadiusHelp"] = "Where a light ends, as a multiple of its radius. 1.75 is the default.",
 	["toneCurve"] = "Tone curve",
-	["toneCurveHelp"] = "How bright light becomes screen colour. MGE XE acts on the objects near you only. The other three act on the whole picture and keep more detail in bright light. A change between those three shows at once. A change to or from MGE XE shows after you keep it and start the game again.",
+	["toneCurveHelp"] = "How bright light becomes screen colour. MGE XE acts on the objects near you only. The other three act on the whole picture and keep more detail in bright light. The picture can stop for a moment when you change to or from MGE XE.",
 	["toneCurve0"] = "MGE XE",
 	["toneCurve1"] = "Khronos PBR Neutral",
 	["toneCurve2"] = "None",

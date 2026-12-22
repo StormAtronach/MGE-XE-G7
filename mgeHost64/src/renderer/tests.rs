@@ -1270,8 +1270,8 @@ mod settings_tests {
         }
     }
 
-    /// The look comes from the file at the start, and a record takes it over. A tone curve at the
-    /// end changes to another one of its kind; "mge" waits for the next start, both ways.
+    /// The look comes from the file at the start, and a record takes it over. A curve at the end
+    /// changes to another one at once; a change to or from "mge" comes with the next frame.
     #[test]
     fn the_look_comes_from_the_file_and_the_record() {
         let root = std::env::temp_dir().join(format!("mge-look-{}", std::process::id()));
@@ -1306,19 +1306,34 @@ mod settings_tests {
         land.apply_settings();
         let wanted = (0.0, ToneCurve::KhronosPbrNeutral, [false, true, false, false], 3.0);
         assert_eq!(look(&land), wanted);
-        for value in [ToneCurve::Mge.runtime_value(), 99] {
-            record.tone_curve = value;
-            land.settings = Some(record);
-            land.apply_settings();
-            assert_eq!(look(&land), wanted, "curve {value}");
-        }
-
-        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
-        let mut land = DistantLand::start(&root, false);
-        record.tone_curve = ToneCurve::Agx.runtime_value();
+        // Another curve at the end needs no new text of the world shader; an unknown one is no curve.
+        assert!(land.world_shader_changed().is_none());
+        record.tone_curve = 99;
         land.settings = Some(record);
         land.apply_settings();
-        assert_eq!(land.tone_curve, ToneCurve::Mge);
+        assert_eq!(look(&land), wanted);
+
+        // To "mge" and back: the frame keeps its curve, and the next one starts with the new one
+        // and with the text of its mode.
+        for (curve, at_end) in [(ToneCurve::Mge, false), (ToneCurve::Agx, true)] {
+            let before = land.tone_curve;
+            record.tone_curve = curve.runtime_value();
+            land.settings = Some(record);
+            land.apply_settings();
+            assert_eq!((land.tone_curve, land.tone_changed), (before, false));
+            let text = land.world_shader_changed().expect("a new text");
+            assert_eq!((text.tone_at_end, land.tone_curve), (at_end, curve));
+            assert!(std::mem::take(&mut land.tone_changed));
+            assert!(land.world_shader_changed().is_none());
+        }
+
+        // There and back within one frame changes nothing.
+        for curve in [ToneCurve::Mge, ToneCurve::Agx] {
+            record.tone_curve = curve.runtime_value();
+            land.settings = Some(record);
+            land.apply_settings();
+        }
+        assert!(land.world_shader_changed().is_none());
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -3491,35 +3506,39 @@ mod frame_value_tests {
         post_values(&land, &scene);
         let waves = water::flat_wave_texture(&scene);
         let read = |path: &str| (path == "shaders/XEshaders/w766 hdrframe.wgsl").then(|| FILE.as_bytes().to_vec());
-        land.post = Some(Post::new(&scene, &["w766 hdrframe".to_string()], waves, &read, 1.0, None));
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        assert!(land.run_post(&scene, &mut encoder, &target_view), "the chain ran");
-        let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
-            label: Some("hdrframe test read"),
-            size: u64::from(width * height * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(height),
+        let chain = |tone| Post::new(&scene, &["w766 hdrframe".to_string()], waves.clone(), &read, 1.0, tone);
+        let run = |land: &mut DistantLand| {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            assert!(land.run_post(&scene, &mut encoder, &target_view), "the chain ran");
+            let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
+                label: Some("hdrframe test read"),
+                size: u64::from(width * height * 4),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: Some(height),
+                    },
                 },
-            },
-            target.size(),
-        );
-        gpu.queue.submit([encoder.finish()]);
-        readback
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |result| result.expect("the readback maps"));
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("the device waits");
-        let bytes = readback.slice(..).get_mapped_range().expect("the readback").to_vec();
+                target.size(),
+            );
+            gpu.queue.submit([encoder.finish()]);
+            readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |result| result.expect("the readback maps"));
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the device waits");
+            readback.slice(..).get_mapped_range().expect("the readback").to_vec()
+        };
+        land.post = Some(chain(None));
+        let bytes = run(&mut land);
         // Bgra8Unorm: blue, green, red, alpha. 0.5 is 127.5 levels and 0.25 is 63.75.
         let wrong: Vec<[u8; 4]> = bytes
             .as_chunks::<4>()
@@ -3534,6 +3553,21 @@ mod frame_value_tests {
             wrong.len(),
             wrong.first()
         );
+        // A curve that the chain takes later gives the picture of a chain made with it, and
+        // back in "mge" the first picture.
+        let mut before = bytes.clone();
+        for curve in [mge_config::ToneCurve::KhronosPbrNeutral, mge_config::ToneCurve::Agx] {
+            let tone = Some(tone_curve_value(curve));
+            land.post.as_mut().unwrap().set_tone(&gpu.device, tone);
+            let taken = run(&mut land);
+            assert_ne!(taken, before, "{curve:?}");
+            let old = land.post.replace(chain(tone));
+            assert_eq!(run(&mut land), taken, "{curve:?}");
+            land.post = old;
+            before = taken;
+        }
+        land.post.as_mut().unwrap().set_tone(&gpu.device, None);
+        assert_eq!(run(&mut land), bytes);
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }

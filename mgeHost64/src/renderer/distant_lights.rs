@@ -1047,6 +1047,14 @@ impl DistantLights {
         true
     }
 
+    /// Makes the draws again after a change of the tone mode; the sources and the sets stay.
+    pub fn reload_pipelines(&mut self, scene: &SceneView, view_layout: &wgpu::BindGroupLayout) {
+        for sprites in self.glows.iter_mut().chain(self.smoke.iter_mut()) {
+            [sprites.draw_past, sprites.draw_blend, sprites.draw_all, sprites.draw_picture] =
+                draw_pipelines(scene, sprites.kind, view_layout, &sprites.draw_layout);
+        }
+    }
+
     /// Takes the points of the block `block` with the values of the game's light records
     /// ([`super::lamp_grid::MadeLamps::points`]): the points of the same lamps as the light on the
     /// ground (audit C3). They go to the place of the block's points in the buffer; a record
@@ -1248,6 +1256,36 @@ fn make_sprites(
             ),
         ],
     });
+    let [draw_past, draw_blend, draw_all, draw_picture] = draw_pipelines(scene, kind, view_layout, &draw_layout);
+    let mut sprites = Sprites {
+        kind,
+        cull,
+        draw_past,
+        draw_blend,
+        draw_all,
+        draw_picture,
+        samples: scene.samples,
+        source_buffer,
+        cull_layout,
+        draw_layout,
+        sets: Vec::new(),
+        sources: ranges.values().map(|range| range.count).max().unwrap_or(0),
+        ranges: ranges.clone(),
+    };
+    let main = sprites.make_set(device);
+    sprites.sets.push(Some(main));
+    sprites
+}
+
+/// The draws of the sprites of `kind`: `draw_past`, `draw_blend`, `draw_all` and `draw_picture` of
+/// [`Sprites`]. Their store follows the tone mode of `scene`.
+fn draw_pipelines(
+    scene: &SceneView,
+    kind: Kind,
+    view_layout: &wgpu::BindGroupLayout,
+    draw_layout: &wgpu::BindGroupLayout,
+) -> [wgpu::RenderPipeline; 4] {
+    let (device, labels) = (scene.device, kind.labels());
     let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(labels.values),
         source: wgpu::ShaderSource::Wgsl(kind.draw_source().into()),
@@ -1255,7 +1293,7 @@ fn make_sprites(
     // Group 0: the view group of the view; group 1: the sprites.
     let pipeline_layout = device.counted_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(labels.values),
-        bind_group_layouts: &[Some(view_layout), Some(&draw_layout)],
+        bind_group_layouts: &[Some(view_layout), Some(draw_layout)],
         immediate_size: 0,
     });
     let blend = kind.blend();
@@ -1301,24 +1339,12 @@ fn make_sprites(
             cache: None,
         })
     };
-    let mut sprites = Sprites {
-        kind,
-        cull,
-        draw_past: make_draw("vs_past", scene.multisample(false)),
-        draw_blend: make_draw("vs_blend", scene.multisample(false)),
-        draw_all: make_draw("vs", scene.multisample(false)),
-        draw_picture: make_draw("vs", Default::default()),
-        samples: scene.samples,
-        source_buffer,
-        cull_layout,
-        draw_layout,
-        sets: Vec::new(),
-        sources: ranges.values().map(|range| range.count).max().unwrap_or(0),
-        ranges: ranges.clone(),
-    };
-    let main = sprites.make_set(device);
-    sprites.sets.push(Some(main));
-    sprites
+    [
+        make_draw("vs_past", scene.multisample(false)),
+        make_draw("vs_blend", scene.multisample(false)),
+        make_draw("vs", scene.multisample(false)),
+        make_draw("vs", Default::default()),
+    ]
 }
 
 /// Where a point starts and where it is whole, for the view range of the game (its far plane):

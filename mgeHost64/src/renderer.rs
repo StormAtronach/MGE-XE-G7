@@ -1584,6 +1584,13 @@ pub struct DistantLand {
     /// The tone curve (`render.tone_curve`, W765): the curve of MGE XE on each draw lit for each
     /// pixel in "mge", else the tone step at the end of the frame ([`tones_at_end`]).
     tone_curve: mge_config::ToneCurve,
+    /// The curve that the settings ask for. It differs from `tone_curve` only until the next frame
+    /// starts, when one of the two is "mge": the world shader's text changes then
+    /// ([`Extension::world_shader_changed`]).
+    tone_wanted: mge_config::ToneCurve,
+    /// The tone mode changed with the text of the world shader: this frame makes the other
+    /// pipelines that hold it again ([`DistantLand::renew_tone_pipelines`]).
+    tone_changed: bool,
     /// The GPU time in ms of a frame's made mip levels (`render.mip_budget_ms`, W770): 0 is
     /// the fixed budget of blocks.
     mip_budget_ms: f32,
@@ -2364,6 +2371,8 @@ impl DistantLand {
                 mge_config::TableOrder::Engine => nirender_wgpu::TableOrder::Engine,
             },
             tone_curve: document.settings().render.tone_curve,
+            tone_wanted: document.settings().render.tone_curve,
+            tone_changed: false,
             mip_budget_ms: document.settings().render.mip_budget_ms,
             pbr_materials: document.settings().render.pbr_materials,
             pbr_smoothness: document.settings().render.pbr_green == mge_config::PbrGreen::Smoothness,
@@ -2647,8 +2656,8 @@ impl DistantLand {
             }
         };
         self.loading = None;
-        // The land's store takes the tone mode of the scene; it is the session's (W766 commit 6).
-        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
+        // The land's store takes the tone mode of the scene; it is the frame's (W766 commit 6).
+        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a frame");
         let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
         let core_mods = &self.core_mods;
         match result.and_then(|loaded| {
@@ -3656,12 +3665,15 @@ impl Extension for DistantLand {
     fn frame(&mut self, scene: &SceneView) -> FrameParameters {
         self.frames_seen += 1;
         // The pipelines of the listed stores take the tone mode from the scene (W766 commit 6).
-        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
+        debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a frame");
         // `before_world` of this frame chooses the glows and the smoke again.
         self.sprites_chosen = [false; 2];
         self.stop_without_hello();
         if std::mem::take(&mut self.reload_wanted) {
             self.reload_core_mods(scene);
+        }
+        if std::mem::take(&mut self.tone_changed) {
+            self.renew_tone_pipelines(scene);
         }
         self.scene_sun = scene.sun_direction.map(|direction| (direction, scene.sun_color));
         self.shadow_day = 1.0 - self.night(scene);
@@ -3817,7 +3829,9 @@ impl Extension for DistantLand {
             }));
         }
         // The shaders that a mod loaded or changed since the last frame.
+        let end_tone = self.end_tone();
         if let Some(post) = self.post.as_mut() {
+            post.set_tone(scene.device, end_tone);
             post.set_debug(scene, self.debug_view.post_term());
             for name in std::mem::take(&mut self.shader_states_new) {
                 if let Some(state) = self.shader_states.iter().find(|state| state.name == name) {
@@ -4104,10 +4118,11 @@ impl Extension for DistantLand {
         self.core_mods.world_held(dropped, &self.world_error);
     }
 
-    /// A home dropped a unit of the world shader since the last frame: the world takes the
-    /// hooks of the session now ([`Extension::world_shader_building`] puts up its marker).
+    /// A home dropped a unit of the world shader since the last frame, or the tone mode changed:
+    /// the world takes the hooks of the session and the tone mode now ([`Extension::world_shader_building`] puts up its marker).
     fn world_shader_changed(&mut self) -> Option<ShaderText> {
-        if !self.core_mods.take_world_changed() {
+        let tone = self.take_tone_mode();
+        if !self.core_mods.take_world_changed() && !tone {
             return None;
         }
         Some(world_shader_text(
@@ -6567,11 +6582,7 @@ impl DistantLand {
             ));
         }
         if before.is_some_and(|b| b.tone_curve != settings.tone_curve) {
-            changes.push(if self.tone_curve.runtime_value() == settings.tone_curve {
-                format!("tone curve {:?}", self.tone_curve)
-            } else {
-                format!("tone curve {:?} until the next start of the game", self.tone_curve)
-            });
+            changes.push(format!("tone curve {:?}", self.tone_wanted));
         }
         if before.is_some_and(|b| b.interior_fog_end != settings.interior_fog_end) {
             changes.push(format!("interior fog end {:.3} cells", settings.interior_fog_end));
@@ -6661,17 +6672,50 @@ impl DistantLand {
         }
     }
 
-    /// Takes the tone curve of a record. The curves at the end of the frame change at once. "mge"
-    /// is in the shaders of the session, and the others are not: a change between the two kinds
-    /// waits for the next start, and the session keeps its curve.
+    /// Takes the tone curve of a record. A curve at the end of the frame gives way to another at
+    /// once. "mge" is in the text of the world shader: a change to or from it comes with the next
+    /// frame ([`DistantLand::take_tone_mode`]).
     fn take_tone_curve(&mut self, value: u32) {
         let Some(curve) = mge_config::ToneCurve::from_runtime(value) else {
             return;
         };
-        if curve != self.tone_curve && tones_at_end(curve) == tones_at_end(self.tone_curve) {
+        self.tone_wanted = curve;
+        if tones_at_end(curve) == tones_at_end(self.tone_curve) {
+            self.set_tone_curve(curve);
+        }
+    }
+
+    fn set_tone_curve(&mut self, curve: mge_config::ToneCurve) {
+        if curve != self.tone_curve {
             self.tone_curve = curve;
-            // Its pipeline holds the curve.
+            // Its pipeline holds the curve. The chain takes it in `frame` (`Post::set_tone`).
             self.tone_end = None;
+            // The picture kept under a menu has the curve from before.
+            self.menu_kept = false;
+        }
+    }
+
+    /// Takes the wanted curve between two frames. True when the tone mode changed with it: the
+    /// world shader needs its new text.
+    fn take_tone_mode(&mut self) -> bool {
+        let changed = tones_at_end(self.tone_wanted) != tones_at_end(self.tone_curve);
+        self.set_tone_curve(self.tone_wanted);
+        self.tone_changed |= changed;
+        changed
+    }
+
+    /// Makes the pipelines whose store follows the tone mode again
+    /// (`nirender_wgpu::keeps_above_1_constant`): the statics with the grass, the land and the
+    /// distant lights now, the water and the blend when a frame next needs them.
+    fn renew_tone_pipelines(&mut self, scene: &SceneView) {
+        self.drop_water_for_reload();
+        self.blend = None;
+        if let Some(statics) = self.statics.as_mut() {
+            statics.reload_pipelines(scene);
+        }
+        self.reload_land(scene);
+        if let (Some(lights), Some(views)) = (self.lights.as_mut(), self.view_binding.as_ref()) {
+            lights.reload_pipelines(scene, &views.layout);
         }
     }
 
