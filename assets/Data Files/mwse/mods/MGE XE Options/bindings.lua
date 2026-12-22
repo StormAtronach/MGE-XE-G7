@@ -20,7 +20,7 @@
 
 local ffi = require("ffi")
 
--- Two settings that the mge API does not have: d3d8.dll gives them (apiffi.cpp).
+-- The settings that the mge API does not have: d3d8.dll gives them (apiffi.cpp).
 pcall(ffi.cdef, [[
 	float MGE_MenuSettingGet(int id);
 	void MGE_MenuSettingSet(int id, float value);
@@ -41,6 +41,15 @@ local shadowCastCharacters = 2
 local shadowCastObjects = 3
 local shadowCastTerrain = 4
 local shadowActorDistance = 5
+local lightFade = 6
+local lightFadeRadius = 7
+local toneCurve = 8
+local dynamicRipples = 9
+local blurContact = 10
+local volumeReflectionCells = 11
+local volumeShadows = 12
+local volumePointLights = 13
+local volumeCaustics = 14
 
 local function hasD3d8()
 	return d3d8 ~= nil
@@ -51,6 +60,14 @@ local function menuSwitch(id)
 	return {
 		get = function() return d3d8.MGE_MenuSettingGet(id) ~= 0 end,
 		set = function(value) d3d8.MGE_MenuSettingSet(id, value and 1 or 0) end,
+	}
+end
+
+-- A number of the same pair.
+local function menuNumber(id)
+	return {
+		get = function() return d3d8.MGE_MenuSettingGet(id) end,
+		set = function(value) d3d8.MGE_MenuSettingSet(id, value) end,
 	}
 end
 
@@ -157,10 +174,7 @@ local rows = {
 		} },
 	{ key = "runtime.custom_camera", page = "display", control = "onoff",
 		label = "CustomCamera", help = "CustomCameraHelp", available = hasD3d8,
-		binding = {
-			get = function() return d3d8.MGE_MenuSettingGet(customCamera) ~= 0 end,
-			set = function(value) d3d8.MGE_MenuSettingSet(customCamera, value and 1 or 0) end,
-		} },
+		binding = menuSwitch(customCamera) },
 	{ key = "runtime.camera_x", page = "display", control = "slider",
 		min = -500, max = 500, step = 1, decimals = 0,
 		label = "ThirdPersonCameraX", help = "ThirdPersonCameraHelp", binding = cameraAxis("x") },
@@ -231,10 +245,7 @@ local rows = {
 	{ key = "distant_land.grass.interior_wind", page = "sky", control = "slider",
 		min = 0.0, max = 1.0, step = 0.01, decimals = 2,
 		label = "InteriorWind", help = "InteriorWindHelp", available = hasD3d8,
-		binding = {
-			get = function() return d3d8.MGE_MenuSettingGet(interiorWind) end,
-			set = function(value) d3d8.MGE_MenuSettingSet(interiorWind, value) end,
-		} },
+		binding = menuNumber(interiorWind) },
 
 	-- Water
 	{ key = "distant_land.water.reflect_land", page = "water", common = true, control = "onoff",
@@ -248,12 +259,33 @@ local rows = {
 	{ key = "distant_land.water.blur_reflections", page = "water", control = "onoff",
 		label = "blurReflections", help = "blurReflectionsHelp",
 		binding = feature("blurReflections", reloadDistantLand) },
+	{ key = "distant_land.water.blur_contact_hardening", page = "water", control = "onoff",
+		label = "blurContact", help = "blurContactHelp", available = hasD3d8,
+		binding = menuSwitch(blurContact) },
+	{ key = "distant_land.water.dynamic_ripples", page = "water", control = "onoff",
+		label = "dynamicRipples", help = "dynamicRipplesHelp", available = hasD3d8,
+		binding = menuSwitch(dynamicRipples) },
 	{ key = "distant_land.water.wave_height", page = "water", common = true, control = "slider",
 		min = 0, max = 250, step = 1, decimals = 0,
 		label = "WaveHeight", help = "WaveHeightHelp", binding = distant("waterWaveHeight") },
 	{ key = "distant_land.water.caustics_intensity", page = "water", control = "slider",
 		min = 0, max = 100, step = 1, decimals = 0,
 		label = "CausticsStrength", help = "CausticsStrengthHelp", binding = distant("waterCaustics") },
+
+	-- The water volumes (pools and falls that a mod adds).
+	{ key = "distant_land.water.volume_reflection_cells", page = "water", control = "slider",
+		min = 0, max = 64, step = 1, decimals = 0,
+		label = "volumeReflection", help = "volumeReflectionHelp", available = hasD3d8,
+		binding = menuNumber(volumeReflectionCells) },
+	{ key = "distant_land.water.volume_shadows", page = "water", control = "onoff",
+		label = "volumeShadows", help = "volumeShadowsHelp", available = hasD3d8,
+		binding = menuSwitch(volumeShadows) },
+	{ key = "distant_land.water.volume_point_lights", page = "water", control = "onoff",
+		label = "volumePointLights", help = "volumePointLightsHelp", available = hasD3d8,
+		binding = menuSwitch(volumePointLights) },
+	{ key = "distant_land.water.volume_caustics", page = "water", control = "onoff",
+		label = "volumeCaustics", help = "volumeCausticsHelp", available = hasD3d8,
+		binding = menuSwitch(volumeCaustics) },
 
 	-- Light and shadow
 	{ key = "distant_land.shadows.enabled", page = "light", common = true, control = "onoff",
@@ -270,10 +302,7 @@ local rows = {
 	{ key = "distant_land.shadows.actor_distance", page = "light", control = "slider",
 		min = 0, max = 8192, step = 256, decimals = 0,
 		label = "shadowActorDistance", help = "shadowActorDistanceHelp", available = hasD3d8,
-		binding = {
-			get = function() return d3d8.MGE_MenuSettingGet(shadowActorDistance) end,
-			set = function(value) d3d8.MGE_MenuSettingSet(shadowActorDistance, value) end,
-		} },
+		binding = menuNumber(shadowActorDistance) },
 	-- One control sets both keys: per-pixel lighting on or off, and where it acts.
 	{ key = "distant_land.per_pixel_mode", also = "distant_land.per_pixel_lighting", page = "light",
 		common = true, control = "dropdown",
@@ -290,6 +319,23 @@ local rows = {
 				drawNextFrame()
 			end,
 		} },
+
+	{ key = "distant_land.per_pixel_light_fade", page = "light", control = "onoff",
+		label = "lightFade", help = "lightFadeHelp", available = hasD3d8,
+		binding = menuSwitch(lightFade) },
+	{ key = "distant_land.per_pixel_light_fade_radius", page = "light", control = "slider",
+		min = 1, max = 5, step = 0.05, decimals = 2,
+		label = "lightFadeRadius", help = "lightFadeRadiusHelp", available = hasD3d8,
+		binding = menuNumber(lightFadeRadius) },
+	{ key = "render.tone_curve", page = "light", common = true, control = "dropdown",
+		options = {
+			{ label = "toneCurve0", value = 0 },
+			{ label = "toneCurve1", value = 1 },
+			{ label = "toneCurve2", value = 2 },
+			{ label = "toneCurve3", value = 3 },
+		},
+		label = "toneCurve", help = "toneCurveHelp", available = hasD3d8,
+		binding = menuNumber(toneCurve) },
 
 	-- Effects
 	{ key = "render.enable_shaders", page = "effects", common = true, control = "onoff",

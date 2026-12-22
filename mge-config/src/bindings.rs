@@ -1,6 +1,6 @@
 use crate::schema::{
-    Alignment, Anisotropy, AntiAliasing, FogMode, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
-    WEATHER_NAMES, ZBufferFormat,
+    Alignment, Anisotropy, AntiAliasing, FogMode, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve,
+    VSync, WEATHER_NAMES, ZBufferFormat,
 };
 
 #[cfg(feature = "contract-test")]
@@ -126,6 +126,7 @@ impl Settings {
             "graphics.transparency_antialiasing" => bool_number(self.graphics.transparency_antialiasing),
             "render.fov" => self.render.fov.into(),
             "render.fog_mode" => self.render.fog_mode.runtime_value().into(),
+            "render.tone_curve" => self.render.tone_curve.runtime_value().into(),
             "render.enable_shaders" => bool_number(self.render.enable_shaders),
             "render.indexed_skinning" => bool_number(self.render.indexed_skinning),
             "render.camera_relative" => bool_number(self.render.camera_relative),
@@ -168,6 +169,7 @@ impl Settings {
             "distant_land.water.reflect_sky" => bool_number(self.distant_land.water.reflect_sky),
             "distant_land.water.dynamic_ripples" => bool_number(self.distant_land.water.dynamic_ripples),
             "distant_land.water.blur_reflections" => bool_number(self.distant_land.water.blur_reflections),
+            "distant_land.water.blur_contact_hardening" => bool_number(self.distant_land.water.blur_contact_hardening),
             "distant_land.water.wave_height" => self.distant_land.water.wave_height.into(),
             "distant_land.water.caustics_intensity" => self.distant_land.water.caustics_intensity.into(),
             "distant_land.water.volume_reflection_cells" => self.distant_land.water.volume_reflection_cells.into(),
@@ -253,6 +255,10 @@ impl Settings {
                 self.render.fog_mode = FogMode::from_runtime(integer::<u8>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
+            "render.tone_curve" => {
+                self.render.tone_curve = ToneCurve::from_runtime(integer::<u32>(value, path)?)
+                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
+            }
             "render.enable_shaders" => self.render.enable_shaders = number_bool(value, path)?,
             "render.indexed_skinning" => self.render.indexed_skinning = number_bool(value, path)?,
             "render.camera_relative" => self.render.camera_relative = number_bool(value, path)?,
@@ -309,6 +315,9 @@ impl Settings {
             "distant_land.water.reflect_sky" => self.distant_land.water.reflect_sky = number_bool(value, path)?,
             "distant_land.water.dynamic_ripples" => self.distant_land.water.dynamic_ripples = number_bool(value, path)?,
             "distant_land.water.blur_reflections" => self.distant_land.water.blur_reflections = number_bool(value, path)?,
+            "distant_land.water.blur_contact_hardening" => {
+                self.distant_land.water.blur_contact_hardening = number_bool(value, path)?
+            }
             "distant_land.water.wave_height" => self.distant_land.water.wave_height = integer::<u8>(value, path)?,
             "distant_land.water.caustics_intensity" => {
                 self.distant_land.water.caustics_intensity = integer::<u8>(value, path)?

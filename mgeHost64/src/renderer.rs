@@ -254,7 +254,25 @@ pub struct Settings {
     /// Version 4: how far from the camera the characters and the loose objects cast sun shadows,
     /// in game units (`distant_land.shadows.actor_distance`).
     pub shadow_actor_distance: f32,
+    /// Version 5: the multiple of a light's radius where the light for each pixel ends, 0 for no
+    /// end (`distant_land.per_pixel_light_fade` and its radius).
+    pub light_fade: f32,
+    /// `render.tone_curve`, by the numbers of [`mge_config::ToneCurve`].
+    pub tone_curve: u32,
+    /// [`LOOK_BLUR_CONTACT`] and the `LOOK_VOLUME_*` bits.
+    pub water_look: u32,
+    /// `distant_land.water.volume_reflection_cells`.
+    pub volume_reflection_cells: f32,
 }
+
+/// [`Settings::water_look`]: `distant_land.water.blur_contact_hardening`.
+pub const LOOK_BLUR_CONTACT: u32 = 1;
+/// [`Settings::water_look`]: `distant_land.water.volume_shadows`.
+pub const LOOK_VOLUME_SHADOWS: u32 = 2;
+/// [`Settings::water_look`]: `distant_land.water.volume_point_lights`.
+pub const LOOK_VOLUME_LIGHTS: u32 = 4;
+/// [`Settings::water_look`]: `distant_land.water.volume_caustics`.
+pub const LOOK_VOLUME_CAUSTICS: u32 = 8;
 
 /// [`Settings::shadow_casters`]: the table's class 0, the characters and the loose objects.
 pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
@@ -343,6 +361,19 @@ fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
         | bit(shadows.cast_terrain, SHADOW_CASTS_TERRAIN)
 }
 
+/// [`Settings::water_look`] of the keys of mgeXE.toml.
+fn water_look_of(water: &mge_config::WaterSettings) -> u32 {
+    [
+        (LOOK_BLUR_CONTACT, water.blur_contact_hardening),
+        (LOOK_VOLUME_SHADOWS, water.volume_shadows),
+        (LOOK_VOLUME_LIGHTS, water.volume_point_lights),
+        (LOOK_VOLUME_CAUSTICS, water.volume_caustics),
+    ]
+    .iter()
+    .filter(|(_, on)| *on)
+    .fold(0, |bits, (bit, _)| bits | bit)
+}
+
 impl Settings {
     /// The record that d3d8 sends for the values of mgeXE.toml: the values before the first record.
     /// It has no [`USE_HDR`], which only the post chain takes, and only from a record.
@@ -380,12 +411,20 @@ impl Settings {
             debug: 0,
             shadow_casters: shadow_casters_of(&land.shadows),
             shadow_actor_distance: land.shadows.actor_distance,
+            light_fade: if land.per_pixel_light_fade {
+                land.per_pixel_light_fade_radius
+            } else {
+                0.0
+            },
+            tone_curve: all.render.tone_curve.runtime_value(),
+            water_look: water_look_of(&land.water),
+            volume_reflection_cells: land.water.volume_reflection_cells,
         }
     }
 
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -1892,12 +1931,7 @@ fn particle_time() -> f32 { return frame.values[FRAME_PARTICLE_TIME].x; }
 /// The `choice` of `tone_step` in [`tone_curves`] for `render.tone_curve`, in a global mode
 /// ([`tones_at_end`]). "mge" has no tone step: its 0 is read by no shader.
 fn tone_curve_value(curve: mge_config::ToneCurve) -> f32 {
-    match curve {
-        mge_config::ToneCurve::Mge => 0.0,
-        mge_config::ToneCurve::KhronosPbrNeutral => 1.0,
-        mge_config::ToneCurve::None => 2.0,
-        mge_config::ToneCurve::Agx => 3.0,
-    }
+    curve.runtime_value() as f32
 }
 
 /// The tone curve of "mge" (W765) for the draws lit for each pixel, which `extension_finish`
@@ -1922,7 +1956,7 @@ fn world_shader_text(hooks: &core_mods::WorldHooks, label: &str, tone_at_end: bo
 /// above 1 and the tone step at the end of the frame ([`tone_curves`] `tone_step`) tones it.
 /// False for "mge": each draw lit for each pixel takes its curve.
 fn tones_at_end(curve: mge_config::ToneCurve) -> bool {
-    !matches!(curve, mge_config::ToneCurve::Mge)
+    curve.at_end()
 }
 
 /// [`world_source_with_particles`] with no particle hook, for the tests.
@@ -6475,7 +6509,8 @@ impl DistantLand {
     /// at the start. The sizes of the static tiers are for the load only, as on Direct3D 9
     /// (`classifyStaticComponent` runs when the statics load). The dynamic waves, their
     /// wave height, the strength of the caustics, the interior fog end (where the water
-    /// plane ends in an interior and under the water) and the shadow casters are followed too.
+    /// plane ends in an interior and under the water), the shadow casters and the look (the end of
+    /// the lights, the tone curve, the water's) are followed too.
     fn apply_settings(&mut self) {
         let Some(settings) = self.settings else { return };
         if self.settings_applied == Some(settings) {
@@ -6520,6 +6555,24 @@ impl DistantLand {
                 settings.water_caustics, settings.water_wave_height
             ));
         }
+        if before.is_some_and(|b| b.light_fade != settings.light_fade) {
+            changes.push(format!("the lights' end at {} times the radius", settings.light_fade));
+        }
+        if before.is_some_and(|b| {
+            (b.water_look, b.volume_reflection_cells) != (settings.water_look, settings.volume_reflection_cells)
+        }) {
+            changes.push(format!(
+                "water look {:#x}, volumes reflect to {} cells",
+                settings.water_look, settings.volume_reflection_cells
+            ));
+        }
+        if before.is_some_and(|b| b.tone_curve != settings.tone_curve) {
+            changes.push(if self.tone_curve.runtime_value() == settings.tone_curve {
+                format!("tone curve {:?}", self.tone_curve)
+            } else {
+                format!("tone curve {:?} until the next start of the game", self.tone_curve)
+            });
+        }
         if before.is_some_and(|b| b.interior_fog_end != settings.interior_fog_end) {
             changes.push(format!("interior fog end {:.3} cells", settings.interior_fog_end));
         }
@@ -6547,6 +6600,18 @@ impl DistantLand {
         self.shadows_enabled = on(USE_SHADOWS);
         self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
         self.actor_distance = settings.shadow_actor_distance;
+        if settings.light_fade.is_finite() {
+            self.per_pixel.fade = settings.light_fade.max(0.0);
+        }
+        self.take_tone_curve(settings.tone_curve);
+        let look = |bit: u32| settings.water_look & bit != 0;
+        self.blur_contact = look(LOOK_BLUR_CONTACT);
+        self.volume_shadows = look(LOOK_VOLUME_SHADOWS);
+        self.volume_point_lights = look(LOOK_VOLUME_LIGHTS);
+        self.volume_caustics = look(LOOK_VOLUME_CAUSTICS);
+        if settings.volume_reflection_cells.is_finite() {
+            self.volume_reflect_cells = settings.volume_reflection_cells.max(0.0);
+        }
         self.post_enabled = on(USE_HW_SHADER);
         self.per_pixel.on = on(USE_FFESHADER);
         self.per_pixel.interiors_only = settings.per_pixel_mode == 1;
@@ -6593,6 +6658,20 @@ impl DistantLand {
                 ]
                 .map(|cells| (cells.is_finite() && cells > 0.0).then_some(cells * CELL)),
             );
+        }
+    }
+
+    /// Takes the tone curve of a record. The curves at the end of the frame change at once. "mge"
+    /// is in the shaders of the session, and the others are not: a change between the two kinds
+    /// waits for the next start, and the session keeps its curve.
+    fn take_tone_curve(&mut self, value: u32) {
+        let Some(curve) = mge_config::ToneCurve::from_runtime(value) else {
+            return;
+        };
+        if curve != self.tone_curve && tones_at_end(curve) == tones_at_end(self.tone_curve) {
+            self.tone_curve = curve;
+            // Its pipeline holds the curve.
+            self.tone_end = None;
         }
     }
 

@@ -181,6 +181,21 @@ struct ConfigurationStruct {
         float ActorDistance;
     } ShadowCasters;
 
+    // The look of the wgpu renderer that only its helper draws, sent with the settings record
+    // (Deviceless::sendSettings). Kept outside DL for the same layout reason as Horizon.
+    struct {
+        // render.tone_curve, the numbers of mge-config's ToneCurve: 0 the curve of MGE XE.
+        unsigned int ToneCurve;
+        // distant_land.water.blur_contact_hardening.
+        bool BlurContact;
+        // distant_land.water.volume_*: the light on the water volumes, and how far from the
+        // camera they reflect what is on the screen, in cells.
+        bool VolumeShadows;
+        bool VolumePointLights;
+        bool VolumeCaustics;
+        float VolumeReflectionCells;
+    } Look;
+
     struct {
         char Macros[4096];
         char Triggers[4096];

@@ -141,6 +141,12 @@ const iniSetting iniSettings[] = {
     NUM(Configuration.ShadowCasters.Objects, t_bool, "distant_land.shadows.cast_objects", 0),
     NUM(Configuration.ShadowCasters.Terrain, t_bool, "distant_land.shadows.cast_terrain", 0),
     NUM(Configuration.ShadowCasters.ActorDistance, t_float, "distant_land.shadows.actor_distance", 0),
+    NUM(Configuration.Look.ToneCurve, t_uint32, "render.tone_curve", 0),
+    NUM(Configuration.Look.BlurContact, t_bool, "distant_land.water.blur_contact_hardening", 0),
+    NUM(Configuration.Look.VolumeShadows, t_bool, "distant_land.water.volume_shadows", 0),
+    NUM(Configuration.Look.VolumePointLights, t_bool, "distant_land.water.volume_point_lights", 0),
+    NUM(Configuration.Look.VolumeCaustics, t_bool, "distant_land.water.volume_caustics", 0),
+    NUM(Configuration.Look.VolumeReflectionCells, t_float, "distant_land.water.volume_reflection_cells", 0),
 
     WEATHER_BIND(0, "clear"),
     WEATHER_BIND(1, "cloudy"),

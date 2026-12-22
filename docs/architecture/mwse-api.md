@@ -229,7 +229,11 @@ read and set the settings of the game menu that the `mge` API does not have:
 `runtime.custom_camera` (id 0), `distant_land.grass.interior_wind` (id 1, clamped to its schema
 range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast_characters`,
 `cast_objects` and `cast_terrain` (ids 2 to 4, 0 or 1), and
-`distant_land.shadows.actor_distance` (id 5, clamped to its schema range). The game menu's `autodistances.lua` and
+`distant_land.shadows.actor_distance` (id 5, clamped to its schema range). The ids 6 to 14 are the
+look: `distant_land.per_pixel_light_fade` and its `_radius`, `render.tone_curve` (0 to 3, the order
+of mge-config's `ToneCurve`), and `dynamic_ripples`, `blur_contact_hardening`,
+`volume_reflection_cells`, `volume_shadows`, `volume_point_lights` and `volume_caustics` of
+`distant_land.water`. The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use

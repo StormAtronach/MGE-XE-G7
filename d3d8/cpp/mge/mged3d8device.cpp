@@ -683,16 +683,45 @@ namespace Deviceless {
         // Version 4: how far from the camera the characters and the loose objects cast sun
         // shadows (Configuration.ShadowCasters.ActorDistance), in game units.
         float shadowActorDistance;
+        // Version 5: the look (Configuration.Look). The light fade is the multiple of a
+        // light's radius where it ends, 0 for no fade.
+        float lightFade;
+        UINT toneCurve;
+        // 1 the reflections sharp at the waterline; on the water volumes 2 the shadows, 4 the
+        // lamps, 8 the caustics.
+        UINT waterLook;
+        // In cells.
+        float volumeReflectionCells;
     };
-    static_assert(sizeof(Settings) == 64, "record 4 of version 4 has 16 words");
+    static_assert(sizeof(Settings) == 80, "record 4 of version 5 has 20 words");
     static const UINT SettingsId = 4;
-    static const UINT SettingsVersion = 4;
+    static const UINT SettingsVersion = 5;
     static const UINT SettingsDebugLight = 1;
     static const UINT SettingsCastCharacters = 1;
     static const UINT SettingsCastObjects = 2;
     static const UINT SettingsCastTerrain = 4;
+    static const UINT SettingsBlurContact = 1;
+    static const UINT SettingsVolumeShadows = 2;
+    static const UINT SettingsVolumeLights = 4;
+    static const UINT SettingsVolumeCaustics = 8;
     static Settings lastSettings;
     static bool settingsSent = false;
+
+    // The engine attaches a light out to where the per-pixel fade of the renderer ends, plus the
+    // distance that an actor or a light moves before the engine retests it. Without it a mesh
+    // past the radius of a light gets none of it while its neighbour fades: a light seam. The
+    // hook goes in when the fade is first on, at the start or from the game menu, and stays: the
+    // radius is decided per call. That covers only the attachments made from then on: the engine
+    // keeps an attachment until the object moves 64 units, and a static never moves. A light
+    // that fades to zero still takes one of a node's effect slots, which expanded_light_limit
+    // covers.
+    static void hookLightAttachRadius() {
+        static bool hooked = false;
+        if (!hooked && Configuration.PerPixelLightFade) {
+            hooked = true;
+            MWPatches::patchLightAttachRadius(&FixedFunctionShader::lightAttachRadius);
+        }
+    }
 
     // Sends the settings when one of them changed since the last record.
     static void sendSettings() {
@@ -703,6 +732,13 @@ namespace Deviceless {
             | (Configuration.ShadowCasters.Objects ? SettingsCastObjects : 0)
             | (Configuration.ShadowCasters.Terrain ? SettingsCastTerrain : 0);
         s.shadowActorDistance = Configuration.ShadowCasters.ActorDistance;
+        s.lightFade = Configuration.PerPixelLightFade ? Configuration.PerPixelLightFadeRadius : 0.0f;
+        s.toneCurve = Configuration.Look.ToneCurve;
+        s.waterLook = (Configuration.Look.BlurContact ? SettingsBlurContact : 0)
+            | (Configuration.Look.VolumeShadows ? SettingsVolumeShadows : 0)
+            | (Configuration.Look.VolumePointLights ? SettingsVolumeLights : 0)
+            | (Configuration.Look.VolumeCaustics ? SettingsVolumeCaustics : 0);
+        s.volumeReflectionCells = Configuration.Look.VolumeReflectionCells;
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;
@@ -1309,17 +1345,7 @@ namespace Deviceless {
                 LOG::logline("-- wgpu renderer: light limit 7 (a node's own lights): the setting ExpandedLightLimit is off");
             }
             sendLightSettings(mwBridge, lightLimitAsked, lightLimit);
-            // The engine attaches a light out to where the per-pixel fade of the renderer ends,
-            // plus the distance that an actor or a light moves before the engine retests it.
-            // Without it a mesh past the radius of a light gets none of it while its neighbour
-            // fades: a light seam. The radius is decided per call, as the lighting mode can
-            // change at runtime. That covers only the attachments made from then on: the engine
-            // keeps an attachment until the object moves 64 units, and a static never moves.
-            // A light that fades to zero still takes one of a node's effect slots, which
-            // expanded_light_limit covers.
-            if (Configuration.PerPixelLightFade) {
-                MWPatches::patchLightAttachRadius(&FixedFunctionShader::lightAttachRadius);
-            }
+            hookLightAttachRadius();
             // As the old proxy device did at its first scene of the loaded game.
             StatusOverlay::setStatus(XE_VERSION_STRING);
             if (Configuration.UIScale != 1.0f) {
@@ -1328,6 +1354,7 @@ namespace Deviceless {
         }
         if (mwBridge->IsLoaded()) {
             updateFrameLogic(mwBridge);
+            hookLightAttachRadius();
             // The menu background video, as the old proxy device's Present ran it; its frames
             // go to the helper as the game's films do.
             VideoPatch::monitorStreamed(width, height);

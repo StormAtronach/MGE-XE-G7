@@ -113,22 +113,22 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.water.reflect_land", Both, GuiAndGameMenu),
     setting("distant_land.water.blur_reflections", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2128; not in d3d8's inidata.h.
-    setting("distant_land.water.blur_contact_hardening", Wgpu, Gui),
+    setting("distant_land.water.blur_contact_hardening", Wgpu, GuiAndGameMenu),
     // mgeHost64 renderer.rs (DistantLand::start); not in d3d8's inidata.h.
     setting("distant_land.water.reflection_resolution", Wgpu, Gui),
     setting("distant_land.water.reflect_near_statics", Both, GuiAndGameMenu),
     setting("distant_land.water.reflect_interiors", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2124; d3d8 mged3d8device.cpp:1695-1700.
-    setting("distant_land.water.dynamic_ripples", Both, Gui),
+    setting("distant_land.water.dynamic_ripples", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2125.
     setting("distant_land.water.wave_height", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2048.
     setting("distant_land.water.caustics_intensity", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2151-2161.
-    setting("distant_land.water.volume_reflection_cells", Both, Gui),
-    setting("distant_land.water.volume_shadows", Both, Gui),
-    setting("distant_land.water.volume_point_lights", Both, Gui),
-    setting("distant_land.water.volume_caustics", Both, Gui),
+    setting("distant_land.water.volume_reflection_cells", Both, GuiAndGameMenu),
+    setting("distant_land.water.volume_shadows", Both, GuiAndGameMenu),
+    setting("distant_land.water.volume_point_lights", Both, GuiAndGameMenu),
+    setting("distant_land.water.volume_caustics", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2063 and 6640 (USE_SHADOWS), 2065 (the map size).
     setting("distant_land.shadows.enabled", Both, GuiAndGameMenu),
     setting("distant_land.shadows.map_resolution", Both, Gui),
@@ -143,8 +143,8 @@ pub const FACTS: &[Fact] = &[
     // mgeHost64 renderer.rs:2017-2020; d3d8 mged3d8device.cpp:2245-2246, ffeshader.cpp:400-431.
     setting("distant_land.per_pixel_lighting", Both, GuiAndGameMenu),
     setting("distant_land.per_pixel_mode", Both, GuiAndGameMenu),
-    setting("distant_land.per_pixel_light_fade", Both, Gui),
-    setting("distant_land.per_pixel_light_fade_radius", Both, Gui),
+    setting("distant_land.per_pixel_light_fade", Both, GuiAndGameMenu),
+    setting("distant_land.per_pixel_light_fade_radius", Both, GuiAndGameMenu),
     // Not clear: no part of the game reads them; the GUI derives the distances from them.
     setting("gui.auto_distances", Both, Gui),
     setting("gui.auto_distance_mode", Both, Gui),
@@ -176,7 +176,7 @@ pub const FACTS: &[Fact] = &[
     // d3d8 mged3d8device.cpp:2026, 2074 (namespace Deviceless).
     setting("distant_land.wait_on_load", Wgpu, Gui),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
-    setting("render.tone_curve", Wgpu, Gui),
+    setting("render.tone_curve", Wgpu, GuiAndGameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
     setting("distant_land.grass.interior_wind", Both, GuiAndGameMenu),
     setting("distant_land.weather.*.wind", Both, GuiAndGameMenu),
@@ -422,6 +422,14 @@ mod tests {
             ("distant_land.fog.interior_end", mge_config::FOG_INTERIOR_END_RANGE),
             ("distant_land.grass.interior_wind", mge_config::GRASS_INTERIOR_WIND_RANGE),
             ("distant_land.shadows.actor_distance", mge_config::SHADOW_ACTOR_DISTANCE_RANGE),
+            (
+                "distant_land.water.volume_reflection_cells",
+                mge_config::VOLUME_REFLECTION_CELLS_RANGE,
+            ),
+            (
+                "distant_land.per_pixel_light_fade_radius",
+                mge_config::PER_PIXEL_LIGHT_FADE_RADIUS_RANGE,
+            ),
         ];
         let key = Regex::new(r#"\{ key = "([^"]+)""#).unwrap();
         let bound = |row: &str, name: &str| -> f32 {

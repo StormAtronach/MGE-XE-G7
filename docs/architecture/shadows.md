@@ -380,7 +380,7 @@ them. `cast_characters` is the table's class 0: the characters and the loose obj
 `cast_objects` is the other objects of the game and the distant statics. `cast_terrain` is the
 distant terrain, whose meshes cover the loaded cells too: the game's own land shapes do not
 cast. `Deviceless::sendSettings` sends them in the settings record
-(record 4, version 4) as the word `shadowCasters`: bit 1 the characters, bit 2 the objects,
+(record 4, version 5) as the word `shadowCasters`: bit 1 the characters, bit 2 the objects,
 bit 4 the terrain. With the
 three off, the helper makes no shadow map, with the reason "no class casts shadows". The
 in-game menu sets them through `MGE_MenuSettingSet` (ids 2 to 4).

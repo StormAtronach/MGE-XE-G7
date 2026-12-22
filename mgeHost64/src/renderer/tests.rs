@@ -1224,6 +1224,8 @@ mod environment_tests {
 
 #[cfg(test)]
 mod settings_tests {
+    use mge_config::ToneCurve;
+
     use super::super::debug_view::SETTINGS_DEBUG_LIGHT;
     use super::super::*;
 
@@ -1239,6 +1241,10 @@ mod settings_tests {
         bytes.extend(SETTINGS_DEBUG_LIGHT.to_le_bytes());
         bytes.extend((SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN).to_le_bytes());
         bytes.extend(1500.0f32.to_le_bytes());
+        bytes.extend(1.75f32.to_le_bytes());
+        bytes.extend(3u32.to_le_bytes());
+        bytes.extend((LOOK_BLUR_CONTACT | LOOK_VOLUME_CAUSTICS).to_le_bytes());
+        bytes.extend(8.0f32.to_le_bytes());
         assert_eq!(bytes.len(), size_of::<Settings>());
         assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(size_of::<Settings>()));
         let settings = Settings::read(&bytes).unwrap();
@@ -1250,15 +1256,70 @@ mod settings_tests {
         assert_eq!(settings.debug, SETTINGS_DEBUG_LIGHT);
         assert_eq!(settings.shadow_casters, SHADOW_CASTS_CHARACTERS | SHADOW_CASTS_TERRAIN);
         assert_eq!(settings.shadow_actor_distance, 1500.0);
+        assert_eq!((settings.light_fade, settings.tone_curve), (1.75, 3));
+        assert_eq!(settings.water_look, LOOK_BLUR_CONTACT | LOOK_VOLUME_CAUSTICS);
+        assert_eq!(settings.volume_reflection_cells, 8.0);
         // A record without its last word is not read.
         assert!(Settings::read(&bytes[..size_of::<Settings>() - 4]).is_none());
 
         // A record of another version is not read.
-        for version in [0, 1, 2, 3, Settings::VERSION + 1] {
+        for version in [0, 1, 2, 3, 4, Settings::VERSION + 1] {
             bytes[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Settings::read(&bytes).is_none(), "version {version}");
             assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(4), "version {version}");
         }
+    }
+
+    /// The look comes from the file at the start, and a record takes it over. A tone curve at the
+    /// end changes to another one of its kind; "mge" waits for the next start, both ways.
+    #[test]
+    fn the_look_comes_from_the_file_and_the_record() {
+        let root = std::env::temp_dir().join(format!("mge-look-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let look = |land: &DistantLand| {
+            (
+                land.per_pixel.fade,
+                land.tone_curve,
+                [
+                    land.blur_contact,
+                    land.volume_shadows,
+                    land.volume_point_lights,
+                    land.volume_caustics,
+                ],
+                land.volume_reflect_cells,
+            )
+        };
+        std::fs::write(
+            root.join(FILE_NAME),
+            "[render]\ntone_curve = \"agx\"\n[distant_land]\nenabled = false\nper_pixel_light_fade = true\n[distant_land.water]\nvolume_shadows = false\n",
+        )
+        .unwrap();
+        let mut land = DistantLand::start(&root, false);
+        assert_eq!(look(&land), (1.75, ToneCurve::Agx, [true, false, true, true], 8.0));
+
+        let mut record = Settings::of(&ConfigDocument::open(root.join(FILE_NAME)));
+        record.light_fade = 0.0;
+        record.tone_curve = ToneCurve::KhronosPbrNeutral.runtime_value();
+        record.water_look = LOOK_VOLUME_SHADOWS;
+        record.volume_reflection_cells = 3.0;
+        land.settings = Some(record);
+        land.apply_settings();
+        let wanted = (0.0, ToneCurve::KhronosPbrNeutral, [false, true, false, false], 3.0);
+        assert_eq!(look(&land), wanted);
+        for value in [ToneCurve::Mge.runtime_value(), 99] {
+            record.tone_curve = value;
+            land.settings = Some(record);
+            land.apply_settings();
+            assert_eq!(look(&land), wanted, "curve {value}");
+        }
+
+        std::fs::write(root.join(FILE_NAME), "[distant_land]\nenabled = false\n").unwrap();
+        let mut land = DistantLand::start(&root, false);
+        record.tone_curve = ToneCurve::Agx.runtime_value();
+        land.settings = Some(record);
+        land.apply_settings();
+        assert_eq!(land.tone_curve, ToneCurve::Mge);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// The three cast keys of mgeXE.toml give the cast mask at the start. A record takes it
@@ -1933,8 +1994,8 @@ mod extension_record_tests {
         assert_eq!(extension_needed(ENVIRONMENT_ID, &words(&[3])), Some(4));
         assert_eq!(extension_needed(SETTINGS_ID, &words(&[0])), Some(4));
         // The newest versions need the whole structs, which the C++ senders fill: the
-        // settings of version 4 are 16 words (`Deviceless::Settings`).
-        assert_eq!(size_of::<Settings>(), 16 * 4);
+        // settings of version 5 are 20 words (`Deviceless::Settings`).
+        assert_eq!(size_of::<Settings>(), 20 * 4);
         assert_eq!(extension_needed(TUNE_ID, b"set x 1"), None);
         assert_eq!(extension_needed(HELLO_ID, &[1, 0, 0, 0]), None);
         assert_eq!(extension_needed(99, &[]), None);

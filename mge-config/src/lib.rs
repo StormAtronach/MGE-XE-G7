@@ -1611,6 +1611,20 @@ function = 3
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// d3d8 reads and writes the look settings by number: a curve by its place in the list.
+    #[test]
+    fn the_look_settings_have_numbers() {
+        let mut settings = Settings::default();
+        for value in 0..4 {
+            settings.set_number("render.tone_curve", f64::from(value)).unwrap();
+            assert_eq!(settings.get_number("render.tone_curve"), Some(f64::from(value)));
+        }
+        assert_eq!(settings.render.tone_curve, ToneCurve::Agx);
+        assert!(settings.set_number("render.tone_curve", 4.0).is_err());
+        settings.set_number("distant_land.water.blur_contact_hardening", 0.0).unwrap();
+        assert!(!settings.distant_land.water.blur_contact_hardening);
+    }
+
     #[test]
     fn menu_setting_values_follow_the_schema() {
         use ffi::{MENU_SETTING_CUSTOM_CAMERA as CAMERA, MENU_SETTING_INTERIOR_WIND as WIND, menu_setting_value};
@@ -1654,7 +1668,34 @@ function = 3
         assert_eq!(menu_setting_value(distance, -1.0), Some(0.0));
         assert_eq!(menu_setting_value(distance, 1e6), Some(8192.0));
         assert_eq!(menu_setting_value(distance, f32::NAN), None);
-        assert_eq!(menu_setting_value(6, 0.5), None);
+        // The look settings: switches, clamped numbers and the four curves.
+        for id in [
+            ffi::MENU_SETTING_PER_PIXEL_LIGHT_FADE,
+            ffi::MENU_SETTING_DYNAMIC_RIPPLES,
+            ffi::MENU_SETTING_BLUR_CONTACT_HARDENING,
+            ffi::MENU_SETTING_VOLUME_SHADOWS,
+            ffi::MENU_SETTING_VOLUME_POINT_LIGHTS,
+            ffi::MENU_SETTING_VOLUME_CAUSTICS,
+        ] {
+            assert_eq!(menu_setting_value(id, 0.0), Some(0.0), "id {id}");
+            assert_eq!(menu_setting_value(id, 0.25), Some(1.0), "id {id}");
+        }
+        assert_eq!(
+            menu_setting_value(ffi::MENU_SETTING_PER_PIXEL_LIGHT_FADE_RADIUS, 9.0),
+            Some(5.0)
+        );
+        assert_eq!(
+            menu_setting_value(ffi::MENU_SETTING_VOLUME_REFLECTION_CELLS, 100.0),
+            Some(64.0)
+        );
+        let curve = ffi::MENU_SETTING_TONE_CURVE;
+        for value in 0..4 {
+            assert_eq!(menu_setting_value(curve, value as f32), Some(value as f32));
+        }
+        for value in [-1.0, 0.5, 4.0, f32::INFINITY, f32::NAN] {
+            assert_eq!(menu_setting_value(curve, value), None, "curve {value}");
+        }
+        assert_eq!(menu_setting_value(15, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 

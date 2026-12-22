@@ -137,7 +137,9 @@ when it starts; a replay reads the `mgeXE.toml` beside numidium.exe, as for the 
 the anisotropy. For a test, `MGE_XE_TABLE_ORDER` overrides it. The helper's log names the
 order in use (`table order:`) and its source (`table order from:`).
 
-`render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer.
+`render.tone_curve` (default `mge`) is the tone curve of the wgpu renderer. The in-game menu sets it
+too: a change between the three global modes below acts at once, and a change to or from `mge`
+at the next start of the game, because `mge` is part of the shaders of the session.
 
 `mge` is the curve of MGE XE: 0 stays 0, 1 becomes 0.84, and 2.2 and more become 1. It acts on
 the draws that the light for each pixel shades: statics, actors, the first person view and the

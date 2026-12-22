@@ -325,11 +325,29 @@ pub const MENU_SETTING_SHADOW_CAST_OBJECTS: u32 = 3;
 pub const MENU_SETTING_SHADOW_CAST_TERRAIN: u32 = 4;
 /// The id of `distant_land.shadows.actor_distance` in the same pair.
 pub const MENU_SETTING_SHADOW_ACTOR_DISTANCE: u32 = 5;
+/// The id of `distant_land.per_pixel_light_fade` in the same pair.
+pub const MENU_SETTING_PER_PIXEL_LIGHT_FADE: u32 = 6;
+/// The id of `distant_land.per_pixel_light_fade_radius` in the same pair.
+pub const MENU_SETTING_PER_PIXEL_LIGHT_FADE_RADIUS: u32 = 7;
+/// The id of `render.tone_curve` in the same pair.
+pub const MENU_SETTING_TONE_CURVE: u32 = 8;
+/// The id of `distant_land.water.dynamic_ripples` in the same pair.
+pub const MENU_SETTING_DYNAMIC_RIPPLES: u32 = 9;
+/// The id of `distant_land.water.blur_contact_hardening` in the same pair.
+pub const MENU_SETTING_BLUR_CONTACT_HARDENING: u32 = 10;
+/// The id of `distant_land.water.volume_reflection_cells` in the same pair.
+pub const MENU_SETTING_VOLUME_REFLECTION_CELLS: u32 = 11;
+/// The id of `distant_land.water.volume_shadows` in the same pair.
+pub const MENU_SETTING_VOLUME_SHADOWS: u32 = 12;
+/// The id of `distant_land.water.volume_point_lights` in the same pair.
+pub const MENU_SETTING_VOLUME_POINT_LIGHTS: u32 = 13;
+/// The id of `distant_land.water.volume_caustics` in the same pair.
+pub const MENU_SETTING_VOLUME_CAUSTICS: u32 = 14;
 
 /// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
-/// 1 for the custom camera and the three shadow cast switches (on for any value but 0), the
-/// interior grass wind and the actors' shadow distance clamped to their schema ranges. `None` for an unknown id or a value that is
-/// not a number; the setting then keeps its value.
+/// 1 for a switch (on for any value but 0), a number clamped to its schema range, and the number
+/// of a tone curve. `None` for an unknown id, an unknown curve or a value that is not a number; the
+/// setting then keeps its value.
 pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
     if value.is_nan() {
         return None;
@@ -338,7 +356,13 @@ pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
         MENU_SETTING_CUSTOM_CAMERA
         | MENU_SETTING_SHADOW_CAST_CHARACTERS
         | MENU_SETTING_SHADOW_CAST_OBJECTS
-        | MENU_SETTING_SHADOW_CAST_TERRAIN => Some(if value != 0.0 { 1.0 } else { 0.0 }),
+        | MENU_SETTING_SHADOW_CAST_TERRAIN
+        | MENU_SETTING_PER_PIXEL_LIGHT_FADE
+        | MENU_SETTING_DYNAMIC_RIPPLES
+        | MENU_SETTING_BLUR_CONTACT_HARDENING
+        | MENU_SETTING_VOLUME_SHADOWS
+        | MENU_SETTING_VOLUME_POINT_LIGHTS
+        | MENU_SETTING_VOLUME_CAUSTICS => Some(if value != 0.0 { 1.0 } else { 0.0 }),
         MENU_SETTING_INTERIOR_WIND => {
             let (min, max) = crate::GRASS_INTERIOR_WIND_RANGE;
             Some(value.clamp(min, max))
@@ -347,6 +371,17 @@ pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
             let (min, max) = crate::SHADOW_ACTOR_DISTANCE_RANGE;
             Some(value.clamp(min, max))
         }
+        MENU_SETTING_PER_PIXEL_LIGHT_FADE_RADIUS => {
+            let (min, max) = crate::PER_PIXEL_LIGHT_FADE_RADIUS_RANGE;
+            Some(value.clamp(min, max))
+        }
+        MENU_SETTING_VOLUME_REFLECTION_CELLS => {
+            let (min, max) = crate::VOLUME_REFLECTION_CELLS_RANGE;
+            Some(value.clamp(min, max))
+        }
+        MENU_SETTING_TONE_CURVE => (value >= 0.0 && value.fract() == 0.0)
+            .then_some(value)
+            .filter(|value| crate::ToneCurve::from_runtime(*value as u32).is_some()),
         _ => None,
     }
 }

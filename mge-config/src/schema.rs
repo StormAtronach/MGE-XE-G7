@@ -47,6 +47,8 @@ pub const FOG_INTERIOR_END_RANGE: (f32, f32) = (0.1, 300.0);
 pub const GRASS_INTERIOR_WIND_RANGE: (f32, f32) = (0.0, 1.0);
 /// `distant_land.shadows.actor_distance`, in game units: 8192 is one cell.
 pub const SHADOW_ACTOR_DISTANCE_RANGE: (f32, f32) = (0.0, 8192.0);
+/// `distant_land.water.volume_reflection_cells`, in cells.
+pub const VOLUME_REFLECTION_CELLS_RANGE: (f32, f32) = (0.0, 64.0);
 // Multiples of a light's radius; below 1 a light would reach zero inside its own radius.
 pub const PER_PIXEL_LIGHT_FADE_RADIUS_RANGE: (f32, f32) = (1.0, 5.0);
 
@@ -503,6 +505,28 @@ pub enum ToneCurve {
     /// AgX (W766 commit 8): Blender's AgX with Rec. 2020 primaries, in the form of three.js and
     /// Filament, on the linear values of the colour.
     Agx,
+}
+
+impl ToneCurve {
+    pub fn runtime_value(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_runtime(value: u32) -> Option<Self> {
+        Some(match value {
+            0 => Self::Mge,
+            1 => Self::KhronosPbrNeutral,
+            2 => Self::None,
+            3 => Self::Agx,
+            _ => return None,
+        })
+    }
+
+    /// The curve acts on the whole picture at the end of the frame. The renderer takes the kind of
+    /// its curve, at the end or not, for the whole session.
+    pub fn at_end(self) -> bool {
+        self != Self::Mge
+    }
 }
 
 /// The order of the draws of the wgpu renderer that the engine does not sort (W563, the

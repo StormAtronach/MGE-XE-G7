@@ -384,8 +384,8 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
     );
     clamp_f32(
         &mut distant.water.volume_reflection_cells,
-        0.0,
-        64.0,
+        crate::VOLUME_REFLECTION_CELLS_RANGE.0,
+        crate::VOLUME_REFLECTION_CELLS_RANGE.1,
         "distant_land.water.volume_reflection_cells",
         &mut warnings,
     )?;
