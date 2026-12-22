@@ -1035,7 +1035,7 @@ namespace Deviceless {
             for (const char* c = loadingMessage; *c && *c != ' '; ++c) {
                 ++firstWordLength;
             }
-            std::snprintf(label, sizeof(label), "%.*s Numidium distant land...", firstWordLength, loadingMessage);
+            std::snprintf(label, sizeof(label), "%.*s distant land...", firstWordLength, loadingMessage);
             mwBridge->setLoadingBarLabel(label);
         }
 
