@@ -14,7 +14,9 @@
 	- page: the page of the menu (menu.lua). common: the row is also on the page Common.
 	- control: "onoff", "slider", "dropdown", or "shaders" (the shader list, built by hand).
 	- label, help: the keys of the texts in i18n.
-	- min, max, step, decimals: the range of a slider.
+	- min, max, step, decimals: the range of the setting, and the steps of its slider.
+	- sliderMin, sliderMax: a shorter range for the slider, of the values that players use. The
+	  row then has an input box, which takes any value from min to max.
 	- get(weather), set(value, weather): the value, through MWSE's mge API or d3d8.dll.
 	- available(): false when the game cannot change the value (an older d3d8.dll).
 ]]--
@@ -194,36 +196,46 @@ local rows = {
 	{ key = "distant_land.render_grass", page = "distantLand", common = true, control = "onoff",
 		label = "grass", help = "grassHelp", binding = feature("grass") },
 	{ key = "distant_land.draw_distance", page = "distantLand", common = true, control = "slider",
-		min = 1.0, max = 300.0, step = 0.1, decimals = 1, field = "drawDistance",
+		min = 1.0, max = 300.0, sliderMin = 3, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "drawDistance",
 		label = "drawDistance", help = "drawDistanceHelp", binding = distant("drawDistance") },
 	{ key = "distant_land.near_static_end", page = "distantLand", control = "slider",
-		min = 2.0, max = 299.8, step = 0.1, decimals = 1, field = "nearStaticEnd",
+		min = 2.0, max = 299.8, sliderMin = 2, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "nearStaticEnd",
 		label = "nearStaticEnd", help = "staticEndHelp", binding = distant("nearStaticEnd") },
 	{ key = "distant_land.far_static_end", page = "distantLand", control = "slider",
-		min = 2.1, max = 299.9, step = 0.1, decimals = 1, field = "farStaticEnd",
+		min = 2.1, max = 299.9, sliderMin = 2.1, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "farStaticEnd",
 		label = "farStaticEnd", help = "staticEndHelp", binding = distant("farStaticEnd") },
 	{ key = "distant_land.very_far_static_end", page = "distantLand", control = "slider",
-		min = 2.2, max = 300.0, step = 0.1, decimals = 1, field = "veryFarStaticEnd",
+		min = 2.2, max = 300.0, sliderMin = 2.2, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "veryFarStaticEnd",
 		label = "veryFarStaticEnd", help = "staticEndHelp", binding = distant("veryFarStaticEnd") },
 
 	-- Sky and weather
 	{ key = "distant_land.fog.above_water_start", page = "sky", control = "slider",
-		min = 0.0, max = 299.9, step = 0.1, decimals = 1, field = "aboveWaterFogStart",
+		min = 0.0, max = 299.9, sliderMin = 0, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "aboveWaterFogStart",
 		label = "aboveWaterFogStart", help = "fogHelp", binding = distant("aboveWaterFogStart") },
 	{ key = "distant_land.fog.above_water_end", page = "sky", control = "slider",
-		min = 0.1, max = 300.0, step = 0.1, decimals = 1, field = "aboveWaterFogEnd",
+		min = 0.1, max = 300.0, sliderMin = 0.1, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "aboveWaterFogEnd",
 		label = "aboveWaterFogEnd", help = "fogHelp", binding = distant("aboveWaterFogEnd") },
 	{ key = "distant_land.fog.below_water_start", page = "sky", control = "slider",
-		min = -99.9, max = 299.9, step = 0.1, decimals = 1, field = "belowWaterFogStart",
+		min = -99.9, max = 299.9, sliderMin = -5, sliderMax = 5, step = 0.1, decimals = 1,
+		field = "belowWaterFogStart",
 		label = "belowWaterFogStart", help = "fogHelp", binding = distant("belowWaterFogStart") },
 	{ key = "distant_land.fog.below_water_end", page = "sky", control = "slider",
-		min = 0.1, max = 300.0, step = 0.1, decimals = 1, field = "belowWaterFogEnd",
+		min = 0.1, max = 300.0, sliderMin = 0.1, sliderMax = 5, step = 0.1, decimals = 1,
+		field = "belowWaterFogEnd",
 		label = "belowWaterFogEnd", help = "fogHelp", binding = distant("belowWaterFogEnd") },
 	{ key = "distant_land.fog.interior_start", page = "sky", control = "slider",
-		min = -0.9, max = 299.9, step = 0.1, decimals = 1, field = "interiorFogStart",
+		min = -0.9, max = 299.9, sliderMin = -0.9, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "interiorFogStart",
 		label = "interiorFogStart", help = "fogHelp", binding = distant("interiorFogStart") },
 	{ key = "distant_land.fog.interior_end", page = "sky", control = "slider",
-		min = 0.1, max = 300.0, step = 0.1, decimals = 1, field = "interiorFogEnd",
+		min = 0.1, max = 300.0, sliderMin = 0.1, sliderMax = 15, step = 0.1, decimals = 1,
+		field = "interiorFogEnd",
 		label = "interiorFogEnd", help = "fogHelp", binding = distant("interiorFogEnd") },
 	{ key = "distant_land.fog.exponential", page = "sky", common = true, control = "onoff",
 		label = "exponentialFog", help = "exponentialFogHelp",

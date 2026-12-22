@@ -101,6 +101,7 @@ return {
 	["CustomCameraHelp"] = "Kamera trzecioosobowa używa przesunięć podanych poniżej.",
 	["DerivedFromDrawDistance"] = "Ustawione według zasięgu rysowania. Aby ustawić ręcznie, wyłącz automatyczne odległości w programie konfiguracyjnym.",
 	["DerivedFromFogEnd"] = "Ustawione według końca mgły. Aby ustawić ręcznie, wyłącz automatyczne odległości w programie konfiguracyjnym.",
+	["TypeValue"] = "Aby wyjść poza zakres suwaka, wpisz wartość w pole i naciśnij Enter.",
 	["distantLandHelp"] = "Rysuje teren, wodę i obiekty poza komórkami wczytanymi przez grę.",
 	["distantStaticsHelp"] = "Rysuje odległe budynki, drzewa i skały.",
 	["drawDistanceHelp"] = "Jak daleko rysowany jest odległy teren, w komórkach.",

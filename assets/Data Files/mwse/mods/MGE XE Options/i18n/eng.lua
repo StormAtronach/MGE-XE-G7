@@ -52,6 +52,7 @@ return {
 	["AutoDistancesOn2"] = "Automatic distances: on, from the fog end, with all objects to the fog end. The other distances follow it. The switch is in the setup program, MGEXEgui, on the page Settings.",
 	["DerivedFromDrawDistance"] = "Set from the draw distance. To set it by hand, turn off the automatic distances in the setup program.",
 	["DerivedFromFogEnd"] = "Set from the fog end. To set it by hand, turn off the automatic distances in the setup program.",
+	["TypeValue"] = "To go past the ends of the slider, type a value in the box and press Enter.",
 
 	-- The page of the renderer's debug views (wgpu only; debugviews.lua).
 	["DebugViewTitle"] = "Debug view of Numidium",

@@ -133,6 +133,55 @@ local function derivedText()
 	return i18n(autoState.mode == 0 and "DerivedFromDrawDistance" or "DerivedFromFogEnd")
 end
 
+-- Puts an input box beside a slider whose range is shorter than the setting's own: the box
+-- takes any value that the setting allows. A typed value acts on Enter, because a distance
+-- would jump on the way to it ("1" before "12"). A derived row has no box.
+local function addValueBox(component, name, row)
+	local updateValueLabel = component.updateValueLabel
+	function component:updateValueLabel()
+		local box = self.elements.valueBox
+		if not box then
+			updateValueLabel(self)
+			return
+		end
+		self.elements.label.text = self.label
+		box.text = self:convertToLabelValue(self.variable.value)
+	end
+
+	-- The slider stops at its end for a value past it.
+	local updateWidgetValue = component.updateWidgetValue
+	function component:updateWidgetValue()
+		updateWidgetValue(self)
+		local widget = self.elements.slider.widget
+		widget.current = math.clamp(widget.current, 0, widget.max)
+	end
+
+	local postCreate = component.postCreate
+	function component:postCreate()
+		postCreate(self)
+		if self:checkDisabled() then
+			return
+		end
+		self.elements.sliderBlock.childAlignY = 0.5
+		local box = self.elements.sliderBlock:createTextInput{ text = "", numeric = true, createBorder = true }
+		box.parent.widthProportional = nil
+		box.parent.autoWidth = false
+		box.parent.width = 60
+		box.parent.borderLeft = 6
+		box:register(tes3.uiEvent.keyEnter, function()
+			local value = tonumber(box.text)
+			tes3ui.acquireTextInput(nil)
+			if value then
+				apply(name, row, math.clamp(value, row.min, row.max))
+			end
+			showValue(name)
+			box:getTopLevelMenu():updateLayout()
+		end)
+		self.elements.valueBox = box
+		self:updateValueLabel()
+	end
+end
+
 -- Adds the control of a setting to `parent` (a page or a category).
 local function addControl(parent, row, weather, label)
 	local name = settingName(row, weather)
@@ -184,8 +233,8 @@ local function addControl(parent, row, weather, label)
 	if row.control == "onoff" then
 		component = parent:createOnOffButton(data)
 	elseif row.control == "slider" then
-		data.min = row.min
-		data.max = row.max
+		data.min = row.sliderMin or row.min
+		data.max = row.sliderMax or row.max
 		data.step = row.step
 		data.jump = row.step * 10
 		data.decimalPlaces = row.decimals
@@ -195,7 +244,13 @@ local function addControl(parent, row, weather, label)
 		data.convertToLabelValue = function(_, value)
 			return string.format(labelFormat, value)
 		end
+		if row.sliderMax then
+			data.description = string.format("%s\n\n%s", data.description, i18n("TypeValue"))
+		end
 		component = parent:createSlider(data)
+		if row.sliderMax then
+			addValueBox(component, name, row)
+		end
 	elseif row.control == "dropdown" then
 		data.options = {}
 		for _, option in ipairs(row.options) do

@@ -101,6 +101,7 @@ return {
 	["CustomCameraHelp"] = "La caméra à la troisième personne utilise les déplacements ci-dessous.",
 	["DerivedFromDrawDistance"] = "Défini par la distance d'affichage. Pour le régler à la main, désactivez les distances automatiques dans le programme de configuration.",
 	["DerivedFromFogEnd"] = "Défini par la fin du brouillard. Pour le régler à la main, désactivez les distances automatiques dans le programme de configuration.",
+	["TypeValue"] = "Pour dépasser les limites du curseur, saisissez une valeur dans la case et appuyez sur Entrée.",
 	["distantLandHelp"] = "Affiche le terrain, l'eau et les objets au-delà des cellules que le jeu charge.",
 	["distantStaticsHelp"] = "Affiche les bâtiments, les arbres et les rochers distants.",
 	["drawDistanceHelp"] = "Jusqu'où les paysages distants sont affichés, en cellules.",
