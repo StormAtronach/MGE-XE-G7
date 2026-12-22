@@ -55,14 +55,14 @@ local driven = {
 -- The entries of a file of parameters, in their order; none for a file that is not there.
 local function readList(path)
 	if not lfs.attributes(path, "mode") then return {} end
-	local ok, result = pcall(toml.loadFile, path)
+	local result, problem = toml.loadFile(path)
 	local list = {}
-	if ok and type(result) == "table" and type(result.parameter) == "table" then
+	if result and type(result.parameter) == "table" then
 		for _, p in ipairs(result.parameter) do
 			if type(p.name) == "string" then table.insert(list, p) end
 		end
 	else
-		mwse.log("[MGE XE Options] %s was not read: %s", path, tostring(result))
+		mwse.log("[MGE XE Options] %s was not read: %s", path, tostring(problem or "no list of parameters"))
 	end
 	return list
 end
