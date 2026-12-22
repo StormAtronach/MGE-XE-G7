@@ -4605,13 +4605,10 @@ impl Extension for DistantLand {
             }
             statics.set_waiting(self.arrival.is_some());
             statics.set_far_level(self.tunables.get(tunables::SHADOW_FAR_LEVEL).round().max(0.0) as u32);
-            // The cells whose shapes the helper's table casts (W437 8.1): the shadow sets count
-            // their distant statics, and skip them with the test switch. They skip those of the
-            // marked cells (W437 (e')) when the table casts both of its classes.
+            // The game's own shapes cast in the loaded cells: the shadow sets skip the distant
+            // statics there.
             let loaded = self.environment.map_or([0.0; 4], |e| e.loaded_cells());
-            let table_casts_all = table_cast_classes(self.shadow_casters) == table_cast_classes(SHADOW_CASTS_ALL);
-            let marks = replay.marked_cells().filter(|_| table_casts_all && statics::use_map_marks());
-            statics.set_loaded_cells(statics::LoadedCells::new(loaded, statics::skip_loaded_statics()).with_marks(marks));
+            statics.set_loaded_cells(statics::LoadedCells::new(loaded));
             pass_report::note_result(part::STATICS_CULL, statics.prepare(scene, &sets));
         } else {
             pass_report::note_skipped(part::STATICS_CULL, "no distant statics");

@@ -741,13 +741,9 @@ struct SetStats {
     /// Runs of draws of one subset after the sort: the draws that one draw for a range of
     /// places would make.
     runs: u64,
-    /// Of the places that draw, those in the loaded cells, and their triangles ([`LoadedCells`];
-    /// with the skip they do not draw). A place that the marked cells skip is not among them.
+    /// The places that the rule of the loaded cells skips, and their triangles ([`LoadedCells`]).
     loaded: u64,
     loaded_triangles: u64,
-    /// The places that the marked cells skip, and their triangles ([`LoadedCells::marked`]).
-    marked: u64,
-    marked_triangles: u64,
 }
 
 /// The work of a wait on the loading screen (a teleport or a game load), from its first
@@ -1214,88 +1210,53 @@ fn set_wgsl() -> &'static str {
     STATICS.part("set")
 }
 
-/// The cells that the game has loaded, for the sets of the shadow map (W437 8.1): the helper's
-/// table casts the game's own shapes of these cells into the shadow map, so the distant statics
-/// of these cells cast a second time. The shadow sets count the places that draw there and their
-/// triangles. With the test switch `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1` they also skip those
-/// places, for an A/B of the GPU time. A place is in the cells by its centre.
-///
-/// The marked cells (W437 (e')) are cells whose map tile recorded every shape that casts in them:
-/// the table casts those shapes, so the shadow sets skip a place whose footprint lies inside one
-/// marked cell ([`Self::marked`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoadedCells {
-    /// `[min x, min y, max x, max y]` of the cells (`Environment::loaded_cells` of renderer.rs);
-    /// all 0 for none.
-    area: [f32; 4],
-    /// 0: no rule. [`Self::COUNT`] or [`Self::SKIP`]: the shader's `c.counts.z`.
-    rule: u32,
-    /// The marked cells: the origin cell of the grid, the mask of its 3 x 3 cells (bit 3 * y + x
-    /// from the origin), and 0; all 0 for none. The shader's `c.marks`.
-    marks: [i32; 4],
+/// The cell of the side [`CELL`] that a position is in, as the game gives a reference its cell.
+fn cell_at([x, y]: [f32; 2]) -> [i32; 2] {
+    [x, y].map(|v| (v / CELL).floor() as i32)
 }
 
-/// The map camera is this high above the ground, and its view at the ground is one cell: a
-/// thing at height `h` is in the view of its cell's tile only within `CELL / 2 * h /
-/// MAP_CAMERA_HEIGHT` less of the cell's edge (`MapController`, Morrowind.exe 0x417880).
-const MAP_CAMERA_HEIGHT: f32 = 1.0e6;
+/// [`cell_at`] in one word for the cull shader: x in the low half, y in the high half, signed. The
+/// game's cells are far inside 16 bits.
+pub(super) fn packed_cell(position: [f32; 2]) -> u32 {
+    let [x, y] = cell_at(position);
+    (x as i16 as u16 as u32) | ((y as i16 as u16 as u32) << 16)
+}
+
+/// The active grid of the game: its loaded cells. The game's own shapes of these cells cast into
+/// the shadow map from the helper's table, so the sets of the shadow map skip the distant statics
+/// there, as they skip the distant terrain. A distant copy is a simpler mesh: next to the real
+/// shape it shadowed the shape's own surface with straight-edged patches.
+///
+/// A place is in the cell of its own position. That is the cell of a reference in the game. A
+/// merged static has the references of one cell and stands at the mean of their positions, so it
+/// is in that cell too, wherever its mesh reaches.
+///
+/// The cost: a reference that the game has not drawn since its cell came (and that no map tile
+/// recorded: `map_casts.rs` of the plugin) casts no shadow until it is in view once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoadedCells {
+    /// The first cell in x and y, and the cell after the last; all 0 for none.
+    cells: [i32; 4],
+}
 
 impl LoadedCells {
-    const COUNT: u32 = 1;
-    const SKIP: u32 = 2;
-
-    /// The cells of `area`; with `skip` the shadow sets skip their places. An empty area (an
-    /// interior) gives no rule.
-    pub fn new(area: [f32; 4], skip: bool) -> LoadedCells {
-        if area[2] <= area[0] || area[3] <= area[1] {
+    /// The cells of `area` (`Environment::loaded_cells` of renderer.rs: min x, min y, max x, max
+    /// y). An empty area (an interior) has none.
+    pub fn new([x0, y0, x1, y1]: [f32; 4]) -> LoadedCells {
+        if x1 <= x0 || y1 <= y0 {
             return LoadedCells::default();
         }
-        let rule = if skip { Self::SKIP } else { Self::COUNT };
+        let cell = |v: f32| (v / CELL).round() as i32;
         LoadedCells {
-            area,
-            rule,
-            marks: [0; 4],
+            cells: [x0, y0, x1, y1].map(cell),
         }
     }
 
-    /// The same cells with the marked cells `marks` (`Replay::marked_cells`): the origin cell of
-    /// the grid and the mask of its 3 x 3 cells. [`None`] or a mask of 0: no marked cell.
-    pub fn with_marks(self, marks: Option<([i32; 2], u32)>) -> LoadedCells {
-        let marks = match marks {
-            Some((origin, mask)) if mask & 0x1FF != 0 => [origin[0], origin[1], (mask & 0x1FF) as i32, 0],
-            _ => [0; 4],
-        };
-        LoadedCells { marks, ..self }
-    }
-
-    /// The place with this centre and radius is inside one marked cell, with the margin of the
-    /// map camera's view at its top: its tile recorded the game's shapes of the place. A place
-    /// across an edge of a cell is not: a strip along each edge is in no tile's view above the
-    /// ground. The same test as `in_marked_cell` of the cull shader.
-    pub fn marked(&self, center: [f32; 3], radius: f32) -> bool {
-        let [origin_x, origin_y, mask, _] = self.marks;
-        if mask == 0 {
-            return false;
-        }
-        let top = (center[2] + radius).max(0.0);
-        let margin = radius + CELL / 2.0 * top / MAP_CAMERA_HEIGHT;
-        let cell = |v: f32| (v / CELL).floor() as i32;
-        let (x, y) = (cell(center[0] - margin), cell(center[1] - margin));
-        if x != cell(center[0] + margin) || y != cell(center[1] + margin) {
-            return false;
-        }
-        let (dx, dy) = (x - origin_x, y - origin_y);
-        (0..3).contains(&dx) && (0..3).contains(&dy) && mask >> (3 * dy + dx) & 1 != 0
-    }
-
-    /// The place with this centre is in the cells.
-    fn has(&self, center: [f32; 3]) -> bool {
-        let [x0, y0, x1, y1] = self.area;
-        self.rule != 0 && (x0..x1).contains(&center[0]) && (y0..y1).contains(&center[1])
-    }
-
-    fn skips(&self) -> bool {
-        self.rule == Self::SKIP
+    /// The place at this position is in the cells: as `in_loaded_cells` of the cull shader.
+    fn has(&self, position: [f32; 2]) -> bool {
+        let [x, y] = cell_at(position);
+        let [x0, y0, x1, y1] = self.cells;
+        (x0..x1).contains(&x) && (y0..y1).contains(&y)
     }
 
     /// The rule of `set`: this one for a set of the shadow map, none for every other set.
@@ -1306,33 +1267,6 @@ impl LoadedCells {
             LoadedCells::default()
         }
     }
-}
-
-/// The test switch `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1` ([`LoadedCells`]), read once.
-pub fn skip_loaded_statics() -> bool {
-    static SKIP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SKIP.get_or_init(|| {
-        let skip = nirender_wgpu::switches::on("MGE_XE_SHADOW_SKIP_LOADED_STATICS") == Some(true);
-        if skip {
-            println!(
-                "distant statics: the shadow sets skip the places in the loaded cells (MGE_XE_SHADOW_SKIP_LOADED_STATICS)"
-            );
-        }
-        skip
-    })
-}
-
-/// The switch `MGE_XE_SHADOW_MAP_MARKS` (W437 (e')): off (0) keeps the distant statics of the
-/// marked cells in the shadow sets ([`LoadedCells::marked`]). On by default. Read once.
-pub fn use_map_marks() -> bool {
-    static USE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *USE.get_or_init(|| {
-        let on = nirender_wgpu::switches::on("MGE_XE_SHADOW_MAP_MARKS") != Some(false);
-        if !on {
-            println!("distant statics: the shadow sets keep the places in the marked cells (MGE_XE_SHADOW_MAP_MARKS=0)");
-        }
-        on
-    })
 }
 
 /// The values of a set of the statics in a frame for its draws and its choice of places. Those
@@ -1755,7 +1689,7 @@ impl Statics {
             }
             let per = |n: u64| n as f64 / stats.calls as f64;
             println!(
-                "statics report {label}: {name}: {} calls, {:.3} ms a call; places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn ({:.0} runs of one subset), {:.0} triangles; in the loaded cells {:.0} places, {:.0} triangles; skipped in the marked cells {:.0} places, {:.0} triangles",
+                "statics report {label}: {name}: {} calls, {:.3} ms a call; places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn ({:.0} runs of one subset), {:.0} triangles; skipped in the loaded cells {:.0} places, {:.0} triangles",
                 stats.calls,
                 stats.seconds * 1000.0 / stats.calls as f64,
                 per(stats.visited),
@@ -1766,9 +1700,7 @@ impl Statics {
                 per(stats.runs),
                 per(stats.triangles),
                 per(stats.loaded),
-                per(stats.loaded_triangles),
-                per(stats.marked),
-                per(stats.marked_triangles)
+                per(stats.loaded_triangles)
             );
         }
         let parts = &self.grass_parts;
@@ -1821,7 +1753,7 @@ impl Statics {
                     }
                     let per = |n: u32| n as f64 / stats.calls as f64;
                     println!(
-                        "statics report {label}: {name} (GPU): places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn, {:.0} triangles, {:.0} of hidden groups; in the loaded cells {:.0} places, {:.0} triangles; skipped in the marked cells {:.0} places, {:.0} triangles; pools {:.0} MB",
+                        "statics report {label}: {name} (GPU): places {:.0} visited, {:.0} out of their band, {:.0} out of the view, {:.0} not on the GPU, {:.0} drawn, {:.0} triangles, {:.0} of hidden groups; skipped in the loaded cells {:.0} places, {:.0} triangles; pools {:.0} MB",
                         per(counts[0]),
                         per(counts[1]),
                         per(counts[2]),
@@ -1831,8 +1763,6 @@ impl Statics {
                         per(counts[6]),
                         per(counts[8]),
                         (counts[9] as u64 | (counts[10] as u64) << 32) as f64 / stats.calls as f64,
-                        per(counts[11]),
-                        (counts[12] as u64 | (counts[13] as u64) << 32) as f64 / stats.calls as f64,
                         gpu.pools.bytes as f64 / 1e6
                     );
                 }
@@ -3357,17 +3287,10 @@ impl Statics {
                     2
                 };
                 let faces = raised_faces(resident.faces, level, least);
-                if faces != 0 && loaded.marked(instance.center, instance.radius) {
-                    stats.marked += 1;
-                    stats.marked_triangles += faces as u64;
-                    continue;
-                }
-                if faces != 0 && loaded.has(instance.center) {
+                if faces != 0 && loaded.has([instance.world[12], instance.world[13]]) {
                     stats.loaded += 1;
                     stats.loaded_triangles += faces as u64;
-                    if loaded.skips() {
-                        continue;
-                    }
+                    continue;
                 }
                 if faces != 0 {
                     self.draws.push((subset.texture, instance.subset, *index, faces));
@@ -3395,8 +3318,6 @@ impl Statics {
                 (&mut total.runs, stats.runs),
                 (&mut total.loaded, stats.loaded),
                 (&mut total.loaded_triangles, stats.loaded_triangles),
-                (&mut total.marked, stats.marked),
-                (&mut total.marked_triangles, stats.marked_triangles),
             ] {
                 *sum += add;
             }
@@ -3455,8 +3376,8 @@ fn world_places(catalog: &Catalog, world: &World) -> Vec<(u32, u32)> {
 
 /// The values of the culling of a set: the planes, the eye with the view range of the game in
 /// w, the ends of the tiers and of the fog, the handoff, and the least level of detail of the
-/// set's places (`least_level`, [`least_level`]; in `limits.z`), and the rule of the loaded
-/// cells (the area in `loaded`, the rule in `counts.z`), and the marked cells (`marks`).
+/// set's places (`least_level`, [`least_level`]; in `limits.z`), and the loaded cells that the set
+/// skips (`loaded`).
 fn cull_values(
     settings: &Settings,
     planes: [[f32; 4]; 6],
@@ -3470,9 +3391,8 @@ fn cull_values(
         eye: [eye[0], eye[1], eye[2], 0.0],
         bands: [settings.band_ends[0], settings.band_ends[1], settings.band_ends[2], fog_end],
         limits: [eye[3] - HANDOFF - HANDOFF_BAND - HANDOFF_CULL, 0.0, least_level as f32, 0.0],
-        counts: [0, 0, loaded.rule, 0],
-        loaded: loaded.area,
-        marks: loaded.marks,
+        counts: [0; 4],
+        loaded: loaded.cells,
     }
 }
 
@@ -3874,7 +3794,7 @@ fn make_gpu(
                 subset: instance.subset,
                 tier: instance.tier as u32,
                 group: instance.group as u32,
-                _pad: 0,
+                cell: packed_cell([instance.world[12], instance.world[13]]),
             })
             .collect();
         println!("distant statics: the places are chosen on the GPU");
@@ -4218,7 +4138,8 @@ mod shader_tests {
 #[cfg(test)]
 mod cull_value_tests {
     use super::{
-        HANDOFF, HANDOFF_BAND, HANDOFF_CULL, LoadedCells, SHADOW_SETS, Settings, cull_values, least_level, raised_faces,
+        HANDOFF, HANDOFF_BAND, HANDOFF_CULL, LoadedCells, SHADOW_SETS, Settings, cull_values, least_level, packed_cell,
+        raised_faces,
     };
 
     fn settings() -> Settings {
@@ -4263,65 +4184,43 @@ mod cull_value_tests {
         assert_eq!(main.limits[2], 0.0);
     }
 
-    /// W437 8.1: the loaded cells are for the shadow sets only. A place is in them by its centre,
-    /// from the low edge on and up to the high edge. The rule goes to the GPU in `counts.z`, the
-    /// area in `loaded`; an interior (an empty area) has no rule.
+    /// The loaded cells are for the shadow sets only. A place is in them by the cell of its own
+    /// position, from the low edge on and up to the high edge. An interior (an empty area) has none.
     #[test]
     fn the_loaded_cells_are_for_the_shadow_sets_only() {
         let area = [-8192.0, 0.0, 16384.0, 24576.0];
-        let count = LoadedCells::new(area, false);
-        assert!(count.has([-8192.0, 0.0, 50.0]) && count.has([16383.0, 24575.0, 0.0]));
-        assert!(!count.has([16384.0, 100.0, 0.0]) && !count.has([0.0, -1.0, 0.0]));
-        assert!(!count.skips() && LoadedCells::new(area, true).skips());
-        assert_eq!(LoadedCells::new([0.0; 4], true), LoadedCells::default());
-        assert!(!LoadedCells::default().has([0.0; 3]));
+        let loaded = LoadedCells::new(area);
+        assert!(loaded.has([-8192.0, 0.0]) && loaded.has([16383.0, 24575.0]));
+        assert!(!loaded.has([16384.0, 100.0]) && !loaded.has([0.0, -1.0]) && !loaded.has([-8193.0, 0.0]));
+        assert_eq!(LoadedCells::new([0.0; 4]), LoadedCells::default());
+        assert!(!LoadedCells::default().has([0.0; 2]));
 
         for set in SHADOW_SETS {
-            assert_eq!(count.for_set(set), count, "set {set}");
+            let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, loaded.for_set(set));
+            assert_eq!(values.loaded, [-1, 0, 2, 3], "set {set}");
         }
-        // The main view and the mirror.
-        assert_eq!(count.for_set(0), LoadedCells::default());
-        assert_eq!(count.for_set(1), LoadedCells::default());
-
-        let skip = LoadedCells::new(area, true);
-        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, skip.for_set(SHADOW_SETS[0]));
-        assert_eq!((values.counts[2], values.loaded), (2, area));
-        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, skip.for_set(0));
-        assert_eq!((main.counts[2], main.loaded), (0, [0.0; 4]));
+        // The main view and the mirror skip nothing by this rule.
+        for set in [0, 1] {
+            let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, loaded.for_set(set));
+            assert_eq!(values.loaded, [0; 4], "set {set}");
+        }
     }
 
-    /// W437 (e'): a place is marked only inside one marked cell, with the margin of the map
-    /// camera's view at its top; the uniforms carry the marks.
+    /// The word of a place for the cull shader: x in the low half and y in the high half, signed.
     #[test]
-    fn a_place_is_marked_only_inside_one_marked_cell() {
-        let area = [-8192.0, 0.0, 16384.0, 24576.0];
-        // The grid from cell (-1, 0); only cell (0, 0) is marked: bit 3 * 0 + 1.
-        let cells = LoadedCells::new(area, false).with_marks(Some(([-1, 0], 0b10)));
-        assert!(cells.marked([4096.0, 4096.0, 0.0], 100.0));
-        // Across the edge x = 0, in a cell with no mark, and out of the grid.
-        assert!(!cells.marked([100.0, 4096.0, 0.0], 200.0));
-        assert!(!cells.marked([-4096.0, 4096.0, 0.0], 100.0));
-        assert!(!cells.marked([4096.0 + 3.0 * 8192.0, 4096.0, 0.0], 100.0));
-        assert!(!cells.marked([4096.0, -4096.0, 0.0], 100.0));
-        // Near the edge: inside at the ground, across it high up (the view is narrower there).
-        assert!(cells.marked([1000.0, 4096.0, 200_000.0], 100.0));
-        assert!(!cells.marked([1000.0, 4096.0, 300_000.0], 100.0));
-        // Below the ground the margin is the radius alone.
-        assert!(cells.marked([150.0, 4096.0, -5000.0], 100.0));
-
-        assert!(
-            !LoadedCells::new(area, false)
-                .with_marks(None)
-                .marked([4096.0, 4096.0, 0.0], 100.0)
-        );
-        assert_eq!(
-            LoadedCells::new(area, false).with_marks(Some(([-1, 0], 0))),
-            LoadedCells::new(area, false)
-        );
-        let values = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, cells.for_set(SHADOW_SETS[0]));
-        assert_eq!(values.marks, [-1, 0, 2, 0]);
-        let main = cull_values(&settings(), [[0.0; 4]; 6], [0.0; 4], 1.0e9, 0, cells.for_set(0));
-        assert_eq!(main.marks, [0; 4]);
+    fn a_places_cell_is_packed_with_its_signs() {
+        let unpacked = |position| {
+            let packed = packed_cell(position) as i32;
+            [(packed << 16) >> 16, packed >> 16]
+        };
+        for (position, cell) in [
+            ([0.0, 0.0], [0, 0]),
+            ([-1.0, 8192.0], [-1, 1]),
+            ([-12107.0, -68105.0], [-2, -9]),
+            ([50841.0, -420906.0], [6, -52]),
+        ] {
+            assert_eq!(unpacked(position), cell, "{position:?}");
+        }
     }
 
     /// The rule of the CPU walk, as the shader's: raised to the least level, a level with no
