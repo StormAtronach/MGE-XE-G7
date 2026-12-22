@@ -387,7 +387,7 @@ they reflect the sky only.
 
 Three settings put light on water volumes. They have no obsolete INI predecessor. Each is
 `true` by default. The water shading has no code for one that is off, so an option that is
-off costs nothing. A change takes effect when the game starts.
+off costs nothing. A change in the in-game menu takes effect in the next frame.
 
 - `distant_land.water.volume_shadows`: the shadows of distant land fall on the surface. In a
   shadow the water has no glint of the sun and its depth is a little darker. It needs
