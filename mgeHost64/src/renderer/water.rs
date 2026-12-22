@@ -1283,7 +1283,7 @@ impl Water {
         light: &VolumeLight,
         before_plane: bool,
     ) -> usize {
-        if far.is_empty() && !held.iter().any(|h| volume::marked(h.facts.specular_power)) {
+        if far.is_empty() && held.is_empty() {
             nirender_wgpu::pass_report::note_skipped(super::part::VOLUMES, "no surface of a water volume");
             return 0;
         }

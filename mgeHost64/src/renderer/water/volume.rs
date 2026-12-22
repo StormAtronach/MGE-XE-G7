@@ -1208,11 +1208,10 @@ impl Volumes {
         dry: Option<&super::dry::Dry>,
         before_plane: bool,
     ) -> usize {
-        let surfaces: Vec<&HeldDraw> = held.iter().filter(|h| marked(h.facts.specular_power)).collect();
-        if surfaces.is_empty() && far.is_empty() {
+        if held.is_empty() && far.is_empty() {
             return 0;
         }
-        let count = (far.len() + surfaces.len()) as u64;
+        let count = (far.len() + held.len()) as u64;
         if self.used + count > self.capacity {
             // A new buffer: the draws before in the frame keep the old one.
             self.capacity = (self.used + count).next_power_of_two();
@@ -1272,7 +1271,7 @@ impl Volumes {
             let at = index * SLOT as usize;
             bytes[at..at + size_of::<Surface>()].copy_from_slice(bytemuck::bytes_of(&surface));
         }
-        for (index, held) in surfaces.iter().enumerate() {
+        for (index, held) in held.iter().enumerate() {
             let index = far.len() + index;
             // The world of a draw can be relative to an origin; the water is in the space of
             // the world of the game.
@@ -1358,7 +1357,7 @@ impl Volumes {
             }
             self.far_drawn += far.len() as u64;
         }
-        let dry = dry.filter(|_| !surfaces.is_empty());
+        let dry = dry.filter(|_| !held.is_empty());
         // The passes over the near surfaces: with the dry spaces, the depth, then the count,
         // then the surfaces outside them.
         let passes: &[(bool, bool)] = if dry.is_some() {
@@ -1373,7 +1372,7 @@ impl Volumes {
                     dry.count_behind(pass);
                 }
             }
-            for (index, held) in surfaces.iter().enumerate() {
+            for (index, held) in held.iter().enumerate() {
                 let index = far.len() + index;
                 let layout = &held.layout;
                 // A surface with a stencil test of its own is not cut by the dry spaces, and one
@@ -1440,7 +1439,7 @@ impl Volumes {
         if let Some(dry) = dry {
             dry.zero(pass);
         }
-        self.drawn += surfaces.len() as u64;
+        self.drawn += held.len() as u64;
         count as usize
     }
 }

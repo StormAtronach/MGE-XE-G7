@@ -145,7 +145,7 @@ use nirender_wgpu::stream_records::{
 };
 use nirender_wgpu::{
     Additions, DrawData, DrawFacts, DrawLights, Extension, ExtensionSettings, FrameParameters, HostReadiness, LightData,
-    PictureRequest, ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade,
+    PictureRequest, ReadingCall, Reads, Replay, SceneView, ShaderText, Status, TableShade, WorldEndStage,
 };
 use post::{Post, Variables};
 use shadow::Shadow;
@@ -1642,7 +1642,7 @@ pub struct DistantLand {
     /// The water among the distant statics in view in this frame, from `before_world`.
     far_water: Vec<water::FarWater>,
     /// The kinds of the distant sprites that `before_world` chose for the main view of this
-    /// frame, by [`Kind`]: `draw_held` draws those in the game's blend
+    /// frame, by [`Kind`]: `world_end` draws those in the game's blend
     /// ([`GlowPart::InTheBlend`]).
     sprites_chosen: [bool; 2],
     /// The triangles of the dry spaces from the game, until the water takes them.
@@ -3494,6 +3494,38 @@ fn sky_shader_text(sky_hooks: Option<&str>) -> String {
     }
 }
 
+/// A stage at the end of the world scene ([`Extension::world_end`]), in the order of the draws.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum WorldEnd {
+    /// The points of light or the smoke of the distant lamps and fires, where the game's draws
+    /// blend into the distant land.
+    Sprites(Kind),
+    SeaCaustics,
+    /// The far water and the surfaces of water volumes: one draw list ([`Water::draw_volumes`]).
+    Surfaces,
+}
+
+impl WorldEnd {
+    /// The stage for the renderer: its number is the place in the order.
+    fn stage(self) -> WorldEndStage {
+        let (id, name, reads) = match self {
+            WorldEnd::Sprites(kind) => (kind as u32, "distant lamps in the blend", Reads::NONE),
+            // They multiply the picture by a blend.
+            WorldEnd::SeaCaustics => (Kind::ALL.len() as u32, "caustics under the sea", Reads::DEPTH),
+            WorldEnd::Surfaces => (Kind::ALL.len() as u32 + 1, "far water and water volumes", Reads::ALL),
+        };
+        WorldEndStage { id, name, reads }
+    }
+
+    fn of(id: u32) -> Option<WorldEnd> {
+        Kind::ALL
+            .into_iter()
+            .map(WorldEnd::Sprites)
+            .chain([WorldEnd::SeaCaustics, WorldEnd::Surfaces])
+            .find(|stage| stage.stage().id == id)
+    }
+}
+
 impl Extension for DistantLand {
     fn name(&self) -> String {
         build_id()
@@ -4586,7 +4618,7 @@ impl Extension for DistantLand {
         }
         // The points of light of the distant lamps in the dark, and the smoke of the distant fires
         // at day and at night, from the game's blend on: those in the blend draw after it
-        // (`draw_held`).
+        // (`world_end`).
         for kind in Kind::ALL {
             let parts = sprite_parts(kind);
             if let Some(reason) = self.sprite_skip(kind) {
@@ -4791,7 +4823,7 @@ impl Extension for DistantLand {
             let drawn = statics.draw(scene, pass, &frame, 0);
             pass.pop_debug_group();
             pass_report::note_result(part::STATICS, drawn);
-            // The water among the distant statics, for `draw_held`: in an exterior, above the
+            // The water among the distant statics, for `world_end`: in an exterior, above the
             // water, as `flushWaterVolumes` of the Direct3D 9 path has it. The game has the
             // cells around the player (`Environment::loaded_cells`).
             if far_water_wanted {
@@ -5052,10 +5084,6 @@ impl Extension for DistantLand {
         }
     }
 
-    fn wants_held(&self) -> bool {
-        !self.far_water.is_empty() || self.sea_caustics().is_none() || self.sprites_chosen.contains(&true)
-    }
-
     /// The grass, at the end of the world scene of the game: with the projection and the
     /// depth of the game, as `renderStage1` of the Direct3D 9 path draws it.
     fn after_world(&mut self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, _replay: &mut dyn Replay) {
@@ -5180,126 +5208,69 @@ impl Extension for DistantLand {
     }
 
     /// The surfaces of water volumes are this extension's, whether the water is made yet or
-    /// not: the retained table offers them to `hold` in each frame.
+    /// not: the retained table offers them to `hold` in each frame. `hold` takes no other shape,
+    /// so each held shape is one.
     fn claims(&self, facts: &DrawFacts) -> bool {
         water::volume_marked(facts.specular_power)
     }
 
-    /// The points of light in the game's blend, after the blend and before the water. The
-    /// surfaces of water volumes that do not blend, and those that the engine did not
-    /// queue, at the end of the world scene: they show what is under them. A surface that
-    /// blends draws at its place in the engine's sorted queue (`held_sorted`).
-    fn draw_held(
+    /// The end of the world scene, in this order: the points of light and the smoke of the
+    /// distant lamps, the caustics under the sea, then the far water with the surfaces of water
+    /// volumes, which go over them. A surface that has a place in the order of the game is not
+    /// here (`held_in_order`).
+    fn world_end(&mut self, held: &[nirender_wgpu::HeldDraw]) -> Vec<WorldEndStage> {
+        let mut stages: Vec<_> = self.chosen_sprites().map(|kind| WorldEnd::Sprites(kind).stage()).collect();
+        let caustics = self.sea_caustics();
+        if caustics.is_none() {
+            stages.push(WorldEnd::SeaCaustics.stage());
+        }
+        let surfaces = !held.is_empty() || !self.far_water.is_empty();
+        if surfaces {
+            stages.push(WorldEnd::Surfaces.stage());
+        }
+        if !stages.is_empty() {
+            pass_report::on_request(&[part::VOLUMES, part::SEA_CAUSTICS]);
+            if let Some(reason) = caustics {
+                pass_report::note_skipped(part::SEA_CAUSTICS, reason);
+            }
+            if !surfaces {
+                pass_report::note_skipped(part::VOLUMES, "no surface of a water volume");
+            }
+        }
+        stages
+    }
+
+    fn draw_world_end(
         &mut self,
+        stage: &WorldEndStage,
         scene: &SceneView,
         pass: &mut wgpu::RenderPass<'static>,
         held: &[nirender_wgpu::HeldDraw],
         replay: &mut dyn Replay,
     ) {
-        // The points and the smoke in the game's blend, with the game view and the depth of the
-        // game, so that a point goes over the game's lamp as the blend takes the lamp away. The
-        // clamp of the scene (W766) comes before each draw that blends, the caustics' too.
-        for kind in self.chosen_sprites() {
-            replay.scene_blend(pass, kind.blend(), None);
-            match self.view_binding.as_ref().and_then(|views| views.group(view::GAME)) {
-                Some(game_view) => {
-                    self.draw_sprites(kind, scene, pass, game_view, 0, GlowPart::InTheBlend);
-                }
-                None => pass_report::note_skipped(sprite_parts(kind).blend, part::NOT_MADE),
-            }
+        match WorldEnd::of(stage.id) {
+            Some(WorldEnd::Sprites(kind)) => self.draw_sprites_in_the_blend(kind, scene, pass, replay),
+            Some(WorldEnd::SeaCaustics) => self.draw_sea_caustics(scene, pass, replay),
+            Some(WorldEnd::Surfaces) => self.draw_end_surfaces(scene, pass, held),
+            None => {}
         }
-        pass_report::on_request(&[part::VOLUMES, part::SEA_CAUSTICS]);
-        let frame = match self.volume_frame(scene) {
-            Ok(frame) => frame,
-            Err(reason) => {
-                pass_report::note_skipped(part::VOLUMES, reason);
-                pass_report::note_skipped(part::SEA_CAUSTICS, reason);
-                return;
-            }
-        };
-        // The caustics under the sea first, on the picture of the game: the surfaces of volumes
-        // then go over them.
-        if let Some(reason) = self.sea_caustics() {
-            pass_report::note_skipped(part::SEA_CAUSTICS, reason);
-        } else {
-            // The caustics of the sea are under the sea: in a water volume the level of the
-            // frame is the top of the volume, and the ground below it outside the volume
-            // would take them. The volume's own caustics are on its surface.
-            let sea = self.environment.map(|e| e.sea_plane());
-            let caustics_frame = self.water_frame(scene).ok().zip(sea).map(|(w, sea)| caustics::CausticsFrame {
-                water_level: sea,
-                time: w.time,
-                sun_vis: w.sun_vis,
-                fog_color_far: w.fog_color_far,
-                near_view_range: self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
-                sun_color: scene.sun_color,
-                underwater: caustics::underwater_values(
-                    self.environment.map_or([0.0; 3], |e| e.underwater_col),
-                    self.environment.and_then(|e| e.underwater_mix()).map(|(_, weight)| weight),
-                    scene.sun_direction.is_some(),
-                ),
-            });
-            let views = self.view_binding.as_ref();
-            if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
-                let intensity = self.caustics_intensity;
-                let session = &self.core_mods;
-                let caustics = self.caustics.get_or_insert_with(|| {
-                    timed("the caustics' pipeline", || {
-                        session.first_build(
-                            scene.device,
-                            core_mods::CAUSTICS_HOME,
-                            core_mods::ModFile::Caustics,
-                            |hooks| caustics::Caustics::new(scene, intensity, Water::dry_cut(), &views.layout, hooks),
-                        )
-                    })
-                });
-                caustics.intensity = intensity;
-                match views.group(view::GAME) {
-                    Some(game_view) => {
-                        replay.scene_blend(pass, caustics::BLEND, None);
-                        let drawn = water.draw_sea_caustics(
-                            scene,
-                            pass,
-                            game_view,
-                            &frame,
-                            self.ripples.as_ref(),
-                            caustics,
-                            &caustics_frame,
-                        );
-                        pass_report::note_result(part::SEA_CAUSTICS, drawn);
-                    }
-                    None => pass_report::note_skipped(part::SEA_CAUSTICS, part::NOT_MADE),
-                }
-            } else {
-                pass_report::note_skipped(part::SEA_CAUSTICS, "no water facts or no view groups");
-            }
-        }
-        let far = std::mem::take(&mut self.far_water);
-        // The flag is for the near surfaces: the sea plane at the top of the volume of the
-        // camera goes when one was drawn.
-        let near_surfaces = self.draw_surfaces(scene, pass, &frame, held, &far, true) > far.len();
-        self.volumes_drawn |= near_surfaces;
     }
 
-    /// A surface that shows through a mask of its mesh (its own stencil test, as the water of
-    /// a well) is drawn in its place in the order of the game: after the mask, which the
-    /// shapes before it in the mesh write, and before the shapes after it that draw over it
-    /// through the same mask (the shaft of a well).
-    fn held_in_place(&self, held: &nirender_wgpu::HeldDraw) -> bool {
-        water::volume_marked(held.facts.specular_power) && held.stencil[0] != 0
+    /// A surface of a water volume that shows through a mask of its mesh (its own stencil test,
+    /// as the water of a well) is drawn in its place in the order of the game: after the mask,
+    /// which the shapes before it in the mesh write, and before the shapes after it that draw
+    /// over it through the same mask (the shaft of a well).
+    ///
+    /// One that blends draws among the blends of the game, far to near: the engine draws it in
+    /// its sorted queue, so a blend behind it goes first and shows through it, and a blend
+    /// before it goes over it. That place is after the sea plane, which must know now that the
+    /// surface will be drawn.
+    fn held_in_order(&mut self, held: &nirender_wgpu::HeldDraw, queued: bool) -> bool {
+        self.volumes_drawn |= queued;
+        queued || held.stencil[0] != 0
     }
 
-    /// A surface of a water volume that blends draws among the blends of the game, far to
-    /// near: the engine draws it in its sorted queue, so a blend behind it goes first and
-    /// shows through it, and a blend before it goes over it. That place is after the sea
-    /// plane, which must know now that the surface will be drawn.
-    fn held_sorted(&mut self, held: &nirender_wgpu::HeldDraw) -> bool {
-        let sorted = water::volume_marked(held.facts.specular_power);
-        self.volumes_drawn |= sorted;
-        sorted
-    }
-
-    fn draw_held_in_place(
+    fn draw_held_in_order(
         &mut self,
         scene: &SceneView,
         pass: &mut wgpu::RenderPass<'static>,
@@ -5380,8 +5351,7 @@ impl Extension for DistantLand {
             .draw(scene, pass, before, depth, near_view_range);
     }
 
-    /// The water refracts the picture and reads the depth; the sea caustics read the depth
-    /// only (they multiply the picture by a blend); the blend reads its arguments only.
+    /// The water refracts the picture and reads the depth; the blend reads its arguments only.
     fn reads(&self, call: ReadingCall) -> Reads {
         match call {
             ReadingCall::Blend => Reads::NONE,
@@ -5395,13 +5365,6 @@ impl Extension for DistantLand {
                 }
             }
             ReadingCall::Class(class) if class != CLASS_WATER_PLANE => Reads::NONE,
-            ReadingCall::Held(held) if held.is_empty() && self.far_water.is_empty() => {
-                if self.sea_caustics().is_none() {
-                    Reads::DEPTH
-                } else {
-                    Reads::NONE
-                }
-            }
             _ => Reads::ALL,
         }
     }
@@ -6097,7 +6060,109 @@ impl DistantLand {
         None
     }
 
-    /// Draws the surfaces of water volumes among `held` and the far water `far`, with the look
+    /// The points of light or the smoke in the game's blend, with the game view and the depth of
+    /// the game, so that a point goes over the game's lamp as the blend takes the lamp away. The
+    /// clamp of the scene (W766) comes before each draw that blends.
+    fn draw_sprites_in_the_blend(
+        &mut self,
+        kind: Kind,
+        scene: &SceneView,
+        pass: &mut wgpu::RenderPass<'static>,
+        replay: &mut dyn Replay,
+    ) {
+        replay.scene_blend(pass, kind.blend(), None);
+        match self.view_binding.as_ref().and_then(|views| views.group(view::GAME)) {
+            Some(game_view) => {
+                self.draw_sprites(kind, scene, pass, game_view, 0, GlowPart::InTheBlend);
+            }
+            None => pass_report::note_skipped(sprite_parts(kind).blend, part::NOT_MADE),
+        }
+    }
+
+    /// The caustics under the sea, on the picture of the game.
+    fn draw_sea_caustics(&mut self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, replay: &mut dyn Replay) {
+        let frame = match self.volume_frame(scene) {
+            Ok(frame) => frame,
+            Err(reason) => {
+                pass_report::note_skipped(part::SEA_CAUSTICS, reason);
+                return;
+            }
+        };
+        // The caustics of the sea are under the sea: in a water volume the level of the
+        // frame is the top of the volume, and the ground below it outside the volume
+        // would take them. The volume's own caustics are on its surface.
+        let sea = self.environment.map(|e| e.sea_plane());
+        let caustics_frame = self.water_frame(scene).ok().zip(sea).map(|(w, sea)| caustics::CausticsFrame {
+            water_level: sea,
+            time: w.time,
+            sun_vis: w.sun_vis,
+            fog_color_far: w.fog_color_far,
+            near_view_range: self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range),
+            sun_color: scene.sun_color,
+            underwater: caustics::underwater_values(
+                self.environment.map_or([0.0; 3], |e| e.underwater_col),
+                self.environment.and_then(|e| e.underwater_mix()).map(|(_, weight)| weight),
+                scene.sun_direction.is_some(),
+            ),
+        });
+        let views = self.view_binding.as_ref();
+        if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
+            let intensity = self.caustics_intensity;
+            let session = &self.core_mods;
+            let caustics = self.caustics.get_or_insert_with(|| {
+                timed("the caustics' pipeline", || {
+                    session.first_build(
+                        scene.device,
+                        core_mods::CAUSTICS_HOME,
+                        core_mods::ModFile::Caustics,
+                        |hooks| caustics::Caustics::new(scene, intensity, Water::dry_cut(), &views.layout, hooks),
+                    )
+                })
+            });
+            caustics.intensity = intensity;
+            match views.group(view::GAME) {
+                Some(game_view) => {
+                    replay.scene_blend(pass, caustics::BLEND, None);
+                    let drawn = water.draw_sea_caustics(
+                        scene,
+                        pass,
+                        game_view,
+                        &frame,
+                        self.ripples.as_ref(),
+                        caustics,
+                        &caustics_frame,
+                    );
+                    pass_report::note_result(part::SEA_CAUSTICS, drawn);
+                }
+                None => pass_report::note_skipped(part::SEA_CAUSTICS, part::NOT_MADE),
+            }
+        } else {
+            pass_report::note_skipped(part::SEA_CAUSTICS, "no water facts or no view groups");
+        }
+    }
+
+    /// The far water, and the surfaces of water volumes of the end of the world scene.
+    fn draw_end_surfaces(
+        &mut self,
+        scene: &SceneView,
+        pass: &mut wgpu::RenderPass<'static>,
+        held: &[nirender_wgpu::HeldDraw],
+    ) {
+        let frame = match self.volume_frame(scene) {
+            Ok(frame) => frame,
+            Err(reason) => {
+                pass_report::note_skipped(part::VOLUMES, reason);
+                return;
+            }
+        };
+        let far = std::mem::take(&mut self.far_water);
+        // The flag is for the near surfaces: the sea plane at the top of the volume of the
+        // camera goes when one was drawn.
+        let near_surfaces = self.draw_surfaces(scene, pass, &frame, held, &far, true) > far.len();
+        self.volumes_drawn |= near_surfaces;
+    }
+
+    /// Draws the surfaces of water volumes `held` and the far water `far`, with the look
     /// and the light of the frame. `before_plane`: the sea plane of the frame comes after them.
     /// Returns the number drawn ([`Water::draw_volumes`]).
     fn draw_surfaces(
@@ -6157,7 +6222,6 @@ impl DistantLand {
         let mut names: Vec<String> = far.iter().filter_map(|w| w.look.shader_name()).collect();
         names.extend(
             held.iter()
-                .filter(|h| water::volume_marked(h.facts.specular_power))
                 .filter_map(|h| water::Look::of(h.facts.specular_power, &self.water_looks).shader_name()),
         );
         for name in names {

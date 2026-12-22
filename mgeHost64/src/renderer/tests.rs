@@ -4728,4 +4728,25 @@ mod core_mod_file_tests {
 
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    /// The stages at the end of the world scene have the order of their draws, each number names
+    /// its stage, and together they read what one set of copies gives.
+    #[test]
+    fn the_stages_at_the_end_of_the_world_are_in_their_order() {
+        let order = [
+            WorldEnd::Sprites(Kind::ALL[0]),
+            WorldEnd::Sprites(Kind::ALL[1]),
+            WorldEnd::SeaCaustics,
+            WorldEnd::Surfaces,
+        ];
+        for (index, stage) in order.into_iter().enumerate() {
+            assert_eq!(stage.stage().id, index as u32);
+            assert_eq!(WorldEnd::of(index as u32), Some(stage));
+        }
+        assert_eq!(WorldEnd::of(order.len() as u32), None);
+        let read = |stages: &[WorldEnd]| stages.iter().fold(Reads::NONE, |reads, stage| reads.and(stage.stage().reads));
+        assert_eq!(read(&order[..2]), Reads::NONE);
+        assert_eq!(read(&order[..3]), Reads::DEPTH);
+        assert_eq!(read(&order), Reads::ALL);
+    }
 }
