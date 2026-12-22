@@ -465,7 +465,7 @@ Native Rust/egui configuration tool. Responsibilities:
 - Enumerates display modes with Win32. It intentionally has no DirectX device, shader
   compiler, or preview renderer; the game runtime owns shader errors and live preview.
 - Owns **distant-land configuration and generation**. The Distant land page, the
-  first of the three pages, edits the `[generation]` table in `mgeXE.toml` and runs
+  first of the four pages, edits the `[generation]` table in `mgeXE.toml` and runs
   `distantland::ensure_generated` on a worker thread with per-stage progress. An
   existing incompatible tree is classified when that page opens: consent is asked
   before a run replaces it, and a tree from a newer format is refused outright. After a

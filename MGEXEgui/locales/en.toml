@@ -322,8 +322,6 @@ last_start_tip = "The renderer that the game's last start chose. MGE XE writes i
 title = "Renderer"
 enable_shaders = "Enable shaders"
 enable_shaders_tip = "Applies the active post-processing shader chain. You can also toggle shaders in game with a macro."
-shader_setup = "Shader setup…"
-shader_setup_tip = "Opens the shader chain and effect quality settings."
 display_fps = "Display FPS"
 display_fps_tip = "Shows MGE XE's frame-rate counter under its on-screen messages: the counter shows only while \"On-screen messages\" is on. It is independent of Morrowind's built-in counter."
 auto_fov = "Auto FOV"
@@ -366,7 +364,6 @@ screen_height = "Screen Height"
 windowed_only = "Arbitrary resolutions can only be set in windowed mode."
 
 [shaders.setup]
-title = "Set active shaders"
 options = "Shader options"
 quality_preset = "Quality preset"
 quality_preset_tip = "Replaces the active shader chain with the selected preset. Manual changes appear as Custom."
@@ -419,9 +416,6 @@ not_found = "not found from here"
 not_found_tip = "MGEXEgui cannot find or read the .wgsl file of this shader from here. It can be the file of a mod that MGEXEgui sees only when it starts from Mod Organizer. The name stays in the list."
 bad_header = "wrong first lines"
 bad_header_tip = "The game does not accept the first lines of this shader's .wgsl file. So it skips the shader, and you cannot add it to the active list. Reason: %{reason}"
-
-[shaders.messages]
-chain_applied = "Shader chain applied."
 
 [generator.actions]
 cancel_run = "Cancel"
@@ -623,14 +617,10 @@ distant_land = "Distant land"
 settings = "Settings"
 tools = "Mods and tools"
 look_in_game = "The look is set in the game, where you see it change: Mod Config, MGE XE."
+shaders = "Shaders"
 
 [shader_mods.post]
-title = "Post shaders"
 none = "No post shaders in Data Files/shaders/XEshaders."
-active = "in the chain"
-available = "available"
-problem = "cannot be used"
-unreadable = "The file cannot be read."
 fx_only = "Shader files of Direct3D 9 with no wgpu version: %{count}. They do nothing with Numidium."
 
 [shader_mods.core]
@@ -678,7 +668,7 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 title = "Getting started"
 graphics = "2. Choose the screen, the quality and the speed on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Shaders, keys and macros are on the Mods and tools page. The look is set in the game."
+adjust = "3. Choose the post shaders on the Shaders page. Keys and macros are on the Mods and tools page. The look is set in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
@@ -842,10 +832,6 @@ tip = "The landscape, the statics, the texture sizes, the detail of the meshes, 
 rebuild = "Rebuild"
 
 [sections]
-shaders = "Shaders"
-shaders_line = "post shaders, their order, core mods"
-pbr = "PBR textures"
-pbr_line = "metal and roughness maps from a texture set"
 keys = "Keys and macros"
 keys_line = "key remapper, macro editor"
 game = "Camera and game options"
@@ -858,10 +844,9 @@ back = "Back"
 back_tip = "Goes back to the page. An editor drops the changes that you did not confirm with Done."
 
 [pbr]
-title = "PBR textures"
 materials = "Use PBR texture maps"
 materials_tip = "Lights the textures that have PBR maps (metal, roughness, normal) with them. Install a PBR texture set first, one at a time."
-green = "Made for"
+green = "Texture set made for"
 green_tip = "The page of the texture set says which shaders it is made for. With the wrong choice, shiny and rough are swapped."
 roughness = "OpenMW-PBR by wareya"
 smoothness = "zesterer's shaders (such as MET)"

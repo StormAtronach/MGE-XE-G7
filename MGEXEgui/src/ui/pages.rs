@@ -24,14 +24,13 @@ pub(crate) enum Pane {
     /// The generator: the page that the window opens on.
     DistantLand,
     Settings,
+    Shaders,
     Tools,
 }
 
 /// A part of a page that folds.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Section {
-    Shaders,
-    Pbr,
     Keys,
     Game,
     Repair,
@@ -40,12 +39,13 @@ pub(crate) enum Section {
 
 impl Pane {
     /// The pages in the order of the tabs.
-    pub(crate) const ALL: [Self; 3] = [Self::DistantLand, Self::Settings, Self::Tools];
+    pub(crate) const ALL: [Self; 4] = [Self::DistantLand, Self::Settings, Self::Shaders, Self::Tools];
 
     pub(crate) fn translation_key(self) -> &'static str {
         match self {
             Self::DistantLand => "pages.distant_land",
             Self::Settings => "pages.settings",
+            Self::Shaders => "pages.shaders",
             Self::Tools => "pages.tools",
         }
     }
@@ -53,15 +53,8 @@ impl Pane {
     /// The folding parts of the page, in their order.
     pub(crate) const fn sections(self) -> &'static [Section] {
         match self {
-            Self::DistantLand | Self::Settings => &[],
-            Self::Tools => &[
-                Section::Shaders,
-                Section::Pbr,
-                Section::Keys,
-                Section::Game,
-                Section::Repair,
-                Section::Help,
-            ],
+            Self::DistantLand | Self::Settings | Self::Shaders => &[],
+            Self::Tools => &[Section::Keys, Section::Game, Section::Repair, Section::Help],
         }
     }
 }
@@ -69,8 +62,6 @@ impl Pane {
 impl Section {
     fn key(self) -> &'static str {
         match self {
-            Self::Shaders => "shaders",
-            Self::Pbr => "pbr",
             Self::Keys => "keys",
             Self::Game => "game",
             Self::Repair => "repair",
@@ -115,10 +106,14 @@ impl GuiApp {
             page_scroll(ui, "find", |ui| self.show_find_results(ui));
             return;
         }
+        if self.ui.selected_pane != Pane::Shaders {
+            self.ui.shaders.editor = None;
+        }
         match self.ui.selected_pane {
             // Its Generate button stays in view, so the page scrolls its own part.
             Pane::DistantLand => self.show_generator(ui),
             Pane::Settings => page_scroll(ui, "settings", |ui| self.show_settings(ui)),
+            Pane::Shaders => page_scroll(ui, "shaders", |ui| self.show_shaders(ui)),
             Pane::Tools if self.tool_open() => self.show_tool(ui),
             Pane::Tools => page_scroll(ui, "tools", |ui| self.show_sections(ui, Pane::Tools)),
         }
@@ -163,8 +158,6 @@ impl GuiApp {
         let mut open = std::mem::take(&mut self.ui.open_sections);
         for &section in pane.sections() {
             show_section(ui, &mut open, section, |ui| match section {
-                Section::Shaders => self.show_shaders(ui),
-                Section::Pbr => self.show_pbr(ui),
                 Section::Keys => self.show_keys(ui),
                 Section::Game => self.show_game(ui),
                 Section::Repair => self.show_repair(ui),
@@ -177,16 +170,12 @@ impl GuiApp {
 
     /// Whether an editor or a log is open: it takes the place of the page's parts.
     fn tool_open(&self) -> bool {
-        self.ui.shaders.setup.is_some()
-            || self.ui.input.macro_editor.is_some()
-            || self.ui.input.remap_editor.is_some()
-            || self.ui.config.log_viewer.is_some()
+        self.ui.input.macro_editor.is_some() || self.ui.input.remap_editor.is_some() || self.ui.config.log_viewer.is_some()
     }
 
     /// Closes the open editor or log, without its unconfirmed changes. Call it also when other
     /// settings take the place of the ones that an editor started from.
     pub(crate) fn close_tool(&mut self) {
-        self.ui.shaders.setup = None;
         self.ui.input.macro_editor = None;
         self.ui.input.remap_editor = None;
         self.ui.config.log_viewer = None;
@@ -195,9 +184,7 @@ impl GuiApp {
     /// The open editor or log, with a button back to the page. Back drops what an editor has
     /// not taken with its own Done.
     fn show_tool(&mut self, ui: &mut egui::Ui) {
-        let title = if self.ui.shaders.setup.is_some() {
-            t!("shaders.setup.title").into_owned()
-        } else if let Some(editor) = &self.ui.input.macro_editor {
+        let title = if let Some(editor) = &self.ui.input.macro_editor {
             editor.title()
         } else if self.ui.input.remap_editor.is_some() {
             t!("input.remap.title").into_owned()
@@ -214,8 +201,6 @@ impl GuiApp {
         });
         if back {
             self.close_tool();
-        } else if self.ui.shaders.setup.is_some() {
-            self.show_shader_setup(ui);
         } else if self.ui.input.macro_editor.is_some() {
             self.show_macro_editor(ui);
         } else if self.ui.input.remap_editor.is_some() {

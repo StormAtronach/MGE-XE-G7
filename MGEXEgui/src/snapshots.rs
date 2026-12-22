@@ -233,11 +233,17 @@ fn the_pages_of_the_main_window() {
             assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
         }
     }
+    // The choice of the layout shows with the PBR maps on.
+    harness.state_mut().ui.selected_pane = Pane::Settings;
+    harness.state_mut().settings.mge.render.pbr_materials = true;
+    harness.run();
+    snapshot(&mut harness, &mut results, "settings_pbr");
+    harness.state_mut().settings.mge.render.pbr_materials = false;
+
     harness.state_mut().ui.selected_pane = Pane::Tools;
-    harness.state_mut().ui.open_sections = [Section::Shaders, Section::Keys].into();
+    harness.state_mut().ui.open_sections = [Section::Keys].into();
     harness.run();
     for (button, name) in [
-        ("graphics.renderer.shader_setup", "tool_shader_setup"),
         ("input.card.macro_editor", "tool_macro_editor"),
         ("input.card.key_remapper", "tool_key_remapper"),
     ] {

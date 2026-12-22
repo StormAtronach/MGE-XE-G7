@@ -324,7 +324,6 @@ last_start_plain = "Dernier démarrage : sans MGE XE (%{reason}), %{time}"
 last_start_tip = "Le moteur de rendu choisi au dernier démarrage du jeu. MGE XE l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
 title = "Image"
 enable_shaders = "Activer les shaders"
-shader_setup = "Configurer les shaders…"
 display_fps = "Afficher les FPS"
 auto_fov = "FOV Auto"
 horizontal_fov = "FOV horizontal"
@@ -332,7 +331,6 @@ fps_limiter = "Limiteur de FPS"
 ui_scaling = "Échelle de l'interface"
 
 enable_shaders_tip = "Applique la chaîne active de shaders de post-traitement. Vous pouvez aussi basculer les shaders en jeu avec une macro."
-shader_setup_tip = "Ouvre les paramètres de la chaîne de shaders et de la qualité des effets."
 display_fps_tip = "Affiche le compteur de FPS de MGE XE sous ses messages à l'écran : le compteur ne s'affiche que si « Messages à l'écran » est activé. Il est indépendant du compteur de Morrowind."
 auto_fov_tip = "Calcule le FOV horizontal selon le format actuel tout en conservant la vue 4:3 d'origine de Morrowind."
 horizontal_fov_tip = "Définit le champ de vision horizontal en degrés. La valeur par défaut est 75° en 4:3 ; désactivé avec FOV auto."
@@ -367,7 +365,6 @@ screen_height = "Hauteur de l'écran"
 windowed_only = "Les résolutions arbitraires ne peuvent être sélectionnées qu'en mode fenêtré."
 
 [shaders.setup]
-title = "Régler les shaders actifs"
 options = "Options de shaders"
 quality_preset = "Qualité prédéf."
 exposure_time = "Temps réaction d'expo"
@@ -422,9 +419,6 @@ not_found = "introuvable d'ici"
 not_found_tip = "MGEXEgui ne peut pas trouver ou lire le fichier .wgsl de ce shader d'ici. C'est peut-être le fichier d'un mod que MGEXEgui ne voit que s'il est lancé depuis Mod Organizer. Le nom reste dans la liste."
 bad_header = "en-tête incorrect"
 bad_header_tip = "Le jeu n'accepte pas les premières lignes du fichier .wgsl de ce shader. Il ignore donc ce shader, et vous ne pouvez pas l'ajouter à la liste active. Raison (en anglais) : %{reason}"
-
-[shaders.messages]
-chain_applied = "Chaîne de shader appliquée."
 
 [generator.actions]
 cancel_run = "Annuler"
@@ -630,6 +624,7 @@ distant_land = "Paysages distants"
 settings = "Réglages"
 tools = "Mods et outils"
 look_in_game = "L'apparence se règle en jeu, où vous la voyez changer : Mod Config, MGE XE."
+shaders = "Shaders"
 
 [config]
 language = "Langue"
@@ -664,7 +659,7 @@ clear_unknown_tip = "Laisse les paramètres du générateur de paysages distants
 title = "Commencer"
 graphics = "2. Choisissez l'écran, la qualité et la vitesse sur la page Réglages."
 generate = "1. Générez les paysages distants sur la page Paysages distants, et attendez la fin."
-adjust = "3. Les shaders, les touches et les macros sont sur la page Mods et outils. L'apparence se règle en jeu."
+adjust = "3. Choisissez les shaders de post-traitement sur la page Shaders. Les touches et les macros sont sur la page Mods et outils. L'apparence se règle en jeu."
 save = "4. Cliquez sur Enregistrer dans la barre du bas, puis démarrez Morrowind comme d'habitude."
 
 [instructions.shaders]
@@ -760,12 +755,7 @@ frame_latency = "Images en attente du GPU"
 frame_latency_tip = "Le nombre d'images qui peuvent attendre la carte graphique, de 1 à 3. 1 donne le moins de retard à la souris quand la carte graphique est la partie lente, mais moins d'images. 2 garde le jeu et la carte occupés. Prend effet au prochain démarrage du jeu."
 
 [shader_mods.post]
-title = "Shaders de post-traitement"
 none = "Aucun shader de post-traitement dans Data Files/shaders/XEshaders."
-active = "dans la chaîne"
-available = "disponible"
-problem = "inutilisable"
-unreadable = "Le fichier ne peut pas être lu."
 fx_only = "Shaders de Direct3D 9 sans version wgpu : %{count}. Ils ne font rien avec Numidium."
 
 [shader_mods.core]
@@ -859,10 +849,6 @@ tip = "Le terrain, les objets statiques, la taille des textures, le détail des 
 rebuild = "Reconstruction"
 
 [sections]
-shaders = "Shaders"
-shaders_line = "shaders de post-traitement, leur ordre, core mods"
-pbr = "Textures PBR"
-pbr_line = "cartes de métal et de rugosité d'un pack de textures"
 keys = "Touches et macros"
 keys_line = "réaffectation des touches, éditeur de macros"
 game = "Caméra et options de jeu"
@@ -875,10 +861,9 @@ back = "Retour"
 back_tip = "Revient à la page. Un éditeur abandonne les changements que vous n'avez pas confirmés avec Terminé."
 
 [pbr]
-title = "Textures PBR"
 materials = "Utiliser les cartes de textures PBR"
 materials_tip = "Éclaire les textures qui ont des cartes PBR (métal, rugosité, normales) avec celles-ci. Installez d'abord un pack de textures PBR, un seul à la fois."
-green = "Conçu pour"
+green = "Pack de textures conçu pour"
 green_tip = "La page du pack de textures indique pour quels shaders il est conçu. Avec le mauvais choix, brillant et rugueux sont inversés."
 roughness = "OpenMW-PBR de wareya"
 smoothness = "Shaders de zesterer (comme MET)"

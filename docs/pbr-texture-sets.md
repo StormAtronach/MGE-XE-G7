@@ -1,8 +1,8 @@
 # PBR texture sets
 
 The wgpu renderer can light a texture with PBR maps: how much of the surface is metal, how rough it
-is, and which way it faces. It is off by default. Turn it on in `MGEXEgui.exe`, on the page "Mods
-and tools" under "PBR textures", or in `mgeXE.toml`:
+is, and which way it faces. It is off by default. Turn it on in `MGEXEgui.exe`, on the page
+"Settings" under "Quality and speed", or in `mgeXE.toml`:
 
 ```toml
 [render]

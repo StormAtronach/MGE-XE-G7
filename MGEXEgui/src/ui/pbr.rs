@@ -1,10 +1,10 @@
-//! The part "PBR textures": the maps of an installed PBR texture set (W755).
+//! The PBR rows of the card "Quality and speed": the maps of an installed PBR texture set (W755).
 
 use eframe::egui::{self, RichText, Ui};
-use mge_config::PbrGreen;
+use mge_config::{PbrGreen, RenderSettings};
 use rust_i18n::t;
 
-use crate::{app::GuiApp, setting_facts, style};
+use crate::style;
 
 use super::{combo_value_localized_sized, labeled_row, tooltip};
 
@@ -14,24 +14,19 @@ const LAYOUTS: [(PbrGreen, &str); 2] = [
     (PbrGreen::Smoothness, "pbr.smoothness"),
 ];
 
-impl GuiApp {
-    pub(crate) fn show_pbr(&mut self, ui: &mut Ui) {
-        let render = &mut self.settings.mge.render;
-        style::card(ui, t!("pbr.title"), |ui| {
-            tooltip(
-                ui.checkbox(&mut render.pbr_materials, t!("pbr.materials")),
-                t!("pbr.materials_tip"),
-            );
-            ui.add_enabled_ui(render.pbr_materials, |ui| {
-                tooltip(
-                    labeled_row(ui, t!("pbr.green").as_ref(), |ui| {
-                        combo_value_localized_sized(ui, "pbr_green", &mut render.pbr_green, &LAYOUTS, Some(240.0));
-                    }),
-                    t!("pbr.green_tip"),
-                );
-            });
-            ui.add(egui::Label::new(RichText::new(t!("pbr.warning")).color(style::WARN)).wrap());
-        });
-        setting_facts::next_start_line(ui);
+pub(super) fn pbr_rows(ui: &mut Ui, render: &mut RenderSettings) {
+    tooltip(
+        ui.checkbox(&mut render.pbr_materials, t!("pbr.materials")),
+        t!("pbr.materials_tip"),
+    );
+    if !render.pbr_materials {
+        return;
     }
+    tooltip(
+        labeled_row(ui, t!("pbr.green").as_ref(), |ui| {
+            combo_value_localized_sized(ui, "pbr_green", &mut render.pbr_green, &LAYOUTS, Some(200.0));
+        }),
+        t!("pbr.green_tip"),
+    );
+    ui.add(egui::Label::new(RichText::new(t!("pbr.warning")).color(style::WARN)).wrap());
 }

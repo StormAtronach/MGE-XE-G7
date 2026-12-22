@@ -17,6 +17,7 @@ use crate::{
 use crate::ui::{
     check_row, combo_index_localized_sized, combo_value_localized_sized,
     graphics::{CONTROL_W, setting_row},
+    pbr::pbr_rows,
     spinner_width, tooltip,
 };
 
@@ -178,6 +179,7 @@ impl GuiApp {
             graphics,
             distant_land,
             gui,
+            render,
             ..
         } = &mut self.settings.mge;
         style::card(ui, t!("graphics.quality.title"), |ui| {
@@ -311,6 +313,8 @@ impl GuiApp {
                     },
                 );
             });
+            ui.separator();
+            pbr_rows(ui, render);
         });
         if refused && let Some(reason) = blocked_reason {
             self.set_error(reason);

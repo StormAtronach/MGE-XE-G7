@@ -32,7 +32,7 @@ use input::InputDialogs;
 pub(crate) use pages::{Pane, Section, Spot, WINDOW_MIN_SIZE, WINDOW_SIZE};
 pub(crate) use save_bar::SAVE_BAR_HEIGHT;
 use save_bar::SaveBarState;
-use shaders::ShaderDialogs;
+use shaders::ShaderPage;
 use widgets::*;
 
 /// Width of the About modal, matching the resolution dialog's client area.
@@ -56,7 +56,7 @@ pub(crate) struct UiState {
     pub(crate) graphics: GraphicsUiState,
     pub(crate) distant: DistantUiState,
     pub(crate) input: InputDialogs,
-    pub(crate) shaders: ShaderDialogs,
+    pub(crate) shaders: ShaderPage,
     pub(crate) config: ConfigUiState,
     pub(crate) save_bar: SaveBarState,
     /// The text of "Find a setting". While it has text, the page area lists the settings that
@@ -91,9 +91,9 @@ impl UiState {
                 macro_editor: None,
                 remap_editor: None,
             },
-            shaders: ShaderDialogs {
+            shaders: ShaderPage {
                 catalog: shader_catalog,
-                setup: None,
+                editor: None,
             },
             config: ConfigUiState {
                 clear_settings_on_reset: false,

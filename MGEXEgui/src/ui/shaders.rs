@@ -1,17 +1,16 @@
-//! The **Set active shaders** editor, and the Shaders part of the Mods and tools page.
+//! The Shaders page: the presets and the effects at the left, the lists of the chain at the right.
 //!
-//! A preset-and-feature pane on the left and the manual chain editor on the
-//! right behind the `Modding >>>` toggle. The seven feature dropdowns are
-//! *derived* from the chain rather than stored beside it. Changing one changes
-//! only the shaders of its own effect.
+//! The seven feature dropdowns are *derived* from the chain rather than stored beside it.
+//! Changing one changes only the shaders of its own effect. A change goes into the settings at
+//! once; the save bar saves it or takes it back.
 
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, DragValue, Frame, Grid, Id, Label, Layout, Margin, Modal, Panel, Response,
-    RichText, ScrollArea, Ui, WidgetText, vec2,
+    Align, Button, Context, DragValue, Frame, Id, Label, Layout, Margin, Modal, Response, RichText, ScrollArea, Ui,
+    WidgetText, vec2,
 };
-use mge_config::Settings;
+use mge_config::{RenderSettings, Settings};
 use rust_i18n::t;
 
 use crate::{
@@ -66,43 +65,42 @@ const EFFECT_TIP_KEYS: &[&str] = &[
     "shaders.effects.interior_caustics_tip",
 ];
 
-pub(crate) struct ShaderDialogs {
+pub(crate) struct ShaderPage {
     pub(crate) catalog: ShaderCatalog,
-    pub(crate) setup: Option<ShaderSetupState>,
+    /// `None` while another page shows: the page reads the shader files again when it opens.
+    pub(crate) editor: Option<ChainEditor>,
 }
 
-pub struct ShaderSetupState {
-    pub active: Vec<String>,
-    /// The problems of the chain's shaders when the editor opened, by name.
-    pub problems: BTreeMap<String, ShaderProblem>,
-    /// The chain's shaders when the editor opened, by name ([`chain_shaders`]): the sort reads
+pub(crate) struct ChainEditor {
+    /// The chain of the settings that this state belongs to. Undo, a reset or an import gives
+    /// the settings another one, and the page then starts again from it.
+    source: Vec<String>,
+    /// The chain in the order that the game uses (W805). It goes into the settings with the
+    /// first change only, so that a look at the page changes nothing.
+    active: Vec<String>,
+    /// The problems of the chain's shaders when the page opened, by name.
+    problems: BTreeMap<String, ShaderProblem>,
+    /// The chain's shaders when the page opened, by name ([`chain_shaders`]): the sort reads
     /// the names that the catalog does not list from here.
-    pub others: BTreeMap<String, ShaderInfo>,
-    /// Draft exposure time, committed to the settings by `Save` only, so
-    /// `Cancel` discards it along with the chain.
-    pub hdr_time: f32,
-    pub selected_available: Option<usize>,
-    pub selected_active: Option<usize>,
+    others: BTreeMap<String, ShaderInfo>,
+    selected_available: Option<usize>,
+    selected_active: Option<usize>,
     /// The preset that waits for the player's answer: it replaces a chain of the player's own.
-    pub pending_preset: Option<usize>,
+    pending_preset: Option<usize>,
 }
 
-impl ShaderSetupState {
-    /// The state of the editor for the saved `chain`. The list shows the chain in the order that
-    /// the game uses (W805). This changes only the list: only Done writes it into the settings,
-    /// so an editor closed with Cancel leaves the saved chain as it was.
+impl ChainEditor {
     fn new(
         catalog: &ShaderCatalog,
         chain: &[String],
         problems: BTreeMap<String, ShaderProblem>,
         others: BTreeMap<String, ShaderInfo>,
-        hdr_time: f32,
     ) -> Self {
         let mut state = Self {
+            source: chain.to_vec(),
             active: chain.to_vec(),
             problems,
             others,
-            hdr_time,
             selected_available: None,
             selected_active: None,
             pending_preset: None,
@@ -118,11 +116,16 @@ impl ShaderSetupState {
         self.selected_active = selected.and_then(|name| self.active.iter().position(|entry| *entry == name));
     }
 
-    /// Done: the list and the exposure time go into the settings.
-    fn commit(self, mge: &mut Settings) {
-        mge.render.hdr_reaction_time = self.hdr_time;
-        mge.shaders.chain = self.active;
-        mge.render.enable_shaders = !mge.shaders.chain.is_empty();
+    /// Runs `edit`, and puts the chain into the settings when it changed it.
+    fn edit(&mut self, mge: &mut Settings, edit: impl FnOnce(&mut Self, &mut Settings)) {
+        let before = self.active.clone();
+        edit(self, mge);
+        if self.active != before {
+            // The first shader of an empty chain is to be seen.
+            mge.render.enable_shaders |= before.is_empty();
+            mge.shaders.chain.clone_from(&self.active);
+            self.source.clone_from(&self.active);
+        }
     }
 }
 
@@ -135,170 +138,73 @@ fn preset_needs_question(shown_preset: usize, active: &[String]) -> bool {
     shown_preset == CUSTOM_PRESET && !active.is_empty()
 }
 
-fn apply_preset(catalog: &ShaderCatalog, state: &mut ShaderSetupState, preset: usize) {
+fn apply_preset(catalog: &ShaderCatalog, state: &mut ChainEditor, preset: usize) {
     state.active = catalog.preset_chain(preset);
     state.selected_active = None;
 }
 
-/// What the editor decided this frame.
-enum Act {
-    Done,
-    Close,
-}
-
 impl GuiApp {
-    /// Opens the editor. It reads the shader files now, so both lists show the
-    /// files and their problems of this moment.
-    pub(crate) fn open_shader_setup(&mut self) {
-        let root = self.store.root();
-        let chain = &self.settings.mge.shaders.chain;
-        self.ui.shaders.catalog = ShaderCatalog::scan(root);
-        self.ui.shaders.setup = Some(ShaderSetupState::new(
-            &self.ui.shaders.catalog,
-            chain,
-            chain_problems(root, chain),
-            chain_shaders(root, chain),
-            self.settings.mge.render.hdr_reaction_time,
-        ));
-    }
-
-    /// The setup in place of the page.
-    pub(super) fn show_shader_setup(&mut self, ui: &mut Ui) {
-        let Some(mut state) = self.ui.shaders.setup.take() else {
-            return;
+    /// The Shaders page.
+    pub(super) fn show_shaders(&mut self, ui: &mut Ui) {
+        let mut state = match self.ui.shaders.editor.take() {
+            Some(state) if state.source == self.settings.mge.shaders.chain => state,
+            _ => {
+                let root = self.store.root();
+                let chain = &self.settings.mge.shaders.chain;
+                self.ui.shaders.catalog = ShaderCatalog::scan(root);
+                ChainEditor::new(
+                    &self.ui.shaders.catalog,
+                    chain,
+                    chain_problems(root, chain),
+                    chain_shaders(root, chain),
+                )
+            }
         };
-
-        let mut act = None;
-
-        let row_h = ui.spacing().interact_size.y;
-        // The `ui.horizontal` wrapper is load-bearing here; see pitfall 23.
-        Panel::bottom("shader_setup_footer").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_sized([BTN_W, row_h], Button::new(t!("common.actions.cancel")))
-                        .clicked()
-                    {
-                        act = Some(Act::Close);
-                    }
-                    if ui.add_sized([BTN_W, row_h], Button::new(t!("common.actions.done"))).clicked() {
-                        act = Some(Act::Done);
-                    }
-                });
-            });
-            ui.add_space(4.0);
-        });
-
-        CentralPanel::default().show(ui, |ui| {
+        let catalog = &self.ui.shaders.catalog;
+        let last_start = self.last_start.as_ref();
+        state.edit(&mut self.settings.mge, |state, mge| {
             ui.horizontal_top(|ui| {
-                let height = ui.available_height();
-                ui.allocate_ui_with_layout(vec2(LEFT_W, height), Layout::top_down(Align::Min), |ui| {
+                // The page scrolls, so each pane takes the height of its content.
+                ui.allocate_ui_with_layout(vec2(LEFT_W, 0.0), Layout::top_down(Align::Min), |ui| {
                     // `allocate_ui_with_layout` treats its size as an upper
                     // bound, so the pane needs its width pinning from the
                     // inside or it shrinks to its content (pitfall 21).
                     ui.set_min_width(LEFT_W);
-                    options_pane(ui, &self.ui.shaders.catalog, &mut state);
+                    options_pane(ui, catalog, state, &mut mge.render);
+                    ui.add_space(3.0);
+                    core_mods_card(ui, last_start);
                 });
                 let width = ui.available_width();
-                ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_min_width(width);
-                    modding_pane(ui, &self.ui.shaders.catalog, &mut state);
+                    modding_pane(ui, catalog, state);
                 });
             });
-        });
-
-        if let Some(preset) = state.pending_preset
-            && let Some(replace) = preset_question(ui.ctx())
-        {
-            state.pending_preset = None;
-            if replace {
-                apply_preset(&self.ui.shaders.catalog, &mut state, preset);
-            }
-        }
-
-        match act {
-            Some(Act::Done) => {
-                state.commit(&mut self.settings.mge);
-                self.set_success(t!("shaders.messages.chain_applied").into_owned());
-            }
-            Some(Act::Close) => {}
-            None => self.ui.shaders.setup = Some(state),
-        }
-    }
-
-    /// The Shaders part: the switch, the post shaders of the shader folder and the core mods of the last
-    /// start. Only `.wgsl` files act on wgpu, so an `.fx` without one is named.
-    pub(crate) fn show_shaders(&mut self, ui: &mut Ui) {
-        let mut open_setup = false;
-        let enabled = &mut self.settings.mge.render.enable_shaders;
-        let catalog = &self.ui.shaders.catalog;
-        let chain = &self.settings.mge.shaders.chain;
-        style::card(ui, t!("shader_mods.post.title"), |ui| {
-            ui.horizontal(|ui| {
-                tooltip(
-                    ui.checkbox(enabled, t!("graphics.renderer.enable_shaders")),
-                    t!("graphics.renderer.enable_shaders_tip"),
-                );
-                open_setup = tooltip(
-                    ui.button(t!("graphics.renderer.shader_setup")),
-                    t!("graphics.renderer.shader_setup_tip"),
-                )
-                .clicked();
-            });
-            if catalog.shaders.is_empty() {
-                style::hint(ui, t!("shader_mods.post.none").as_ref());
-            }
-            Grid::new("shader_mods").num_columns(3).show(ui, |ui| {
-                for shader in &catalog.shaders {
-                    ui.label(shader.name.as_str());
-                    ui.label(RichText::new(shader.category.as_str()).color(style::MUTED));
-                    match &shader.problem {
-                        Some(problem) => {
-                            let reason = match problem {
-                                ShaderProblem::NotFound => t!("shader_mods.post.unreadable").into_owned(),
-                                ShaderProblem::BadHeader(reason) => reason.clone(),
-                            };
-                            tooltip(
-                                ui.label(RichText::new(t!("shader_mods.post.problem")).color(style::BAD)),
-                                reason,
-                            );
-                        }
-                        None if chain.contains(&shader.name) => {
-                            ui.label(RichText::new(t!("shader_mods.post.active")).color(style::GOOD));
-                        }
-                        None => {
-                            ui.label(RichText::new(t!("shader_mods.post.available")).color(style::MUTED));
-                        }
-                    }
-                    ui.end_row();
+            if let Some(preset) = state.pending_preset
+                && let Some(replace) = preset_question(ui.ctx())
+            {
+                state.pending_preset = None;
+                if replace {
+                    apply_preset(catalog, state, preset);
                 }
-            });
-            if !catalog.fx_only.is_empty() {
-                tooltip(
-                    ui.label(
-                        RichText::new(t!("shader_mods.post.fx_only", count = catalog.fx_only.len())).color(style::WARN),
-                    ),
-                    catalog.fx_only.join("\n"),
-                );
             }
         });
-
-        ui.add_space(3.0);
-        let core_mods = LastStart::loaded_core_mods(self.last_start.as_ref());
-        style::card(ui, t!("shader_mods.core.title"), |ui| {
-            if core_mods.is_empty() {
-                ui.label(LastStart::core_mods_line(self.last_start.as_ref()));
-            }
-            for name in core_mods {
-                ui.label(name.as_str());
-            }
-            style::hint(ui, t!("shader_mods.core.hint").as_ref());
-        });
-        if open_setup {
-            self.open_shader_setup();
-        }
+        self.ui.shaders.editor = Some(state);
     }
+}
+
+/// The core mods of the last start: the game reads them all, so there is nothing to choose.
+fn core_mods_card(ui: &mut Ui, last_start: Option<&LastStart>) {
+    let core_mods = LastStart::loaded_core_mods(last_start);
+    style::card(ui, t!("shader_mods.core.title"), |ui| {
+        if core_mods.is_empty() {
+            ui.label(LastStart::core_mods_line(last_start));
+        }
+        for name in core_mods {
+            ui.label(name.as_str());
+        }
+        style::hint(ui, t!("shader_mods.core.hint").as_ref());
+    });
 }
 
 /// The left pane: quality preset, the seven feature dropdowns and the exposure
@@ -308,8 +214,12 @@ impl GuiApp {
 /// out of the chain every frame, so a chain edited by hand on the right is
 /// described correctly here without a sync step. A preset replaces the whole
 /// chain. A changed dropdown changes only the shaders of its own effect.
-fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) {
+fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor, render: &mut RenderSettings) {
     style::card(ui, t!("shaders.setup.options"), |ui| {
+        tooltip(
+            ui.checkbox(&mut render.enable_shaders, t!("graphics.renderer.enable_shaders")),
+            t!("graphics.renderer.enable_shaders_tip"),
+        );
         let labels = preset_labels();
         let mut preset = matching_preset(&state.active);
         let shown_preset = preset;
@@ -360,7 +270,7 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
                         );
                         spinner_width(ui, COMBO_W - UNIT_W - spacing);
                         ui.add(
-                            DragValue::new(&mut state.hdr_time)
+                            DragValue::new(&mut render.hdr_reaction_time)
                                 .speed(0.1)
                                 .range(0.01..=30.0)
                                 .fixed_decimals(2),
@@ -385,18 +295,24 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
 
 /// The right pane: the available-shader list, the active chain, and the
 /// command buttons of the chain.
-fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) {
+fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
     let row_h = ui.spacing().interact_size.y;
 
     style::card(ui, t!("shaders.setup.available"), |ui| {
         let list_w = ui.available_width();
         list_box(ui, "available_shaders", list_w, AVAIL_H, |ui| {
+            if catalog.shaders.is_empty() {
+                style::hint(ui, t!("shader_mods.post.none").as_ref());
+            }
             // Every shader stays listed, active or not.
             for (index, shader) in catalog.shaders.iter().enumerate() {
                 let selected = state.selected_available == Some(index);
                 let response = match &shader.problem {
                     Some(problem) => warning_row(ui, selected, &shader.name, problem),
-                    None => selectable_label(ui, selected, shader.name.as_str()),
+                    None => {
+                        let job = preview_job(ui, &shader.name, shader.category.as_str(), NAME_COL_W);
+                        selectable_label(ui, selected, job)
+                    }
                 };
                 if response.clicked() {
                     state.selected_available = Some(index);
@@ -474,6 +390,13 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
     });
 
     style::hint(ui, t!("shaders.setup.double_click_hint"));
+    // Only `.wgsl` files act on wgpu, so an `.fx` without one is named.
+    if !catalog.fx_only.is_empty() {
+        tooltip(
+            ui.label(RichText::new(t!("shader_mods.post.fx_only", count = catalog.fx_only.len())).color(style::WARN)),
+            catalog.fx_only.join("\n"),
+        );
+    }
 }
 
 /// Move up or Move down: true when it was clicked. It swaps the entries `upper` and `upper + 1`
@@ -482,7 +405,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
 fn move_button(
     ui: &mut Ui,
     catalog: &ShaderCatalog,
-    state: &ShaderSetupState,
+    state: &ChainEditor,
     upper: Option<usize>,
     label: impl Into<WidgetText>,
 ) -> bool {
@@ -606,9 +529,8 @@ mod tests {
         assert!(!preset_needs_question(0, &chain));
     }
 
-    /// W805 (verdict 1244 C1): the window shows a saved chain in the game's order, but only Done
-    /// writes that order into the settings. Cancel drops the state, so the settings, and with
-    /// them mgeXE.toml, keep the chain as it was.
+    /// W805 (verdict 1244 C1): the page shows a saved chain in the game's order, but only a change
+    /// writes that order into the settings, and with them into mgeXE.toml.
     #[test]
     fn the_sort_at_open_changes_only_the_list() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
@@ -617,24 +539,23 @@ mod tests {
         settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom Fine", "SSAO Fast"]
             .map(str::to_owned)
             .to_vec();
+        settings.render.enable_shaders = false;
         let saved = settings.clone();
 
         let chain = &settings.shaders.chain;
-        let state = ShaderSetupState::new(
-            &catalog,
-            chain,
-            chain_problems(&root, chain),
-            chain_shaders(&root, chain),
-            1.0,
-        );
+        let mut state = ChainEditor::new(&catalog, chain, chain_problems(&root, chain), chain_shaders(&root, chain));
         assert_eq!(state.active, ["SSAO Fast", "Bloom Fine", "Eye Adaptation (HDR)"]);
-        // Cancel: the window drops its state.
-        drop(state);
+        state.edit(&mut settings, |_, _| {});
         assert_eq!(settings, saved);
 
-        let chain = &settings.shaders.chain;
-        let state = ShaderSetupState::new(&catalog, chain, BTreeMap::new(), BTreeMap::new(), 1.0);
-        state.commit(&mut settings);
-        assert_eq!(settings.shaders.chain, ["SSAO Fast", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        state.edit(&mut settings, |state, _| drop(state.active.remove(1)));
+        assert_eq!(settings.shaders.chain, ["SSAO Fast", "Eye Adaptation (HDR)"]);
+        assert_eq!(state.source, settings.shaders.chain);
+        // The switch is the player's; only the first shader of an empty chain turns it on.
+        assert!(!settings.render.enable_shaders);
+        state.edit(&mut settings, |state, _| state.active.clear());
+        assert!(!settings.render.enable_shaders);
+        state.edit(&mut settings, |state, _| state.active.push("SSAO Fast".to_owned()));
+        assert!(settings.render.enable_shaders);
     }
 }

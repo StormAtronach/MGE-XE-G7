@@ -324,7 +324,6 @@ last_start_plain = "Ostatnie uruchomienie: bez MGE XE (%{reason}), %{time}"
 last_start_tip = "Renderer wybrany przy ostatnim uruchomieniu gry. MGE XE zapisuje go przy każdym uruchomieniu w pliku mgeXE-last-start.toml w folderze gry."
 title = "Renderowanie"
 enable_shaders = "Włącz shadery"
-shader_setup = "Ustawienia shaderów…"
 display_fps = "Włącz licznik klatek"
 auto_fov = "Automatyczne pole widzenia"
 horizontal_fov = "Poziome pole widzenia"
@@ -332,7 +331,6 @@ fps_limiter = "Ogranicznik klatek"
 ui_scaling = "Skalowanie interfejsu"
 
 enable_shaders_tip = "Stosuje aktywny łańcuch shaderów post-processingu. Shadery można też przełączać w grze makrem."
-shader_setup_tip = "Otwiera ustawienia łańcucha shaderów i jakości efektów."
 display_fps_tip = "Pokazuje licznik FPS MGE XE pod jego komunikatami ekranowymi: licznik jest widoczny tylko, gdy opcja „Wiadomości na ekranie” jest włączona. Jest niezależny od licznika Morrowinda."
 auto_fov_tip = "Wylicza poziome FOV z bieżących proporcji, zachowując domyślny widok 4:3 Morrowinda."
 horizontal_fov_tip = "Ustawia poziome pole widzenia w stopniach. Domyślnie 75° przy 4:3; wyłączone przy Auto FOV."
@@ -367,7 +365,6 @@ screen_height = "Wysokość ekranu"
 windowed_only = "Dowolne rozdzielczości można ustawić tylko w trybie okienkowym."
 
 [shaders.setup]
-title = "Ustaw aktywne shadery"
 options = "Opcje shaderów"
 quality_preset = "Ustawienia jakości"
 exposure_time = "Czas reakcji HDR"
@@ -422,9 +419,6 @@ not_found = "nie znaleziono stąd"
 not_found_tip = "MGEXEgui nie może stąd znaleźć lub odczytać pliku .wgsl tego shadera. Może to być plik moda, który MGEXEgui widzi tylko po uruchomieniu z Mod Organizera. Nazwa pozostaje na liście."
 bad_header = "błędne pierwsze linie"
 bad_header_tip = "Gra nie akceptuje pierwszych linii pliku .wgsl tego shadera. Dlatego pomija ten shader i nie można go dodać do aktywnej listy. Powód (po angielsku): %{reason}"
-
-[shaders.messages]
-chain_applied = "Zastosowano łańcuch shaderów."
 
 [generator.actions]
 cancel_run = "Anuluj"
@@ -630,6 +624,7 @@ distant_land = "Odległy teren"
 settings = "Ustawienia"
 tools = "Mody i narzędzia"
 look_in_game = "Wygląd ustawia się w grze, gdzie widać zmiany: Mod Config, MGE XE."
+shaders = "Shadery"
 
 [config]
 language = "Język"
@@ -664,7 +659,7 @@ clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmia
 title = "Pierwsze kroki"
 graphics = "2. Wybierz ekran, jakość i szybkość na stronie Ustawienia."
 generate = "1. Wygeneruj odległy teren na stronie Odległy teren i poczekaj, aż się skończy."
-adjust = "3. Shadery, klawisze i makra są na stronie Mody i narzędzia. Wygląd ustawia się w grze."
+adjust = "3. Wybierz shadery post-processingu na stronie Shadery. Klawisze i makra są na stronie Mody i narzędzia. Wygląd ustawia się w grze."
 save = "4. Kliknij Zapisz na pasku u dołu, a potem uruchom Morrowinda jak zwykle."
 
 [instructions.shaders]
@@ -760,12 +755,7 @@ frame_latency = "Klatki w kolejce GPU"
 frame_latency_tip = "Liczba klatek, które mogą czekać na kartę graficzną, od 1 do 3. 1 daje najmniejsze opóźnienie myszy, gdy karta graficzna jest najwolniejsza, ale mniej klatek. 2 utrzymuje w pracy i grę, i kartę. Działa od następnego uruchomienia gry."
 
 [shader_mods.post]
-title = "Shadery post-processingu"
 none = "Brak shaderów post-processingu w Data Files/shaders/XEshaders."
-active = "w łańcuchu"
-available = "dostępny"
-problem = "nie można użyć"
-unreadable = "Nie można odczytać pliku."
 fx_only = "Pliki shaderów Direct3D 9 bez wersji wgpu: %{count}. Nie działają z Numidium."
 
 [shader_mods.core]
@@ -859,10 +849,6 @@ tip = "Teren, obiekty statyczne, rozmiary tekstur, szczegółowość siatek i to
 rebuild = "Przebudowa"
 
 [sections]
-shaders = "Shadery"
-shaders_line = "shadery post-processingu, ich kolejność, core mods"
-pbr = "Tekstury PBR"
-pbr_line = "mapy metalu i chropowatości z zestawu tekstur"
 keys = "Klawisze i makra"
 keys_line = "zmiana przypisania klawiszy, edytor makr"
 game = "Kamera i opcje gry"
@@ -875,10 +861,9 @@ back = "Wstecz"
 back_tip = "Wraca do strony. Edytor odrzuca zmiany niezatwierdzone przyciskiem Gotowe."
 
 [pbr]
-title = "Tekstury PBR"
 materials = "Użyj map tekstur PBR"
 materials_tip = "Oświetla tekstury, które mają mapy PBR (metal, chropowatość, normalne), z ich użyciem. Najpierw zainstaluj zestaw tekstur PBR, jeden naraz."
-green = "Przeznaczone dla"
+green = "Zestaw tekstur dla"
 green_tip = "Strona zestawu tekstur podaje, dla jakich shaderów jest przeznaczony. Przy złym wyborze połysk i chropowatość są zamienione."
 roughness = "OpenMW-PBR od wareya"
 smoothness = "Shadery zesterer (np. MET)"

@@ -48,8 +48,7 @@ const fn in_game(key: &'static str, label: &'static str) -> SettingLabel {
 
 const DISTANT_LAND: Spot = Spot::page(Pane::DistantLand);
 const SETTINGS: Spot = Spot::page(Pane::Settings);
-const SHADERS: Spot = Spot::section(Pane::Tools, Section::Shaders);
-const PBR: Spot = Spot::section(Pane::Tools, Section::Pbr);
+const SHADERS: Spot = Spot::page(Pane::Shaders);
 const KEYS: Spot = Spot::section(Pane::Tools, Section::Keys);
 const GAME: Spot = Spot::section(Pane::Tools, Section::Game);
 const REPAIR: Spot = Spot::section(Pane::Tools, Section::Repair);
@@ -189,8 +188,8 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     row("shaders.chain", "setting.shader_chain", SHADERS),
     row("render.hdr_reaction_time", "shaders.setup.exposure_time", SHADERS),
     // PBR textures.
-    row("render.pbr_materials", "pbr.materials", PBR),
-    row("render.pbr_green", "pbr.green", PBR),
+    row("render.pbr_materials", "pbr.materials", SETTINGS),
+    row("render.pbr_green", "pbr.green", SETTINGS),
     // Controls.
     row("input.macros", "setting.macros", KEYS),
     row("input.triggers", "setting.triggers", KEYS),
