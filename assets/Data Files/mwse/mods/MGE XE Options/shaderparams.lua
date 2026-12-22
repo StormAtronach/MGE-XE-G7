@@ -20,12 +20,13 @@
 		label = "Intensity"     # the text of its row; the name without it
 		about = "..."           # one line that says what it is
 		start = 0.5             # the value of the button "Reset"; the first value without it
-		least = 0.0             # with least, most and step, the row has a slider
+		least = 0.0             # least, most and step together give the range of the row
 		most = 2.0
 		step = 0.05
 
-	An entry of a vector is for each of its parts. Without the file, or for a variable that
-	the file does not name, the row has the buttons - and + in place of a slider.
+	An entry of a vector is for each of its parts. Each number has a slider and the buttons
+	- and +. Without the file, or for a variable that the file does not name, the slider has a
+	range guessed from the first value, and the buttons can go past it.
 
 	The values of a group are not saved, and neither are the values of a shader's variables.
 	The exception is the settings of a shader (the line `//! settings:` of its WGSL file):
@@ -217,6 +218,15 @@ local function guessedStep(entry)
 	return 10 ^ math.floor(math.log10(size)) / 10
 end
 
+-- The range of the slider of a row without one: from 0 to four times the first value, and as
+-- far below 0 when the first value is negative.
+local function guessedRange(entry)
+	local start = entry.start or 0
+	local most = 4 * math.abs(start)
+	if most < 1e-6 then most = entry.integer and 10 or 1 end
+	return start < 0 and -most or 0, most
+end
+
 local function createThinButton(parent, text, width)
 	local b = parent:createButton{text = text}
 	b.contentPath = "menu_thin_border.nif"
@@ -258,7 +268,12 @@ local function createRow(parent, entry, menu)
 		return nil
 	end
 
-	local step = entry.step or guessedStep(entry)
+	local step, least, most
+	if not entry.toggle then
+		step = entry.step or guessedStep(entry)
+		least, most = entry.least, entry.most
+		if not least then least, most = guessedRange(entry) end
+	end
 	local function text(value)
 		if entry.toggle then return i18n(value and "On" or "Off") end
 		return shown(value, step)
@@ -267,6 +282,12 @@ local function createRow(parent, entry, menu)
 	local valueLabel = right:createLabel{text = text(entry.get())}
 	valueLabel.borderRight = 10
 	local slider
+	local function stepsOf(value)
+		return math.floor((value - least) / step + 0.5)
+	end
+	local function showOnSlider()
+		slider.widget.current = math.max(0, math.min(slider.widget.max, stepsOf(entry.get())))
+	end
 	local function apply(value)
 		if not entry.toggle then
 			if entry.integer then value = math.floor(value + 0.5) end
@@ -276,15 +297,23 @@ local function createRow(parent, entry, menu)
 		valueLabel.text = text(value)
 		menu:updateLayout()
 	end
+	-- A value that does not come from the slider: the slider follows it.
+	local function applyAndShow(value)
+		apply(value)
+		if slider then
+			showOnSlider()
+			menu:updateLayout()
+		end
+	end
 
 	if entry.toggle then
 		local switch = createThinButton(right, i18n("Switch"), 60)
 		switch:register("mouseClick", function(e) apply(not entry.get()) end)
-	elseif not entry.least then
+	else
 		local decr = createThinButton(right, "-", 25)
 		local incr = createThinButton(right, "+", 25)
-		decr:register("mouseClick", function(e) apply(entry.get() - step) end)
-		incr:register("mouseClick", function(e) apply(entry.get() + step) end)
+		decr:register("mouseClick", function(e) applyAndShow(entry.get() - step) end)
+		incr:register("mouseClick", function(e) applyAndShow(entry.get() + step) end)
 	end
 	local reset = createThinButton(right, i18n("Reset"), 60)
 	reset.borderLeft = 6
@@ -295,11 +324,8 @@ local function createRow(parent, entry, menu)
 		about.widthProportional = 1.0
 	end
 
-	local function stepsOf(value)
-		return math.floor((value - entry.least) / entry.step + 0.5)
-	end
-	if entry.least then
-		local steps = stepsOf(entry.most)
+	if not entry.toggle then
+		local steps = stepsOf(most)
 		slider = block:createSlider{
 			id = "MGE-XE-Params:" .. entry.label,
 			current = math.max(0, math.min(steps, stepsOf(entry.get()))),
@@ -310,18 +336,11 @@ local function createRow(parent, entry, menu)
 		slider.widthProportional = 1.0
 		slider.borderTop = 6
 		slider:register("PartScrollBar_changed", function(e)
-			apply(entry.least + slider.widget.current * entry.step)
+			apply(least + slider.widget.current * step)
 		end)
 	end
 
-	local function toStart()
-		if slider then
-			slider.widget.current = math.max(0, math.min(slider.widget.max, stepsOf(entry.start)))
-			slider:triggerEvent("PartScrollBar_changed")
-		else
-			apply(entry.start)
-		end
-	end
+	local function toStart() applyAndShow(entry.start) end
 	reset:register("mouseClick", function(e) toStart() end)
 	return toStart
 end
