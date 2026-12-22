@@ -38,7 +38,7 @@ struct Water {
 @group(1) @binding(9) var mirror_depth: texture_depth_2d;
 // The depth of the distant land (`SceneView::before_depth`); 1 everywhere without it.
 @group(1) @binding(10) var land_depth: texture_depth_2d;
-// Bindings 11 to 16: the light of the frame for the surfaces of water volumes (`volume.rs`).
+// Bindings 11 to 18: the light of the frame for the surfaces of water volumes (`volume.rs`).
 
 // fogColourWater: the exponential fog with the scattering of the atmosphere. rgb is the
 // colour that the fog adds, a is what is left of the colour of the thing.

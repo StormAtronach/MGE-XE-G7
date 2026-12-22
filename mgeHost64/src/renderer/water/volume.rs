@@ -16,7 +16,7 @@ use mge_config::shader_header::{self, Form, Layout};
 use nirender_wgpu::{FrameLights, HeldDraw, SceneView, wgpu};
 
 use super::shading;
-use crate::renderer::core_files::{WATER, WATER_STANDARD, WATER_VOLUME};
+use crate::renderer::core_files::{SHADOW, WATER, WATER_STANDARD, WATER_VOLUME};
 use crate::renderer::core_mods::{CAUSTICS_INTERFACE, PoolHooks, WATER_INTERFACE};
 
 /// The specular power of a surface that reflects what is in the picture and the sky.
@@ -241,10 +241,9 @@ pub struct VolumeLook {
 /// The light of the frame on the surfaces: each part is on when its setting is on and the
 /// frame has it.
 pub struct VolumeLight<'a> {
-    /// The shadow map of the frame (`shadow.rs`): the depth array of the cascades, the values
-    /// of its cascades from a position less the eye, and the values of the filter
-    /// (`Shadow::filter_values`).
-    pub shadow: Option<(&'a wgpu::TextureView, crate::renderer::shadow::Receiver, [f32; 4])>,
+    /// The shadow map of the frame (`shadow.rs`): the depth array of the cascades, and its values
+    /// for a position less the eye.
+    pub shadow: Option<(&'a wgpu::TextureView, crate::renderer::shadow::Receiver)>,
     /// The lights of the frame for each pixel.
     pub lights: Option<&'a FrameLights<'a>>,
     /// The strength of the caustics under the surfaces (`water::caustic_strength`); [`None`] for
@@ -262,12 +261,6 @@ pub struct VolumeLight<'a> {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Lighting {
-    shadow: [[f32; 16]; 4],
-    cascade_ends: [f32; 4],
-    cascade_ranges: [f32; 4],
-    view_axis: [f32; 4],
-    filter: [f32; 4],
-    cascade_texels: [f32; 4],
     sun: [f32; 4],
     origin: [f32; 4],
     underwater: [f32; 4],
@@ -327,13 +320,14 @@ fn shader_with(water: &str, draw_hooks: &str, pool: &PoolHooks) -> String {
         Some(hooks) => [CAUSTICS_INTERFACE, WATER_VOLUME.part("bed_hook"), hooks].concat(),
     };
     format!(
-        "{}{}{}{}{ripple}{bed}{}{}{}{}{}",
+        "{}{}{}{}{ripple}{bed}{}{}{}{}{}{}",
         super::super::view::wgsl(),
         nirender_wgpu::depth::wgsl(),
         super::super::scattering_function(),
         shading::common(),
         shading::caustics(),
         WATER_VOLUME.stored(Some("volume")),
+        SHADOW.part("receiver"),
         nirender_wgpu::spot::WGSL,
         water,
         draw_hooks
@@ -532,6 +526,7 @@ pub(super) struct Volumes {
     /// group has in place of a part that the frame does not have: a map of one texel at depth
     /// 1, and empty lights and clusters.
     lighting: wgpu::Buffer,
+    receiver: crate::renderer::shadow::ReceiverBuffer,
     no_shadow: std::rc::Rc<wgpu::TextureView>,
     /// The comparison sampler of the shadow map.
     shadow_sampler: wgpu::Sampler,
@@ -712,6 +707,7 @@ impl Volumes {
             group,
             defaults,
             lighting,
+            receiver: crate::renderer::shadow::ReceiverBuffer::new(device),
             no_shadow,
             shadow_sampler: nirender_wgpu::shadow_compare_sampler(device),
             no_lights,
@@ -725,8 +721,8 @@ impl Volumes {
     }
 
     /// The entries of the light of the frame in the layout of the water group: bindings 11 to
-    /// 17, for the fragments.
-    pub fn light_layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
+    /// 18, for the fragments.
+    pub fn light_layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -751,19 +747,20 @@ impl Volumes {
             entry(15, storage),
             entry(16, storage),
             entry(17, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
+            entry(18, crate::renderer::shadow::ReceiverBuffer::BINDING),
         ]
     }
 
     /// The entries of the light of the frame in the water group (`light_layout_entries`).
     /// With a light, its values are written; without one (the plane, which reads none of it),
     /// the group has the map of one texel and the empty lights.
-    pub fn light_entries<'a>(&'a self, scene: &SceneView, light: Option<&VolumeLight<'a>>) -> [wgpu::BindGroupEntry<'a>; 7] {
+    pub fn light_entries<'a>(&'a self, scene: &SceneView, light: Option<&VolumeLight<'a>>) -> [wgpu::BindGroupEntry<'a>; 8] {
         let [no_lights, no_clusters, no_table, no_indexes] = &self.no_lights;
         let (map, buffers) = match light {
             Some(light) => {
                 self.write_light(scene, light);
                 (
-                    light.shadow.map_or(&*self.no_shadow, |(map, ..)| map),
+                    light.shadow.map_or(&*self.no_shadow, |(map, _)| map),
                     light.lights.map_or([no_lights, no_clusters, no_table, no_indexes], |l| {
                         [l.lights, l.clusters, l.table, l.indexes]
                     }),
@@ -800,6 +797,7 @@ impl Volumes {
                 binding: 17,
                 resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
             },
+            self.receiver.entry(18),
         ]
     }
 
@@ -807,13 +805,8 @@ impl Volumes {
     fn write_light(&self, scene: &SceneView, light: &VolumeLight) {
         let mut values = <Lighting as bytemuck::Zeroable>::zeroed();
         let mut bits = 0;
-        if let Some((_, cascades, filter)) = light.shadow {
-            values.shadow = cascades.matrices;
-            values.cascade_ends = cascades.ends;
-            values.cascade_ranges = cascades.ranges;
-            values.view_axis = cascades.axis;
-            values.filter = filter;
-            values.cascade_texels = cascades.texels;
+        if let Some((_, receiver)) = &light.shadow {
+            self.receiver.write(scene.queue, receiver);
             bits |= 1;
         }
         if let Some(lights) = light.lights {

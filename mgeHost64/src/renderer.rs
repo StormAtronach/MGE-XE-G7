@@ -6207,7 +6207,7 @@ impl DistantLand {
             .filter(|_| self.volume_shadows && self.shadow_in_frame)
             .map(|shadow| {
                 let axis = [scene.view[2], scene.view[6], scene.view[10]];
-                (&*shadow.map_view, shadow.receiver(scene.eye, axis), shadow.filter_values())
+                (&*shadow.map_view, shadow.receiver(scene.eye, axis))
             });
         let outdoors = self.facts.like_exterior && !scene.interior;
         let light = water::VolumeLight {
@@ -7004,8 +7004,7 @@ impl DistantLand {
                 .filter(|_| self.shadow_in_frame)
                 .map(|shadow| statics::GrassShadow {
                     map: shadow.map_view.clone(),
-                    cascades: shadow.receiver(scene.eye, [scene.view[2], scene.view[6], scene.view[10]]),
-                    filter: shadow.filter_values(),
+                    receiver: shadow.receiver(scene.eye, [scene.view[2], scene.view[6], scene.view[10]]),
                     sun_vis: environment.map_or(0.0, |e| e.sun_vis),
                     day: self.shadow_day,
                     above_sea: eye[2] > environment.map_or(-1.0, |e| e.sea_plane()),

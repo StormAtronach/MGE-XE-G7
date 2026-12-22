@@ -34,18 +34,6 @@ struct Grass {
     wind: vec4f,
     // xyz: the position of the player; w: 1 when it is known.
     foot: vec4f,
-    // The matrices from a position less the eye to the four cascades of the shadow map, the
-    // far ends of their slices along the view axis, their depth ranges / 16384, and the view
-    // axis.
-    shadow_cascades: array<mat4x4f, 4>,
-    cascade_ends: vec4f,
-    cascade_ranges: vec4f,
-    view_axis: vec4f,
-    // The receiver bias in the unit of 16384 world units, the normal offset in texels, the
-    // kernel (1, 3 or 5), and 1 over the resolution of a cascade (`Shadow::filter_values`).
-    filter_values: vec4f,
-    // The size of a texel of each cascade in world units.
-    cascade_texels: vec4f,
     // shadecolor, and shade of shadowSunEstimate.
     shade: vec4f,
     // x: 1 with a shadow map. y: the light of the sun for shadowSunEstimate. z: 1 above the
@@ -62,6 +50,8 @@ struct Grass {
 @group(1) @binding(1) var base_sampler: sampler;
 @group(1) @binding(2) var shadow_map: texture_depth_2d_array;
 @group(1) @binding(3) var shadow_sampler: sampler_comparison;
+// The values of the shadow map (`XE Mod Shadow.wgsl`, the part `receiver`).
+@group(1) @binding(6) var<uniform> shadow_receiver: ShadowReceiver;
 // The history of the frame before (r the shadow, g the distance of the pixel), linear and clamped.
 @group(1) @binding(4) var shadow_history_texture: texture_2d<f32>;
 @group(1) @binding(5) var shadow_history_sampler: sampler;
@@ -96,40 +86,6 @@ struct Out {
     @location(8) @interpolate(flat) bent: f32,
 }
 
-// The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame and its
-// values. The hooks and the shadow of the cascades join this shader after its text.
-fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
-    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, depth);
-}
-fn shadow_texel() -> f32 {
-    return g.filter_values.w;
-}
-fn shadow_kernel() -> f32 {
-    return g.filter_values.z;
-}
-fn shadow_normal_offset() -> f32 {
-    return g.filter_values.y;
-}
-fn shadow_receiver_bias() -> f32 {
-    return g.filter_values.x;
-}
-fn shadow_texel_size(cascade: u32) -> f32 {
-    return g.cascade_texels[cascade];
-}
-fn shadow_depth_range(cascade: u32) -> f32 {
-    return g.cascade_ranges[cascade];
-}
-fn shadow_slice_end(cascade: u32) -> f32 {
-    return g.cascade_ends[cascade];
-}
-fn shadow_band() -> f32 {
-    return g.view_axis.w;
-}
-// The point `p` (a position less the eye) in a cascade.
-fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
-    let s = g.shadow_cascades[cascade] * p;
-    return vec3f(s.xy, s.z / s.w);
-}
 // The history of the shadow at the point `p` (a position less the eye), within the clamp of the
 // blade's own shadow `own`; `own` where it does not serve (the main view only).
 fn shadow_history(p: vec4f, own: f32) -> f32 {
@@ -231,7 +187,7 @@ override ALPHA_TO_COVERAGE: bool = false;
     // The shadow, as GrassPS: the shadow of the cascades times the light of the sun, towards
     // shadecolor.
     if g.shadow.x > 0.5 {
-        let along = abs(dot(in.relative, g.view_axis.xyz));
+        let along = abs(dot(in.relative, shadow_receiver.axis.xyz));
         // The normal offset along the blade's up, with the angle of the sun to it.
         let up = 1.0 - clamp(-u.sun_direction.z, 0.0, 1.0);
         var v = shadow_of_cascades_temporal(along, vec4f(in.relative, 1.0), vec4f(0.0, 0.0, up, 0.0)) * light;

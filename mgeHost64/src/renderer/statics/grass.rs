@@ -14,7 +14,7 @@ use nirender_wgpu::wgpu;
 use super::{
     FAILED, Geometry, GrassParts, Resident, STATICS_VERTEX, Statics, VERTEX, World, cells_around, hidden, world_matrix,
 };
-use crate::renderer::core_files::GRASS;
+use crate::renderer::core_files::{GRASS, SHADOW};
 use crate::renderer::sphere_in;
 
 /// `MaxGrassElements` of the Direct3D 9 path: the grass records of a frame.
@@ -446,11 +446,14 @@ impl GrassHash {
 pub(super) struct GrassSet {
     records: wgpu::Buffer,
     uniforms: wgpu::Buffer,
+    receiver: crate::renderer::shadow::ReceiverBuffer,
     group: wgpu::BindGroup,
 }
 
-/// The bytes of the buffers of one grass set: the places of a call and the uniforms.
-pub(super) const GRASS_SET_BYTES: u64 = (GRASS_RECORDS * GRASS_RECORD) as u64 + size_of::<GrassUniforms>() as u64;
+/// The bytes of the buffers of one grass set: the places of a call, the uniforms and the values of
+/// the shadow map.
+pub(super) const GRASS_SET_BYTES: u64 = (GRASS_RECORDS * GRASS_RECORD) as u64
+    + (size_of::<GrassUniforms>() + size_of::<crate::renderer::shadow::Receiver>()) as u64;
 
 /// Where the grass of a call goes: the main view at the end of the world of the game, or a
 /// view of its own (the `k`th call at the end of the world in the frame, D82 section 3.4f).
@@ -486,10 +489,8 @@ pub struct GrassFrame {
 pub struct GrassShadow {
     /// The shadow map: a depth array of the cascades.
     pub map: std::rc::Rc<wgpu::TextureView>,
-    /// The values of the cascades for the grass, from a position less the eye.
-    pub cascades: crate::renderer::shadow::Receiver,
-    /// The values of the filter (`Shadow::filter_values`).
-    pub filter: [f32; 4],
+    /// The values of the map for the grass, for a position less the eye.
+    pub receiver: crate::renderer::shadow::Receiver,
     /// The visibility of the sun, for the light that `shadowSunEstimate` gives.
     pub sun_vis: f32,
     /// The day of the hour (1 less the night): the shadow fades out through dusk and in
@@ -526,16 +527,6 @@ pub(super) struct GrassUniforms {
     ambient: [f32; 4],
     wind: [f32; 4],
     foot: [f32; 4],
-    /// The matrices from a position less the eye to the four cascades of the shadow map, the
-    /// far ends of their slices, their depth ranges / 16384, and the view axis.
-    shadow_cascades: [[f32; 16]; 4],
-    cascade_ends: [f32; 4],
-    cascade_ranges: [f32; 4],
-    view_axis: [f32; 4],
-    /// The values of the filter (`Shadow::filter_values`), and the size of a texel of each
-    /// cascade in world units.
-    filter: [f32; 4],
-    cascade_texels: [f32; 4],
     /// `shadecolor`, and `shade` of `shadowSunEstimate`.
     shade: [f32; 4],
     /// x: 1 with a shadow map. y: the light of the sun for `shadowSunEstimate` (the luminance
@@ -554,9 +545,10 @@ pub(super) struct GrassUniforms {
 /// the session (`core_mods.rs`).
 pub(in crate::renderer) fn grass_source(draw_hooks: &str, grass_hooks: &str) -> String {
     format!(
-        "{}{}{draw_hooks}{grass_hooks}",
+        "{}{}{}{draw_hooks}{grass_hooks}",
         crate::renderer::view::wgsl(),
-        GRASS.stored(None)
+        GRASS.stored(None),
+        SHADOW.part("receiver")
     )
 }
 
@@ -693,12 +685,12 @@ fn grass_pipeline_of(
     })
 }
 
-/// The frame group of the grass: its uniforms, the sampler of its textures, the shadow map with
-/// its comparison sampler, and the shadow's history with its sampler.
+/// The frame group of the grass: its uniforms and the values of the shadow map, the sampler of its
+/// textures, the shadow map with its comparison sampler, and the shadow's history with its sampler.
 pub(super) fn make_grass_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    uniforms: &wgpu::Buffer,
+    (uniforms, receiver): (&wgpu::Buffer, &crate::renderer::shadow::ReceiverBuffer),
     sampler: &wgpu::Sampler,
     (map, map_sampler): (&wgpu::TextureView, &wgpu::Sampler),
     (history, history_sampler): (&wgpu::TextureView, &wgpu::Sampler),
@@ -731,6 +723,7 @@ pub(super) fn make_grass_group(
                 binding: 5,
                 resource: wgpu::BindingResource::Sampler(history_sampler),
             },
+            receiver.entry(6),
         ],
     })
 }
@@ -827,18 +820,20 @@ impl Statics {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let receiver = crate::renderer::shadow::ReceiverBuffer::new(device);
             let group = make_grass_group(
                 device,
                 &gpu.grass_layout,
-                &uniforms,
+                (&uniforms, &receiver),
                 &gpu.grass_sampler,
                 (&gpu.grass_no_shadow, &gpu.grass_shadow_sampler),
                 (&gpu.grass_no_history, &gpu.grass_history_sampler),
             );
-            made += uniforms.size() + records.size();
+            made += GRASS_SET_BYTES;
             gpu.grass_sets[k] = Some(GrassSet {
                 records,
                 uniforms,
+                receiver,
                 group,
             });
         }
@@ -873,7 +868,7 @@ impl Statics {
                         let group = make_grass_group(
                             scene.device,
                             &gpu.grass_layout,
-                            &gpu.grass_uniforms,
+                            (&gpu.grass_uniforms, &gpu.grass_receiver),
                             &gpu.grass_sampler,
                             (&shadow.map, &gpu.grass_shadow_sampler),
                             (&history, &gpu.grass_history_sampler),
@@ -901,10 +896,15 @@ impl Statics {
         let Some(view) = self.view_groups.get(view_index).and_then(Option::as_ref) else {
             return Err(crate::renderer::part::NOT_MADE);
         };
-        let (records_buffer, uniforms_buffer, group) = match target {
-            GrassTarget::Main => (&gpu.grass_records, &gpu.grass_uniforms, &gpu.grass_groups[main_group].group),
+        let (records_buffer, uniforms_buffer, receiver, group) = match target {
+            GrassTarget::Main => (
+                &gpu.grass_records,
+                &gpu.grass_uniforms,
+                &gpu.grass_receiver,
+                &gpu.grass_groups[main_group].group,
+            ),
             GrassTarget::View(k) => match gpu.grass_sets.get(k).and_then(Option::as_ref) {
-                Some(set) => (&set.records, &set.uniforms, &set.group),
+                Some(set) => (&set.records, &set.uniforms, &set.receiver, &set.group),
                 None => return Err("the grass set of the view is not made"),
             },
         };
@@ -980,15 +980,6 @@ impl Statics {
             ambient: frame.ambient,
             wind: frame.wind,
             foot: frame.foot,
-            shadow_cascades: frame
-                .shadow
-                .as_ref()
-                .map_or([[0.0; 16]; 4], |shadow| shadow.cascades.matrices),
-            cascade_ends: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.ends),
-            cascade_ranges: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.ranges),
-            view_axis: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.axis),
-            filter: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.filter),
-            cascade_texels: frame.shadow.as_ref().map_or([0.0; 4], |shadow| shadow.cascades.texels),
             shade: frame.shadow_values.shade(),
             shadow: frame.shadow.as_ref().map_or([0.0; 4], |shadow| {
                 let c = frame.sun_color;
@@ -1006,6 +997,9 @@ impl Statics {
             temporal: history.filter(|_| main).map_or([0.0; 4], |history| history.values.temporal),
         };
         scene.queue.write_buffer(uniforms_buffer, 0, bytemuck::bytes_of(&uniforms));
+        if let Some(shadow) = &frame.shadow {
+            receiver.write(scene.queue, &shadow.receiver);
+        }
 
         // A pass with another count of samples than the main view's (a rendered texture) has the
         // pipeline for one sample, filled.
@@ -1692,5 +1686,44 @@ mod tests {
         // The keys are made again for the next call, not added to.
         order.sort([(5, 5)].into_iter());
         assert_eq!(order.keys, vec![(5, 5, 0)]);
+    }
+
+    /// The uniforms of the grass and of its shadow have the layout of the shader.
+    #[test]
+    fn the_uniforms_have_the_layout_of_the_shader() {
+        use nirender_wgpu::wgpu::naga;
+        let hooks = crate::renderer::core_mods::CoreMods::built_in();
+        let source = super::grass_source(&hooks.draw_hooks(), hooks.hooks(crate::renderer::core_mods::ModFile::Grass));
+        let module = naga::front::wgsl::parse_str(&source).unwrap();
+        let layout = |name: &str| {
+            module
+                .types
+                .iter()
+                .find_map(|(_, kind)| match &kind.inner {
+                    naga::TypeInner::Struct { members, span } if kind.name.as_deref() == Some(name) => Some((
+                        members
+                            .iter()
+                            .map(|member| (member.name.clone().unwrap(), member.offset as usize))
+                            .collect::<Vec<_>>(),
+                        *span as usize,
+                    )),
+                    _ => None,
+                })
+                .expect("the struct")
+        };
+        macro_rules! places {
+            ($($field:ident),*) => {
+                vec![$((stringify!($field).to_string(), std::mem::offset_of!(super::GrassUniforms, $field))),*]
+            };
+        }
+        let (members, span) = layout("Grass");
+        assert_eq!(
+            members,
+            places!(
+                range, fog_color, sun_color, ambient, wind, foot, shade, shadow, history, temporal
+            )
+        );
+        assert_eq!(span, size_of::<super::GrassUniforms>());
+        assert_eq!(layout("ShadowReceiver").1, size_of::<crate::renderer::shadow::Receiver>());
     }
 }

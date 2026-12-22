@@ -69,8 +69,9 @@ macro_rules! core_file {
 pub(crate) static GRASS: CoreFile = core_file!("XE Mod Grass.wgsl", &[]);
 
 /// The built-in of the shadow hook `shadow_filter` (the filter of `XE Mod Shadow.fx`), and the
-/// shadow of the cascades that each home of the shadow hooks gets (`cascades`, not a hook).
-pub(crate) static SHADOW: CoreFile = core_file!("XE Mod Shadow.wgsl", &["shadow_filter", "cascades"]);
+/// shadow of the cascades that each home of the shadow hooks gets (`cascades`, not a hook), and
+/// the values and the library of a home that has its points less the eye (`receiver`).
+pub(crate) static SHADOW: CoreFile = core_file!("XE Mod Shadow.wgsl", &["shadow_filter", "cascades", "receiver"]);
 
 /// The shadow map (`XE Shadowmap.fx`): the casters of the land and of the distant statics.
 pub(crate) static SHADOWMAP: CoreFile = core_file!("XE Shadowmap.wgsl", &["land", "statics"]);
@@ -681,16 +682,18 @@ mod tests {
         // `cascades` has `shadow_of_cascades_temporal` and its two helpers.
         // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
         // `point_light_falloff` (audit D1, part 2).
-        assert_eq!(fnv(GRASS.text()), 0xf2b0_9583_4483_e4fb);
+        assert_eq!(fnv(GRASS.text()), 0xc3f4_a250_ca44_bdbd);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
         assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x994a_96b9_cf31_269c);
+        // The values and the library of the grass and of the water volumes (audit D4).
+        assert_eq!(fnv(SHADOW.part("receiver")), 0x7121_229e_5def_3cfa);
         assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
         // W299: the last level of the reflection is `water.projection.w`, not 5.0.
         // W341 C4: the water, the sky and the fog call the one formula of the scattering.
-        assert_eq!(fnv(WATER.part("common")), 0x4f07_85e3_a4e9_b887);
+        assert_eq!(fnv(WATER.part("common")), 0x1a85_bebd_fd53_cd11);
         assert_eq!(fnv(WATER.part("caustics")), 0x7c9f_798d_fb1b_82ac);
         assert_eq!(fnv(WATER.part("water_normal")), 0xc7fa_1ed7_c273_59f8);
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
@@ -702,7 +705,7 @@ mod tests {
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
         // The ripples and the light on the bed are parts, each also with the hook of a sea mod
         // (audit D3).
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0xf8c7_b8de_5a35_b658);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x8591_726c_5caa_0c54);
         assert_eq!(fnv(WATER_VOLUME.part("ripple")), 0xbd2e_270f_efef_2d2d);
         assert_eq!(fnv(WATER_VOLUME.part("ripple_hook")), 0xce06_2ffd_319f_478a);
         assert_eq!(fnv(WATER_VOLUME.part("bed")), 0xc945_e7e9_58aa_9617);

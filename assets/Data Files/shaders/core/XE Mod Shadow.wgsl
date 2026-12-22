@@ -185,3 +185,60 @@ fn shadow_history_take(h: vec2f, distance: f32, own: f32, temporal: vec4f) -> f3
     }
     return clamp(h.x, own - temporal.y, own + temporal.y);
 }
+//! part: receiver
+
+// The shadow map for a shader that has its points less the eye: the grass and the surfaces of
+// the water volumes. The shader declares the uniform `shadow_receiver` of this type, the depth
+// array `shadow_map` and its comparison sampler `shadow_sampler`, and has a `shadow_history` of
+// its own. The draws of the game have the same functions from the rows of their frame, with
+// points in the view space.
+struct ShadowReceiver {
+    // From a point less the eye to each cascade.
+    cascades: array<mat4x4f, 4>,
+    // The far ends of the slices of the cascades along the view axis, and their depth ranges
+    // / 16384.
+    ends: vec4f,
+    ranges: vec4f,
+    // The view axis; w the band of the cascades.
+    axis: vec4f,
+    // The receiver bias in the unit of 16384 world units, the normal offset in texels, the
+    // kernel (1, 3 or 5), and 1 over the resolution of a cascade.
+    filter_values: vec4f,
+    // The size of a texel of each cascade in world units.
+    texels: vec4f,
+}
+
+// The library of the shadow hooks (`core_mods.rs`). The hooks and the shadow of the cascades
+// join the shader after its text.
+fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, depth);
+}
+fn shadow_texel() -> f32 {
+    return shadow_receiver.filter_values.w;
+}
+fn shadow_kernel() -> f32 {
+    return shadow_receiver.filter_values.z;
+}
+fn shadow_normal_offset() -> f32 {
+    return shadow_receiver.filter_values.y;
+}
+fn shadow_receiver_bias() -> f32 {
+    return shadow_receiver.filter_values.x;
+}
+fn shadow_texel_size(cascade: u32) -> f32 {
+    return shadow_receiver.texels[cascade];
+}
+fn shadow_depth_range(cascade: u32) -> f32 {
+    return shadow_receiver.ranges[cascade];
+}
+fn shadow_slice_end(cascade: u32) -> f32 {
+    return shadow_receiver.ends[cascade];
+}
+fn shadow_band() -> f32 {
+    return shadow_receiver.axis.w;
+}
+// The point `p` (a position less the eye) in a cascade.
+fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
+    let s = shadow_receiver.cascades[cascade] * p;
+    return vec3f(s.xy, s.z / s.w);
+}

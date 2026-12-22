@@ -1139,7 +1139,8 @@ impl Water {
             wind,
         };
         scene.queue.write_buffer(uniforms_buffer, 0, bytemuck::bytes_of(&uniforms));
-        let light_entries = self.volumes.light_entries(scene, light);
+        // Taken apart by name, so that an entry more in the layout cannot be left out here.
+        let [lighting, map, lights, clusters, table, indexes, compare, receiver] = self.volumes.light_entries(scene, light);
         let group = self.groups.borrow_mut()[slot as usize].get(
             scene.device,
             &wgpu::BindGroupDescriptor {
@@ -1194,13 +1195,14 @@ impl Water {
                         binding: 10,
                         resource: wgpu::BindingResource::TextureView(scene.before_depth.unwrap_or(&self.no_land)),
                     },
-                    light_entries[0].clone(),
-                    light_entries[1].clone(),
-                    light_entries[2].clone(),
-                    light_entries[3].clone(),
-                    light_entries[4].clone(),
-                    light_entries[5].clone(),
-                    light_entries[6].clone(),
+                    lighting,
+                    map,
+                    lights,
+                    clusters,
+                    table,
+                    indexes,
+                    compare,
+                    receiver,
                 ],
             },
         );

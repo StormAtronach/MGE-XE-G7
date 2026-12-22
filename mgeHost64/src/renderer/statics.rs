@@ -1171,6 +1171,7 @@ struct Gpu {
     /// The sampler of the history: linear, clamped (`shadow_temporal::history_sampler`).
     grass_history_sampler: wgpu::Sampler,
     grass_uniforms: wgpu::Buffer,
+    grass_receiver: super::shadow::ReceiverBuffer,
     grass_records: wgpu::Buffer,
 }
 
@@ -3818,6 +3819,7 @@ fn make_gpu(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    let grass_receiver = super::shadow::ReceiverBuffer::new(device);
     let grass_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("grass"),
         entries: &[
@@ -3861,6 +3863,12 @@ fn make_gpu(
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: super::shadow::ReceiverBuffer::BINDING,
+                count: None,
+            },
         ],
     });
     // The shadow map is made at the first frame with shadows; until then the group has a
@@ -3874,7 +3882,7 @@ fn make_gpu(
         group: make_grass_group(
             device,
             &grass_layout,
-            &grass_uniforms,
+            (&grass_uniforms, &grass_receiver),
             &sampler,
             (&no_shadow, &grass_shadow_sampler),
             (&no_history, &grass_history_sampler),
@@ -3929,6 +3937,7 @@ fn make_gpu(
         grass_shadow_sampler,
         grass_history_sampler,
         grass_uniforms,
+        grass_receiver,
         grass_records,
     }
 }

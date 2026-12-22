@@ -490,13 +490,14 @@ The light on the surface. `lighting` has the type `Lighting`:
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `lighting.shadow` | `array<mat4x4f, 4>` | For each cascade, a matrix for a place less the place of the camera. |
-| `lighting.cascade_ends` | `vec4f` | The far ends of the cascades along the view axis. |
-| `lighting.cascade_ranges` | `vec4f` | The depth range of each cascade, divided by 16384. |
-| `lighting.view_axis` | `vec4f` | xyz is the view axis. |
-| `lighting.esm` | `vec4f` | The shadow's exponent, bias and scale, and 1 over the resolution of a cascade. |
 | `lighting.sun` | `vec4f` | xyz is the direction in which the sunlight goes. w is the strength of the caustics, or 0 for none. |
-| `lighting.origin` | `vec4f` | xyz is the point that the lights' places are relative to. w has bits: 1 for the shadow, and 2 for the lights. |
+| `lighting.origin` | `vec4f` | xyz is the point that the lights' places are relative to. w has bits: 1 for the shadow, 2 for the lights, and 4 for the caustics on what is under the surface. |
+| `lighting.underwater` | `vec4f` | rgb is the colour of the water, and w its weight in the sun of the game. |
+| `shadow_receiver.cascades` | `array<mat4x4f, 4>` | For each cascade, a matrix for a place less the place of the camera. `shadow_receiver` has the type `ShadowReceiver` of `XE Mod Shadow.wgsl`. |
+| `shadow_receiver.ends`, `shadow_receiver.ranges` | `vec4f` | The far ends of the cascades along the view axis, and the depth range of each cascade divided by 16384. |
+| `shadow_receiver.axis` | `vec4f` | xyz is the view axis. w is the part of a cascade that blends with the next one. |
+| `shadow_receiver.filter_values` | `vec4f` | The receiver bias, the normal offset, the kernel, and 1 over the resolution of a cascade. |
+| `shadow_receiver.texels` | `vec4f` | The size of a texel of each cascade, in world units. |
 | `lights` | `array<Light>` | The lights. `Light` has the fields `diffuse`, `ambient`, `position`, `direction`, `attenuation` and `cone`. They are those of `FrameLight` in [Lights of the frame](#lights-of-the-frame). Add `lighting.origin.xyz` to `position.xyz` to get the place in the world. |
 | `clusters`, `cluster_table`, `cluster_indexes` | `Clusters`, `array<vec2u>`, `array<u32>` | These show which lights reach a part of the picture. `point_lights` shows how to read them. `clusters.grid` is a `vec4u`, with the sizes of the grid in xyz and 0 in w without clusters. `clusters.screen.xy` changes a pixel into a place in the grid. `clusters.depth.xyz` has two numbers that change the logarithm of a view depth into a part of the grid, and the smallest view depth. `screen` and `depth` are `vec4f`, and their other numbers are not known. |
 

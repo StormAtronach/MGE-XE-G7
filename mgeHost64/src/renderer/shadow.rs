@@ -245,8 +245,10 @@ pub struct Shadow {
 }
 
 /// The values of the cascades for a receiver that has its points less the eye (the grass, the
-/// surfaces of the water volumes).
-#[derive(Clone, Copy)]
+/// surfaces of the water volumes): the uniform `shadow_receiver` of the part `receiver` of
+/// `XE Mod Shadow.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Receiver {
     /// From a position less the eye to each cascade, with the layout of Direct3D.
     pub matrices: [[f32; 16]; CASCADES],
@@ -254,10 +256,45 @@ pub struct Receiver {
     pub ends: [f32; CASCADES],
     /// The depth ranges of the cascades / [`DEPTH_UNIT`].
     pub ranges: [f32; CASCADES],
-    /// The size of a texel of each cascade in world units.
-    pub texels: [f32; CASCADES],
     /// The view axis of the camera; w is the band of the cascades (`shadow_band`).
     pub axis: [f32; 4],
+    /// The values of the filter ([`Shadow::filter_values`]).
+    pub filter: [f32; 4],
+    /// The size of a texel of each cascade in world units.
+    pub texels: [f32; CASCADES],
+}
+
+/// The buffer of a [`Receiver`] in the group of its shader.
+pub struct ReceiverBuffer(wgpu::Buffer);
+
+impl ReceiverBuffer {
+    /// The binding of the buffer in the layout of a receiver's group.
+    pub const BINDING: wgpu::BindingType = wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: wgpu::BufferSize::new(size_of::<Receiver>() as u64),
+    };
+
+    pub fn new(device: &wgpu::Device) -> ReceiverBuffer {
+        ReceiverBuffer(device.counted_buffer(&wgpu::BufferDescriptor {
+            label: Some("shadow receiver"),
+            size: size_of::<Receiver>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }))
+    }
+
+    pub fn write(&self, queue: &wgpu::Queue, receiver: &Receiver) {
+        queue.write_buffer(&self.0, 0, bytemuck::bytes_of(receiver));
+    }
+
+    /// The entry `binding` of a group with the buffer.
+    pub fn entry(&self, binding: u32) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding,
+            resource: self.0.as_entire_binding(),
+        }
+    }
 }
 
 /// The number of cascades of the map. Cascade i has the square (i mod 2, i div 2) of the atlas.
@@ -826,8 +863,9 @@ impl Shadow {
             matrices,
             ends: self.cascades.ends,
             ranges: self.cascades.ranges.map(|range| range / DEPTH_UNIT),
-            texels: self.cascades.texels,
             axis: [axis[0], axis[1], axis[2], self.cascades.band],
+            filter: self.filter_values(),
+            texels: self.cascades.texels,
         }
     }
 
@@ -1625,6 +1663,46 @@ mod tests {
         assert!((sun_light(white, 1.0, 1.0) - 1.0).abs() < 1e-6);
         assert!((sun_light(white, 1.0, 0.5) - 0.5).abs() < 1e-6);
         assert!((sun_light(white, 0.0, 1.0) - 0.25).abs() < 1e-6);
+    }
+
+    /// The fields of [`Receiver`] are at the places of `ShadowReceiver` in the shaders that bind
+    /// it, and the two have one size.
+    #[test]
+    fn the_receiver_has_the_layout_of_the_shader() {
+        use super::Receiver;
+        use nirender_wgpu::wgpu::naga;
+        let hooks = crate::renderer::core_mods::CoreMods::built_in();
+        let module = naga::front::wgsl::parse_str(&crate::renderer::water::volume_source(
+            &hooks.draw_hooks(),
+            &Default::default(),
+        ))
+        .unwrap();
+        let (members, span) = module
+            .types
+            .iter()
+            .find_map(|(_, kind)| match &kind.inner {
+                naga::TypeInner::Struct { members, span } if kind.name.as_deref() == Some("ShadowReceiver") => {
+                    Some((members, *span))
+                }
+                _ => None,
+            })
+            .expect("the struct");
+        let places: Vec<(&str, usize)> = members
+            .iter()
+            .map(|member| (member.name.as_deref().unwrap(), member.offset as usize))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                ("cascades", std::mem::offset_of!(Receiver, matrices)),
+                ("ends", std::mem::offset_of!(Receiver, ends)),
+                ("ranges", std::mem::offset_of!(Receiver, ranges)),
+                ("axis", std::mem::offset_of!(Receiver, axis)),
+                ("filter_values", std::mem::offset_of!(Receiver, filter)),
+                ("texels", std::mem::offset_of!(Receiver, texels)),
+            ]
+        );
+        assert_eq!(span as usize, size_of::<Receiver>());
     }
 }
 

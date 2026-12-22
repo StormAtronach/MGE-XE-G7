@@ -39,17 +39,6 @@ struct Clusters {
     depth: vec4f,
 }
 struct Lighting {
-    // From a position less the eye to the four cascades of the shadow map, the far ends of
-    // their slices along the view axis, their depth ranges / 16384, and the view axis.
-    shadow: array<mat4x4f, 4>,
-    cascade_ends: vec4f,
-    cascade_ranges: vec4f,
-    view_axis: vec4f,
-    // The receiver bias in the unit of 16384 world units, the normal offset in texels, the
-    // kernel (1, 3 or 5), and 1 over the resolution of a cascade (`Shadow::filter_values`).
-    filter_values: vec4f,
-    // The size of a texel of each cascade in world units.
-    cascade_texels: vec4f,
     // The direction that the light of the sun goes in; w the strength of the caustics, 0 for
     // none.
     sun: vec4f,
@@ -62,6 +51,8 @@ struct Lighting {
 @group(1) @binding(11) var<uniform> lighting: Lighting;
 @group(1) @binding(12) var shadow_map: texture_depth_2d_array;
 @group(1) @binding(17) var shadow_sampler: sampler_comparison;
+// The values of the shadow map (`XE Mod Shadow.wgsl`, the part `receiver`).
+@group(1) @binding(18) var<uniform> shadow_receiver: ShadowReceiver;
 @group(1) @binding(13) var<storage, read> lights: array<Light>;
 @group(1) @binding(14) var<uniform> clusters: Clusters;
 @group(1) @binding(15) var<storage, read> cluster_table: array<vec2u>;
@@ -75,45 +66,11 @@ fn sunlight_at(place: vec3f) -> f32 {
         return 1.0;
     }
     let relative = place - u.eye.xyz;
-    let along = abs(dot(relative, lighting.view_axis.xyz));
+    let along = abs(dot(relative, shadow_receiver.axis.xyz));
     // No normal offset: the surfaces of the water cast no shadow, so they have no acne.
     return 1.0 - shadow_of_cascades(along, vec4f(relative, 1.0), vec4f(0.0));
 }
 
-// The library of the shadow hooks (`core_mods.rs`): the shadow map of the frame and its
-// values. The hooks and the shadow of the cascades join this shader after its text.
-fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
-    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, depth);
-}
-fn shadow_texel() -> f32 {
-    return lighting.filter_values.w;
-}
-fn shadow_kernel() -> f32 {
-    return lighting.filter_values.z;
-}
-fn shadow_normal_offset() -> f32 {
-    return lighting.filter_values.y;
-}
-fn shadow_receiver_bias() -> f32 {
-    return lighting.filter_values.x;
-}
-fn shadow_texel_size(cascade: u32) -> f32 {
-    return lighting.cascade_texels[cascade];
-}
-fn shadow_depth_range(cascade: u32) -> f32 {
-    return lighting.cascade_ranges[cascade];
-}
-fn shadow_slice_end(cascade: u32) -> f32 {
-    return lighting.cascade_ends[cascade];
-}
-fn shadow_band() -> f32 {
-    return lighting.view_axis.w;
-}
-// The point `p` (a position less the eye) in a cascade.
-fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
-    let s = lighting.shadow[cascade] * p;
-    return vec3f(s.xy, s.z / s.w);
-}
 // The surfaces of the water volumes blend and are not in the world's depth, so the temporal
 // history of the shadow (`shadow_temporal.rs`) has no pixel of theirs: they keep their own shadow.
 fn shadow_history(p: vec4f, own: f32) -> f32 {
