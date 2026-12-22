@@ -95,7 +95,7 @@ return {
 	["blurReflectionsHelp"] = "Adoucit un peu les reflets.",
 	["CausticsStrengthHelp"] = "La luminosité des motifs de lumière sous l'eau, en pourcentage.",
 	["ChangesNotKept"] = "Changements non conservés : %{count}. Conserver les écrit dans mgeXE.toml.",
-	["CloseQuestion"] = "Changements de MGE XE non conservés : %{count}. Conserver les écrit dans mgeXE.toml. Annuler remet les valeurs d'avant.",
+	["CloseQuestion"] = "Changements de Numidium non conservés : %{count}. Conserver les écrit dans mgeXE.toml. Annuler remet les valeurs d'avant.",
 	["crosshairAutoHideHelp"] = "Masque le viseur quand il ne pointe sur rien d'utilisable.",
 	["CustomCamera"] = "Caméra 3e personne personnalisée",
 	["CustomCameraHelp"] = "La caméra à la troisième personne utilise les déplacements ci-dessous.",

@@ -53,7 +53,7 @@ static void repairMouseSensitivity(float* sensitivityYX) {
         }
         if (!said[i]) {
             said[i] = true;
-            LOG::logline("!! The game's %s is %g, not a number above 0 (from the registry, or a mod): MGE XE gives it %g",
+            LOG::logline("!! The game's %s is %g, not a number above 0 (from the registry, or a mod): Numidium gives it %g",
                          names[i], double(sensitivityYX[i]), double(kFallbackMouseSensitivity));
         }
         sensitivityYX[i] = kFallbackMouseSensitivity;
@@ -1035,7 +1035,7 @@ namespace Deviceless {
             for (const char* c = loadingMessage; *c && *c != ' '; ++c) {
                 ++firstWordLength;
             }
-            std::snprintf(label, sizeof(label), "%.*s MGE XE distant land...", firstWordLength, loadingMessage);
+            std::snprintf(label, sizeof(label), "%.*s Numidium distant land...", firstWordLength, loadingMessage);
             mwBridge->setLoadingBarLabel(label);
         }
 
@@ -1326,7 +1326,7 @@ namespace Deviceless {
             // The old proxy device had patches at its first Present for its drawing (distant
             // land, alpha scenes, water mark, light limit). None was for this mode.
             mwBridge->Load();
-            LOG::logline("-- wgpu renderer: the game is loaded, the frame logic of MGE XE runs from the stream");
+            LOG::logline("-- wgpu renderer: the game is loaded, the frame logic of Numidium runs from the stream");
             // The wgpu renderer takes all lights of a node, with no capability of the device:
             // it asks MWSE for 48 lights of a node's own (the owner: "we could match 48 in the
             // active cell with wgpu"). It has no patch of the game's code of its own: refused,
@@ -1347,7 +1347,7 @@ namespace Deviceless {
             sendLightSettings(mwBridge, lightLimitAsked, lightLimit);
             hookLightAttachRadius();
             // As the old proxy device did at its first scene of the loaded game.
-            StatusOverlay::setStatus(XE_VERSION_STRING);
+            StatusOverlay::setStatus(NUMIDIUM_VERSION_TEXT);
             if (Configuration.UIScale != 1.0f) {
                 mwBridge->setUIScale(Configuration.UIScale);
             }

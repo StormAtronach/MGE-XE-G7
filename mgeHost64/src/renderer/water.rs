@@ -1426,7 +1426,7 @@ impl WaveFile {
                 Some(bytes) => Self::Loaded(bytes),
                 None => {
                     println!(
-                        "water: the wave texture {WAVE_FILE} was not found: no water of MGE XE, and the post shaders get a flat wave texture"
+                        "water: the wave texture {WAVE_FILE} was not found: no water of Numidium, and the post shaders get a flat wave texture"
                     );
                     Self::Missing
                 }

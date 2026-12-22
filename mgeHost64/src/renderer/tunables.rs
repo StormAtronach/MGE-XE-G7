@@ -223,7 +223,7 @@ impl Tunables {
     /// The lines of the debug overlay: each parameter with its value, and its start value
     /// when it differs.
     pub fn lines(&self) -> Vec<String> {
-        let mut lines = vec!["parameters   (the window of the MGE XE options changes them)".to_string()];
+        let mut lines = vec!["parameters   (the window of the Numidium options changes them)".to_string()];
         for tunable in &self.list {
             let start = if tunable.value == tunable.start {
                 String::new()

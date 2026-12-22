@@ -202,7 +202,7 @@ void MacroFunctions::ToggleBlending() {
         return;
     }
     Configuration.MGEFlags ^= NO_MW_MGE_BLEND;
-    displayFlag(NO_MW_MGE_BLEND, "MW/MGE blend disabled", "MW/MGE blend enabled");
+    displayFlag(NO_MW_MGE_BLEND, "MW/Numidium blend disabled", "MW/Numidium blend enabled");
 }
 
 void MacroFunctions::ToggleShaders() {

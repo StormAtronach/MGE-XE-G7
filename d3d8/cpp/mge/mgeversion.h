@@ -1,6 +1,9 @@
 #pragma once
 
+// The build tools of nirender-plugin find d3d8.dll by this text: it is not for the player.
 #define XE_VERSION_STRING "MGE-XE G7 Fork v0.21.0"
+// The version that the player sees at the start of the game.
+#define NUMIDIUM_VERSION_TEXT "Numidium v0.21.0"
 // The commit of the build, from d3d8/build.rs (build_support/build_id.rs). The MSBuild
 // project does not set it.
 #ifndef MGE_COMMIT

@@ -887,7 +887,7 @@ mod version_tests {
             "{old}"
         );
         let newer = version_byte_problem(Some(&[MGE_DL_VERSION + 1])).unwrap();
-        assert!(newer.contains("newer MGE XE") && newer.contains("update MGE XE"), "{newer}");
+        assert!(newer.contains("newer Numidium") && newer.contains("update Numidium"), "{newer}");
         assert!(version_byte_problem(None).unwrap().contains("missing"));
         assert!(version_byte_problem(Some(&[])).is_some());
         assert!(version_byte_problem(Some(&[MGE_DL_VERSION, 0])).is_some());

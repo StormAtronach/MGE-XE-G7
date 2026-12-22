@@ -20,7 +20,7 @@ impl Configuration {
             tracing::error!(
                 path = %document.path().display(),
                 %diagnostic,
-                "invalid MGE XE configuration; using built-in defaults"
+                "invalid Numidium configuration; using built-in defaults"
             );
         }
         for warning in document.warnings() {
@@ -28,7 +28,7 @@ impl Configuration {
                 path = %document.path().display(),
                 setting = %warning.path,
                 message = %warning.message,
-                "MGE XE configuration value had a warning"
+                "Numidium configuration value had a warning"
             );
         }
         let distant = &document.settings().distant_land;

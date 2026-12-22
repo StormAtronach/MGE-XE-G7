@@ -1,4 +1,4 @@
-# MGE XE configuration
+# Numidium configuration
 # Settings left out of this file use these defaults.
 # File format version. Do not change this value manually.
 schema_version = 3
@@ -40,9 +40,9 @@ indexed_skinning = false
 camera_relative = true
 # HDR exposure adaptation time in seconds, from 0.01 to 30.
 hdr_reaction_time = 2.0
-# Draw MGE XE's FPS counter.
+# Draw Numidium's FPS counter.
 fps_counter = false
-# Show MGE XE status messages.
+# Show Numidium status messages.
 messages = true
 # How long status messages stay on screen in milliseconds, from 1000 to 10000.
 message_timeout_ms = 2000
@@ -86,9 +86,9 @@ pbr_green = "roughness"
 
 # General runtime options.
 [runtime]
-# Disable MGE XE rendering and forward Direct3D 8 directly to the system DLL.
+# Disable Numidium rendering and forward Direct3D 8 directly to the system DLL.
 disabled = false
-# Start the game without MWSE. MGE XE then does not run either, because its renderer needs MWSE.
+# Start the game without MWSE. Numidium then does not run either, because it needs MWSE.
 mwse_disabled = false
 # The graphics API of the wgpu renderer: auto (the first choice for the machine), vulkan,
 # or dx12. Read by numidium.exe when it starts; nirender-host.log names the one in use.
@@ -139,7 +139,7 @@ native_ppl_packets = true
 expanded_light_limit = true
 # Draw generated distant statics such as trees and buildings.
 statics = true
-# Use MGE XE's shader water even when distant land is disabled.
+# Use Numidium's shader water even when distant land is disabled.
 water_without_land = true
 # Render generated grass.
 render_grass = true
@@ -322,7 +322,7 @@ fog_offset = 100.0
 
 # The wgpu renderer: views that a mod draws itself (a mirror, a second camera).
 [views]
-# How many views of a frame may get the parts of MGE XE that a mod asks for with
+# How many views of a frame may get the parts of Numidium that a mod asks for with
 # mge.camera.setViewOptions (distant land, distant statics, grass, water, shaders, glows).
 # 0 refuses every request. The range is 0 to 8. Each view costs about the main view's
 # extension time again.

@@ -16,9 +16,8 @@ namespace {
     std::string pendingBox;
 
     const char* const BoxWhat =
-        "Numidium, the renderer of MGE XE, is not in use in this session. The game runs as it does without MGE XE: "
-        "no distant land and no MGE XE graphics.";
-    const char* const BoxLog = "The log of MGE XE is mgeXE.log in the Morrowind folder.";
+        "Numidium is not in use in this session. You can still play, with no distant land and none of Numidium's graphics.";
+    const char* const BoxLog = "The log of Numidium is mgeXE.log in the Morrowind folder.";
 
     std::string text(const char* detail) {
         return detail ? detail : "not known";
@@ -28,9 +27,9 @@ namespace {
     std::string reasonOf(Session::Why why, const char* detail) {
         switch (why) {
         case Session::Why::NotConfigured:
-            return "MGE XE is not configured";
+            return "Numidium is not configured";
         case Session::Why::Disabled:
-            return "MGE XE is turned off (runtime.disabled)";
+            return "Numidium is turned off (runtime.disabled)";
         case Session::Why::PartMissing:
             return "a part is missing: " + text(detail);
         case Session::Why::MwseDisabled:
@@ -56,21 +55,21 @@ namespace {
         case Session::Why::Disabled:
             return std::string();
         case Session::Why::PartMissing:
-            whyAndWhat = "A part of MGE XE is missing: " + text(detail) + ".\n\nInstall MGE XE again. A virus scanner can remove its programs.";
+            whyAndWhat = "A part of Numidium is missing: " + text(detail) + ".\n\nInstall Numidium again. A virus scanner can remove its programs.";
             break;
         case Session::Why::MwseDisabled:
-            whyAndWhat = "MWSE is turned off in MGE XE's settings.\n\nTurn it on.";
+            whyAndWhat = "MWSE is turned off in Numidium's settings.\n\nTurn it on.";
             break;
         case Session::Why::NoNativeAbi:
             whyAndWhat = "This MWSE.dll does not have MWSE's native interface, version " + text(detail) + ", which the renderer needs. "
                          "The public MWSE does not have it yet.\n\n"
-                         "Put back the MWSE.dll of the MGE XE archive. Do not run MWSE-Update.exe, because it puts the public MWSE.dll back.";
+                         "Put back the MWSE.dll of the Numidium archive. Do not run MWSE-Update.exe, because it puts the public MWSE.dll back.";
             break;
         case Session::Why::EventRefused:
             whyAndWhat = "MWSE refused a function that the renderer needs: " + text(detail) + ".\n\nSee MWSE.log.";
             break;
         case Session::Why::PluginFailed:
-            whyAndWhat = "The plugin of Numidium (akulakhan.dll) did not start.\n\nInstall MGE XE again.";
+            whyAndWhat = "The plugin of Numidium (akulakhan.dll) did not start.\n\nInstall Numidium again.";
             break;
         case Session::Why::PluginRefused:
             whyAndWhat = "The plugin of Numidium (akulakhan.dll) refused: " + text(detail) + ".\n\nSee mgeXE.log.";
@@ -125,7 +124,7 @@ namespace {
         const UINT kind = MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST;
         const unsigned seconds = boxSeconds();
         if (seconds == 0) {
-            MessageBoxW(NULL, wide.c_str(), L"MGE XE", kind);
+            MessageBoxW(NULL, wide.c_str(), L"Numidium", kind);
             return;
         }
         HMODULE user32 = GetModuleHandleA("user32.dll");
@@ -134,7 +133,7 @@ namespace {
             LOG::logline("box: not shown: this Windows has no MessageBoxTimeoutW");
             return;
         }
-        timed(NULL, wide.c_str(), L"MGE XE", kind, 0, seconds * 1000);
+        timed(NULL, wide.c_str(), L"Numidium", kind, 0, seconds * 1000);
         LOG::logline("box: closed (MGE_XE_BOX_SECONDS=%u)", seconds);
     }
 }
@@ -186,11 +185,11 @@ void Session::showPendingBox() {
 }
 
 void Session::closeAfterPluginRefusal(const char* detail) {
-    LOG::logline("!! wgpu renderer: akulakhan.dll refused after it changed the game's code (%s). MGE XE closes the game with the exit code %u",
+    LOG::logline("!! wgpu renderer: akulakhan.dll refused after it changed the game's code (%s). Numidium closes the game with the exit code %u",
                  text(detail).c_str(), ExitPluginRefused);
     // The session chose the wgpu path before the refusal: the file must not keep "wgpu".
     writeLastStart("plain", reasonOf(Why::PluginRefused, detail).c_str());
-    showBox("Numidium, the renderer of MGE XE, could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
+    showBox("Numidium could not start: its plugin (akulakhan.dll) refused after it had changed the game's code. The game closes now.\n\n"
             "See mgeXE.log.");
     LOG::flush();
     ExitProcess(ExitPluginRefused);
@@ -203,7 +202,7 @@ void Session::writeLastStart(const char* renderer, const char* reason) {
     std::snprintf(time, sizeof(time), "%04u-%02u-%02u %02u:%02u:%02u", now.wYear, now.wMonth, now.wDay, now.wHour,
                   now.wMinute, now.wSecond);
 
-    const std::string content = "# The last start of the game with MGE XE, written by d3d8.dll at each start. MGEXEgui shows it.\r\n"
+    const std::string content = "# The last start of the game with Numidium, written by d3d8.dll at each start. MGEXEgui shows it.\r\n"
                                 "renderer = " + tomlString(renderer) + "\r\n"
                                 "reason = " + tomlString(reason) + "\r\n"
                                 "build = \"player\"\r\n"

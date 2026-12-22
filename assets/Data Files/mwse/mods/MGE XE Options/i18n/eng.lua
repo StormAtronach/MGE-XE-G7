@@ -43,7 +43,7 @@ return {
 	["Undo"] = "Undo",
 	["NoChanges"] = "No changes to keep.",
 	["ChangesNotKept"] = "Changes not kept: %{count}. Keep writes them to mgeXE.toml.",
-	["CloseQuestion"] = "Changes of MGE XE that are not kept: %{count}. Keep writes them to mgeXE.toml. Undo puts back the values from before.",
+	["CloseQuestion"] = "Changes of Numidium that are not kept: %{count}. Keep writes them to mgeXE.toml. Undo puts back the values from before.",
 
 	-- The automatic distances of the setup program.
 	["AutoDistancesOff"] = "Automatic distances: off. You set each distance. The switch is in the setup program, MGEXEgui, on the page Settings.",

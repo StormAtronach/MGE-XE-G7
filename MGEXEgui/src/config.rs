@@ -14,7 +14,7 @@ use crate::{
 };
 
 pub const VERSION_NUMBER: &str = env!("CARGO_PKG_VERSION");
-pub const VERSION_STRING: &str = concat!("MGE-XE G7 Fork v", env!("CARGO_PKG_VERSION"));
+pub const VERSION_STRING: &str = concat!("Numidium v", env!("CARGO_PKG_VERSION"));
 pub const CONFIG_SCHEMA_VERSION: u32 = mge_config::SCHEMA_VERSION;
 
 /// The GUI's live edit state.

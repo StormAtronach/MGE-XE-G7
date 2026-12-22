@@ -642,7 +642,7 @@ fn no_hello_text() -> String {
 /// reads, then what to do. The same form as the host crate's for the stream format.
 fn mismatch_text(writer: &str, writes: &str) -> String {
     format!(
-        "The parts of Numidium, the renderer of MGE XE, do not match.\n\
+        "The parts of Numidium do not match.\n\
          {writer} {writes}.\n\
          numidium.exe ({}, {}) reads the extension format {EXTENSION_FORMAT}.\n\
          Install akulakhan.dll, numidium.exe and d3d8.dll from one archive.",
@@ -2773,13 +2773,13 @@ fn version_byte_problem(bytes: Option<&[u8]>) -> Option<String> {
     match distantland::check_version_byte(bytes) {
         Ok(()) => None,
         Err(VersionProblem::Newer(version)) => Some(format!(
-            "the data is version {version}, from a newer MGE XE, and this MGE XE reads version {needed}: update MGE XE, or generate distant land again in the MGE XE GUI"
+            "the data is version {version}, from a newer Numidium, and this Numidium reads version {needed}: update Numidium, or generate distant land again in MGEXEgui.exe"
         )),
         Err(VersionProblem::Older(version)) => Some(format!(
-            "the data is version {version}, and this MGE XE reads version {needed}: generate distant land again in the MGE XE GUI"
+            "the data is version {version}, and this Numidium reads version {needed}: generate distant land again in MGEXEgui.exe"
         )),
         Err(VersionProblem::Missing) => Some(
-            "the file distantland\\version is missing or not one byte: generate distant land in the MGE XE GUI".to_string(),
+            "the file distantland\\version is missing or not one byte: generate distant land in MGEXEgui.exe".to_string(),
         ),
     }
 }

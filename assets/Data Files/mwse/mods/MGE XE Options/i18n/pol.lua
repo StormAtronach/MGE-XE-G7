@@ -95,7 +95,7 @@ return {
 	["blurReflectionsHelp"] = "Nieco zmiękcza odbicia.",
 	["CausticsStrengthHelp"] = "Jasność wzorów światła pod wodą, w procentach.",
 	["ChangesNotKept"] = "Niezachowane zmiany: %{count}. Zachowaj zapisuje je w mgeXE.toml.",
-	["CloseQuestion"] = "Niezachowane zmiany MGE XE: %{count}. Zachowaj zapisuje je w mgeXE.toml. Cofnij przywraca poprzednie wartości.",
+	["CloseQuestion"] = "Niezachowane zmiany Numidium: %{count}. Zachowaj zapisuje je w mgeXE.toml. Cofnij przywraca poprzednie wartości.",
 	["crosshairAutoHideHelp"] = "Ukrywa celownik, gdy nie wskazuje niczego, czego można użyć.",
 	["CustomCamera"] = "Niestandardowa kamera trzecioosobowa",
 	["CustomCameraHelp"] = "Kamera trzecioosobowa używa przesunięć podanych poniżej.",

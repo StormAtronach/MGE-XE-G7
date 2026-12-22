@@ -1,5 +1,5 @@
 --[[
-	The game menu of MGE XE: the entry "MGE XE" of the Mod Config menu.
+	The game menu of Numidium: the entry "Numidium" of the Mod Config menu.
 
 	Its pages are made of mwse.mcm parts, one control for each row of bindings.lua. A change
 	acts at once. The line at the top of each page counts the changes that are not kept yet,
@@ -482,7 +482,7 @@ local function askAfterClose()
 	end, timer.real)
 end
 
--- Registers the entry "MGE XE" of the Mod Config menu.
+-- Registers the entry "Numidium" of the Mod Config menu.
 function this.register()
 	if not mge.render then
 		-- An MGE XE older than these options.
@@ -492,7 +492,7 @@ function this.register()
 		return
 	end
 
-	template = mwse.mcm.createTemplate{ name = "MGE XE" }
+	template = mwse.mcm.createTemplate{ name = "Numidium" }
 	template.onClose = askAfterClose
 	local wgpu = debugviews.available()
 

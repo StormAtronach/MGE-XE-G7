@@ -96,7 +96,7 @@ pub fn read_values(path: &Path, settings: &[&str]) -> ReadValues {
 /// reads back as the same f32 (0.3, not 0.30000001192092896), always with a decimal point, so
 /// that TOML reads a float.
 pub fn values_text(shader: &str, settings: &[&str], values: &[f32]) -> String {
-    let mut text = format!("# The values of the post shader {shader}, kept by MGE XE between game sessions.\n");
+    let mut text = format!("# The values of the post shader {shader}, kept by Numidium between game sessions.\n");
     for (setting, value) in settings.iter().zip(values) {
         if !value.is_finite() {
             continue;

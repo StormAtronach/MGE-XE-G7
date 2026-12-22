@@ -129,7 +129,7 @@ extern "C" BOOL _stdcall DllMain(HANDLE hModule, DWORD reason, void* lpvReserved
         setDPIScalingAware();
 
         if (!Configuration.LoadSettings()) {
-            LOG::logline("Error: MGE XE is not configured. MGE XE will be disabled for this session.");
+            LOG::logline("Error: Numidium is not configured. Numidium will be disabled for this session.");
             // As before: this session does not load MWSE.
             Session::toPlainGame(Session::Why::NotConfigured, nullptr);
             return true;

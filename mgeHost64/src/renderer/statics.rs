@@ -461,7 +461,7 @@ impl From<String> for CatalogError {
 fn read_tables(path: &Path) -> Result<StaticTables, CatalogError> {
     load_static_tables(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::InvalidData => CatalogError::Rejected(format!(
-            "{}: {error}: generate distant land again in the MGE XE GUI",
+            "{}: {error}: generate distant land again in MGEXEgui.exe",
             path.display()
         )),
         _ => CatalogError::Missing(format!("{}: {error}", path.display())),

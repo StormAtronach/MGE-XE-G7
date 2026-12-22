@@ -5,14 +5,14 @@ name = "Français"
 automatic = "Automatique (système)"
 
 [application]
-title = "Morrowind Graphics Extender XE"
+title = "Numidium"
 
 [about]
-title = "À propos de MGE XE"
+title = "À propos de Numidium"
 version = "%{version_string} (%{version_number})"
 description = "Utilitaire de configuration natif en Rust, créé avec egui."
 schema = "Schéma de configuration %{version}"
-license = "MGE XE est un logiciel gratuit et open source."
+license = "Numidium est un logiciel gratuit et open source. Il est basé sur MGE XE, le Morrowind Graphics Extender, et nous remercions ses auteurs."
 project_home = "Page du projet"
 
 [common.actions]
@@ -52,7 +52,7 @@ enabled = "Utiliser les paysages distants"
 auto_rebuild = "Reconstruit automatiquement les paysages distants obsolètes au démarrage du jeu."
 wait_on_load = "Attendre les paysages distants sur l'écran de chargement."
 water_without_land = "Eau sans paysages distants"
-water_without_land_tip = "Affiche l'eau de MGE XE, avec ses reflets et ses vagues, même quand les paysages distants sont désactivés."
+water_without_land_tip = "Affiche l'eau de Numidium, avec ses reflets et ses vagues, même quand les paysages distants sont désactivés."
 render_grass = "Herbe"
 render_grass_tip = "Affiche l'herbe créée par le générateur de paysages distants. Nécessite les paysages distants."
 
@@ -61,12 +61,12 @@ auto_rebuild_tip = "Reconstruit automatiquement les paysages distants au démarr
 wait_on_load_tip = "Après le chargement d'une partie, l'écran de chargement reste jusqu'à ce que les objets distants autour du joueur soient prêts (5 s au plus). Sans cette option, ils apparaissent à mesure qu'ils arrivent après le chargement. Une porte ou un voyage en jeu n'attend pas."
 grass_core_mod = "Mod de cœur de l'herbe : %{file} chargé au dernier démarrage"
 grass_core_mod_none = "Mod de cœur de l'herbe : aucun au dernier démarrage"
-grass_core_mod_tip = "Un core mod remplace une partie des shaders de MGE XE. Pour l'herbe, c'est le fichier XE Mod Grass.wgsl dans Data Files/shaders/core-mods. Le pack « Remiros Groundcover - wgpu shaders » en contient un, fait pour l'herbe de Remiros' Groundcover. Cette ligne indique si le jeu a chargé un tel fichier à son dernier démarrage."
+grass_core_mod_tip = "Un core mod remplace une partie des shaders de Numidium. Pour l'herbe, c'est le fichier XE Mod Grass.wgsl dans Data Files/shaders/core-mods. Le pack « Remiros Groundcover - wgpu shaders » en contient un, fait pour l'herbe de Remiros' Groundcover. Cette ligne indique si le jeu a chargé un tel fichier à son dernier démarrage."
 
 [distant.blocked]
-format = "Les données générées utilisent le format %{version}, incompatible avec cette version de MGE XE. Exécutez d’abord le générateur de paysages distants."
-format_missing_one = "Les données générées utilisent le format %{version}, incompatible avec cette version de MGE XE. Un élément requis est manquant, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
-format_missing_other = "Les données générées utilisent le format %{version}, incompatible avec cette version de MGE XE. %{count} éléments requis sont manquants, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
+format = "Les données générées utilisent le format %{version}, incompatible avec cette version de Numidium. Exécutez d’abord le générateur de paysages distants."
+format_missing_one = "Les données générées utilisent le format %{version}, incompatible avec cette version de Numidium. Un élément requis est manquant, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
+format_missing_other = "Les données générées utilisent le format %{version}, incompatible avec cette version de Numidium. %{count} éléments requis sont manquants, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
 not_found = "Aucune donnée de paysages distants n’a été trouvée. Exécutez d’abord le générateur de paysages distants."
 not_found_missing_one = "Aucune donnée de paysages distants n’a été trouvée. Un élément requis est manquant, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
 not_found_missing_other = "Aucune donnée de paysages distants n’a été trouvée. %{count} éléments requis sont manquants, notamment %{items}. Exécutez d’abord le générateur de paysages distants."
@@ -116,7 +116,7 @@ by_draw_distance = "Selon l'affichage"
 by_fog_end = "Selon le brouillard"
 by_no_pop = "Brouillard, sans pop-in"
 
-enabled_tip = "MGE XE calcule les distances du brouillard et la distance d'affichage des objets distants à partir d'une seule distance de base. Vous n'avez alors que celle-ci à régler. La liste à droite choisit quelle distance sert de base."
+enabled_tip = "Numidium calcule les distances du brouillard et la distance d'affichage des objets distants à partir d'une seule distance de base. Vous n'avez alors que celle-ci à régler. La liste à droite choisit quelle distance sert de base."
 by_draw_distance_tip = "Utilise la distance d'affichage en cellules comme base pour calculer les distances du brouillard et des statiques."
 by_fog_end_tip = "Utilise la fin du brouillard hors de l'eau comme base et donne la même valeur à la distance d'affichage."
 by_no_pop_tip = "Utilise la fin du brouillard hors de l'eau comme base et affiche tous les niveaux de statiques jusqu'à cette limite afin qu'ils s'estompent dans le brouillard. Réduit les performances."
@@ -125,8 +125,8 @@ by_no_pop_tip = "Utilise la fin du brouillard hors de l'eau comme base et affich
 enabled = "Utiliser les objets distants"
 
 enabled_tip = "Affiche les objets distants générés, comme les arbres et les bâtiments."
-far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
-very_far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe très lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
+far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page Numidium du menu de configuration des mods (MCM), en jeu."
+very_far_tip = "Les objets distants forment trois groupes : proche, lointain et très lointain. Ceci est le plus petit objet affiché par le groupe très lointain, en unités de jeu. Un nombre plus petit affiche plus d'objets et réduit la fluidité. Pour changer la distance où le groupe s'arrête, utilisez la page Numidium du menu de configuration des mods (MCM), en jeu."
 
 [distant.fog]
 exponential = "Brouillard (exponentiel) de haute qualité"
@@ -138,7 +138,7 @@ fog_range_factor = "Facteur portée brouill."
 fog_offset = "Décalage brouill."
 
 [input.mge]
-disable_mge = "Désactiver MGE dans le jeu"
+disable_mge = "Désactiver Numidium dans le jeu"
 disable_mwse = "Désactiver le support de MWSE"
 skip_intro = "Passer la vidéo d'introduction"
 pause_menus = "Suspendre le rendu dans les menus"
@@ -146,12 +146,12 @@ crosshair_autohide = "Masquage auto. du curseur"
 messages = "Messages à l'écran"
 message_duration = "Durée du message"
 
-disable_mge_tip = "Désactive le rendu et les fonctions de MGE XE tout en conservant le mode d'affichage configuré."
-disable_mwse_tip = "Le jeu démarre sans MWSE et sans MGE XE, car le moteur de rendu de MGE XE a besoin de MWSE. Les mods Lua ne fonctionnent pas."
+disable_mge_tip = "Désactive le rendu et les fonctions de Numidium tout en conservant le mode d'affichage configuré."
+disable_mwse_tip = "Le jeu démarre sans MWSE et sans Numidium, car le moteur de rendu de Numidium a besoin de MWSE. Les mods Lua ne fonctionnent pas."
 skip_intro_tip = "Ignore les deux vidéos d'ouverture au démarrage de Morrowind."
 pause_menus_tip = "Met en cache l'arrière-plan des menus au lieu de rendre continuellement le jeu derrière eux."
 crosshair_autohide_tip = "Masque le réticule jusqu'à ce que vous visiez un objet, lanciez un sort ou utilisiez un projectile."
-messages_tip = "Affiche les notifications d'état de MGE XE lorsque les fonctions graphiques changent."
+messages_tip = "Affiche les notifications d'état de Numidium lorsque les fonctions graphiques changent."
 message_duration_tip = "Définit la durée d'affichage des messages d'état, en millisecondes. Disponible lorsque les messages sont activés."
 
 [input.morrowind]
@@ -166,7 +166,7 @@ hit_fader = "Écran rouge lors des dégâts reçus"
 yes_to_all_tip = "Ajoute un choix Oui pour tout aux confirmations compatibles. Écrit AllowYesToAll dans Morrowind.ini."
 thread_loading_tip = "Permet à Morrowind de charger les cellules dans un thread séparé. Écrit la valeur inversée DontThreadLoad."
 subtitles_tip = "Affiche les dialogues parlés sous forme de sous-titres via Morrowind.ini."
-screenshots_tip = "MGE XE enregistre une capture à chaque appui sur PrintScreen, avec ou sans ce réglage. S'il est activé, Morrowind enregistre aussi la sienne, un fichier BMP dans le dossier du jeu. La plupart des joueurs n'en ont pas besoin."
+screenshots_tip = "Numidium enregistre une capture à chaque appui sur PrintScreen, avec ou sans ce réglage. S'il est activé, Morrowind enregistre aussi la sienne, un fichier BMP dans le dossier du jeu. La plupart des joueurs n'en ont pas besoin."
 actor_shadows_tip = "Active les ombres détaillées des acteurs de Morrowind."
 disable_audio_tip = "Désactive la majorité des sons de Morrowind ; la musique reste active."
 hit_fader_tip = "Affiche le voile rouge de Morrowind lorsque le personnage subit des dégâts."
@@ -199,7 +199,7 @@ title = "Entrée"
 macro_editor = "Éditeur de macros…"
 key_remapper = "Réaffectation des touches…"
 
-macro_editor_tip = "Associe fonctions MGE XE, séquences de touches et déclencheurs temporisés au clavier ou à la souris."
+macro_editor_tip = "Associe fonctions Numidium, séquences de touches et déclencheurs temporisés au clavier ou à la souris."
 key_remapper_tip = "Réaffecte les touches DirectInput. Survolez une touche pour voir son mappage actuel."
 
 [input.macro]
@@ -255,7 +255,7 @@ disable_music = "Désactiver la musique"
 toggle_distant = "(Dés)activer les paysages distants"
 toggle_shadows = "(Dés)activer les ombres"
 toggle_grass = "(Dés)activer l'herbe"
-toggle_blending = "Intégration de MW/MGE"
+toggle_blending = "Intégration de MW/Numidium"
 toggle_lighting = "(Dés)activer le mode d'éclairage"
 toggle_transparency_aa = "(Dés)activer la transparence AA"
 increase_fov = "Augmenter FOV"
@@ -320,8 +320,8 @@ framed = "Avec un cadre"
 [graphics.renderer]
 last_start_none = "Aucun démarrage enregistré"
 last_start_wgpu = "Dernier démarrage : Numidium (wgpu), %{time}"
-last_start_plain = "Dernier démarrage : sans MGE XE (%{reason}), %{time}"
-last_start_tip = "Le moteur de rendu choisi au dernier démarrage du jeu. MGE XE l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
+last_start_plain = "Dernier démarrage : sans Numidium (%{reason}), %{time}"
+last_start_tip = "Le moteur de rendu choisi au dernier démarrage du jeu. Numidium l'écrit à chaque démarrage dans mgeXE-last-start.toml du dossier du jeu."
 title = "Image"
 enable_shaders = "Activer les shaders"
 display_fps = "Afficher les FPS"
@@ -331,7 +331,7 @@ fps_limiter = "Limiteur de FPS"
 ui_scaling = "Échelle de l'interface"
 
 enable_shaders_tip = "Applique la chaîne active de shaders de post-traitement. Vous pouvez aussi basculer les shaders en jeu avec une macro."
-display_fps_tip = "Affiche le compteur de FPS de MGE XE sous ses messages à l'écran : le compteur ne s'affiche que si « Messages à l'écran » est activé. Il est indépendant du compteur de Morrowind."
+display_fps_tip = "Affiche le compteur de FPS de Numidium sous ses messages à l'écran : le compteur ne s'affiche que si « Messages à l'écran » est activé. Il est indépendant du compteur de Morrowind."
 auto_fov_tip = "Calcule le FOV horizontal selon le format actuel tout en conservant la vue 4:3 d'origine de Morrowind."
 horizontal_fov_tip = "Définit le champ de vision horizontal en degrés. La valeur par défaut est 75° en 4:3 ; désactivé avec FOV auto."
 fps_limiter_tip = "Définit la fréquence maximale interne de Morrowind via Morrowind.ini. 0 : sans limite."
@@ -347,10 +347,10 @@ output_directory = "Répertoire de sortie"
 directory_hint = "- Dossier Morrowind/Screenshots -"
 hint = "Appuyez sur PrintScreen en jeu pour prendre une capture sans l'interface.\nAppuyez sur Shift+PrintScreen pour inclure l'interface."
 
-file_prefix_tip = "Définit le préfixe placé au début de chaque capture MGE XE."
-format_tip = "Sélectionne le format d'image des captures MGE XE."
+file_prefix_tip = "Définit le préfixe placé au début de chaque capture Numidium."
+format_tip = "Sélectionne le format d'image des captures Numidium."
 file_format_tip = "Choisit les champs d'horodatage, de séquence, de personnage et de temps de jeu ajoutés après le préfixe."
-output_directory_tip = "Définit où sont enregistrées les captures MGE XE. Une valeur vide utilise le dossier Morrowind/Screenshots."
+output_directory_tip = "Définit où sont enregistrées les captures Numidium. Une valeur vide utilise le dossier Morrowind/Screenshots."
 
 [graphics.screenshots.suffix]
 timestamp = "Horodatage"
@@ -430,7 +430,7 @@ force_rebuild_tip = "Reconstruit tous les fichiers des paysages distants même s
 generate = "Générer"
 
 [generator.precheck]
-newer_format = "Les paysages distants existants utilisent un format plus récent. Mettez MGE-XE à jour avant de lancer la génération ; cette version ne les remplacera pas."
+newer_format = "Les paysages distants existants utilisent un format plus récent. Mettez Numidium à jour avant de lancer la génération ; cette version ne les remplacera pas."
 
 [generator.generating]
 title = "Génération des paysages distants"
@@ -623,12 +623,12 @@ downscale = "Réduire toutes les textures"
 distant_land = "Paysages distants"
 settings = "Réglages"
 game = "Jeu et aide"
-look_in_game = "Le menu de configuration des mods (MCM), en jeu, contient d'autres options de MGE XE, comme l'eau, le brouillard, la météo et les ombres. Vous y voyez tout de suite le résultat de vos changements."
+look_in_game = "Le menu de configuration des mods (MCM), en jeu, contient d'autres options de Numidium, comme l'eau, le brouillard, la météo et les ombres. Vous y voyez tout de suite le résultat de vos changements."
 shaders = "Shaders"
 
 [config]
 language = "Langue"
-file_filter = "Configuration MGE"
+file_filter = "Configuration Numidium"
 
 [config.help]
 title = "Aide"
@@ -659,13 +659,13 @@ clear_unknown_tip = "Laisse les paramètres du générateur de paysages distants
 title = "Commencer"
 graphics = "2. Choisissez l'écran, la qualité et la vitesse sur la page Réglages."
 generate = "1. Générez les paysages distants sur la page Paysages distants, et attendez la fin."
-adjust = "3. Choisissez les shaders de post-traitement sur la page Shaders. Les touches et les macros sont sur la page Jeu et aide. Pour régler l'eau, le brouillard, la météo et les ombres, utilisez la page MGE XE du menu de configuration des mods (MCM), en jeu."
+adjust = "3. Choisissez les shaders de post-traitement sur la page Shaders. Les touches et les macros sont sur la page Jeu et aide. Pour régler l'eau, le brouillard, la météo et les ombres, utilisez la page Numidium du menu de configuration des mods (MCM), en jeu."
 save = "4. Cliquez sur Enregistrer dans la barre du bas, puis démarrez Morrowind comme d'habitude."
 
 [instructions.shaders]
 title = "Shaders"
 management = "Sur la page Shaders, vous choisissez les shaders de post-traitement actifs et leur ordre. Un tel shader modifie l'image terminée, par exemple pour ajouter un effet de bloom."
-runtime = "Le jeu compile les shaders. En jeu, les options de MGE XE (dans le menu de configuration des mods) peuvent recharger un shader quand vous enregistrez son fichier. Elles affichent l'erreur d'un shader qui ne compile pas."
+runtime = "Le jeu compile les shaders. En jeu, les options de Numidium (dans le menu de configuration des mods) peuvent recharger un shader quand vous enregistrez son fichier. Elles affichent l'erreur d'un shader qui ne compile pas."
 
 [instructions.troubleshooting]
 title = "Dépannage"
@@ -675,17 +675,17 @@ logs = "• Examinez mgeXE.log et nirender-host.log lorsqu'une fonctionnalité d
 regenerate = "• Régénérez les paysages distants après toute modification du contenu du monde installé."
 
 [startup]
-failed = "Échec de la configuration MGE XE : %{error}"
-dialog_title = "Configuration MGE XE"
+failed = "Échec de la configuration Numidium : %{error}"
+dialog_title = "Configuration Numidium"
 morrowind_running = "Morrowind est en cours d'exécution. Fermez d'abord le jeu, puis ouvrez à nouveau cette fenêtre."
 working_directory = "Impossible d'utiliser %{path} comme répertoire de travail : %{error}"
-already_open = "L'utilitaire de configuration MGE XE est déjà ouvert."
+already_open = "L'utilitaire de configuration Numidium est déjà ouvert."
 could_not_start = "Impossible de démarrer l'utilitaire de configuration : %{error}"
 root_argument_missing = "--morrowind-root nécessite un répertoire"
 unknown_argument = "Argument inconnu : %{argument}"
 locate_executable = "Impossible de localiser MGEXEgui.exe : %{error}"
 executable_parent_missing = "MGEXEgui.exe n'a pas de répertoire parent"
-invalid_root = "%{path} n'est pas un répertoire Morrowind/MGE XE complet. Manquant : %{missing}"
+invalid_root = "%{path} n'est pas un répertoire Morrowind/Numidium complet. Manquant : %{missing}"
 
 [feedback]
 information = "Information"
@@ -696,7 +696,7 @@ error = "Erreur"
 [messages]
 settings_loaded = "Réglages chargés. Enregistrer écrit vos modifications."
 settings_saved = "Paramètres enregistrés."
-morrowind_running = "Morrowind est en cours d'exécution. Fermez d'abord le jeu, puis vous pourrez modifier ici les réglages de MGE XE."
+morrowind_running = "Morrowind est en cours d'exécution. Fermez d'abord le jeu, puis vous pourrez modifier ici les réglages de Numidium."
 config_save_failed = "Impossible d'enregistrer la configuration : %{error}"
 registry_save_failed = "Les fichiers de configuration ont été enregistrés, mais les paramètres d'affichage de Morrowind n'ont pas pu être écrits : %{error}"
 dismiss = "Cliquer pour fermer"
@@ -713,7 +713,7 @@ config_exported = "%{path} exporté"
 export_failed = "Échec de l'exportation : %{error}"
 file_missing = "%{path} est manquant"
 file_missing_invalid = "le fichier est manquant ou invalide"
-morrowind_ini_missing_owned = "%{path} est manquant ; MGE XE ne créera pas de fichier INI appartenant au jeu"
+morrowind_ini_missing_owned = "%{path} est manquant ; Numidium ne créera pas de fichier INI appartenant au jeu"
 display_mode_applied = "Mode d'affichage appliqué. Enregistrez les paramètres pour écrire le registre."
 
 [facts]
@@ -743,9 +743,9 @@ reload = "Recharger relit mgeXE.toml et Morrowind.ini."
 lost = "Les modifications non enregistrées seront perdues. %{changes}"
 
 [input.turn_off]
-title = "Désactiver MGE XE ou MWSE"
-disable_mge_line = "Le jeu démarre sans Numidium ni les autres fonctions de MGE XE."
-disable_mwse_line = "Le jeu démarre sans MWSE et sans MGE XE. Les mods Lua ne fonctionnent pas."
+title = "Désactiver Numidium ou MWSE"
+disable_mge_line = "Le jeu démarre sans Numidium, donc sans paysages distants ni ses autres effets graphiques."
+disable_mwse_line = "Le jeu démarre sans MWSE et sans Numidium. Les mods Lua ne fonctionnent pas."
 
 [input.game]
 title = "En jeu"
@@ -760,7 +760,7 @@ fx_only = "Shaders de Direct3D 9 sans version wgpu : %{count}. Ils ne font rien 
 
 [shader_mods.core]
 title = "Core mods au dernier démarrage"
-hint = "Un core mod remplace une partie des shaders de MGE XE, comme l'eau ou l'herbe. Pour en installer un, placez son fichier .wgsl dans Data Files/shaders/core-mods. La liste ci-dessus montre ce que le jeu a chargé à son dernier démarrage."
+hint = "Un core mod remplace une partie des shaders de Numidium, comme l'eau ou l'herbe. Pour en installer un, placez son fichier .wgsl dans Data Files/shaders/core-mods. La liste ci-dessus montre ce que le jeu a chargé à son dernier démarrage."
 last_start = "Core mods au dernier démarrage : %{names}"
 last_start_none = "Core mods au dernier démarrage : aucun"
 last_start_no_start = "Core mods : aucun démarrage enregistré"
@@ -818,7 +818,7 @@ hint = "Trouver un réglage"
 title = "Réglages trouvés"
 none = "Aucun réglage trouvé."
 open_tip = "Ouvre la page de ce réglage."
-in_game = "Seulement en jeu : MCM, page MGE XE"
+in_game = "Seulement en jeu : MCM, page Numidium"
 
 [generator.state]
 made = "Générés le %{date}."
@@ -854,7 +854,7 @@ keys_line = "réaffectation des touches, éditeur de macros"
 game = "Caméra et options de jeu"
 game_line = "troisième personne, sous-titres, film d'ouverture, Yes to All, lumière"
 repair = "Résoudre un problème"
-repair_line = "journaux, réinitialisation, import, désactiver MGE XE ou MWSE"
+repair_line = "journaux, réinitialisation, import, désactiver Numidium ou MWSE"
 help = "Langue et aide"
 help_line = "langue, premiers pas, à propos"
 back = "Retour"
