@@ -33,7 +33,7 @@ return {
 	["PageWater"] = "Water",
 	["PageWaterHelp"] = "What the water reflects, its waves and its caustics.",
 	["PageLight"] = "Light and shadow",
-	["PageLightHelp"] = "Sun shadows, per-pixel lighting, and the strength of the sun and the ambient light in each weather.",
+	["PageLightHelp"] = "Sun shadows, per-pixel lighting, the light falloff and the tone curve.",
 	["PageEffects"] = "Effects",
 	["PageEffectsHelp"] = "The post shaders: click a name to turn it on or off. Parameters shows its values.",
 	["PageDeveloper"] = "Developer",
@@ -46,10 +46,10 @@ return {
 	["CloseQuestion"] = "Changes of MGE XE that are not kept: %{count}. Keep writes them to mgeXE.toml. Undo puts back the values from before.",
 
 	-- The automatic distances of the setup program.
-	["AutoDistancesOff"] = "Automatic distances: off. You set each distance. The switch is in the setup program, MGEXEgui.",
-	["AutoDistancesOn0"] = "Automatic distances: on, from the draw distance. The other distances follow it. The switch is in the setup program, MGEXEgui.",
-	["AutoDistancesOn1"] = "Automatic distances: on, from the fog end. The other distances follow it. The switch is in the setup program, MGEXEgui.",
-	["AutoDistancesOn2"] = "Automatic distances: on, from the fog end, with all objects to the fog end. The other distances follow it. The switch is in the setup program, MGEXEgui.",
+	["AutoDistancesOff"] = "Automatic distances: off. You set each distance. The switch is in the setup program, MGEXEgui, on the page Settings.",
+	["AutoDistancesOn0"] = "Automatic distances: on, from the draw distance. The other distances follow it. The switch is in the setup program, MGEXEgui, on the page Settings.",
+	["AutoDistancesOn1"] = "Automatic distances: on, from the fog end. The other distances follow it. The switch is in the setup program, MGEXEgui, on the page Settings.",
+	["AutoDistancesOn2"] = "Automatic distances: on, from the fog end, with all objects to the fog end. The other distances follow it. The switch is in the setup program, MGEXEgui, on the page Settings.",
 	["DerivedFromDrawDistance"] = "Set from the draw distance. To set it by hand, turn off the automatic distances in the setup program.",
 	["DerivedFromFogEnd"] = "Set from the fog end. To set it by hand, turn off the automatic distances in the setup program.",
 
