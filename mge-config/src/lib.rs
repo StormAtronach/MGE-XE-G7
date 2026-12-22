@@ -2,7 +2,6 @@ mod auto_distances;
 mod bindings;
 mod document;
 pub mod ffi;
-pub mod pbr_sets;
 pub mod post_header;
 pub mod post_values;
 mod schema;
@@ -522,6 +521,33 @@ mod tests {
             fs::remove_dir_all(root).unwrap();
         }
         assert!(!unsafe { ffi::pbr_materials(ptr::null()) });
+    }
+
+    /// The green of the spec maps is the roughness by default; a value that is not known reads as
+    /// the default, with a warning of its path.
+    #[test]
+    fn pbr_green_reads_its_two_values_and_defaults_one_not_known() {
+        let default_line = "pbr_green = \"roughness\"";
+        assert!(DEFAULT_DOCUMENT.contains(default_line));
+        for (written, read) in [
+            ("roughness", PbrGreen::Roughness),
+            ("smoothness", PbrGreen::Smoothness),
+            ("gloss", PbrGreen::Roughness),
+        ] {
+            let root = test_root(&format!("pbr-green-{written}"));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(
+                &path,
+                DEFAULT_DOCUMENT.replace(default_line, &format!("pbr_green = \"{written}\"")),
+            )
+            .unwrap();
+            let document = ConfigDocument::open(&path);
+            assert_eq!(document.settings().render.pbr_green, read, "written {written}");
+            let warned = document.warnings().iter().any(|warning| warning.path == "render.pbr_green");
+            assert_eq!(warned, written == "gloss", "written {written}");
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     /// W765 and W766: the default document has `render.tone_curve = "mge"`; the other three

@@ -1550,6 +1550,8 @@ pub struct DistantLand {
     mip_budget_ms: f32,
     /// The PBR maps of the textures light them (`render.pbr_materials`, W755).
     pbr_materials: bool,
+    /// The green of the spec maps is the smoothness (`render.pbr_green`).
+    pbr_smoothness: bool,
     /// Whether the window waits for the refresh of the screen (`graphics.vsync`, any
     /// interval but `immediate`).
     vsync: bool,
@@ -2330,6 +2332,7 @@ impl DistantLand {
             tone_curve: document.settings().render.tone_curve,
             mip_budget_ms: document.settings().render.mip_budget_ms,
             pbr_materials: document.settings().render.pbr_materials,
+            pbr_smoothness: document.settings().render.pbr_green == mge_config::PbrGreen::Smoothness,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
             tone_end: None,
@@ -3599,6 +3602,7 @@ impl Extension for DistantLand {
             samples: self.samples,
             tone_at_end: tones_at_end(self.tone_curve),
             pbr_materials: self.pbr_materials,
+            pbr_smoothness: self.pbr_smoothness,
         }
     }
 

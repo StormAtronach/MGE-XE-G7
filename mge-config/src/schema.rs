@@ -469,6 +469,21 @@ pub struct RenderSettings {
     /// The wgpu renderer lights a texture that has PBR maps with them (W755, the owner's D1123).
     /// Read at the start of the game, by d3d8.dll for the plugin and by numidium.exe.
     pub pbr_materials: bool,
+    /// What the green of the spec maps of the installed PBR texture set holds. Read by
+    /// numidium.exe when it starts.
+    pub pbr_green: PbrGreen,
+}
+
+/// The two layouts of the PBR texture sets. Both have the metal in the red; their files have the
+/// same names, so the file of a map does not tell its layout.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PbrGreen {
+    /// The sets for wareya's OpenMW-PBR: green the roughness, blue the ambient occlusion.
+    #[default]
+    Roughness,
+    /// The sets for zesterer's shaders: green the smoothness, blue not the ambient occlusion.
+    Smoothness,
 }
 
 /// The tone curve of the wgpu renderer (W765, the owner's D1134). "mge": the curve that a colour
@@ -526,6 +541,7 @@ impl Default for RenderSettings {
             tone_curve: ToneCurve::Mge,
             mip_budget_ms: 0.5,
             pbr_materials: false,
+            pbr_green: PbrGreen::Roughness,
         }
     }
 }

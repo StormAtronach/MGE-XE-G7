@@ -79,6 +79,10 @@ mip_budget_ms = 0.5
 # such maps look the same on or off. More textures are loaded, so it needs more memory of the
 # graphics card. Read once when the game starts.
 pbr_materials = false
+# What the green of the texture pack's _spec maps holds: roughness (packs for OpenMW-PBR by
+# wareya) or smoothness (packs for zesterer's shaders). With the wrong one, rough surfaces
+# shine and shiny ones do not. Read once when the renderer starts.
+pbr_green = "roughness"
 
 # General runtime options.
 [runtime]

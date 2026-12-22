@@ -69,6 +69,7 @@ wgpu renderer needs it, because it draws the picture.
 | `render.window_align_x`, `render.window_align_y` | `left`, `center`, `right` |
 | `render.table_order` | `grouped`, `engine` |
 | `render.tone_curve` | `mge`, `khronos_pbr_neutral`, `none`, `agx` |
+| `render.pbr_green` | `roughness`, `smoothness` |
 | `distant_land.per_pixel_mode` | `always`, `interiors_only` |
 | `input.macros[].type` | `unused`, `console1`, `console2`, `hammer1`, `hammer2`, `unhammer`, `alternate_hammer1`, `alternate_hammer2`, `alternate_unhammer`, `press1`, `press2`, `unpress`, `begin_timer`, `end_timer`, `graphics` |
 
@@ -122,10 +123,11 @@ the same mapping ten times.
 | (new, no INI key) | `render.tone_curve` |
 | (new, no INI key) | `render.mip_budget_ms` |
 | (new, no INI key) | `render.pbr_materials` |
+| (new, no INI key) | `render.pbr_green` |
 
 `render.pbr_materials` (default `false`) lights the textures that have PBR maps with them, on the
-wgpu renderer. [PBR texture sets](../pbr-texture-sets.md) says how to install a set. Read when the
-game starts.
+wgpu renderer. `render.pbr_green` (default `roughness`) is the layout of the installed set.
+[PBR texture sets](../pbr-texture-sets.md) says how to install one. Read when the game starts.
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws
