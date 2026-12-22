@@ -56,7 +56,7 @@ const GLOW_WORDS: u64 = 8;
 
 /// The blend of the glows: they add to the picture, One with One. The clamp of the float scene
 /// reads it before their draws (W766).
-pub(super) const GLOW_BLEND: wgpu::BlendState = {
+const GLOW_BLEND: wgpu::BlendState = {
     let add = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
         dst_factor: wgpu::BlendFactor::One,
@@ -66,7 +66,7 @@ pub(super) const GLOW_BLEND: wgpu::BlendState = {
 };
 
 /// The blend of the smoke: wgpu's alpha blend over the picture.
-pub(super) const SMOKE_BLEND: wgpu::BlendState = wgpu::BlendState::ALPHA_BLENDING;
+const SMOKE_BLEND: wgpu::BlendState = wgpu::BlendState::ALPHA_BLENDING;
 
 /// What the file has.
 struct LightsFile {
@@ -657,7 +657,7 @@ pub enum GlowPart {
 /// What a set of sprites draws: the points of light, or the smoke. Each kind has its shaders,
 /// its values, its blend and the labels of its GPU objects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     Points,
     Smoke,
 }
@@ -674,6 +674,9 @@ struct Labels {
 }
 
 impl Kind {
+    /// Both kinds, in the order in which they draw: the smoke goes over the points.
+    pub const ALL: [Kind; 2] = [Kind::Points, Kind::Smoke];
+
     fn labels(self) -> Labels {
         match self {
             Kind::Points => Labels {
@@ -726,7 +729,7 @@ impl Kind {
     }
 
     /// The points are added to the picture; the smoke is blended over it.
-    fn blend(self) -> wgpu::BlendState {
+    pub fn blend(self) -> wgpu::BlendState {
         match self {
             Kind::Points => GLOW_BLEND,
             Kind::Smoke => SMOKE_BLEND,
@@ -924,6 +927,12 @@ impl Sprites {
     }
 }
 
+/// The values of the sprites of a kind for a view.
+pub enum SpriteFrame {
+    Points(GlowFrame),
+    Smoke(SmokeFrame),
+}
+
 pub struct DistantLights {
     loading: Option<Receiver<Result<LightsFile, String>>>,
     /// The points of light, when the file has lamps.
@@ -1075,11 +1084,6 @@ impl DistantLights {
         self.has_sprites() && self.kinds().all(|sprites| sprites.has_set(set))
     }
 
-    /// True when the file has glows.
-    pub fn has_glows(&self) -> bool {
-        self.glows.is_some()
-    }
-
     /// True when the file has smoke sources in `block`.
     pub fn has_smoke_in(&self, block: &Key) -> bool {
         self.smoke.as_ref().is_some_and(|smoke| smoke.ranges.contains_key(block))
@@ -1090,70 +1094,64 @@ impl DistantLights {
         self.glows.is_some() || self.smoke.is_some()
     }
 
-    /// Chooses the glows of the frame among the sources of `block`, the block of the cell
-    /// ([`super::lamp_grid::lamp_block_key`]), in a command buffer of its own before the frame.
-    /// `set` is the main view's (0) or a view of its own's, which [`DistantLights::ensure_set`]
-    /// made. Answers why it chose nothing: no glows, no buffers for `set`, or no sources in the
-    /// block.
-    pub fn prepare(&mut self, scene: &SceneView, frame: &GlowFrame, set: usize, block: &Key) -> Result<(), Skip> {
-        let glows = self.glows.as_ref().ok_or(NO_GLOWS)?;
-        let cull = CullUniforms {
-            planes: frame.planes,
-            eye: frame.eye,
-            range: [frame.fade[0], frame.fade[1], frame.draw_distance, 0.0],
-            counts: [0; 4],
-        };
-        let values = GlowUniforms {
-            range: [frame.eye[3], 0.0, 0.0, 0.0],
-            point: frame.point,
-            screen: [frame.screen[0], frame.screen[1], frame.screen[2], 0.0],
-        };
-        glows.prepare(scene, cull, bytemuck::bytes_of(&values), set, block)
+    /// The sprites of `kind`, or why the file has none.
+    fn sprites(&self, kind: Kind) -> Result<&Sprites, Skip> {
+        match kind {
+            Kind::Points => self.glows.as_ref().ok_or(NO_GLOWS),
+            Kind::Smoke => self.smoke.as_ref().ok_or(NO_SMOKE),
+        }
     }
 
-    /// Chooses the smoke columns of the frame among the smoke sources of `block`, as
-    /// [`DistantLights::prepare`] the glows. Answers why it chose nothing: no smoke, no buffers
-    /// for `set`, or no smoke sources in the block.
-    pub fn prepare_smoke(&mut self, scene: &SceneView, frame: &SmokeFrame, set: usize, block: &Key) -> Result<(), Skip> {
-        let smoke = self.smoke.as_ref().ok_or(NO_SMOKE)?;
-        let cull = CullUniforms {
-            planes: frame.planes,
-            eye: frame.eye,
-            range: [frame.fade[0], frame.fade[1], frame.draw_distance, frame.reach()],
-            counts: [0; 4],
-        };
-        smoke.prepare(scene, cull, bytemuck::bytes_of(&frame.uniforms()), set, block)
+    /// Chooses the sprites of the frame's kind among the sources of `block`, the block of the
+    /// cell ([`super::lamp_grid::lamp_block_key`]), in a command buffer of its own before the
+    /// frame. `set` is the main view's (0) or a view of its own's, which
+    /// [`DistantLights::ensure_set`] made. Answers why it chose nothing: no sprites of the kind,
+    /// no buffers for `set`, or no sources in the block.
+    pub fn prepare(&self, scene: &SceneView, frame: &SpriteFrame, set: usize, block: &Key) -> Result<(), Skip> {
+        match frame {
+            SpriteFrame::Points(frame) => {
+                let cull = CullUniforms {
+                    planes: frame.planes,
+                    eye: frame.eye,
+                    range: [frame.fade[0], frame.fade[1], frame.draw_distance, 0.0],
+                    counts: [0; 4],
+                };
+                let values = GlowUniforms {
+                    range: [frame.eye[3], 0.0, 0.0, 0.0],
+                    point: frame.point,
+                    screen: [frame.screen[0], frame.screen[1], frame.screen[2], 0.0],
+                };
+                self.sprites(Kind::Points)?
+                    .prepare(scene, cull, bytemuck::bytes_of(&values), set, block)
+            }
+            SpriteFrame::Smoke(frame) => {
+                let cull = CullUniforms {
+                    planes: frame.planes,
+                    eye: frame.eye,
+                    range: [frame.fade[0], frame.fade[1], frame.draw_distance, frame.reach()],
+                    counts: [0; 4],
+                };
+                self.sprites(Kind::Smoke)?
+                    .prepare(scene, cull, bytemuck::bytes_of(&frame.uniforms()), set, block)
+            }
+        }
     }
 
-    /// Draws the `part` of the glows chosen in `prepare` into the pass, against the depth of the
-    /// pass: before the world, the land and the statics; in the blend, the game. `view` is the
-    /// view group of the view that draws (for the blend, the game view), `set` its set of
-    /// buffers and `samples` the samples of the pass.
-    /// Answers why it drew nothing, as [`DistantLights::prepare`].
+    /// Draws the `part` of the sprites of `kind` chosen in `prepare` into the pass, against the
+    /// depth of the pass: before the world, the land and the statics; in the blend, the game.
+    /// `view` is the view group of the view that draws (for the blend, the game view), `set` its
+    /// set of buffers and `samples` the samples of the pass. Answers why it drew nothing, as
+    /// [`DistantLights::prepare`].
     pub fn draw(
         &self,
+        kind: Kind,
         pass: &mut wgpu::RenderPass<'static>,
         view: &wgpu::BindGroup,
         set: usize,
         samples: u32,
         part: GlowPart,
     ) -> Result<(), Skip> {
-        let glows = self.glows.as_ref().ok_or(NO_GLOWS)?;
-        glows.draw(pass, view, set, samples, part)
-    }
-
-    /// Draws the `part` of the smoke chosen in `prepare_smoke`, as [`DistantLights::draw`] the
-    /// glows; a part's smoke goes after its points.
-    pub fn draw_smoke(
-        &self,
-        pass: &mut wgpu::RenderPass<'static>,
-        view: &wgpu::BindGroup,
-        set: usize,
-        samples: u32,
-        part: GlowPart,
-    ) -> Result<(), Skip> {
-        let smoke = self.smoke.as_ref().ok_or(NO_SMOKE)?;
-        smoke.draw(pass, view, set, samples, part)
+        self.sprites(kind)?.draw(pass, view, set, samples, part)
     }
 }
 

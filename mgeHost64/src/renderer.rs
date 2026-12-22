@@ -45,6 +45,7 @@ use core_mods::ModFile;
 mod debug_view;
 use debug_view::DebugView;
 mod distant_lights;
+use distant_lights::{GlowPart, Kind, SpriteFrame};
 mod facts;
 mod frame_slots;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
@@ -1117,6 +1118,31 @@ struct Gpu {
     patterns: [f32; 4],
 }
 
+/// The parts of the pass report that a kind of the distant sprites has.
+struct SpriteParts {
+    /// The choice on the GPU, in the main view and in a view of its own.
+    cull: &'static str,
+    /// The draw before the world.
+    draw: &'static str,
+    /// The draw in the game's blend: the main view only.
+    blend: &'static str,
+}
+
+fn sprite_parts(kind: Kind) -> SpriteParts {
+    match kind {
+        Kind::Points => SpriteParts {
+            cull: part::GLOW_CULL,
+            draw: part::GLOWS,
+            blend: part::GLOWS_BLEND,
+        },
+        Kind::Smoke => SpriteParts {
+            cull: part::SMOKE_CULL,
+            draw: part::SMOKE,
+            blend: part::SMOKE_BLEND,
+        },
+    }
+}
+
 /// The facts of distant land that the decisions of a frame read (W341 step B), fixed in `frame`
 /// once its settings, its loads and the cell's facts are final. The fields they come from can
 /// change later in the frame (`after_frame` finishes a load and applies settings); no decision
@@ -1210,12 +1236,9 @@ struct ViewPlan {
     terrain: Option<Skip>,
     /// Why the statics are not drawn in the view (not in the options, `MGE_XE_SKIP`), or nothing.
     statics: Option<Skip>,
-    /// Why the glows are not drawn in the view (not in the options, not night, an interior), or
-    /// nothing.
-    glows: Option<Skip>,
-    /// Why the smoke is not drawn in the view (not in the options, an interior, under water), or
-    /// nothing. The option of the glows has the smoke too.
-    smoke: Option<Skip>,
+    /// Why the points of light and the smoke are not drawn in the view, by [`Kind`], or nothing.
+    /// The option of the glows has the smoke too.
+    sprites: [Option<Skip>; 2],
     /// Why the grass is not drawn in the view, or nothing.
     grass: Option<Skip>,
     /// Why the post chain does not run on the view, or nothing.
@@ -1549,12 +1572,10 @@ pub struct DistantLand {
     water_looks: std::collections::HashMap<u32, water::Look>,
     /// The water among the distant statics in view in this frame, from `before_world`.
     far_water: Vec<water::FarWater>,
-    /// `before_world` chose the main view's glows of this frame: `draw_held` draws those in the
-    /// game's blend ([`distant_lights::GlowPart::InTheBlend`]).
-    blend_glows: bool,
-    /// The same for the smoke: `draw_held` draws the main view's smoke in the game's blend,
-    /// after the points.
-    blend_smoke: bool,
+    /// The kinds of the distant sprites that `before_world` chose for the main view of this
+    /// frame, by [`Kind`]: `draw_held` draws those in the game's blend
+    /// ([`GlowPart::InTheBlend`]).
+    sprites_chosen: [bool; 2],
     /// The triangles of the dry spaces from the game, until the water takes them.
     water_masks: Option<Vec<[f32; 3]>>,
     /// The triangles that the water took last: a reload of the core mods makes the water again,
@@ -2336,8 +2357,7 @@ impl DistantLand {
             reflection_kept,
             water_looks: std::collections::HashMap::new(),
             far_water: Vec::new(),
-            blend_glows: false,
-            blend_smoke: false,
+            sprites_chosen: [false; 2],
             water_masks: None,
             water_masks_given: None,
             reloads_seen: 0,
@@ -4089,8 +4109,7 @@ impl Extension for DistantLand {
         // The pipelines of the listed stores take the tone mode from the scene (W766 commit 6).
         debug_assert_eq!(scene.tone_at_end, tones_at_end(self.tone_curve), "one tone mode in a session");
         // `before_world` of this frame chooses the glows and the smoke again.
-        self.blend_glows = false;
-        self.blend_smoke = false;
+        self.sprites_chosen = [false; 2];
         self.stop_without_hello();
         if std::mem::take(&mut self.reload_wanted) {
             self.reload_core_mods(scene);
@@ -5131,62 +5150,19 @@ impl Extension for DistantLand {
         } else {
             pass_report::note_skipped(part::STATICS_CULL, "no distant statics");
         }
-        // The points of light of the distant lamps in the dark, from the game's blend on: those
-        // in the blend draw after it (`draw_held`).
-        let glows_skip = if self.debug_view.fog() {
-            Some(debug_view::FOG_VIEW_OUT)
-        } else {
-            self.glows_skip()
-        };
-        let glows = glows_skip.is_none();
-        if let Some(reason) = glows_skip {
-            pass_report::note_skipped(part::GLOW_CULL, reason);
-            pass_report::note_skipped(part::GLOWS, reason);
-            pass_report::note_skipped(part::GLOWS_BLEND, reason);
-        } else {
-            let frame = self.glow_frame(scene, eye_range, planes, &projection);
-            match (self.lights.as_mut(), self.lit_block.as_ref()) {
-                (Some(lights), Some(block)) => {
-                    pass_report::note_result(part::GLOW_CULL, lights.prepare(scene, &frame, 0, block));
-                    self.blend_glows = true;
+        // The points of light of the distant lamps in the dark, and the smoke of the distant fires
+        // at day and at night, from the game's blend on: those in the blend draw after it
+        // (`draw_held`).
+        for kind in Kind::ALL {
+            let parts = sprite_parts(kind);
+            if let Some(reason) = self.sprite_skip(kind) {
+                for name in [parts.cull, parts.draw, parts.blend] {
+                    pass_report::note_skipped(name, reason);
                 }
-                (None, _) => {
-                    pass_report::note_skipped(part::GLOW_CULL, part::NO_LIGHTS);
-                    pass_report::note_skipped(part::GLOWS_BLEND, part::NO_LIGHTS);
-                }
-                (Some(_), None) => {
-                    pass_report::note_skipped(part::GLOW_CULL, part::NO_LAMPS_HERE);
-                    pass_report::note_skipped(part::GLOWS_BLEND, part::NO_LAMPS_HERE);
-                }
-            }
-        }
-        // The smoke of the distant fires and smoke effects, at day and at night, from the
-        // game's blend on: the columns in the blend draw after it (`draw_held`).
-        let smoke_skip = if self.debug_view.fog() {
-            Some(debug_view::FOG_VIEW_OUT)
-        } else {
-            self.smoke_skip()
-        };
-        let smoke = smoke_skip.is_none();
-        if let Some(reason) = smoke_skip {
-            pass_report::note_skipped(part::SMOKE_CULL, reason);
-            pass_report::note_skipped(part::SMOKE, reason);
-            pass_report::note_skipped(part::SMOKE_BLEND, reason);
-        } else {
-            let frame = self.smoke_frame(eye_range, planes, &projection);
-            match (self.lights.as_mut(), self.lit_block.as_ref()) {
-                (Some(lights), Some(block)) => {
-                    pass_report::note_result(part::SMOKE_CULL, lights.prepare_smoke(scene, &frame, 0, block));
-                    self.blend_smoke = true;
-                }
-                (None, _) => {
-                    pass_report::note_skipped(part::SMOKE_CULL, part::NO_LIGHTS);
-                    pass_report::note_skipped(part::SMOKE_BLEND, part::NO_LIGHTS);
-                }
-                (Some(_), None) => {
-                    pass_report::note_skipped(part::SMOKE_CULL, part::NO_LAMPS_HERE);
-                    pass_report::note_skipped(part::SMOKE_BLEND, part::NO_LAMPS_HERE);
-                }
+            } else {
+                let chosen = self.choose_sprites(kind, scene, eye_range, planes, &projection, 0);
+                pass_report::note_result(parts.cull, chosen);
+                self.sprites_chosen[kind as usize] = true;
             }
         }
 
@@ -5394,31 +5370,10 @@ impl Extension for DistantLand {
         } else {
             pass_report::note_skipped(part::STATICS, NO_STATICS);
         }
-        if glows {
-            match self.lights.as_mut() {
-                Some(lights) => {
-                    // The clamp of the scene (W766): the glows add, One with One.
-                    replay.scene_blend(pass, distant_lights::GLOW_BLEND, None);
-                    pass.push_debug_group("distant lights");
-                    let drawn = lights.draw(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
-                    pass.pop_debug_group();
-                    pass_report::note_result(part::GLOWS, drawn);
-                }
-                None => pass_report::note_skipped(part::GLOWS, part::NO_LIGHTS),
-            }
-        }
-        if smoke {
-            match self.lights.as_mut() {
-                Some(lights) => {
-                    // The smoke blends with SrcAlpha and OneMinusSrcAlpha.
-                    replay.scene_blend(pass, distant_lights::SMOKE_BLEND, None);
-                    pass.push_debug_group("distant smoke");
-                    let drawn = lights.draw_smoke(pass, main_group, 0, scene.samples, distant_lights::GlowPart::PastTheGame);
-                    pass.pop_debug_group();
-                    pass_report::note_result(part::SMOKE, drawn);
-                }
-                None => pass_report::note_skipped(part::SMOKE, part::NO_LIGHTS),
-            }
+        for kind in self.chosen_sprites() {
+            // The clamp of the scene (W766) before each draw that blends.
+            replay.scene_blend(pass, kind.blend(), None);
+            self.draw_sprites(kind, scene, pass, main_group, 0, GlowPart::PastTheGame);
         }
         true
     }
@@ -5480,31 +5435,25 @@ impl Extension for DistantLand {
         }
         // The glows and the smoke have one set in a view of its own: it is made when either of
         // the two draws.
-        let set_skip = if plan.glows.is_none() || plan.smoke.is_none() {
+        let set_skip = if plan.sprites.contains(&None) {
             self.ensure_glow_set(scene, k).err()
         } else {
             None
         };
-        let glows_skip = plan.glows.or(set_skip);
-        let glows_ready = glows_skip.is_none();
-        if let Some(reason) = glows_skip {
-            pass_report::note_skipped(part::GLOW_CULL, reason);
-            pass_report::note_skipped(part::GLOWS, reason);
+        let sprites_skip = plan.sprites.map(|skip| skip.or(set_skip));
+        for (kind, skip) in Kind::ALL.into_iter().zip(sprites_skip) {
+            if let Some(reason) = skip {
+                Self::note_view_sprites_skipped(kind, reason);
+            }
         }
-        let smoke_skip = plan.smoke.or(set_skip);
-        let smoke_ready = smoke_skip.is_none();
-        if let Some(reason) = smoke_skip {
-            pass_report::note_skipped(part::SMOKE_CULL, reason);
-            pass_report::note_skipped(part::SMOKE, reason);
-        }
-        let lights_ready = [glows_ready, smoke_ready];
+        let sprites_ready = sprites_skip.map(|skip| skip.is_none());
         let (Some(gpu), Some(views)) = (self.gpu.as_ref(), self.view_binding.as_ref()) else {
-            Self::note_view_drawn_skipped(parts, statics_ready, lights_ready, part::NOT_MADE);
+            Self::note_view_drawn_skipped(parts, statics_ready, sprites_ready, part::NOT_MADE);
             return false;
         };
         let group = view::tier(k);
         let Some(view_group) = views.group(group) else {
-            Self::note_view_drawn_skipped(parts, statics_ready, lights_ready, part::NOT_MADE);
+            Self::note_view_drawn_skipped(parts, statics_ready, sprites_ready, part::NOT_MADE);
             return false;
         };
         let projection = self.land_projection(scene);
@@ -5574,38 +5523,12 @@ impl Extension for DistantLand {
                 pass_report::note_skipped(part::STATICS, NO_STATICS);
             }
         }
-        // The glows of the distant lights at night, as the main view has them, from the set of
-        // the call (set 0 is the main view's).
-        if glows_ready {
-            let frame = self.glow_frame(scene, eye_range, planes, &projection);
-            let block = self.lit_block.as_ref();
-            if let (Some(lights), Some(block)) = (self.lights.as_mut().filter(|lights| lights.has_glows()), block) {
-                pass_report::note_result(part::GLOW_CULL, lights.prepare(scene, &frame, k + 1, block));
-                pass.push_debug_group("distant lights (view of its own)");
-                let glowed = lights.draw(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
-                pass.pop_debug_group();
-                pass_report::note_result(part::GLOWS, glowed);
-                drew = true;
-            } else {
-                pass_report::note_skipped(part::GLOW_CULL, part::NO_LIGHTS);
-                pass_report::note_skipped(part::GLOWS, part::NO_LIGHTS);
-            }
-        }
-        // The smoke as the main view has it, after the points, from the same set.
-        if smoke_ready {
-            let frame = self.smoke_frame(eye_range, planes, &projection);
-            let block = self.lit_block.as_ref();
-            if let (Some(lights), Some(block)) = (self.lights.as_mut(), block) {
-                pass_report::note_result(part::SMOKE_CULL, lights.prepare_smoke(scene, &frame, k + 1, block));
-                pass.push_debug_group("distant smoke (view of its own)");
-                let drawn = lights.draw_smoke(pass, view_group, k + 1, scene.samples, distant_lights::GlowPart::All);
-                pass.pop_debug_group();
-                pass_report::note_result(part::SMOKE, drawn);
-                drew = true;
-            } else {
-                pass_report::note_skipped(part::SMOKE_CULL, part::NO_LIGHTS);
-                pass_report::note_skipped(part::SMOKE, part::NO_LIGHTS);
-            }
+        // The points and the smoke as the main view has them, from the set of the call (set 0 is
+        // the main view's).
+        for kind in Kind::ALL.into_iter().filter(|kind| sprites_ready[*kind as usize]) {
+            let chosen = self.choose_sprites(kind, scene, eye_range, planes, &projection, k + 1);
+            pass_report::note_result(sprite_parts(kind).cull, chosen);
+            drew |= self.draw_sprites(kind, scene, pass, view_group, k + 1, GlowPart::All);
         }
         drew
     }
@@ -5709,7 +5632,7 @@ impl Extension for DistantLand {
     }
 
     fn wants_held(&self) -> bool {
-        !self.far_water.is_empty() || self.sea_caustics().is_none() || self.blend_glows || self.blend_smoke
+        !self.far_water.is_empty() || self.sea_caustics().is_none() || self.sprites_chosen.contains(&true)
     }
 
     /// The grass, at the end of the world scene of the game: with the projection and the
@@ -5852,16 +5775,17 @@ impl Extension for DistantLand {
         held: &[nirender_wgpu::HeldDraw],
         replay: &mut dyn Replay,
     ) {
-        // The clamp of the scene (W766) before each draw that blends: the glows add (One with
-        // One), the smoke blends with SrcAlpha and OneMinusSrcAlpha, and the caustics multiply
-        // (DestColor with SrcColor).
-        if self.blend_glows {
-            replay.scene_blend(pass, distant_lights::GLOW_BLEND, None);
-            self.draw_blend_glows(scene, pass);
-        }
-        if self.blend_smoke {
-            replay.scene_blend(pass, distant_lights::SMOKE_BLEND, None);
-            self.draw_blend_smoke(scene, pass);
+        // The points and the smoke in the game's blend, with the game view and the depth of the
+        // game, so that a point goes over the game's lamp as the blend takes the lamp away. The
+        // clamp of the scene (W766) comes before each draw that blends, the caustics' too.
+        for kind in self.chosen_sprites() {
+            replay.scene_blend(pass, kind.blend(), None);
+            match self.view_binding.as_ref().and_then(|views| views.group(view::GAME)) {
+                Some(game_view) => {
+                    self.draw_sprites(kind, scene, pass, game_view, 0, GlowPart::InTheBlend);
+                }
+                None => pass_report::note_skipped(sprite_parts(kind).blend, part::NOT_MADE),
+            }
         }
         pass_report::on_request(&[part::VOLUMES, part::SEA_CAUSTICS]);
         let frame = match self.volume_frame(scene) {
@@ -6366,19 +6290,16 @@ impl DistantLand {
         let of = |flag| if parts.contains(flag) { reason } else { NOT_IN_OPTIONS };
         pass_report::note_skipped(part::TERRAIN, of(Additions::LAND));
         pass_report::note_skipped(part::STATICS, of(Additions::STATICS));
-        pass_report::note_skipped(part::GLOW_CULL, of(Additions::GLOWS));
-        pass_report::note_skipped(part::GLOWS, of(Additions::GLOWS));
-        pass_report::note_skipped(part::SMOKE_CULL, of(Additions::GLOWS));
-        pass_report::note_skipped(part::SMOKE, of(Additions::GLOWS));
+        for kind in Kind::ALL {
+            Self::note_view_sprites_skipped(kind, of(Additions::GLOWS));
+        }
     }
 
-    /// The draws of a view of its own did not run, for `reason`, after its glows and its smoke
-    /// were chosen (`[glows_ready, smoke_ready]`) or said why not.
-    fn note_view_drawn_skipped(parts: Additions, statics_ready: bool, lights_ready: [bool; 2], reason: Skip) {
-        let [glows_ready, smoke_ready] = lights_ready;
-        if smoke_ready {
-            pass_report::note_skipped(part::SMOKE_CULL, reason);
-            pass_report::note_skipped(part::SMOKE, reason);
+    /// The draws of a view of its own did not run, for `reason`, after its sprites were
+    /// chosen (`sprites_ready`, by [`Kind`]) or said why not.
+    fn note_view_drawn_skipped(parts: Additions, statics_ready: bool, sprites_ready: [bool; 2], reason: Skip) {
+        for kind in Kind::ALL.into_iter().filter(|kind| sprites_ready[*kind as usize]) {
+            Self::note_view_sprites_skipped(kind, reason);
         }
         let terrain = if parts.contains(Additions::LAND) {
             reason
@@ -6389,10 +6310,13 @@ impl DistantLand {
         if statics_ready {
             pass_report::note_skipped(part::STATICS, reason);
         }
-        if glows_ready {
-            pass_report::note_skipped(part::GLOW_CULL, reason);
-            pass_report::note_skipped(part::GLOWS, reason);
-        }
+    }
+
+    /// The sprites of `kind` did not draw in a view of its own, for `reason`.
+    fn note_view_sprites_skipped(kind: Kind, reason: Skip) {
+        let parts = sprite_parts(kind);
+        pass_report::note_skipped(parts.cull, reason);
+        pass_report::note_skipped(parts.draw, reason);
     }
 
     /// Why a view of its own draws no grass before its place is claimed, or nothing.
@@ -6407,8 +6331,7 @@ impl DistantLand {
         let of = |flag: Additions| (!parts.contains(flag)).then_some(NOT_IN_OPTIONS);
         let terrain = of(Additions::LAND).or_else(|| Self::terrain_skip(scene));
         let statics = of(Additions::STATICS).or_else(|| skipped("statics").then_some("left out by MGE_XE_SKIP"));
-        let glows = of(Additions::GLOWS).or_else(|| self.glows_skip());
-        let smoke = of(Additions::GLOWS).or_else(|| self.smoke_skip());
+        let sprites = Kind::ALL.map(|kind| of(Additions::GLOWS).or_else(|| self.sprite_skip(kind)));
         let grass = world
             .or_else(|| of(Additions::GRASS))
             .or_else(|| skipped("grass").then_some("left out by MGE_XE_SKIP"))
@@ -6424,8 +6347,7 @@ impl DistantLand {
             land: (!self.facts.terrain).then_some("no terrain on the GPU"),
             terrain,
             statics,
-            glows,
-            smoke,
+            sprites,
             grass,
             post,
             water_asked: parts.contains(Additions::WATER),
@@ -7460,40 +7382,58 @@ impl DistantLand {
         }
     }
 
-    /// The smoke in the game's blend that `before_world` chose for the main view
-    /// ([`distant_lights::GlowPart::InTheBlend`]), after the points in the blend: with the game
-    /// view and the depth of the game.
-    fn draw_blend_smoke(&self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>) {
-        let Some(lights) = self.lights.as_ref() else {
-            pass_report::note_skipped(part::SMOKE_BLEND, part::NO_LIGHTS);
-            return;
-        };
-        let Some(game_view) = self.view_binding.as_ref().and_then(|views| views.group(view::GAME)) else {
-            pass_report::note_skipped(part::SMOKE_BLEND, part::NOT_MADE);
-            return;
-        };
-        pass.push_debug_group("distant smoke (in the blend)");
-        let drawn = lights.draw_smoke(pass, game_view, 0, scene.samples, distant_lights::GlowPart::InTheBlend);
-        pass.pop_debug_group();
-        pass_report::note_result(part::SMOKE_BLEND, drawn);
+    /// The kinds of sprites that `before_world` chose for the main view of this frame, in the
+    /// order in which they draw.
+    fn chosen_sprites(&self) -> impl Iterator<Item = Kind> + use<> {
+        let chosen = self.sprites_chosen;
+        Kind::ALL.into_iter().filter(move |kind| chosen[*kind as usize])
     }
 
-    /// The points of light in the game's blend that `before_world` chose for the main view
-    /// ([`distant_lights::GlowPart::InTheBlend`]): with the game view and the depth of the game,
-    /// so that a point goes over the game's lamp as the blend takes the lamp away.
-    fn draw_blend_glows(&self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>) {
-        let Some(lights) = self.lights.as_ref() else {
-            pass_report::note_skipped(part::GLOWS_BLEND, part::NO_LIGHTS);
-            return;
+    /// Chooses the sprites of `kind` for the set `set` of a view, on the GPU before the frame.
+    fn choose_sprites(
+        &self,
+        kind: Kind,
+        scene: &SceneView,
+        eye: [f32; 4],
+        planes: [[f32; 4]; 6],
+        projection: &[f32; 16],
+        set: usize,
+    ) -> Result<(), Skip> {
+        let lights = self.lights.as_ref().ok_or(part::NO_LIGHTS)?;
+        let block = self.lit_block.as_ref().ok_or(part::NO_LAMPS_HERE)?;
+        let frame = match kind {
+            Kind::Points => SpriteFrame::Points(self.glow_frame(scene, eye, planes, projection)),
+            Kind::Smoke => SpriteFrame::Smoke(self.smoke_frame(eye, planes, projection)),
         };
-        let Some(game_view) = self.view_binding.as_ref().and_then(|views| views.group(view::GAME)) else {
-            pass_report::note_skipped(part::GLOWS_BLEND, part::NOT_MADE);
-            return;
+        lights.prepare(scene, &frame, set, block)
+    }
+
+    /// Draws the `part` of the sprites of `kind` that [`DistantLand::choose_sprites`] chose for
+    /// `set`, with the view group `view`, and notes the part. True when they drew.
+    fn draw_sprites(
+        &self,
+        kind: Kind,
+        scene: &SceneView,
+        pass: &mut wgpu::RenderPass<'static>,
+        view: &wgpu::BindGroup,
+        set: usize,
+        part: GlowPart,
+    ) -> bool {
+        let parts = sprite_parts(kind);
+        let name = if part == GlowPart::InTheBlend {
+            parts.blend
+        } else {
+            parts.draw
         };
-        pass.push_debug_group("distant lights (in the blend)");
-        let drawn = lights.draw(pass, game_view, 0, scene.samples, distant_lights::GlowPart::InTheBlend);
+        pass.push_debug_group(name);
+        let drawn = match self.lights.as_ref() {
+            Some(lights) => lights.draw(kind, pass, view, set, scene.samples, part),
+            None => Err(part::NO_LIGHTS),
+        };
         pass.pop_debug_group();
-        pass_report::note_result(part::GLOWS_BLEND, drawn);
+        let drew = drawn.is_ok();
+        pass_report::note_result(name, drawn);
+        drew
     }
 
     /// How much of the night there is: the environment record's night of the hour; before the
@@ -7638,6 +7578,17 @@ impl DistantLand {
     fn lamp_original(&self, interior: bool) -> bool {
         let (on, interiors_only, _, original) = self.per_pixel;
         on && (interior || !interiors_only) && original
+    }
+
+    /// Why the sprites of `kind` draw nothing in a view, or nothing.
+    fn sprite_skip(&self, kind: Kind) -> Option<Skip> {
+        if self.debug_view.fog() {
+            return Some(debug_view::FOG_VIEW_OUT);
+        }
+        match kind {
+            Kind::Points => self.glows_skip(),
+            Kind::Smoke => self.smoke_skip(),
+        }
     }
 
     /// Why the points of light of the distant lamps draw nothing in a view: left out, not dark
