@@ -366,8 +366,6 @@ pub struct LampValues {
     /// x: the size of a small cell. y: the strength of the lamps' light in the frame (0: no
     /// light; written each frame). z: 1 for the original lights. w: not used.
     pub values: [f32; 4],
-    /// The z axis of the camera of the frame, for the bias of the original lights.
-    pub camera_z: [f32; 4],
     /// The haze of the lights in the fog (D498): x the strength k (0: none), y the power of the
     /// fog on it (1 / [`HAZE_REACH`]), z and w the widths of its ramps ([`HAZE_NEAR_WIDTH`],
     /// [`HAZE_FAR_WIDTH`]).
@@ -739,7 +737,6 @@ fn finish(
             grid: [first.0, first.1, width, height].map(|v| if cells.is_empty() { 0 } else { v }),
             counts: [side, level2 as u32, lists_at as u32, lamp_count as u32],
             values: [size, 0.0, 0.0, 0.0],
-            camera_z: [0.0; 4],
             haze: [0.0; 4],
             haze_end: [0.0; 4],
             motion: [0.0; 4],
@@ -774,8 +771,6 @@ struct LampValues {
     // x: the size of a small cell. y: the strength of the lamps' light in the frame. z: 1 for
     // the original lights. w: not used.
     values: vec4f,
-    // The z axis of the camera, for the bias of the original lights.
-    camera_z: vec4f,
     // The haze in the fog: x the strength k, y the power of the fog on it, z and w the widths
     // of its ramps after the view range and before the draw distance.
     haze: vec4f,
@@ -878,7 +873,7 @@ fn lamp_sums(p: vec3f, normal: vec3f) -> LampSums {
     var air = vec3f(0.0);
     for (var i = 0u; i < count; i++) {
         let lamp = lamps[lamp_grid[first + i]];
-        let to_light = lamp.position + lamp.bias * lamp_values.camera_z.xyz - p;
+        let to_light = lamp.position + lamp.bias * u.camera_z.xyz - p;
         let distance2 = dot(to_light, to_light);
         let distance = sqrt(distance2);
         if distance >= lamp.end {
@@ -1115,7 +1110,7 @@ impl LampBinding {
     /// new buffers, which the view groups then take (`generation`). True for new buffers.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, grid: &LampGrid) -> bool {
         let mut values = grid.values;
-        (values.values[1], values.camera_z) = (self.current.values[1], self.current.camera_z);
+        values.values[1] = self.current.values[1];
         (values.haze, values.haze_end) = (self.current.haze, self.current.haze_end);
         values.motion = self.current.motion;
         self.current = values;
@@ -1131,20 +1126,13 @@ impl LampBinding {
         true
     }
 
-    /// The values of the frame: the strength of the lamps' light (0 for none), the z axis of
-    /// the camera, and for their haze in the fog its strength (0 for none), the draw distance,
+    /// The values of the frame: the strength of the lamps' light (0 for none), and
+    /// for their haze in the fog its strength (0 for none), the draw distance,
     /// where it ends, and the height of the water plane, under which a light has no haze; the
     /// time and the depth of the flicker and pulse. The buffer is written only when they change:
     /// while the game's time runs, at each frame.
-    pub fn set_frame(
-        &mut self,
-        queue: &wgpu::Queue,
-        strength: f32,
-        camera_z: [f32; 3],
-        haze: HazeFrame,
-        motion: MotionFrame,
-    ) {
-        if self.current.take_frame(strength, camera_z, haze, motion) {
+    pub fn set_frame(&mut self, queue: &wgpu::Queue, strength: f32, haze: HazeFrame, motion: MotionFrame) {
+        if self.current.take_frame(strength, haze, motion) {
             queue.write_buffer(&self.values, 0, bytemuck::bytes_of(&self.current));
         }
     }
@@ -1152,21 +1140,14 @@ impl LampBinding {
 
 impl LampValues {
     /// Takes the values of a frame ([`LampBinding::set_frame`]); true when one changed.
-    fn take_frame(&mut self, strength: f32, camera_z: [f32; 3], haze: HazeFrame, motion: MotionFrame) -> bool {
-        let camera_z = [camera_z[0], camera_z[1], camera_z[2], 0.0];
+    fn take_frame(&mut self, strength: f32, haze: HazeFrame, motion: MotionFrame) -> bool {
         let haze_values = [haze.k, 1.0 / HAZE_REACH, HAZE_NEAR_WIDTH, HAZE_FAR_WIDTH];
         let haze_end = [haze.draw_distance, haze.water_plane, 0.0, 0.0];
         let motion = [motion.time, motion.depth, 0.0, 0.0];
-        if self.values[1] == strength
-            && self.camera_z == camera_z
-            && self.haze == haze_values
-            && self.haze_end == haze_end
-            && self.motion == motion
-        {
+        if self.values[1] == strength && self.haze == haze_values && self.haze_end == haze_end && self.motion == motion {
             return false;
         }
         self.values[1] = strength;
-        self.camera_z = camera_z;
         self.haze = haze_values;
         self.haze_end = haze_end;
         self.motion = motion;

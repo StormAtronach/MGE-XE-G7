@@ -691,7 +691,8 @@ mod tests {
         assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x36e6_cc97_06ea_76c5);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
-        assert_eq!(fnv(COMMON.part("view")), 0x3c1f_60c5_8e41_40d5);
+        // The z axis of the camera of each view (`camera_z`, audit C7).
+        assert_eq!(fnv(COMMON.part("view")), 0xc243_fb0c_1460_f0b8);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);
         assert_eq!(fnv(COMMON.part("fog")), 0x2ce2_782a_44d4_8d9f);
     }

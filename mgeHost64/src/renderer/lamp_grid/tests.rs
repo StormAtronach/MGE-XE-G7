@@ -661,7 +661,7 @@ fn no_lamps_make_buffers_of_one_element() {
 #[test]
 fn the_lamp_is_64_bytes_and_the_wgsl_names_its_bindings() {
     assert_eq!(size_of::<GpuLamp>(), 64);
-    assert_eq!(size_of::<LampValues>(), 112);
+    assert_eq!(size_of::<LampValues>(), 96);
     let code = wgsl_at(1);
     assert!(code.contains("@group(0) @binding(1) var<uniform> lamp_values"));
     assert!(code.contains("@group(0) @binding(3) var<storage, read> lamp_grid"));
@@ -775,6 +775,8 @@ fn the_lamps_light_is_valid_wgsl() {
         light_wgsl()
     );
     crate::renderer::shader_check::check("the lamps' light", &code).unwrap();
+    // The bias goes along the camera of the view that draws, not of the main view (audit C7).
+    assert!(code.contains("lamp.bias * u.camera_z.xyz"));
 }
 
 /// The line of the lamps' haze comes at the first frame for every water plane, 0 and the
@@ -933,14 +935,14 @@ fn a_frame_with_a_new_time_writes_the_values() {
         depth: FLICKER_DEPTH,
     };
     let mut values = LampValues::default();
-    assert!(values.take_frame(1.0, [0.0, 0.0, 1.0], haze, motion));
+    assert!(values.take_frame(1.0, haze, motion));
     assert_eq!(values.motion, [13.25, FLICKER_DEPTH, 0.0, 0.0]);
-    assert!(!values.take_frame(1.0, [0.0, 0.0, 1.0], haze, motion));
+    assert!(!values.take_frame(1.0, haze, motion));
     let later = MotionFrame { time: 13.27, ..motion };
-    assert!(values.take_frame(1.0, [0.0, 0.0, 1.0], haze, later));
+    assert!(values.take_frame(1.0, haze, later));
     assert_eq!(values.motion[0], 13.27);
     let none = MotionFrame { depth: 0.0, ..later };
-    assert!(values.take_frame(1.0, [0.0, 0.0, 1.0], haze, none));
+    assert!(values.take_frame(1.0, haze, none));
     assert_eq!(values.motion[1], 0.0);
 }
 

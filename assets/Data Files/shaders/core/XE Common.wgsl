@@ -16,6 +16,8 @@ struct View {
     sun_altitude: vec4f,
     relative: mat4x4f,
     debug: vec4f,
+    // The z axis of the camera of the view, for the bias of the original lights.
+    camera_z: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: View;
 

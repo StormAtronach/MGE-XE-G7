@@ -5146,13 +5146,7 @@ impl Extension for DistantLand {
             Self::note_world_skipped(self.shadow_in_frame, part::NOT_MADE, true);
             return false;
         };
-        lamps.set_frame(
-            scene.queue,
-            lamp_strength,
-            [scene.view[2], scene.view[6], scene.view[10]],
-            haze,
-            motion,
-        );
+        lamps.set_frame(scene.queue, lamp_strength, haze, motion);
         if let Some(line) = self.haze_route.line(&haze) {
             println!("{line}");
         }
@@ -6923,6 +6917,7 @@ impl DistantLand {
             sun_altitude: scattering[4],
             relative,
             debug: view::fog_view_lane(self.debug_view.fog()),
+            camera_z: [scene.view[2], scene.view[6], scene.view[10], 0.0],
         }
     }
 

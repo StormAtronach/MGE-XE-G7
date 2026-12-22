@@ -257,8 +257,9 @@ namespace Deviceless {
         float playerHeight;
         // Version 7: how much of the night there is, 1 at night and 0 in the day, linear
         // through the weather's sunrise and sunset spans, the spans the game's ambient of
-        // the hour goes through (MWBridge::getNightFraction). The glows and the baked light
-        // of the distant lights follow it; before, a threshold on the sun's colour.
+        // the hour goes through (MWBridge::getNightFraction). The sun's shadow and the post
+        // chain follow it. The distant lamps and their points do not: they follow the brightness
+        // of the frame's light (lamp_grid::Darkness), so they also show in a dark storm by day.
         float night;
         // Version 8: the height of the engine's water plane (MWBridge::WaterPlaneHeight):
         // the camera is above the sea above it. The lowest float in a cell without water.

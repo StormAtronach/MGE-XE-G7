@@ -98,6 +98,10 @@ pub struct View {
     /// x: 1 for the debug view `fog`: a draw writes the part of the fog that it applied, as
     /// grey ([`fog_view_lane`]). 0 in normal play.
     pub debug: [f32; 4],
+    /// The z axis of the camera of the view, which the bias of the lamps with the original lights
+    /// goes along (`lamp_sums`). The reflection in the water has the main camera's, so a surface in
+    /// it is as bright as the surface itself.
+    pub camera_z: [f32; 4],
 }
 
 /// The debug lane of a view ([`View::debug`]): x is 1 with the debug view `fog`.
