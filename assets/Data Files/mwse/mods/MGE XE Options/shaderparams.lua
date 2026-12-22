@@ -20,13 +20,13 @@
 		label = "Intensity"     # the text of its row; the name without it
 		about = "..."           # one line that says what it is
 		start = 0.5             # the value of the button "Reset"; the first value without it
-		least = 0.0             # least, most and step together give the range of the row
+		least = 0.0             # with least, most and step, the row has a slider
 		most = 2.0
 		step = 0.05
 
-	An entry of a vector is for each of its parts. Each number has a slider and the buttons
-	- and +. Without the file, or for a variable that the file does not name, the slider has a
-	range guessed from the first value, and the buttons can go past it.
+	An entry of a vector is for each of its parts. Each number has an input box and the
+	buttons - and +. The box takes any value. Only a range from the file gives a slider: no
+	range is guessed.
 
 	The values of a group are not saved, and neither are the values of a shader's variables.
 	The exception is the settings of a shader (the line `//! settings:` of its WGSL file):
@@ -116,7 +116,7 @@ local function entriesOfGroup(group)
 		if (p.name:match("^([^.]+)%.") or p.name) == group then
 			table.insert(entries, {
 				label = p.label or p.name, about = p.about, start = p.start,
-				least = p.least, most = p.most, step = p.step,
+				least = p.least, most = p.most, step = p.step, limited = true,
 				get = function() return builtinValues[p.name] or p.start end,
 				set = function(value)
 					builtinValues[p.name] = value
@@ -203,11 +203,10 @@ local function entriesOfShader(shader)
 	return entries
 end
 
--- A value as a text, with the decimals of a step.
-local function shown(value, step)
-	local decimals = math.max(0, math.min(6, math.ceil(-math.log10(step) - 1e-6)))
-	-- %d: for a step of 1 the count is -0, which as text made the pattern "%.-0f".
-	return string.format(string.format("%%.%df", decimals), value)
+-- A number as a text: seven digits, which hide the rounding of a 32-bit float (0.3 and not
+-- 0.300000012), and no exponent for a large number.
+local function shown(value)
+	return string.format(math.abs(value) < 1e6 and "%.7g" or "%.0f", value)
 end
 
 -- The step of a row without one: a tenth of the size of the first value.
@@ -216,15 +215,6 @@ local function guessedStep(entry)
 	local size = math.abs(entry.start or 0)
 	if size < 1e-6 then return 0.01 end
 	return 10 ^ math.floor(math.log10(size)) / 10
-end
-
--- The range of the slider of a row without one: from 0 to four times the first value, and as
--- far below 0 when the first value is negative.
-local function guessedRange(entry)
-	local start = entry.start or 0
-	local most = 4 * math.abs(start)
-	if most < 1e-6 then most = entry.integer and 10 or 1 end
-	return start < 0 and -most or 0, most
 end
 
 local function createThinButton(parent, text, width)
@@ -268,52 +258,65 @@ local function createRow(parent, entry, menu)
 		return nil
 	end
 
-	local step, least, most
-	if not entry.toggle then
-		step = entry.step or guessedStep(entry)
-		least, most = entry.least, entry.most
-		if not least then least, most = guessedRange(entry) end
-	end
+	-- The element that shows the value: a label for a switch, the input box for a number.
+	local valueText
+	local slider
 	local function text(value)
 		if entry.toggle then return i18n(value and "On" or "Off") end
-		return shown(value, step)
+		return shown(value)
 	end
-
-	local valueLabel = right:createLabel{text = text(entry.get())}
-	valueLabel.borderRight = 10
-	local slider
 	local function stepsOf(value)
-		return math.floor((value - least) / step + 0.5)
+		return math.max(0, math.floor((math.min(entry.most, value) - entry.least) / entry.step + 0.5))
 	end
-	local function showOnSlider()
-		slider.widget.current = math.max(0, math.min(slider.widget.max, stepsOf(entry.get())))
+	-- Sets the value and gives back what was set. The range of a post shader is only for its
+	-- slider; the renderer keeps its own parameters to their range and to whole steps.
+	local function set(value)
+		if entry.integer then value = math.floor(value + 0.5) end
+		if entry.limited then value = entry.least + stepsOf(value) * entry.step end
+		entry.set(value)
+		return value
 	end
 	local function apply(value)
-		if not entry.toggle then
-			if entry.integer then value = math.floor(value + 0.5) end
-			if entry.least then value = math.max(entry.least, math.min(entry.most, value)) end
-		end
-		entry.set(value)
-		valueLabel.text = text(value)
+		valueText.text = text(set(value))
+		if slider then slider.widget.current = stepsOf(entry.get()) end
 		menu:updateLayout()
-	end
-	-- A value that does not come from the slider: the slider follows it.
-	local function applyAndShow(value)
-		apply(value)
-		if slider then
-			showOnSlider()
-			menu:updateLayout()
-		end
 	end
 
 	if entry.toggle then
+		valueText = right:createLabel{text = text(entry.get())}
+		valueText.borderRight = 10
 		local switch = createThinButton(right, i18n("Switch"), 60)
 		switch:register("mouseClick", function(e) apply(not entry.get()) end)
 	else
+		local step = entry.step or guessedStep(entry)
+		valueText = right:createTextInput{
+			id = "MGE-XE-Params:Value:" .. entry.label,
+			text = text(entry.get()),
+			numeric = true,
+			createBorder = true,
+		}
+		local box = valueText.parent
+		box.widthProportional = nil
+		box.autoWidth = false
+		box.width = 110
+		box.borderRight = 6
+		-- Each valid number acts while it is typed. Enter shows the value as it was set.
+		valueText:registerAfter("textUpdated", function(e)
+			local value = tonumber(valueText.text)
+			if value then
+				set(value)
+				if slider then slider.widget.current = stepsOf(entry.get()) end
+			end
+		end)
+		local function nudge(by)
+			tes3ui.acquireTextInput(nil)
+			apply(entry.get() + by)
+		end
+		valueText:register("keyEnter", function(e) nudge(0) end)
 		local decr = createThinButton(right, "-", 25)
 		local incr = createThinButton(right, "+", 25)
-		decr:register("mouseClick", function(e) applyAndShow(entry.get() - step) end)
-		incr:register("mouseClick", function(e) applyAndShow(entry.get() + step) end)
+		decr:register("mouseClick", function(e) nudge(-step) end)
+		incr:register("mouseClick", function(e) nudge(step) end)
 	end
 	local reset = createThinButton(right, i18n("Reset"), 60)
 	reset.borderLeft = 6
@@ -324,8 +327,8 @@ local function createRow(parent, entry, menu)
 		about.widthProportional = 1.0
 	end
 
-	if not entry.toggle then
-		local steps = stepsOf(most)
+	if entry.least then
+		local steps = stepsOf(entry.most)
 		slider = block:createSlider{
 			id = "MGE-XE-Params:" .. entry.label,
 			current = math.max(0, math.min(steps, stepsOf(entry.get()))),
@@ -336,11 +339,11 @@ local function createRow(parent, entry, menu)
 		slider.widthProportional = 1.0
 		slider.borderTop = 6
 		slider:register("PartScrollBar_changed", function(e)
-			apply(least + slider.widget.current * step)
+			apply(entry.least + slider.widget.current * entry.step)
 		end)
 	end
 
-	local function toStart() applyAndShow(entry.start) end
+	local function toStart() apply(entry.start) end
 	reset:register("mouseClick", function(e) toStart() end)
 	return toStart
 end

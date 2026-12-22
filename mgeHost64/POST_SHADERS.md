@@ -325,9 +325,9 @@ shaders on the page Effects.
   other values are not saved: they are for a look by eye. The button
   "Reload" of the window loads the shader again by hand.
 
-Each number has a slider and the buttons - and +. Without more, the slider goes from 0 to
-four times the first value, and the buttons can go past it. A file `<name>.toml` beside the
-shader (`XEshaders/<name>.toml`) describes the parameters and gives them a range of their own:
+Each number has an input box, which takes any value, and the buttons - and +. A file
+`<name>.toml` beside the shader (`XEshaders/<name>.toml`) describes the parameters, and a
+parameter with a range also gets a slider. The range is only for the slider:
 
 ```toml
 [[parameter]]
@@ -335,7 +335,7 @@ name = "strength"       # the name of the variable in the header
 label = "Strength"      # the text of its row; the name without it
 about = "How much of the tint is in the picture."
 start = 0.5             # the value of the button "Reset"; the first value without it
-least = 0.0             # least, most and step together give the range
+least = 0.0             # least, most and step together give a slider
 most = 1.0
 step = 0.05
 ```
