@@ -67,7 +67,7 @@ table_order = "grouped"
 # of MGE XE on the draws lit for each pixel. The other three tone the whole scene once, at the
 # end of the frame before the post shaders, and keep the light above white until then:
 # khronos_pbr_neutral compresses only the highlights; none cuts the colour at 1; agx is AgX,
-# which compresses the whole range. Read once when the renderer starts.
+# which compresses the whole range. A change in the game menu shows at once.
 tone_curve = "mge"
 # The GPU time in milliseconds that each frame of the wgpu renderer can use to make the mip
 # levels of textures that have only one level, 0.1 to 4.0. A higher value makes the levels of
