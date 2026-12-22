@@ -91,6 +91,8 @@ fn lamp(x: f32, y: f32, radius: f32) -> SourceLamp {
         color: [255, 200, 100],
         flags: 0,
         record: 0,
+        has_mesh: true,
+        glow_radius: 0.0,
     }
 }
 
@@ -192,6 +194,22 @@ fn the_worker_makes_the_grid_of_its_key() {
         assert_eq!(lamps_at(&made.grid, x, y), lamps_at(&inline, x, y));
     }
     assert_eq!(made.not_found, not_found);
+}
+
+/// The points of light are of the same lamps as the light on the ground: a record that gives no
+/// light takes the point away too, and another colour colours it (audit C3).
+#[test]
+fn the_points_follow_the_games_records_as_the_light_does() {
+    let records = record_13(&[
+        ("light_com_lantern", 256, [180, 120, 60, 0], 0),
+        ("light_off", 128, [255, 200, 100, 0], OFF_BY_DEFAULT),
+    ]);
+    let made = MadeLamps::make(&file_lamps(), Some(&records), &outlander_test(), FADED);
+    let (points, _) = made.points.as_chunks::<32>();
+    assert_eq!(points.len(), 4, "the lamps of light_off have no point");
+    assert_eq!(points[0][12..16], 256.0f32.to_le_bytes(), "the radius of the game");
+    assert_eq!(points[0][16..20], [180, 120, 60, 255], "the colour of the game, with a mesh");
+    assert_eq!(points[1][16..20], [255, 200, 100, 255], "the file's values with no record");
 }
 
 /// A newer change of the inputs while a rebuild runs: it waits; the rebuild of the older
@@ -894,6 +912,8 @@ fn the_phase_of_a_lamp_comes_from_its_place() {
         color: [255, 200, 100],
         flags: FLICKER_SLOW,
         record: 0,
+        has_mesh: true,
+        glow_radius: 0.0,
     };
     let gpu = gpu_lamps(&[source], &morrowind75testing(), FADED);
     assert_eq!(gpu[0].phase.to_bits(), lamp_phase(place(7)).to_bits());

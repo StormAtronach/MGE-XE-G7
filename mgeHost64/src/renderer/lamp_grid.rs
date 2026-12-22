@@ -64,6 +64,10 @@ pub struct SourceLamp {
     pub flags: u32,
     /// The index of its light record in [`FileLamps::record_ids`].
     pub record: u32,
+    /// The record has a model: without one, nothing glows.
+    pub has_mesh: bool,
+    /// The radius of the glowing parts of the record's model; 0 when not known.
+    pub glow_radius: f32,
 }
 
 /// The lamps of the lights file's exterior block, and the ids of their light records.
@@ -90,6 +94,8 @@ pub struct LampKey {
 /// not have ([`FileLamps::with_game_values`]).
 pub struct MadeLamps {
     pub grid: LampGrid,
+    /// The points of light of the same lamps ([`super::distant_lights::point_sources`]).
+    pub points: Vec<u8>,
     pub not_found: usize,
 }
 
@@ -98,9 +104,10 @@ impl MadeLamps {
     /// `records`, as the near lights `near` of the cell and the settings of record 12.
     pub fn make(lamps: &FileLamps, records: Option<&LightRecords>, settings: &LightSettings, near: NearLights) -> MadeLamps {
         let (lamps, not_found) = lamps.with_game_values(records);
+        let points = super::distant_lights::point_sources(&lamps);
         let gpu = gpu_lamps(&lamps, settings, near);
         let grid = build_original(gpu, settings.light_limit as usize, near.original);
-        MadeLamps { grid, not_found }
+        MadeLamps { grid, points, not_found }
     }
 }
 

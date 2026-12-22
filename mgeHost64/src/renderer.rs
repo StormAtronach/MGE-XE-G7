@@ -346,6 +346,45 @@ fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
 }
 
 impl Settings {
+    /// The record that d3d8 sends for the values of mgeXE.toml: the values before the first record.
+    /// It has no [`USE_HDR`], which only the post chain takes, and only from a record.
+    fn of(document: &ConfigDocument) -> Settings {
+        let (all, land) = (document.settings(), &document.settings().distant_land);
+        let flags = [
+            (USE_DISTANT_LAND, land.enabled),
+            (USE_DISTANT_WATER, land.water_without_land),
+            (USE_DISTANT_STATICS, land.statics),
+            (USE_GRASS, land.render_grass),
+            (USE_SHADOWS, land.shadows.enabled),
+            (USE_HW_SHADER, all.render.enable_shaders),
+            (USE_FFESHADER, land.per_pixel_lighting),
+            (DYNAMIC_RIPPLES, land.water.dynamic_ripples),
+            (BLUR_REFLECTIONS, land.water.blur_reflections),
+            (REFLECTIVE_WATER, land.water.reflect_land),
+            (REFLECT_NEAR, land.water.reflect_near_statics),
+            (REFLECT_SKY, land.water.reflect_sky),
+            (REFLECT_INTERIOR, land.water.reflect_interiors),
+        ];
+        Settings {
+            version: Self::VERSION,
+            flags: flags.iter().filter(|(_, on)| *on).fold(0, |bits, (flag, _)| bits | flag),
+            per_pixel_mode: u32::from(land.per_pixel_mode == mge_config::PerPixelMode::InteriorsOnly),
+            hdr_reaction_speed: all.render.hdr_reaction_time,
+            draw_distance: land.draw_distance,
+            near_static_end: land.near_static_end,
+            far_static_end: land.far_static_end,
+            very_far_static_end: land.very_far_static_end,
+            far_static_min_size: land.far_static_min_size,
+            very_far_static_min_size: land.very_far_static_min_size,
+            water_caustics: land.water.caustics_intensity as f32,
+            water_wave_height: land.water.wave_height as f32,
+            interior_fog_end: land.fog.interior_end,
+            debug: 0,
+            shadow_casters: shadow_casters_of(&land.shadows),
+            shadow_actor_distance: land.shadows.actor_distance,
+        }
+    }
+
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
     const VERSION: u32 = 4;
@@ -1118,6 +1157,25 @@ struct Gpu {
     patterns: [f32; 4],
 }
 
+/// The settings of the light for each pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PixelLight {
+    on: bool,
+    /// Only in interior cells.
+    interiors_only: bool,
+    /// The number that the radius of a light is multiplied with for its end; 0: no end.
+    fade: f32,
+    /// The original lights of the game (`distant_land.per_pixel_original_lights`).
+    original: bool,
+}
+
+impl PixelLight {
+    /// The light for each pixel is on in a cell.
+    fn active(self, interior: bool) -> bool {
+        self.on && (interior || !self.interiors_only)
+    }
+}
+
 /// The parts of the pass report that a kind of the distant sprites has.
 struct SpriteParts {
     /// The choice on the GPU, in the main view and in a view of its own.
@@ -1291,10 +1349,8 @@ pub struct DistantLand {
     gpu: Option<Gpu>,
     /// The fog distances for the near cells of the frame, when the terrain is in it.
     near_fog: Option<(f32, f32)>,
-    /// The settings for the light for each pixel: on, only in interior cells, the number
-    /// that the radius of a light is multiplied with for its end (0: no end), and the
-    /// original lights of the game (`distant_land.per_pixel_original_lights`).
-    per_pixel: (bool, bool, f32, bool),
+    /// The settings of the light for each pixel.
+    per_pixel: PixelLight,
     /// `distant_land.pbr_lights` is "bright": [`PerPixel::bright`].
     pbr_bright: bool,
     /// `distant_land.clustered_lights`: [`FrameParameters::clustered_lights`].
@@ -1419,6 +1475,9 @@ pub struct DistantLand {
     lamps_wait_told: bool,
     /// The frames of the session.
     frames_seen: u64,
+    /// The block of the lights file for the cell of the frame ([`lamp_grid::lamp_block_key`]): the
+    /// smoke's, which needs no grid of the lamps.
+    cell_block: Option<distantland::mge_xe::lights::Key>,
     /// The block of the cell while the grid of the lamps in use is of it: the lamps may light
     /// it, and the glows are that block's (W630). [`None`] in a cell without lamps, and from a
     /// change of the block until the grid of the new block is in use.
@@ -2203,10 +2262,10 @@ impl DistantLand {
         let reflection_kept = Self::reflection_readers(root, &core_mods.hooks(ModFile::Shadow));
         let full_tier_max = document.settings().views.full_tier_max as usize;
         let mut land = DistantLand {
-            enabled: settings.enabled,
-            water_on: settings.enabled || settings.water_without_land,
+            enabled: false,
+            water_on: false,
             full_tier_max,
-            draw_distance: settings.draw_distance * CELL,
+            draw_distance: 0.0,
             settings_fog: (settings.fog.above_water_start * CELL, settings.fog.above_water_end * CELL),
             environment: None,
             weather: None,
@@ -2215,16 +2274,15 @@ impl DistantLand {
             statics_after_generation: None,
             gpu: None,
             near_fog: None,
-            per_pixel: (
-                settings.per_pixel_lighting,
-                matches!(settings.per_pixel_mode, mge_config::PerPixelMode::InteriorsOnly),
-                if settings.per_pixel_light_fade {
+            per_pixel: PixelLight {
+                fade: if settings.per_pixel_light_fade {
                     settings.per_pixel_light_fade_radius
                 } else {
                     0.0
                 },
-                settings.per_pixel_original_lights,
-            ),
+                original: settings.per_pixel_original_lights,
+                ..PixelLight::default()
+            },
             pbr_bright: settings.pbr_lights == mge_config::PbrLights::Bright,
             clustered_lights: settings.clustered_lights,
             land_blend: nirender_wgpu::LandBlendMode::of(settings.land_blend),
@@ -2250,8 +2308,8 @@ impl DistantLand {
             synchronous: false,
             blend: None,
             caustics: None,
-            caustics_intensity: settings.water.caustics_intensity as f32,
-            interior_fog_end: settings.fog.interior_end * CELL,
+            caustics_intensity: 0.0,
+            interior_fog_end: 0.0,
             shader_states: Vec::new(),
             shader_states_new: Vec::new(),
             pictures: Vec::new(),
@@ -2285,6 +2343,7 @@ impl DistantLand {
             light_binding: None,
             lamp_rebuilds: lamp_grid::LampRebuilds::default(),
             frames_seen: 0,
+            cell_block: None,
             lit_block: None,
             lamp_strength_logged: -1.0,
             darkness: lamp_grid::Darkness::default(),
@@ -2295,12 +2354,12 @@ impl DistantLand {
             view_binding: None,
             shadow: None,
             shadow_in_frame: false,
-            shadows_enabled: settings.shadows.enabled,
+            shadows_enabled: false,
             shadow_temporal: None,
             shadow_history: shadow_temporal::History::default(),
             temporal_frame: None,
-            shadow_casters: shadow_casters_of(&settings.shadows),
-            actor_distance: settings.shadows.actor_distance,
+            shadow_casters: 0,
+            actor_distance: 0.0,
             table_casts: shadow::TableCasts::default(),
             casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
@@ -2325,22 +2384,22 @@ impl DistantLand {
             menu_kept: false,
             menu_keeping: false,
             root: root.to_path_buf(),
-            post_enabled: document.settings().render.enable_shaders,
+            post_enabled: false,
             post_chain: document.settings().shaders.chain.clone(),
-            hdr_reaction: document.settings().render.hdr_reaction_time,
+            hdr_reaction: 0.0,
             water: None,
             water_enabled: true,
-            ripples_enabled: settings.water.dynamic_ripples,
-            wave_height: settings.water.wave_height as f32,
+            ripples_enabled: false,
+            wave_height: 0.0,
             ripples: None,
-            blur_reflections: settings.water.blur_reflections,
+            blur_reflections: false,
             blur_contact: settings.water.blur_contact_hardening,
             reflection_resolution: settings.water.reflection_resolution,
-            reflect_land: settings.water.reflect_land,
-            reflect_statics: settings.water.reflect_near_statics,
-            reflect_sky: settings.water.reflect_sky,
-            reflect_interior: settings.water.reflect_interiors,
-            near_static_end: settings.near_static_end * CELL,
+            reflect_land: false,
+            reflect_statics: false,
+            reflect_sky: false,
+            reflect_interior: false,
+            near_static_end: 0.0,
             lose_device: false,
             lose_device_now: false,
             test_panic: false,
@@ -2376,6 +2435,8 @@ impl DistantLand {
             views_refusal_lines: 0,
             main_post_runs: 0,
         };
+        // The values that a settings record can change come through the record's own conversion.
+        land.take_settings(&Settings::of(&document), true);
         // The wave file before the first frame when the settings want the water or the post
         // chain: a read in a frame stalls it. A later need (the water switched on in play)
         // reads it then.
@@ -2532,6 +2593,9 @@ impl DistantLand {
             ),
             Some(lamp_grid::Finished::HandOver(made)) => {
                 let new_buffers = binding.set(scene.device, scene.queue, &made.grid);
+                if let (Some(lights), Some(block)) = (self.lights.as_mut(), block.as_ref()) {
+                    lights.set_points(scene.queue, block, &made.points);
+                }
                 if made.not_found != 0 {
                     println!(
                         "distant lamps: warning: {} lamps have no light record in the game; they keep the values of the lights file",
@@ -2549,7 +2613,8 @@ impl DistantLand {
                 );
             }
         }
-        self.lit_block = self.lamp_rebuilds.lit_block(block);
+        self.lit_block = self.lamp_rebuilds.lit_block(block.clone());
+        self.cell_block = block;
         views.refresh(scene.device, binding);
         if let Some(statics) = self.statics.as_mut() {
             statics.set_views(views);
@@ -6967,62 +7032,8 @@ impl DistantLand {
         }
         let before = self.settings_applied;
         self.settings_applied = Some(settings);
-        let on = |flag: u32| settings.flags & flag != 0;
-        // The lights view, as `mge.render.lightDebug` sets it.
-        self.debug_view.settings_word(settings.debug);
         let loaded = self.gpu.is_some() || self.loading.is_some();
-        self.enabled = on(USE_DISTANT_LAND) && loaded;
-        self.water_on = on(USE_DISTANT_LAND) || on(USE_DISTANT_WATER);
-        self.shadows_enabled = on(USE_SHADOWS);
-        self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
-        self.actor_distance = settings.shadow_actor_distance;
-        self.post_enabled = on(USE_HW_SHADER);
-        self.per_pixel.0 = on(USE_FFESHADER);
-        self.per_pixel.1 = settings.per_pixel_mode == 1;
-        self.hdr_reaction = settings.hdr_reaction_speed;
-        self.ripples_enabled = on(DYNAMIC_RIPPLES);
-        self.blur_reflections = on(BLUR_REFLECTIONS);
-        self.reflect_land = on(REFLECTIVE_WATER);
-        self.reflect_statics = on(REFLECT_NEAR);
-        self.reflect_sky = on(REFLECT_SKY);
-        self.reflect_interior = on(REFLECT_INTERIOR);
-        if settings.water_wave_height.is_finite() {
-            self.wave_height = settings.water_wave_height.clamp(0.0, 250.0);
-        }
-        if settings.water_caustics.is_finite() {
-            self.caustics_intensity = settings.water_caustics.clamp(0.0, 100.0);
-        }
-        if settings.interior_fog_end.is_finite() && settings.interior_fog_end > 0.0 {
-            self.interior_fog_end = settings.interior_fog_end * CELL;
-        }
-        if let Some(post) = self.post.as_mut() {
-            post.set_hdr(on(USE_HDR), settings.hdr_reaction_speed);
-        }
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_enabled(on(USE_DISTANT_STATICS), on(USE_GRASS));
-        }
-        // The distances, in cells in the record. A number that is not a distance (not
-        // finite, or not above 0) keeps the value before.
-        let distance = |cells: f32, before: f32| {
-            if cells.is_finite() && cells > 0.0 {
-                cells * CELL
-            } else {
-                before
-            }
-        };
-        self.draw_distance = distance(settings.draw_distance, self.draw_distance);
-        self.near_static_end = distance(settings.near_static_end, self.near_static_end);
-        if let Some(statics) = self.statics.as_mut() {
-            statics.set_distances(
-                self.draw_distance,
-                [
-                    settings.near_static_end,
-                    settings.far_static_end,
-                    settings.very_far_static_end,
-                ]
-                .map(|cells| (cells.is_finite() && cells > 0.0).then_some(cells * CELL)),
-            );
-        }
+        self.take_settings(&settings, loaded);
         let mut changes = Settings::changed_flags(before, settings);
         if before.map_or(true, |b| b.per_pixel_mode != settings.per_pixel_mode) {
             changes.push(format!(
@@ -7071,6 +7082,66 @@ impl DistantLand {
         }
         if !changes.is_empty() {
             println!("settings: {}", changes.join(", "));
+        }
+    }
+
+    /// The values of a settings record: the one conversion for mgeXE.toml ([`Settings::of`]) and
+    /// for each record. `loaded`: the data of the distant land is loaded or loads.
+    fn take_settings(&mut self, settings: &Settings, loaded: bool) {
+        let on = |flag: u32| settings.flags & flag != 0;
+        // The lights view, as `mge.render.lightDebug` sets it.
+        self.debug_view.settings_word(settings.debug);
+        self.enabled = on(USE_DISTANT_LAND) && loaded;
+        self.water_on = on(USE_DISTANT_LAND) || on(USE_DISTANT_WATER);
+        self.shadows_enabled = on(USE_SHADOWS);
+        self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
+        self.actor_distance = settings.shadow_actor_distance;
+        self.post_enabled = on(USE_HW_SHADER);
+        self.per_pixel.on = on(USE_FFESHADER);
+        self.per_pixel.interiors_only = settings.per_pixel_mode == 1;
+        self.hdr_reaction = settings.hdr_reaction_speed;
+        self.ripples_enabled = on(DYNAMIC_RIPPLES);
+        self.blur_reflections = on(BLUR_REFLECTIONS);
+        self.reflect_land = on(REFLECTIVE_WATER);
+        self.reflect_statics = on(REFLECT_NEAR);
+        self.reflect_sky = on(REFLECT_SKY);
+        self.reflect_interior = on(REFLECT_INTERIOR);
+        if settings.water_wave_height.is_finite() {
+            self.wave_height = settings.water_wave_height.clamp(0.0, 250.0);
+        }
+        if settings.water_caustics.is_finite() {
+            self.caustics_intensity = settings.water_caustics.clamp(0.0, 100.0);
+        }
+        if settings.interior_fog_end.is_finite() && settings.interior_fog_end > 0.0 {
+            self.interior_fog_end = settings.interior_fog_end * CELL;
+        }
+        if let Some(post) = self.post.as_mut() {
+            post.set_hdr(on(USE_HDR), settings.hdr_reaction_speed);
+        }
+        if let Some(statics) = self.statics.as_mut() {
+            statics.set_enabled(on(USE_DISTANT_STATICS), on(USE_GRASS));
+        }
+        // The distances, in cells in the record. A number that is not a distance (not
+        // finite, or not above 0) keeps the value before.
+        let distance = |cells: f32, before: f32| {
+            if cells.is_finite() && cells > 0.0 {
+                cells * CELL
+            } else {
+                before
+            }
+        };
+        self.draw_distance = distance(settings.draw_distance, self.draw_distance);
+        self.near_static_end = distance(settings.near_static_end, self.near_static_end);
+        if let Some(statics) = self.statics.as_mut() {
+            statics.set_distances(
+                self.draw_distance,
+                [
+                    settings.near_static_end,
+                    settings.far_static_end,
+                    settings.very_far_static_end,
+                ]
+                .map(|cells| (cells.is_finite() && cells > 0.0).then_some(cells * CELL)),
+            );
         }
     }
 
@@ -7400,11 +7471,17 @@ impl DistantLand {
         set: usize,
     ) -> Result<(), Skip> {
         let lights = self.lights.as_ref().ok_or(part::NO_LIGHTS)?;
-        let block = self.lit_block.as_ref().ok_or(part::NO_LAMPS_HERE)?;
-        let frame = match kind {
-            Kind::Points => SpriteFrame::Points(self.glow_frame(scene, eye, planes, projection)),
-            Kind::Smoke => SpriteFrame::Smoke(self.smoke_frame(eye, planes, projection)),
+        let (block, frame) = match kind {
+            Kind::Points => (
+                &self.lit_block,
+                SpriteFrame::Points(self.glow_frame(scene, eye, planes, projection)),
+            ),
+            Kind::Smoke => (
+                &self.cell_block,
+                SpriteFrame::Smoke(self.smoke_frame(eye, planes, projection)),
+            ),
         };
+        let block = block.as_ref().ok_or(part::NO_LAMPS_HERE)?;
         lights.prepare(scene, &frame, set, block)
     }
 
@@ -7569,15 +7646,17 @@ impl DistantLand {
     /// radii where a light ends, 0 when the light for each pixel is not on in the cell or the
     /// fade is off (the page, section 2.2).
     fn lamp_fade(&self, interior: bool) -> f32 {
-        let (on, interiors_only, fade, _) = self.per_pixel;
-        if on && (interior || !interiors_only) { fade } else { 0.0 }
+        if self.per_pixel.active(interior) {
+            self.per_pixel.fade
+        } else {
+            0.0
+        }
     }
 
     /// A distant lamp is packed as MGE XE on Direct3D 9 packs a near light when the near lights
     /// of the cell are (`distant_land.per_pixel_original_lights`).
     fn lamp_original(&self, interior: bool) -> bool {
-        let (on, interiors_only, _, original) = self.per_pixel;
-        on && (interior || !interiors_only) && original
+        self.per_pixel.active(interior) && self.per_pixel.original
     }
 
     /// Why the sprites of `kind` draw nothing in a view, or nothing.
@@ -7618,7 +7697,7 @@ impl DistantLand {
         } else if self.under_water() {
             Some("under water")
         } else {
-            match (self.lights.as_ref(), self.lit_block.as_ref()) {
+            match (self.lights.as_ref(), self.cell_block.as_ref()) {
                 (None, _) => Some(part::NO_LIGHTS),
                 (_, None) => Some(part::NO_LAMPS_HERE),
                 (Some(lights), Some(block)) => (!lights.has_smoke_in(block)).then_some(part::NO_SMOKE_HERE),
@@ -7646,13 +7725,9 @@ impl DistantLand {
     }
 
     fn per_pixel(&self) -> Option<PerPixel> {
-        let (on, interiors_only, fade, original) = self.per_pixel;
-        if !on || (interiors_only && !self.interior) {
-            return None;
-        }
-        Some(PerPixel {
-            fade,
-            original,
+        self.per_pixel.active(self.interior).then_some(PerPixel {
+            fade: self.per_pixel.fade,
+            original: self.per_pixel.original,
             bright: self.pbr_bright,
         })
     }

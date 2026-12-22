@@ -2882,7 +2882,12 @@ mod frame_value_tests {
             ("per-pixel light on", (true, false)),
         ];
         for (case, (on, interiors_only)) in cases {
-            land.per_pixel = (on, interiors_only, 0.0, false);
+            land.per_pixel = PixelLight {
+                on,
+                interiors_only,
+                fade: 0.0,
+                original: false,
+            };
             for (part, part_sun, part_ambient) in parts(&mut land) {
                 assert_eq!(part_sun, sun, "{case}: the sun of the {part}");
                 if let Some(part_ambient) = part_ambient {
@@ -3195,7 +3200,12 @@ mod frame_value_tests {
             terrain: true,
             like_exterior: true,
         };
-        land.per_pixel = (true, false, 0.0, false);
+        land.per_pixel = PixelLight {
+            on: true,
+            interiors_only: false,
+            fade: 0.0,
+            original: false,
+        };
         let mut record = day_record();
         // The record's eye: the post chain does not take it.
         record.eye = [7.0, 8.0, 9.0];
@@ -3847,7 +3857,12 @@ mod frame_value_tests {
             terrain: true,
             like_exterior: true,
         };
-        land.per_pixel = (true, false, 0.0, false);
+        land.per_pixel = PixelLight {
+            on: true,
+            interiors_only: false,
+            fade: 0.0,
+            original: false,
+        };
         feed(
             &mut land,
             &Environment {
@@ -3913,7 +3928,7 @@ mod frame_value_tests {
         let (mut land, root) = lit_land("w341-sun-rules");
         let mut failures = Vec::new();
         for (on, sun, ambient) in [(true, RAW_SUN, RAW_AMBIENT), (false, RAW_SUN, RAW_AMBIENT)] {
-            land.per_pixel.0 = on;
+            land.per_pixel.on = on;
             for (direction, land_sun) in [(None, [0.0; 3]), (Some(SUN_DIRECTION), sun)] {
                 scene.sun_direction = direction;
                 let case = format!("per-pixel light {on}, direction {direction:?}");
@@ -3997,7 +4012,12 @@ mod frame_value_tests {
     /// The light of a frame: the light for each pixel with its fade on. `particles` is the tune,
     /// and `flags` those of the environment.
     fn choose_light(land: &mut DistantLand, original: bool, particles: f32, flags: u32) {
-        land.per_pixel = (true, false, 1.75, original);
+        land.per_pixel = PixelLight {
+            on: true,
+            interiors_only: false,
+            fade: 1.75,
+            original,
+        };
         feed(land, &Environment { flags, ..day_record() });
         land.tunables.start_at(tunables::PARTICLES, particles);
         land.choose_light();
@@ -4035,7 +4055,12 @@ mod frame_value_tests {
                 (false, false, false, false),
                 (false, true, true, false),
             ] {
-                land.per_pixel = (on, interiors_only, 1.75, false);
+                land.per_pixel = PixelLight {
+                    on,
+                    interiors_only,
+                    fade: 1.75,
+                    original: false,
+                };
                 land.interior = interior;
                 land.choose_light();
                 assert_eq!(land.shade.is_some(), in_frame);
@@ -4075,7 +4100,12 @@ mod frame_value_tests {
             ("tune-missing", "", DrawLights::OwnOnly),
         ] {
             let (mut land, root) = land_with_settings(tag, text);
-            land.per_pixel = (true, false, 0.0, false);
+            land.per_pixel = PixelLight {
+                on: true,
+                interiors_only: false,
+                fade: 0.0,
+                original: false,
+            };
             for (command, answer) in [
                 ("set lights.particles 1", DrawLights::WithWorld),
                 ("set lights.particles 0", DrawLights::OwnOnly),
@@ -4203,7 +4233,12 @@ mod frame_value_tests {
         let (mut land, root) = land_with_settings("off", "");
         for particles in [0.0, 1.0] {
             land.tunables.start_at(tunables::PARTICLES, particles);
-            land.per_pixel = (false, false, 1.75, false);
+            land.per_pixel = PixelLight {
+                on: false,
+                interiors_only: false,
+                fade: 1.75,
+                original: false,
+            };
             land.choose_light();
             let (game_record, game_lights) = game_draw(true);
             let Shaded { record, lights, answer } = shaded(&mut land, &SMOKE, true);
@@ -4223,8 +4258,8 @@ mod frame_value_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A particle that writes depth takes the sun's shadow with both lights: the same bits 32 and
-    /// 64 and the same values.
+    /// A particle that writes depth takes the sun's shadow with both lights: the same bit 32 and the
+    /// same values. Its blend scales the shadow by the alpha, so it has no bit 64 (W856).
     #[test]
     #[ignore = "needs a GPU"]
     fn a_particle_with_the_engines_light_keeps_the_suns_shadow() {
@@ -4245,8 +4280,8 @@ mod frame_value_tests {
         drop(land);
         std::fs::remove_dir_all(&root).ok();
 
-        assert_eq!(engine.record.counts[3], 1 | 32 | 64);
-        assert_eq!(pixel.record.counts[3], 1 | 16 | 32 | 64 | 128 | 512);
+        assert_eq!(engine.record.counts[3], 1 | 32);
+        assert_eq!(pixel.record.counts[3], 1 | 16 | 32 | 128 | 512);
         assert_eq!(engine.record.extension, pixel.record.extension);
         assert_ne!(engine.record.extension[5], [0.0; 4]);
     }
@@ -4290,7 +4325,7 @@ mod frame_value_tests {
             (false, None, [0.0; 3]),
             (false, Some(SUN_DIRECTION), RAW_SUN),
         ] {
-            land.per_pixel.0 = on;
+            land.per_pixel.on = on;
             scene.sun_direction = direction;
             let view = land.frame_view(&scene, &scene.projection);
             let grass = land.grass_frame(&scene);

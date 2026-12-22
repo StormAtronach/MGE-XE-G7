@@ -109,28 +109,35 @@ fn join_sources(blocks: impl Iterator<Item = (Key, Vec<u8>, u32)>) -> (Vec<u8>, 
     (bytes, ranges)
 }
 
-/// A lamp of the file with the values that its light takes.
-fn source_lamp(lamp: &distantland::mge_xe::lights::Lamp) -> SourceLamp {
-    SourceLamp {
+/// The lamps of a block with the values that their light and their points take.
+fn source_lamps(block: &LightBlock) -> Vec<SourceLamp> {
+    let lamp = |lamp: &distantland::mge_xe::lights::Lamp| SourceLamp {
         position: lamp.position,
         radius: lamp.radius,
         color: lamp.color,
         flags: lamp.flags,
         record: lamp.record,
-    }
-}
-
-/// The sources of the points of light: the lamps in the file's layout (`LightBlock::lamp_bytes`),
-/// with the glow radius of each lamp's record in the last word, which the file leaves 0.
-fn point_sources(block: &LightBlock) -> Vec<u8> {
-    let mut bytes = block.lamp_bytes();
-    let (sources, _) = bytes.as_chunks_mut::<LIGHT_LAMP_SIZE>();
-    for (lamp, source) in block.lamps.iter().zip(sources) {
-        let glow_radius = block
+        has_mesh: lamp.has_mesh,
+        glow_radius: block
             .records
             .get(lamp.record as usize)
-            .map_or(0.0, |record| record.glow_radius);
-        source[LIGHT_LAMP_SIZE - 4..].copy_from_slice(&glow_radius.to_le_bytes());
+            .map_or(0.0, |record| record.glow_radius),
+    };
+    block.lamps.iter().map(lamp).collect()
+}
+
+/// The sources of the points of light, as `Source` of the cull shader has them: 32 bytes for
+/// each lamp.
+pub fn point_sources(lamps: &[SourceLamp]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(lamps.len() * LIGHT_LAMP_SIZE);
+    for lamp in lamps {
+        bytes.extend_from_slice(bytemuck::bytes_of(&lamp.position));
+        bytes.extend_from_slice(&lamp.radius.to_le_bytes());
+        bytes.extend_from_slice(&lamp.color);
+        bytes.push(if lamp.has_mesh { 255 } else { 0 });
+        bytes.extend_from_slice(&lamp.flags.to_le_bytes());
+        bytes.extend_from_slice(&lamp.record.to_le_bytes());
+        bytes.extend_from_slice(&lamp.glow_radius.to_le_bytes());
     }
     bytes
 }
@@ -142,12 +149,13 @@ fn point_sources(block: &LightBlock) -> Vec<u8> {
 fn read(path: &Path) -> Result<LightsFile, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let lights = parse_lights(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    let (sources, ranges) = join_sources(
-        lights
-            .blocks
-            .iter()
-            .map(|block| (block.key.clone(), point_sources(block), block.lamps.len() as u32)),
-    );
+    let (sources, ranges) = join_sources(lights.blocks.iter().map(|block| {
+        (
+            block.key.clone(),
+            point_sources(&source_lamps(block)),
+            block.lamps.len() as u32,
+        )
+    }));
     let (smoke, smoke_ranges) = join_sources(
         lights
             .blocks
@@ -167,7 +175,7 @@ fn read(path: &Path) -> Result<LightsFile, String> {
             .filter(|block| !block.lamps.is_empty())
             .map(|block| {
                 let lamps = FileLamps {
-                    lamps: block.lamps.iter().map(source_lamp).collect(),
+                    lamps: source_lamps(block),
                     record_ids: block.records.iter().map(|record| record.id.clone()).collect(),
                 };
                 (block.key.clone(), Arc::new(lamps))
@@ -1039,6 +1047,17 @@ impl DistantLights {
         true
     }
 
+    /// Takes the points of the block `block` with the values of the game's light records
+    /// ([`super::lamp_grid::MadeLamps::points`]): the points of the same lamps as the light on the
+    /// ground (audit C3). They go to the place of the block's points in the buffer; a record
+    /// only takes lamps away, so there are never more of them than the file has.
+    pub fn set_points(&mut self, queue: &wgpu::Queue, block: &Key, points: &[u8]) {
+        let Some(glows) = self.glows.as_mut() else { return };
+        let Some(range) = glows.ranges.get_mut(block) else { return };
+        range.count = (points.len() / LIGHT_LAMP_SIZE) as u32;
+        queue.write_buffer(&glows.source_buffer, u64::from(range.first) * LIGHT_LAMP_SIZE as u64, points);
+    }
+
     /// The lamps of the file's blocks, by the key of the block; [`None`] until the file is read.
     pub fn file_lamps(&self) -> Option<&BTreeMap<Key, Arc<FileLamps>>> {
         self.file_lamps.as_ref()
@@ -1175,7 +1194,7 @@ fn make_sprites(
     let source_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(labels.sources),
         contents: sources,
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     });
     let entry = |binding: u32, stage: wgpu::ShaderStages, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
         binding,
@@ -1393,7 +1412,7 @@ mod tests {
             lamps: vec![lamp(0), lamp(1), lamp(0)],
             smoke: Vec::new(),
         };
-        let sources = point_sources(&block);
+        let sources = point_sources(&source_lamps(&block));
         assert_eq!(sources.len(), 3 * LIGHT_LAMP_SIZE);
         let (sources, _) = sources.as_chunks::<LIGHT_LAMP_SIZE>();
         let last_words: Vec<f32> = sources
