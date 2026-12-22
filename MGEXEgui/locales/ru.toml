@@ -871,3 +871,6 @@ warning = "Отключите Project Atlas, чтобы увидеть карт�
 
 [graphics.quality]
 title = "Качество и скорость"
+
+[graphics.distance]
+title = "Удалённый ландшафт и вода"

@@ -871,3 +871,6 @@ warning = "Désactivez Project Atlas pour voir les cartes sur ses textures. Un g
 
 [graphics.quality]
 title = "Qualité et vitesse"
+
+[graphics.distance]
+title = "Paysages distants et eau"

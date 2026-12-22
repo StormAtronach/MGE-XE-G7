@@ -854,3 +854,6 @@ warning = "To see the maps on Project Atlas textures, turn Project Atlas off. A 
 
 [graphics.quality]
 title = "Quality and speed"
+
+[graphics.distance]
+title = "Distant land and water"

@@ -1,4 +1,5 @@
-//! The card "Quality and speed" of the Settings page. The look is tuned in the game (D1494).
+//! The cards "Quality and speed" and "Distant land and water" of the Settings page. The look is
+//! tuned in the game (D1494).
 
 use eframe::egui::{self, DragValue, RichText, Ui};
 use mge_config::{
@@ -51,7 +52,6 @@ struct DistantEnablement {
     /// The two fog rules of the automatic distances set the draw distance.
     draw_distance: bool,
     statics: bool,
-    per_pixel: bool,
 }
 
 impl DistantEnablement {
@@ -63,7 +63,6 @@ impl DistantEnablement {
             auto_distances: settings.gui.auto_distances,
             draw_distance: !config::auto_distance_mode(settings).is_some_and(AutoDistanceMode::follows_fog_end),
             statics: distant.statics,
-            per_pixel: distant.per_pixel_lighting,
         }
     }
 }
@@ -163,25 +162,17 @@ impl GuiApp {
         )
     }
 
-    /// The card "Quality and speed" of the Settings page: the choices that cost speed (D1494).
+    /// The card "Quality and speed" of the Settings page: the choices for the whole picture that
+    /// cost speed (D1494).
     pub(crate) fn show_quality(&mut self, ui: &mut Ui) {
-        // Why an unusable generated set cannot be turned on, carried twice: as
-        // a hover tooltip, so the reason is legible before the click, and
-        // through `set_error` on the bounced tick.
-        let blocked_reason = self.distant_land_blocked_reason();
-        let mut refused = false;
-        // The looks of the grass of Remiros' Groundcover are a core mod: the helper records the
-        // core mods of a start in the last-start file.
-        let grass_line = LastStart::grass_line(self.last_start.as_ref());
-        let enablement = DistantEnablement::from_settings(&self.settings.mge);
         let ini = &mut self.settings.ini;
         let Settings {
             graphics,
             distant_land,
-            gui,
             render,
             ..
         } = &mut self.settings.mge;
+        let per_pixel = distant_land.per_pixel_lighting;
         style::card(ui, t!("graphics.quality.title"), |ui| {
             setting_row(
                 ui,
@@ -213,7 +204,7 @@ impl GuiApp {
             let ppl = &mut distant_land.per_pixel_lighting;
             let mode = &mut distant_land.per_pixel_mode;
             let (checkbox, combo) = check_row(ui, ppl, t!("distant.lighting.per_pixel").as_ref(), |ui| {
-                ui.add_enabled_ui(enablement.per_pixel, |ui| {
+                ui.add_enabled_ui(per_pixel, |ui| {
                     combo_value_localized_sized(ui, "ppl_mode", mode, &config::PPL_VALUES, Some(CONTROL_W))
                 })
                 .inner
@@ -225,8 +216,24 @@ impl GuiApp {
             if let Some(combo) = combo {
                 tooltip(combo, t!("distant.lighting.mode_tip"));
             }
+            pbr_rows(ui, render);
+        });
+    }
 
-            ui.separator();
+    /// The card "Distant land and water" of the Settings page: how far the game draws, and the
+    /// shadows and the water that come with it.
+    pub(crate) fn show_distance(&mut self, ui: &mut Ui) {
+        // Why an unusable generated set cannot be turned on, carried twice: as
+        // a hover tooltip, so the reason is legible before the click, and
+        // through `set_error` on the bounced tick.
+        let blocked_reason = self.distant_land_blocked_reason();
+        let mut refused = false;
+        // The looks of the grass of Remiros' Groundcover are a core mod: the helper records the
+        // core mods of a start in the last-start file.
+        let grass_line = LastStart::grass_line(self.last_start.as_ref());
+        let enablement = DistantEnablement::from_settings(&self.settings.mge);
+        let Settings { distant_land, gui, .. } = &mut self.settings.mge;
+        style::card(ui, t!("graphics.distance.title"), |ui| {
             // The enabled checkbox stays interactive even when the generated set is
             // unusable: unticking must never be refused, and a bounced tick explains
             // itself through `blocked_reason`.
@@ -313,8 +320,6 @@ impl GuiApp {
                     },
                 );
             });
-            ui.separator();
-            pbr_rows(ui, render);
         });
         if refused && let Some(reason) = blocked_reason {
             self.set_error(reason);
@@ -376,7 +381,7 @@ mod tests {
 
         let mut page = fixture.app(&ctx);
         edit(&mut page);
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| page.show_quality(ui));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| page.show_distance(ui));
         assert_eq!(page.settings.mge, direct.settings.mge);
     }
 }

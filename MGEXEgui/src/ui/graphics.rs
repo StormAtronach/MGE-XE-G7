@@ -342,13 +342,17 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, ini: 
 }
 
 impl GuiApp {
-    /// The Settings page: the screen and the screenshots at the left, the quality and the speed
-    /// at the right.
+    /// The Settings page: the screen and the screenshots at the left, the quality and the
+    /// distant land at the right.
     pub(crate) fn show_settings(&mut self, ui: &mut Ui) {
         ui.columns(2, |columns| {
             let layout = Layout::top_down(Align::Min);
             columns[0].with_layout(layout, |ui| self.show_screen(ui));
-            columns[1].with_layout(layout, |ui| self.show_quality(ui));
+            columns[1].with_layout(layout, |ui| {
+                self.show_quality(ui);
+                ui.add_space(3.0);
+                self.show_distance(ui);
+            });
         });
         setting_facts::next_start_line(ui);
         style::hint(ui, t!("pages.look_in_game").as_ref());

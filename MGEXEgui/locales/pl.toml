@@ -871,3 +871,6 @@ warning = "Wyłącz Project Atlas, aby zobaczyć mapy na jego teksturach. Duży 
 
 [graphics.quality]
 title = "Jakość i szybkość"
+
+[graphics.distance]
+title = "Odległy teren i woda"
