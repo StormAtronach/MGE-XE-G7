@@ -76,7 +76,6 @@ missing_one = "One required distant-land item is missing, including %{items}. Ru
 missing_other = "%{count} required distant-land items are missing, including %{items}. Run the distant land generator first."
 
 [distant.draw_distance]
-title = "Draw distance"
 cells = "Cell Draw Distance"
 distance_tip = "Sets the maximum draw distance for distant terrain and objects, in exterior cells."
 
@@ -362,14 +361,10 @@ none = "None"
 16x = "16x"
 
 [graphics.display]
-title = "Display"
+title = "Screen"
 resolution = "Resolution"
 resolution_tip = "Shows Morrowind's configured screen resolution or window size. It is saved in Morrowind.ini [Application], which MWSE reads in place of the registry at each start: a change that the game's options menu or the Morrowind Launcher makes to a setting in that section, for example Gamma, does not stay."
 resolution_value = "%{width} × %{height}"
-aspect_ratio = "Aspect ratio"
-aspect_ratio_tip = "Shows the aspect ratio calculated from the configured resolution."
-select_resolution = "Select screen resolution"
-select_resolution_tip = "Changes Morrowind's display resolution. Custom sizes are available in windowed mode."
 refresh_rate = "Refresh rate"
 antialiasing = "Antialiasing"
 antialiasing_tip = "Smooths jagged polygon edges by increasing the multisample level."
@@ -379,10 +374,7 @@ anisotropic_filtering = "Anisotropic filtering"
 anisotropic_filtering_tip = "Sharpens textures viewed at glancing angles."
 vsync = "VSync"
 vsync_tip = "Matches frame output to your monitor's refresh rate."
-windowed = "Windowed mode"
-windowed_tip = "Runs Morrowind in a window instead of fullscreen."
 borderless = "Borderless"
-borderless_tip = "Removes the window border so windowed mode can fill the display like fullscreen."
 window_location = "Window location"
 window_location_tip = "Chooses the screen edge or corner used to anchor the Morrowind window."
 monitor = "Monitor"
@@ -390,6 +382,10 @@ monitor_tip = "The monitor that the game uses. Fullscreen covers it, and the bor
 monitor_entry = "%{name}, %{width} × %{height}"
 monitor_primary = "%{entry} (primary)"
 monitor_missing = "Adapter %{adapter}: not connected (the game uses the primary monitor)"
+window = "Window"
+window_tip = "Borderless is a window without a frame, for switching to other programs quickly. Fullscreen covers the chosen monitor alone."
+fullscreen = "Fullscreen"
+framed = "With a frame"
 
 [graphics.renderer]
 last_start_none = "No start recorded yet"
@@ -414,12 +410,10 @@ ui_scaling = "Menu UI scaling"
 ui_scaling_tip = "Scales Morrowind's menus and interface. The default is 1.0."
 
 [graphics.view]
-title = "View"
 frame_latency = "Frames queued for the GPU"
 frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
 
 [graphics.post_shaders]
-title = "Post shaders"
 
 [graphics.screenshots]
 title = "Screenshots"
@@ -432,7 +426,6 @@ file_format_tip = "Chooses the timestamp, sequence, character, and game-time fie
 output_directory = "Output directory"
 output_directory_tip = "Sets where MGE XE screenshots are written. An empty value uses the default Morrowind/Screenshots folder."
 directory_hint = "- Morrowind/Screenshots folder -"
-clear_directory_tip = "Clears the custom directory and restores the default Morrowind/Screenshots folder."
 hint = "Press PrintScreen in game to take a screenshot without the UI.\nPress Shift+PrintScreen to include the UI."
 
 [graphics.screenshots.suffix]
@@ -455,8 +448,6 @@ quality_preset_tip = "Replaces the active shader chain with the selected preset.
 exposure_time = "Exposure reaction time"
 exposure_time_tip = "Sets how many seconds HDR takes to adjust camera exposure after a change in scene brightness."
 seconds = "sec"
-modding_collapse = "<<< Modding"
-modding_expand = "Modding >>>"
 available = "Available shaders"
 active = "Active shaders"
 double_click_hint = "Double-click to add or remove shaders from the active list."
@@ -663,7 +654,6 @@ edit_list_hint = "Opens the selected override file in your default text editor."
 [generator.grass]
 selected_count = "%{selected} of %{total} selected"
 none_found = "No grass plugins found. If your groundcover is outside Data Files, add its folder with \"Plugin folders…\"."
-in_load_order = "in load order"
 scanning = "Looking for grass plugins…"
 rescan = "Rescan"
 title = "Grass"
@@ -704,17 +694,11 @@ downscale_opaque = "Downscale opaque"
 downscale = "Downscale all"
 
 [pages]
-display = "Display"
 distant_land = "Distant land"
-water = "Water"
-light_and_shadow = "Light and shadow"
-sky_and_weather = "Sky and weather"
-effects = "Effects"
-controls = "Controls"
-shader_mods = "Shader mods"
-advanced = "Advanced"
-help = "Help"
-distances = "Distances"
+settings = "Settings"
+tools = "Mods and tools"
+look = "Look"
+look_hint = "The look is best set in the game, where you see it change: Mod Config, MGE XE. This page goes away when the menu in the game has all of these settings."
 
 [shader_mods.post]
 title = "Post shaders"
@@ -751,6 +735,7 @@ empty = "This log file is empty."
 title = "Settings in mgeXE.toml only"
 line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
 tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"
+open = "Open mgeXE.toml"
 
 [config.import_export]
 title = "Import and export"
@@ -767,9 +752,9 @@ hint = "Does not reset Morrowind.ini or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"
-graphics = "2. Choose the display and image-quality options on the Display page."
+graphics = "2. Choose the screen, the quality and the speed on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Set the distances, the water, the light and the fog on their pages."
+adjust = "3. Shaders, keys and macros are on the Mods and tools page. The look is set in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
@@ -931,3 +916,40 @@ none_hint = "Pick the grass if you use any, then click Generate."
 title = "Advanced options"
 tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
 rebuild = "Rebuild"
+
+[sections]
+shaders = "Shaders"
+shaders_line = "post shaders, their order, core mods"
+pbr = "PBR textures"
+pbr_line = "metal and roughness maps from a texture set"
+keys = "Keys and macros"
+keys_line = "key remapper, macro editor"
+game = "Camera and game options"
+game_line = "third person, subtitles, opening movie, Yes to All"
+repair = "Fix a problem"
+repair_line = "logs, reset, import, turn MGE XE or MWSE off"
+help = "Language and help"
+help_line = "language, first steps, about"
+distances = "Distances"
+distances_line = "automatic distances, ends and sizes of distant objects"
+water = "Water"
+water_line = "reflections, ripples, waves, caustics"
+light = "Light and shadow"
+light_line = "what casts shadows, light falloff, tone curve"
+sky = "Sky and weather"
+sky_line = "fog, wind"
+back = "Back"
+back_tip = "Goes back to the page. An editor drops the changes that you did not confirm with Done."
+
+[pbr]
+title = "PBR textures"
+materials = "Use PBR texture maps"
+materials_tip = "Lights the textures that have PBR maps (metal, roughness, normal) with them. Install a PBR texture set first, one at a time."
+green = "Made for"
+green_tip = "The page of the texture set says which shaders it is made for. With the wrong choice, shiny and rough are swapped."
+roughness = "OpenMW-PBR by wareya"
+smoothness = "zesterer's shaders (such as MET)"
+warning = "Turn Project Atlas off to see the maps on its textures. A large set needs more graphics memory."
+
+[graphics.quality]
+title = "Quality and speed"

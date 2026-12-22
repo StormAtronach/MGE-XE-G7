@@ -42,7 +42,7 @@ pub(in crate::ui) fn support_card(ui: &mut Ui, settings: &mut IniSettings) {
     });
 }
 
-/// The game's own screenshot switch, for the Screenshots card of the Display page.
+/// The game's own screenshot switch, for the Screenshots card of the Settings page.
 pub(in crate::ui) fn screenshot_switch(ui: &mut Ui, settings: &mut IniSettings) {
     tooltip(
         ui.checkbox(&mut settings.screenshots, t!("input.morrowind.screenshots")),

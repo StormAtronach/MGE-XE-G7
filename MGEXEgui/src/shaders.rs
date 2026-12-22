@@ -563,7 +563,7 @@ mod tests {
         catalog.insert_sorted(&mut active, "Wrong");
         assert_eq!(active, ["Tone"]);
 
-        // W336 piece 6: the Shader mods page names the `.fx` files that have no `.wgsl`.
+        // W336 piece 6: the Shaders part names the `.fx` files that have no `.wgsl`.
         assert_eq!(catalog.fx_only, ["Only Fx"]);
     }
 

@@ -1,19 +1,28 @@
-//! The pages of the distant land and its looks: Distances, Water, Light and shadow, and
-//! Sky and weather.
+//! The card "Quality and speed" of the Settings page, and the parts of the Look page:
+//! Distances, Water, Light and shadow, and Sky and weather.
 
 use eframe::egui::{self, Align, DragValue, Layout, RichText, Ui};
 use mge_config::{
-    AutoDistanceMode, DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE,
+    AntiAliasing, AutoDistanceMode, DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE,
     FOG_ABOVE_START_RANGE, FOG_BELOW_END_RANGE, FOG_BELOW_START_RANGE, FOG_INTERIOR_END_RANGE, FOG_INTERIOR_START_RANGE,
     FogSettings, GuiSettings, NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, STATIC_MIN_SIZE_RANGE, Settings,
-    ToneCurve, VERY_FAR_STATIC_END_RANGE, WaterSettings,
+    ShadowSettings, ToneCurve, VERY_FAR_STATIC_END_RANGE, WaterSettings,
 };
 use rust_i18n::t;
 
-use crate::{app::GuiApp, config, distant::DistantLandStatus, morrowind_profile::IniSettings, style};
+use crate::{
+    app::GuiApp,
+    config::{self, AA_VALUES, ANISO_VALUES},
+    distant::DistantLandStatus,
+    last_start::LastStart,
+    morrowind_profile::IniSettings,
+    style,
+};
 
 use crate::ui::{
-    SPIN_W, caption_row, check_row, combo_index_localized_sized, combo_value_localized_sized, input::light_attenuation_card,
+    SPIN_W, caption_row, check_row, combo_index_localized_sized, combo_value_localized_sized,
+    graphics::{CONTROL_W, setting_row},
+    input::light_attenuation_card,
     labeled_row, range_header, range_row, spin_row, spinner_width, split, tooltip, value_field,
 };
 
@@ -125,31 +134,6 @@ fn distance(value: &mut f32, range: (f32, f32)) -> DragValue<'_> {
     DragValue::new(value).range(range.0..=range.1).speed(0.1).fixed_decimals(1)
 }
 
-fn draw_distance_card(
-    ui: &mut Ui,
-    settings: &mut DistantLandSettings,
-    enablement: DistantEnablement,
-    set_by_hand: &mut bool,
-) {
-    style::card(ui, t!("distant.draw_distance.title"), |ui| {
-        // Gate the whole row rather than just the spinner, so the caption
-        // greys out with it. The other cards get this from the card-wide
-        // `add_enabled_ui`.
-        ui.add_enabled_ui(enablement.distant_land && enablement.draw_distance, |ui| {
-            let row = ui.horizontal(|ui| {
-                spinner_width(ui, SPIN_W);
-                ui.add(distance(&mut settings.draw_distance, DRAW_DISTANCE_RANGE));
-                ui.label(t!("distant.draw_distance.cells"));
-            });
-            tooltip(row.response, t!("distant.draw_distance.distance_tip"));
-        });
-        // In the fog modes, the draw distance is the derived value of this card.
-        if !enablement.draw_distance {
-            ui.add_enabled_ui(enablement.distant_land, |ui| derived_line(ui, enablement, set_by_hand));
-        }
-    });
-}
-
 fn water_card(ui: &mut Ui, settings: &mut WaterSettings, enablement: DistantEnablement) {
     style::card_enabled(ui, enablement.water, t!("distant.water.title"), |ui| {
         caption_row(ui, t!("distant.water.reflections").as_ref());
@@ -195,18 +179,6 @@ fn water_card(ui: &mut Ui, settings: &mut WaterSettings, enablement: DistantEnab
                     t!("distant.water.interiors_tip"),
                 );
             },
-        );
-        tooltip(
-            labeled_row(ui, t!("distant.water.reflection_resolution").as_ref(), |ui| {
-                combo_value_localized_sized(
-                    ui,
-                    "reflection_resolution",
-                    &mut settings.reflection_resolution,
-                    &config::REFLECTION_RESOLUTION_VALUES,
-                    Some(110.0),
-                );
-            }),
-            t!("distant.water.reflection_resolution_tip"),
         );
         ui.separator();
         tooltip(
@@ -267,38 +239,45 @@ fn apply_per_pixel_light_attenuation(settings: &mut IniSettings, enabled: bool) 
     settings.light_quadratic = quadratic;
 }
 
+/// The sun shadows and the size of their maps.
+fn shadow_row(ui: &mut Ui, shadows: &mut ShadowSettings) {
+    // The schema stores a resolution; this control offers three.
+    let shown = SHADOW_RESOLUTIONS
+        .iter()
+        .rposition(|&resolution| shadows.map_resolution >= resolution)
+        .unwrap_or(0);
+    let mut detail = shown;
+    let live = shadows.enabled;
+    let (checkbox, combo) = check_row(
+        ui,
+        &mut shadows.enabled,
+        t!("distant.lighting.solar_shadows").as_ref(),
+        |ui| {
+            ui.add_enabled_ui(live, |ui| {
+                combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, Some(CONTROL_W))
+            })
+            .inner
+        },
+    );
+    if detail != shown {
+        shadows.map_resolution = SHADOW_RESOLUTIONS[detail];
+    }
+    tooltip(checkbox, t!("distant.lighting.solar_shadows_tip"));
+    if let Some(combo) = combo {
+        tooltip(combo, t!("distant.lighting.shadow_detail_tip"));
+    }
+}
+
 fn lighting_and_shadows_card(
     ui: &mut Ui,
     settings: &mut DistantLandSettings,
     tone_curve: &mut ToneCurve,
-    ini_settings: &mut IniSettings,
     enablement: DistantEnablement,
 ) {
     // Only the sun shadows need distant land. The per-pixel light
     // does not: the renderer reads it from its own flag (renderer.rs `per_pixel`, verdict 1074 C1).
     style::card(ui, t!("distant.lighting.title"), |ui| {
         ui.add_enabled_ui(enablement.distant_land, |ui| {
-            // The schema stores a resolution; this control offers three.
-            let mut detail = SHADOW_RESOLUTIONS
-                .iter()
-                .rposition(|&resolution| settings.shadows.map_resolution >= resolution)
-                .unwrap_or(0);
-            let (shadow_checkbox, shadow_combo) = check_row(
-                ui,
-                &mut settings.shadows.enabled,
-                t!("distant.lighting.solar_shadows").as_ref(),
-                |ui| {
-                    ui.add_enabled_ui(enablement.sun_shadows, |ui| {
-                        combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, Some(110.0))
-                    })
-                    .inner
-                },
-            );
-            settings.shadows.map_resolution = SHADOW_RESOLUTIONS[detail];
-            tooltip(shadow_checkbox, t!("distant.lighting.solar_shadows_tip"));
-            if let Some(response) = shadow_combo {
-                tooltip(response, t!("distant.lighting.shadow_detail_tip"));
-            }
             // The classes that cast sun shadows. With the three off, the renderer makes no
             // shadow map.
             ui.add_enabled_ui(enablement.sun_shadows, |ui| {
@@ -329,30 +308,6 @@ fn lighting_and_shadows_card(
         });
         if !enablement.distant_land {
             style::hint(ui, t!("distant.lighting.needs_distant_land").as_ref());
-        }
-        let (per_pixel_checkbox, mode_combo) = check_row(
-            ui,
-            &mut settings.per_pixel_lighting,
-            t!("distant.lighting.per_pixel").as_ref(),
-            |ui| {
-                ui.add_enabled_ui(enablement.per_pixel, |ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "ppl_mode",
-                        &mut settings.per_pixel_mode,
-                        &config::PPL_VALUES,
-                        Some(110.0),
-                    )
-                })
-                .inner
-            },
-        );
-        if per_pixel_checkbox.changed() {
-            apply_per_pixel_light_attenuation(ini_settings, settings.per_pixel_lighting);
-        }
-        tooltip(per_pixel_checkbox, t!("distant.lighting.per_pixel_tip"));
-        if let Some(response) = mode_combo {
-            tooltip(response, t!("distant.lighting.mode_tip"));
         }
         // The fade only exists inside the per-pixel shader, so the whole row
         // follows that checkbox; the multiplier additionally follows its own.
@@ -423,10 +378,6 @@ fn distant_statics_card(
         // checkbox; as their own row they cost height the tab has
         // no room for.
         ui.horizontal(|ui| {
-            tooltip(
-                ui.checkbox(&mut settings.statics, t!("distant.statics.enabled")),
-                t!("distant.statics.enabled_tip"),
-            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let height = ui.spacing().interact_size.y;
                 for caption in [t!("distant.statics.end_distance"), t!("distant.statics.minimum_size")] {
@@ -593,51 +544,145 @@ impl GuiApp {
         )
     }
 
-    /// The Distances page: the switch, the grass, the distances and the
-    /// distant statics.
-    pub(crate) fn show_distances(&mut self, ui: &mut Ui) {
+    /// The card "Quality and speed" of the Settings page: the choices that cost speed (D1494).
+    pub(crate) fn show_quality(&mut self, ui: &mut Ui) {
         // Why an unusable generated set cannot be turned on, carried twice: as
         // a hover tooltip, so the reason is legible before the click, and
         // through `set_error` on the bounced tick.
         let blocked_reason = self.distant_land_blocked_reason();
-
-        // The enabled checkbox stays interactive even when the generated set is
-        // unusable: unticking must never be refused, and a bounced tick explains
-        // itself through `blocked_reason`.
-        ui.horizontal(|ui| {
-            let mut response = ui.checkbox(&mut self.settings.mge.distant_land.enabled, t!("distant.enabled"));
-            if let Some(blocked_reason) = blocked_reason {
-                response = response.on_hover_text(blocked_reason.as_str());
-                if response.changed() && self.settings.mge.distant_land.enabled {
-                    self.settings.mge.distant_land.enabled = false;
-                    self.set_error(blocked_reason);
-                }
-            } else {
-                tooltip(response, t!("distant.enabled_tip"));
-            }
-            // The water of MGE XE also without distant land: so it is not under the switch.
-            tooltip(
-                ui.checkbox(
-                    &mut self.settings.mge.distant_land.water_without_land,
-                    t!("distant.water_without_land"),
-                ),
-                t!("distant.water_without_land_tip"),
-            );
-        });
-        tooltip(
-            ui.add_enabled(
-                self.settings.mge.distant_land.enabled,
-                egui::Checkbox::new(&mut self.settings.mge.distant_land.render_grass, t!("distant.render_grass")),
-            ),
-            t!("distant.render_grass_tip"),
-        );
+        let mut refused = false;
+        let mut set_by_hand = false;
         // The looks of the grass of Remiros' Groundcover are a core mod: the helper records the
         // core mods of a start in the last-start file.
-        let grass_line = crate::last_start::LastStart::grass_line(self.last_start.as_ref());
-        ui.label(egui::RichText::new(grass_line).color(style::MUTED))
-            .on_hover_text(t!("distant.grass_core_mod_tip"));
-        ui.add_space(6.0);
+        let grass_line = LastStart::grass_line(self.last_start.as_ref());
+        let enablement = DistantEnablement::from_settings(&self.settings.mge);
+        let ini = &mut self.settings.ini;
+        let Settings {
+            graphics, distant_land, ..
+        } = &mut self.settings.mge;
+        style::card(ui, t!("graphics.quality.title"), |ui| {
+            setting_row(
+                ui,
+                "graphics.display.antialiasing",
+                "graphics.display.antialiasing_tip",
+                |ui| {
+                    combo_value_localized_sized(ui, "anti_alias", &mut graphics.anti_aliasing, &AA_VALUES, Some(CONTROL_W));
+                },
+            );
+            // Alpha to coverage needs the samples of the anti-aliasing.
+            tooltip(
+                ui.add_enabled(
+                    graphics.anti_aliasing != AntiAliasing::None,
+                    egui::Checkbox::new(
+                        &mut graphics.transparency_antialiasing,
+                        t!("graphics.display.transparency_antialiasing"),
+                    ),
+                ),
+                t!("graphics.display.transparency_antialiasing_tip"),
+            );
+            setting_row(
+                ui,
+                "graphics.display.anisotropic_filtering",
+                "graphics.display.anisotropic_filtering_tip",
+                |ui| {
+                    combo_value_localized_sized(ui, "anisotropy", &mut graphics.anisotropy, &ANISO_VALUES, Some(CONTROL_W));
+                },
+            );
+            let ppl = &mut distant_land.per_pixel_lighting;
+            let mode = &mut distant_land.per_pixel_mode;
+            let (checkbox, combo) = check_row(ui, ppl, t!("distant.lighting.per_pixel").as_ref(), |ui| {
+                ui.add_enabled_ui(enablement.per_pixel, |ui| {
+                    combo_value_localized_sized(ui, "ppl_mode", mode, &config::PPL_VALUES, Some(CONTROL_W))
+                })
+                .inner
+            });
+            if checkbox.changed() {
+                apply_per_pixel_light_attenuation(ini, *ppl);
+            }
+            tooltip(checkbox, t!("distant.lighting.per_pixel_tip"));
+            if let Some(combo) = combo {
+                tooltip(combo, t!("distant.lighting.mode_tip"));
+            }
 
+            ui.separator();
+            // The enabled checkbox stays interactive even when the generated set is
+            // unusable: unticking must never be refused, and a bounced tick explains
+            // itself through `blocked_reason`.
+            let switch = ui.checkbox(&mut distant_land.enabled, t!("distant.enabled"));
+            if let Some(reason) = &blocked_reason {
+                refused = switch.on_hover_text(reason.as_str()).changed() && distant_land.enabled;
+                distant_land.enabled &= !refused;
+            } else {
+                tooltip(switch, t!("distant.enabled_tip"));
+            }
+            if !distant_land.enabled {
+                // The water of MGE XE also without distant land.
+                tooltip(
+                    ui.checkbox(&mut distant_land.water_without_land, t!("distant.water_without_land")),
+                    t!("distant.water_without_land_tip"),
+                );
+            }
+            ui.add_enabled_ui(enablement.distant_land, |ui| {
+                setting_row(
+                    ui,
+                    "distant.draw_distance.cells",
+                    "distant.draw_distance.distance_tip",
+                    |ui| {
+                        spinner_width(ui, CONTROL_W);
+                        ui.add_enabled(
+                            enablement.draw_distance,
+                            distance(&mut distant_land.draw_distance, DRAW_DISTANCE_RANGE),
+                        );
+                    },
+                );
+                // In the fog modes, the draw distance is the derived value.
+                if !enablement.draw_distance {
+                    derived_line(ui, enablement, &mut set_by_hand);
+                }
+                tooltip(
+                    ui.checkbox(&mut distant_land.statics, t!("distant.statics.enabled")),
+                    t!("distant.statics.enabled_tip"),
+                );
+                tooltip(
+                    ui.checkbox(&mut distant_land.render_grass, t!("distant.render_grass")),
+                    t!("distant.render_grass_tip"),
+                );
+                tooltip(
+                    ui.label(RichText::new(grass_line).color(style::MUTED)),
+                    t!("distant.grass_core_mod_tip"),
+                );
+                shadow_row(ui, &mut distant_land.shadows);
+            });
+            ui.add_enabled_ui(enablement.water, |ui| {
+                setting_row(
+                    ui,
+                    "distant.water.reflection_resolution",
+                    "distant.water.reflection_resolution_tip",
+                    |ui| {
+                        combo_value_localized_sized(
+                            ui,
+                            "reflection_resolution",
+                            &mut distant_land.water.reflection_resolution,
+                            &config::REFLECTION_RESOLUTION_VALUES,
+                            Some(CONTROL_W),
+                        );
+                    },
+                );
+            });
+        });
+        if refused && let Some(reason) = blocked_reason {
+            self.set_error(reason);
+        }
+        if set_by_hand {
+            // The derived values stay; from now on they are the player's.
+            self.settings.mge.gui.auto_distances = false;
+        }
+        self.derive_distant_settings();
+    }
+
+    /// The part "Distances": the automatic distances, and the sizes and ends of the distant
+    /// objects.
+    pub(crate) fn show_distances(&mut self, ui: &mut Ui) {
         // Enable rules, matching the legacy grey-out behaviour:
         //  - auto distances drives the fog and static end distances, but never
         //    the two static minimum sizes, and which of draw distance /
@@ -647,8 +692,6 @@ impl GuiApp {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
 
         let mut set_by_hand = false;
-        draw_distance_card(ui, &mut self.settings.mge.distant_land, enablement, &mut set_by_hand);
-        ui.add_space(3.0);
         automatic_distances_card(ui, &mut self.settings.mge.gui, enablement);
         ui.add_space(3.0);
         distant_statics_card(
@@ -667,21 +710,20 @@ impl GuiApp {
         self.derive_distant_settings();
     }
 
-    /// The Water page.
+    /// The part "Water".
     pub(crate) fn show_water(&mut self, ui: &mut Ui) {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
         water_card(ui, &mut self.settings.mge.distant_land.water, enablement);
         crate::setting_facts::next_start_line(ui);
     }
 
-    /// The Light and shadow page: MGE XE's light and shadows, then the game's own.
+    /// The part "Light and shadow": MGE XE's light and shadows, then the game's own.
     pub(crate) fn show_light_and_shadow(&mut self, ui: &mut Ui) {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
         lighting_and_shadows_card(
             ui,
             &mut self.settings.mge.distant_land,
             &mut self.settings.mge.render.tone_curve,
-            &mut self.settings.ini,
             enablement,
         );
         ui.add_space(3.0);
@@ -689,7 +731,7 @@ impl GuiApp {
         crate::setting_facts::next_start_line(ui);
     }
 
-    /// The Sky and weather page: the fog and the weathers.
+    /// The part "Sky and weather": the fog and the weathers.
     pub(crate) fn show_sky_and_weather(&mut self, ui: &mut Ui) {
         let enablement = DistantEnablement::from_settings(&self.settings.mge);
         let mut open_weather = false;
@@ -749,7 +791,7 @@ mod tests {
     }
 
     /// W336 piece 6: in a fog mode of the automatic distances, the fog card is the source of the
-    /// derived distances. An edit on the Sky and weather page sets them in the same frame, as the
+    /// derived distances. An edit on the part "Sky and weather" sets them in the same frame, as the
     /// Distant land page did when the fog card was on it.
     #[test]
     fn the_sky_and_weather_page_derives_the_distances_in_its_frame() {

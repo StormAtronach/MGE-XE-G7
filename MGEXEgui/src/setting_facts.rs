@@ -240,8 +240,8 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.pbr_lights", Both, TomlOnly),
     setting("render.table_order", Both, TomlOnly),
     // d3d8 MGE_PbrMaterials for the plugin, and mgeHost64 renderer.rs (W755).
-    setting("render.pbr_materials", Wgpu, TomlOnly),
-    setting("render.pbr_green", Wgpu, TomlOnly),
+    setting("render.pbr_materials", Wgpu, Gui),
+    setting("render.pbr_green", Wgpu, Gui),
     setting("distant_land.per_pixel_original_lights", Both, TomlOnly),
     setting("graphics.sky_map_filter", Both, TomlOnly),
     setting("distant_land.per_pixel_particles", Both, TomlOnly),

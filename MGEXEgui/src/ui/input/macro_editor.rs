@@ -1,6 +1,5 @@
 use eframe::egui::{
-    self, Align, Button, CentralPanel, ComboBox, Context, Frame, Margin, Rect, RichText, TextEdit, Ui, UiBuilder,
-    ViewportBuilder, ViewportCommand, ViewportId, WidgetText, vec2,
+    self, Align, Button, CentralPanel, ComboBox, Frame, Margin, Rect, RichText, TextEdit, Ui, UiBuilder, WidgetText, vec2,
 };
 use mge_config::MacroKind;
 use rust_i18n::t;
@@ -20,8 +19,6 @@ pub struct MacroEditorState {
     before_edit: Option<InputSettings>,
     trigger_delay_text: String,
     key_input: KeyInputType,
-    viewport_ready: bool,
-    focus_pending: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,12 +43,10 @@ impl MacroEditorState {
             before_edit: None,
             trigger_delay_text: String::new(),
             key_input: KeyInputType::Tap,
-            viewport_ready: false,
-            focus_pending: false,
         }
     }
 
-    fn title(&self) -> String {
+    pub(in crate::ui) fn title(&self) -> String {
         match self.mode {
             MacroEditorMode::Selection => t!("input.macro.title").into_owned(),
             MacroEditorMode::Macro(index) => t!("input.macro.editing_macro", index = format!("{index:x}")).into_owned(),
@@ -201,49 +196,11 @@ fn label_at(ui: &mut Ui, rect: Rect, text: impl Into<WidgetText>) {
 }
 
 impl GuiApp {
-    pub(in crate::ui) fn show_macro_dialog(&mut self, ctx: &Context) {
-        let Some(state) = self.ui.input.macro_editor.as_ref() else {
-            return;
-        };
-        let title = state.title();
-        let viewport_ready = state.viewport_ready;
-        let mut builder = ViewportBuilder::default()
-            .with_title(title)
-            .with_inner_size([764.0, 361.0])
-            .with_resizable(false)
-            .with_clamp_size_to_monitor_size(true)
-            .with_visible(viewport_ready);
-        if let Some(icon) = crate::load_icon() {
-            builder = builder.with_icon(icon);
-        }
-
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("mge_macro_editor"), builder, |ui, _class| {
-            self.macro_editor_body(ui)
-        });
-
-        if let Some(state) = self.ui.input.macro_editor.as_mut()
-            && !state.viewport_ready
-        {
-            state.viewport_ready = true;
-            state.focus_pending = true;
-            ctx.request_repaint();
-        }
-    }
-
-    fn macro_editor_body(&mut self, ui: &mut Ui) {
+    /// The editor in place of the page.
+    pub(in crate::ui) fn show_macro_editor(&mut self, ui: &mut Ui) {
         let Some(mut state) = self.ui.input.macro_editor.take() else {
             return;
         };
-
-        // Closing the native window is Cancel for an active edit. Previously
-        // saved edits are already in `self.settings.input`.
-        if ui.ctx().input(|input| input.viewport().close_requested()) {
-            return;
-        }
-        if state.focus_pending {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-            state.focus_pending = false;
-        }
 
         let mut save = false;
         let mut cancel = false;
@@ -497,7 +454,6 @@ impl GuiApp {
             state.save_edit();
         }
 
-        ui.ctx().send_viewport_cmd(ViewportCommand::Title(state.title()));
         self.ui.input.macro_editor = Some(state);
     }
 }

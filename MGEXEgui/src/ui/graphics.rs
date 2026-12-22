@@ -1,23 +1,20 @@
 use std::path::Path;
 
 use eframe::egui::{self, Align, Button, ComboBox, Context, Id, Key, Layout, Modal, RichText, Ui};
-use mge_config::{Alignment, AntiAliasing, FRAME_LATENCY_RANGE, RenderSettings, Settings, VSync};
+use mge_config::{Alignment, FRAME_LATENCY_RANGE, RenderSettings, Settings, VSync};
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
-    config::{
-        self, AA_VALUES, ANISO_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
-        VSYNC_VALUES,
-    },
-    morrowind_profile::{FPS_LIMIT_RANGE, NO_FPS_LIMIT},
+    config::{self, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES, VSYNC_VALUES},
+    morrowind_profile::{FPS_LIMIT_RANGE, IniSettings, NO_FPS_LIMIT},
     platform::{self, DisplayMode, Monitor, RegistrySettings},
     setting_facts, style,
 };
 
 use super::{
-    aspect_ratio, combo_value_localized_sized, combo_value_preview_localized, combo_value_sized, control_cell,
-    input::screenshot_switch, selectable_label, selectable_value, spinner_width, tooltip, value_field, vertical_rule,
+    combo_value_localized_sized, combo_value_preview_localized, combo_value_sized, input::screenshot_switch, labeled_row,
+    selectable_label, selectable_value, spinner_width, tooltip,
 };
 
 pub(crate) struct GraphicsUiState {
@@ -87,190 +84,122 @@ fn monitor_combo(ui: &mut Ui, monitors: &[Monitor], adapter: &mut u32, width: f3
     tooltip(response, format!("{selected}\n\n{}", t!("graphics.display.monitor_tip")))
 }
 
-fn display_card(
+/// The width of a control of the Settings page: the controls of a card share both edges.
+pub(super) const CONTROL_W: f32 = 132.0;
+
+/// A row of the Settings page: the label at the left, the control at the right edge.
+pub(super) fn setting_row(ui: &mut Ui, label: &str, tip: &str, control: impl FnOnce(&mut Ui)) {
+    tooltip(labeled_row(ui, t!(label).as_ref(), control), t!(tip));
+}
+
+/// The three ways that the game takes the screen, from two settings.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum WindowMode {
+    Fullscreen,
+    Borderless,
+    Framed,
+}
+
+const WINDOW_MODES: [(WindowMode, &str); 3] = [
+    (WindowMode::Fullscreen, "graphics.display.fullscreen"),
+    (WindowMode::Borderless, "graphics.display.borderless"),
+    (WindowMode::Framed, "graphics.display.framed"),
+];
+
+impl WindowMode {
+    fn of(windowed: bool, borderless: bool) -> Self {
+        match (windowed, borderless) {
+            (false, _) => Self::Fullscreen,
+            (true, true) => Self::Borderless,
+            (true, false) => Self::Framed,
+        }
+    }
+}
+
+/// The screen and the window.
+fn screen_rows(
     ui: &mut Ui,
     settings: &mut Settings,
     registry: &mut RegistrySettings,
     monitors: &[Monitor],
     resolution_editor: &mut Option<ResolutionState>,
 ) {
-    style::card(ui, t!("graphics.display.title"), |ui| {
-        const LABEL_W: f32 = 62.0;
-        const RES_W: f32 = 100.0;
-        const SMALL_W: f32 = 64.0;
-        const CHECKS_W: f32 = 138.0;
-        const LOCATION_W: f32 = 96.0;
-        // One width for all three pipeline combos so they share both edges.
-        // "Immediate" is the widest entry and sets the floor.
-        const PIPE_COMBO_W: f32 = 64.0;
-        const SEP_H: f32 = 7.0;
+    setting_row(ui, "graphics.display.resolution", "graphics.display.resolution_tip", |ui| {
+        let text = t!(
+            "graphics.display.resolution_value",
+            width = registry.width,
+            height = registry.height
+        );
+        if ui.add_sized([CONTROL_W, ROW_H], Button::new(format!("{text}…"))).clicked() {
+            *resolution_editor = Some(ResolutionState { draft: *registry });
+        }
+    });
+    let shown = WindowMode::of(registry.windowed, settings.graphics.borderless);
+    let mut mode = shown;
+    setting_row(ui, "graphics.display.window", "graphics.display.window_tip", |ui| {
+        combo_value_localized_sized(ui, "window_mode", &mut mode, &WINDOW_MODES, Some(CONTROL_W));
+    });
+    if mode != shown {
+        registry.windowed = mode != WindowMode::Fullscreen;
+        // Fullscreen leaves the frame setting as it is, for the next window.
+        if registry.windowed {
+            settings.graphics.borderless = mode == WindowMode::Borderless;
+        }
+    }
+    setting_row(
+        ui,
+        "graphics.display.window_location",
+        "graphics.display.window_location_tip",
+        |ui| {
+            ui.add_enabled_ui(registry.windowed, |ui| window_location(ui, &mut settings.render));
+        },
+    );
+    labeled_row(ui, t!("graphics.display.monitor").as_ref(), |ui| {
+        monitor_combo(ui, monitors, &mut registry.adapter, CONTROL_W);
+    });
+    setting_row(ui, "graphics.display.vsync", "graphics.display.vsync_tip", |ui| {
+        let shown = if settings.graphics.vsync.waits_for_screen() {
+            VSync::One
+        } else {
+            VSync::Immediate
+        };
+        let mut chosen = shown;
+        combo_value_localized_sized(ui, "vsync", &mut chosen, &VSYNC_VALUES, Some(CONTROL_W));
+        // Only a choice writes: a file with `two` keeps its text until then.
+        if chosen != shown {
+            settings.graphics.vsync = chosen;
+        }
+    });
+}
 
-        let row_height = ui.spacing().interact_size.y;
-        let gap = ui.spacing().item_spacing.x;
-        let available = ui.available_width();
-        let left_width = (available - CHECKS_W - LOCATION_W - gap * 4.0 - 20.0).max(300.0);
-        // The left column is the tallest thing in the card, so it sets the
-        // height of the divider and of the two blocks beside it. Derived from
-        // the tokens rather than hardcoded: five rows, the gaps between them,
-        // and the rule dividing the two groups.
-        let block_h = row_height * 5.0 + ui.spacing().item_spacing.y * 5.0 + SEP_H;
+/// The height of a row's control.
+const ROW_H: f32 = 20.0;
 
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(left_width, block_h), Layout::top_down(Align::Min), |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_sized([LABEL_W, row_height], egui::Label::new(t!("graphics.display.resolution")));
-                    tooltip(
-                        value_field(
-                            ui,
-                            t!(
-                                "graphics.display.resolution_value",
-                                width = registry.width,
-                                height = registry.height
-                            ),
-                            RES_W,
-                        ),
-                        t!("graphics.display.resolution_tip"),
-                    );
-                    tooltip(
-                        value_field(ui, aspect_ratio(registry.width, registry.height), SMALL_W),
-                        t!("graphics.display.aspect_ratio_tip"),
-                    );
-                    ui.label(t!("graphics.display.aspect_ratio"));
-                });
-                ui.horizontal(|ui| {
-                    let select_resolution = tooltip(
-                        ui.add_sized(
-                            [LABEL_W + RES_W + gap, row_height],
-                            egui::Button::new(t!("graphics.display.select_resolution")),
-                        ),
-                        t!("graphics.display.select_resolution_tip"),
-                    );
-                    if select_resolution.clicked() {
-                        *resolution_editor = Some(ResolutionState { draft: *registry });
+/// The place of the window on the screen: a button with the arrow of the place, which opens the
+/// nine places.
+fn window_location(ui: &mut Ui, render: &mut RenderSettings) {
+    const ARROWS: [[&str; 3]; 3] = [["↖", "↑", "↗"], ["←", "▪", "→"], ["↙", "↓", "↘"]];
+    const ALIGNMENTS: [Alignment; 3] = [Alignment::Left, Alignment::Center, Alignment::Right];
+    let arrow = |symbol: &str| RichText::new(symbol).font(style::symbol_font(12.0));
+    let index = |alignment| ALIGNMENTS.iter().position(|&entry| entry == alignment).unwrap_or(1);
+    let shown = ARROWS[index(render.window_align_y)][index(render.window_align_x)];
+
+    ui.menu_button(arrow(shown), |ui| {
+        egui::Grid::new("window_location_grid").spacing([2.0, 2.0]).show(ui, |ui| {
+            for (align_y, row) in ALIGNMENTS.into_iter().zip(ARROWS) {
+                for (align_x, symbol) in ALIGNMENTS.into_iter().zip(row) {
+                    let selected = render.window_align_x == align_x && render.window_align_y == align_y;
+                    if ui
+                        .add_sized([24.0, 20.0], Button::new(arrow(symbol)).selected(selected))
+                        .clicked()
+                    {
+                        render.window_align_x = align_x;
+                        render.window_align_y = align_y;
+                        ui.close();
                     }
-                });
-
-                // The pipeline settings sit under the display settings as a
-                // second group in the same column, one combo per row.
-                ui.add(egui::Separator::default().spacing(SEP_H));
-
-                ui.horizontal(|ui| {
-                    let row = ui.horizontal(|ui| {
-                        combo_value_localized_sized(
-                            ui,
-                            "anti_alias",
-                            &mut settings.graphics.anti_aliasing,
-                            &AA_VALUES,
-                            Some(PIPE_COMBO_W),
-                        );
-                        ui.label(t!("graphics.display.antialiasing"));
-                    });
-                    tooltip(row.response, t!("graphics.display.antialiasing_tip"));
-                    // Alpha to coverage needs the samples of the anti-aliasing.
-                    tooltip(
-                        ui.add_enabled(
-                            settings.graphics.anti_aliasing != AntiAliasing::None,
-                            egui::Checkbox::new(
-                                &mut settings.graphics.transparency_antialiasing,
-                                t!("graphics.display.transparency_antialiasing"),
-                            ),
-                        ),
-                        t!("graphics.display.transparency_antialiasing_tip"),
-                    );
-                });
-                let row = ui.horizontal(|ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "anisotropy",
-                        &mut settings.graphics.anisotropy,
-                        &ANISO_VALUES,
-                        Some(PIPE_COMBO_W),
-                    );
-                    ui.label(t!("graphics.display.anisotropic_filtering"));
-                });
-                tooltip(row.response, t!("graphics.display.anisotropic_filtering_tip"));
-                let row = ui.horizontal(|ui| {
-                    let shown = if settings.graphics.vsync.waits_for_screen() {
-                        VSync::One
-                    } else {
-                        VSync::Immediate
-                    };
-                    let mut chosen = shown;
-                    combo_value_localized_sized(ui, "vsync", &mut chosen, &VSYNC_VALUES, Some(PIPE_COMBO_W));
-                    // Only a choice writes: a file with `two` keeps its text until then.
-                    if chosen != shown {
-                        settings.graphics.vsync = chosen;
-                    }
-                    ui.label(t!("graphics.display.vsync"));
-                });
-                tooltip(row.response, t!("graphics.display.vsync_tip"));
-            });
-
-            vertical_rule(ui, block_h);
-
-            ui.allocate_ui_with_layout(egui::vec2(CHECKS_W, block_h), Layout::top_down(Align::Min), |ui| {
-                tooltip(
-                    ui.checkbox(&mut registry.windowed, t!("graphics.display.windowed")),
-                    t!("graphics.display.windowed_tip"),
-                );
-                tooltip(
-                    ui.checkbox(&mut settings.graphics.borderless, t!("graphics.display.borderless")),
-                    t!("graphics.display.borderless_tip"),
-                );
-                // Fullscreen covers the chosen monitor, the borderless window goes on it, and the
-                // resolution dialog lists its modes. A window with a frame keeps its own place.
-                ui.add_space(SEP_H);
-                ui.label(t!("graphics.display.monitor"));
-                monitor_combo(ui, monitors, &mut registry.adapter, CHECKS_W - 24.0);
-            });
-
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                ui.allocate_ui_with_layout(egui::vec2(LOCATION_W, block_h), Layout::top_down(Align::Center), |ui| {
-                    ui.label(t!("graphics.display.window_location"));
-                    ui.add_space(2.0);
-                    // `Grid` derives its column width from `interact_size.x`,
-                    // which would otherwise scatter these buttons far apart.
-                    const CELL_W: f32 = 24.0;
-                    const CELL_H: f32 = 20.0;
-                    const PAD: f32 = 2.0;
-                    const GRID_W: f32 = CELL_W * 3.0 + PAD * 2.0;
-                    const GRID_H: f32 = CELL_H * 3.0 + PAD * 2.0;
-                    const ARROWS: [[&str; 3]; 3] = [["↖", "↑", "↗"], ["←", "▪", "→"], ["↙", "↓", "↘"]];
-                    const ALIGNMENTS: [Alignment; 3] = [Alignment::Left, Alignment::Center, Alignment::Right];
-                    // Allocating the pad at its exact size is what lets the
-                    // enclosing centring layout actually centre it; a plain
-                    // `scope` would claim the full column width and pin the
-                    // buttons to its left edge.
-                    ui.allocate_ui_with_layout(egui::vec2(GRID_W, GRID_H), Layout::top_down(Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(PAD, PAD);
-                        ui.spacing_mut().button_padding = egui::vec2(2.0, 1.0);
-                        ui.spacing_mut().interact_size = egui::vec2(CELL_W, CELL_H);
-                        egui::Grid::new("window_location_grid")
-                            .spacing([PAD, PAD])
-                            .min_col_width(CELL_W)
-                            .max_col_width(CELL_W)
-                            .min_row_height(CELL_H)
-                            .show(ui, |ui| {
-                                for (align_y, row) in ALIGNMENTS.into_iter().zip(ARROWS) {
-                                    for (align_x, symbol) in ALIGNMENTS.into_iter().zip(row) {
-                                        let selected = settings.render.window_align_x == align_x
-                                            && settings.render.window_align_y == align_y;
-                                        let label = RichText::new(symbol).font(style::symbol_font(12.0));
-                                        let response = tooltip(
-                                            ui.add_sized([CELL_W, CELL_H], egui::Button::new(label).selected(selected)),
-                                            t!("graphics.display.window_location_tip"),
-                                        );
-                                        if response.clicked() {
-                                            settings.render.window_align_x = align_x;
-                                            settings.render.window_align_y = align_y;
-                                        }
-                                    }
-                                    ui.end_row();
-                                }
-                            });
-                    });
-                });
-            });
+                }
+                ui.end_row();
+            }
         });
     });
 }
@@ -284,291 +213,170 @@ fn fps_limit_text(value: f64, decimals: std::ops::RangeInclusive<usize>) -> Stri
     }
 }
 
-/// The view of the game: the FOV, the frame limit, the menu scale and the FPS counter.
-fn view_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) {
-    style::card(ui, t!("graphics.view.title"), |ui| {
-        // Every control in the right-hand band shares one right alignment edge:
-        // the narrow spinners sit flush against it. The band itself is anchored
-        // to the card's right edge, so the slack between the two groups is deliberate.
-        const BAND_W: f32 = 158.0;
-        const LEFT_W: f32 = 366.0;
-        const BLOCK_H: f32 = 92.0;
-        const FOV_SPIN_W: f32 = 66.0;
-        let font_id = egui::TextStyle::Body.resolve(ui.style());
-        let right_label_w = [
-            "graphics.renderer.horizontal_fov",
-            "graphics.renderer.fps_limiter",
-            "graphics.renderer.ui_scaling",
-        ]
-        .into_iter()
-        .map(|key| {
-            ui.painter()
-                .layout_no_wrap(t!(key).into_owned(), font_id.clone(), egui::Color32::PLACEHOLDER)
-                .size()
-                .x
-        })
-        .fold(92.0_f32, f32::max)
-        .min(130.0);
-        let right_w = BAND_W + ui.spacing().item_spacing.x + right_label_w;
-
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(LEFT_W, BLOCK_H), Layout::top_down(Align::Min), |ui| {
-                tooltip(
-                    ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
-                    t!("graphics.renderer.display_fps_tip"),
+/// The view of the game: the frame limit, the FOV, the menu scale and the FPS counter.
+fn view_rows(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, screen: (u32, u32)) {
+    setting_row(
+        ui,
+        "graphics.renderer.fps_limiter",
+        "graphics.renderer.fps_limiter_tip",
+        |ui| {
+            spinner_width(ui, CONTROL_W);
+            // Without clamp_existing_to_range(false), egui clamps the stored
+            // value into the range at each draw, and the next save writes it.
+            ui.add(
+                egui::DragValue::new(&mut *fps_limit)
+                    .range(FPS_LIMIT_RANGE)
+                    .clamp_existing_to_range(false)
+                    .custom_formatter(fps_limit_text)
+                    .speed(1),
+            );
+        },
+    );
+    setting_row(ui, "graphics.view.frame_latency", "graphics.view.frame_latency_tip", |ui| {
+        spinner_width(ui, CONTROL_W);
+        ui.add(
+            egui::DragValue::new(&mut settings.runtime.renderer_frame_latency)
+                .range(FRAME_LATENCY_RANGE.0..=FRAME_LATENCY_RANGE.1)
+                .speed(0.05),
+        );
+    });
+    setting_row(
+        ui,
+        "graphics.renderer.horizontal_fov",
+        "graphics.renderer.horizontal_fov_tip",
+        |ui| {
+            ui.scope(|ui| {
+                spinner_width(ui, 60.0);
+                ui.add_enabled(
+                    !settings.gui.match_fov_to_aspect_ratio,
+                    egui::DragValue::new(&mut settings.render.fov)
+                        .range(FOV_MIN..=FOV_MAX)
+                        .speed(0.1)
+                        .fixed_decimals(1),
                 );
-                let row = ui.horizontal(|ui| {
-                    spinner_width(ui, FOV_SPIN_W);
-                    ui.add(
-                        egui::DragValue::new(&mut settings.runtime.renderer_frame_latency)
-                            .range(FRAME_LATENCY_RANGE.0..=FRAME_LATENCY_RANGE.1)
-                            .speed(0.05),
-                    );
-                    ui.label(t!("graphics.view.frame_latency"));
-                });
-                tooltip(row.response, t!("graphics.view.frame_latency_tip"));
-                ui.add_space(2.0);
             });
-
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                ui.allocate_ui_with_layout(egui::vec2(right_w, BLOCK_H), Layout::top_down(Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        control_cell(ui, BAND_W, |ui| {
-                            ui.add_enabled_ui(!settings.gui.match_fov_to_aspect_ratio, |ui| {
-                                spinner_width(ui, FOV_SPIN_W);
-                                tooltip(
-                                    ui.add(
-                                        egui::DragValue::new(&mut settings.render.fov)
-                                            .range(FOV_MIN..=FOV_MAX)
-                                            .speed(0.1)
-                                            .fixed_decimals(1),
-                                    ),
-                                    t!("graphics.renderer.horizontal_fov_tip"),
-                                );
-                            });
-                            if tooltip(
-                                ui.checkbox(&mut settings.gui.match_fov_to_aspect_ratio, t!("graphics.renderer.auto_fov")),
-                                t!("graphics.renderer.auto_fov_tip"),
-                            )
-                            .changed()
-                            {
-                                // Ticking it derives the value immediately;
-                                // unticking leaves the derived value in
-                                // place as the starting point for manual
-                                // editing, as the legacy GUI did.
-                                config::refresh_auto_fov(settings, screen.0, screen.1);
-                            }
-                        });
-                        ui.label(t!("graphics.renderer.horizontal_fov"));
-                    });
-
-                    let row = ui.horizontal(|ui| {
-                        control_cell(ui, BAND_W, |ui| {
-                            spinner_width(ui, FOV_SPIN_W);
-                            // Without clamp_existing_to_range(false), egui clamps the stored
-                            // value into the range at each draw, and the next save writes it.
-                            ui.add(
-                                egui::DragValue::new(&mut *fps_limit)
-                                    .range(FPS_LIMIT_RANGE)
-                                    .clamp_existing_to_range(false)
-                                    .custom_formatter(fps_limit_text)
-                                    .speed(1),
-                            );
-                        });
-                        ui.label(t!("graphics.renderer.fps_limiter"));
-                    });
-                    tooltip(row.response, t!("graphics.renderer.fps_limiter_tip"));
-
-                    let row = ui.horizontal(|ui| {
-                        control_cell(ui, BAND_W, |ui| {
-                            spinner_width(ui, FOV_SPIN_W);
-                            ui.add(
-                                egui::DragValue::new(&mut settings.render.ui_scale)
-                                    .range(0.5..=5.0)
-                                    .speed(0.05)
-                                    .fixed_decimals(2),
-                            );
-                        });
-                        ui.label(t!("graphics.renderer.ui_scaling"));
-                    });
-                    tooltip(row.response, t!("graphics.renderer.ui_scaling_tip"));
-                });
-            });
-        });
-    });
-}
-
-/// The post shaders: the switch and the shader setup. Returns true when the setup must open.
-fn post_shaders_card(ui: &mut Ui, settings: &mut Settings) -> bool {
-    let mut open_shader_setup = false;
-    style::card(ui, t!("graphics.post_shaders.title"), |ui| {
-        ui.horizontal(|ui| {
-            tooltip(
-                ui.checkbox(&mut settings.render.enable_shaders, t!("graphics.renderer.enable_shaders")),
-                t!("graphics.renderer.enable_shaders_tip"),
-            );
             if tooltip(
-                ui.button(t!("graphics.renderer.shader_setup")),
-                t!("graphics.renderer.shader_setup_tip"),
+                ui.checkbox(&mut settings.gui.match_fov_to_aspect_ratio, t!("graphics.renderer.auto_fov")),
+                t!("graphics.renderer.auto_fov_tip"),
             )
-            .clicked()
+            .changed()
             {
-                open_shader_setup = true;
+                // Ticking it derives the value immediately; unticking leaves the derived value
+                // in place as the starting point for manual editing.
+                config::refresh_auto_fov(settings, screen.0, screen.1);
             }
-        });
+        },
+    );
+    setting_row(ui, "graphics.renderer.ui_scaling", "graphics.renderer.ui_scaling_tip", |ui| {
+        spinner_width(ui, CONTROL_W);
+        ui.add(
+            egui::DragValue::new(&mut settings.render.ui_scale)
+                .range(0.5..=5.0)
+                .speed(0.05)
+                .fixed_decimals(2),
+        );
     });
-    open_shader_setup
+    tooltip(
+        ui.checkbox(&mut settings.render.fps_counter, t!("graphics.renderer.display_fps")),
+        t!("graphics.renderer.display_fps_tip"),
+    );
 }
 
-/// The screenshots of MGE XE. `game_switch` draws the game's own switch at the top.
-fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, game_switch: impl FnOnce(&mut Ui)) {
+/// The screenshots of MGE XE, and the game's own switch for them.
+fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path, ini: &mut IniSettings) {
     style::card(ui, t!("graphics.screenshots.title"), |ui| {
-        game_switch(ui);
-        // All three rows share one label column, one field width, and one
-        // trailing cell, so their left and right edges line up exactly.
-        const SS_TRAIL_W: f32 = 130.0;
-        let row_height = ui.spacing().interact_size.y;
-        let gap = ui.spacing().item_spacing.x;
-        let font_id = egui::TextStyle::Body.resolve(ui.style());
-        let label_w = [
-            "graphics.screenshots.file_prefix",
-            "graphics.screenshots.file_format",
-            "graphics.screenshots.output_directory",
-        ]
-        .into_iter()
-        .map(|key| {
-            ui.painter()
-                .layout_no_wrap(t!(key).into_owned(), font_id.clone(), egui::Color32::PLACEHOLDER)
-                .size()
-                .x
-        })
-        .fold(96.0_f32, f32::max)
-        .min(160.0);
-        let field_w = (ui.available_width() - label_w - SS_TRAIL_W - gap * 2.0).max(150.0);
-
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                [label_w, row_height],
-                egui::Label::new(t!("graphics.screenshots.file_prefix")),
-            );
-            tooltip(
-                ui.add_sized([field_w, row_height], egui::TextEdit::singleline(&mut render.screenshot_name)),
-                t!("graphics.screenshots.file_prefix_tip"),
-            );
-            ui.allocate_ui_with_layout(
-                egui::vec2(SS_TRAIL_W, row_height),
-                Layout::right_to_left(Align::Center),
-                |ui| {
-                    if let Some(response) = combo_value_sized(
-                        ui,
-                        "screenshot_format",
-                        &mut render.screenshot_format,
-                        &SS_FORMAT_VALUES,
-                        Some(50.0),
-                    ) {
-                        tooltip(response, t!("graphics.screenshots.format_tip"));
-                    }
-                    ui.label(t!("graphics.screenshots.format"));
-                },
-            );
-        });
-
-        let row = ui.horizontal(|ui| {
-            ui.add_sized(
-                [label_w, row_height],
-                egui::Label::new(t!("graphics.screenshots.file_format")),
-            );
-            combo_value_preview_localized(
+        screenshot_switch(ui, ini);
+        setting_row(ui, "graphics.screenshots.format", "graphics.screenshots.format_tip", |ui| {
+            combo_value_sized(
                 ui,
-                "screenshot_suffix",
-                &mut render.screenshot_suffix,
-                &SS_SUFFIX_VALUES,
-                &SS_SUFFIX_PREVIEWS,
-                field_w,
+                "screenshot_format",
+                &mut render.screenshot_format,
+                &SS_FORMAT_VALUES,
+                Some(CONTROL_W),
             );
         });
-        tooltip(row.response, t!("graphics.screenshots.file_format_tip"));
-
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                [label_w, row_height],
-                egui::Label::new(t!("graphics.screenshots.output_directory")),
-            );
-            tooltip(
+        setting_row(
+            ui,
+            "graphics.screenshots.file_prefix",
+            "graphics.screenshots.file_prefix_tip",
+            |ui| {
+                ui.add_sized([200.0, ROW_H], egui::TextEdit::singleline(&mut render.screenshot_name));
+            },
+        );
+        setting_row(
+            ui,
+            "graphics.screenshots.file_format",
+            "graphics.screenshots.file_format_tip",
+            |ui| {
+                combo_value_preview_localized(
+                    ui,
+                    "screenshot_suffix",
+                    &mut render.screenshot_suffix,
+                    &SS_SUFFIX_VALUES,
+                    &SS_SUFFIX_PREVIEWS,
+                    200.0,
+                );
+            },
+        );
+        setting_row(
+            ui,
+            "graphics.screenshots.output_directory",
+            "graphics.screenshots.output_directory_tip",
+            |ui| {
+                if ui.button(t!("common.actions.browse")).clicked()
+                    && let Some(path) = rfd::FileDialog::new().set_directory(root).pick_folder()
+                {
+                    render.screenshot_directory = path.to_string_lossy().into_owned();
+                }
+                // An empty field is the Screenshots folder of the game.
                 ui.add_sized(
-                    [field_w, row_height],
+                    [ui.available_width().clamp(80.0, 200.0), ROW_H],
                     egui::TextEdit::singleline(&mut render.screenshot_directory)
                         .hint_text(t!("graphics.screenshots.directory_hint")),
-                ),
-                t!("graphics.screenshots.output_directory_tip"),
-            );
-            // Fill the trailing cell with two equal buttons. The enclosing
-            // horizontal layout supplies the standard gap after the text edit
-            // and between the buttons.
-            let button_w = ((ui.available_width() - gap) / 2.0).max(0.0);
-            if ui
-                .add_sized([button_w, row_height], egui::Button::new(t!("common.actions.browse")))
-                .clicked()
-                && let Some(path) = rfd::FileDialog::new().set_directory(root).pick_folder()
-            {
-                render.screenshot_directory = path.to_string_lossy().into_owned();
-            }
-            if tooltip(
-                ui.add_sized([button_w, row_height], egui::Button::new(t!("common.actions.clear"))),
-                t!("graphics.screenshots.clear_directory_tip"),
-            )
-            .clicked()
-            {
-                render.screenshot_directory.clear();
-            }
-        });
-
-        ui.add_space(2.0);
-
+                );
+            },
+        );
         style::hint(ui, t!("graphics.screenshots.hint").as_ref());
     });
 }
 
 impl GuiApp {
-    /// The Display page: the window, the view and the screenshots.
-    pub(crate) fn show_display(&mut self, ui: &mut Ui) {
+    /// The Settings page: the screen and the screenshots at the left, the quality and the speed
+    /// at the right.
+    pub(crate) fn show_settings(&mut self, ui: &mut Ui) {
+        ui.columns(2, |columns| {
+            let layout = Layout::top_down(Align::Min);
+            columns[0].with_layout(layout, |ui| self.show_screen(ui));
+            columns[1].with_layout(layout, |ui| self.show_quality(ui));
+        });
+        setting_facts::next_start_line(ui);
+    }
+
+    fn show_screen(&mut self, ui: &mut Ui) {
         let adapter = self.registry.adapter;
-        display_card(
-            ui,
-            &mut self.settings.mge,
-            &mut self.registry,
-            &self.ui.graphics.monitors,
-            &mut self.ui.graphics.resolution_editor,
-        );
+        style::card(ui, t!("graphics.display.title"), |ui| {
+            screen_rows(
+                ui,
+                &mut self.settings.mge,
+                &mut self.registry,
+                &self.ui.graphics.monitors,
+                &mut self.ui.graphics.resolution_editor,
+            );
+            view_rows(
+                ui,
+                &mut self.settings.mge,
+                &mut self.settings.ini.fps_limit,
+                (self.registry.width, self.registry.height),
+            );
+        });
         if self.registry.adapter != adapter {
             // Another monitor: the resolution dialog offers its modes. The saved size stays; the
             // dialog shows a size that is no mode of the new monitor with no entry selected.
             let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);
             self.ui.graphics.display_modes = platform::display_modes(monitor.map(|monitor| monitor.device.as_str()));
         }
-
         ui.add_space(3.0);
-        view_card(
-            ui,
-            &mut self.settings.mge,
-            &mut self.settings.ini.fps_limit,
-            (self.registry.width, self.registry.height),
-        );
-
-        ui.add_space(3.0);
-        let ini = &mut self.settings.ini;
-        screenshots_card(ui, &mut self.settings.mge.render, self.store.root(), |ui| {
-            screenshot_switch(ui, ini);
-        });
-        setting_facts::next_start_line(ui);
-    }
-
-    /// The Effects page: the post shaders.
-    pub(crate) fn show_effects(&mut self, ui: &mut Ui) {
-        if post_shaders_card(ui, &mut self.settings.mge) {
-            self.open_shader_setup();
-        }
-        setting_facts::next_start_line(ui);
+        screenshots_card(ui, &mut self.settings.mge.render, self.store.root(), &mut self.settings.ini);
     }
 
     /// The **Select Resolution** overlay: a fixed, centred modal reproducing the
@@ -580,7 +388,7 @@ impl GuiApp {
         let Some(mut state) = self.ui.graphics.resolution_editor.take() else {
             return;
         };
-        // `Windowed mode` lives on the Display card, exactly as the legacy tab
+        // `Windowed mode` is on the Settings page, exactly as the legacy tab
         // carried it outside this form. The dialog only *reads* it, to gate the
         // arbitrary-dimension fields the way `Fullscreen` gated the text boxes.
         let windowed = self.registry.windowed;
@@ -684,7 +492,7 @@ impl GuiApp {
         if accepted {
             // `ShowDialog` wrote back only Screen Width / Height / Refresh Rate.
             // `Fullscreen` and `Adapter` are not this dialog's to change: the
-            // Display card has them.
+            // Settings page has them.
             self.registry.width = state.draft.width;
             self.registry.height = state.draft.height;
             self.registry.refresh = state.draft.refresh;
@@ -742,29 +550,29 @@ mod tests {
     use mge_config::Settings;
     use rust_i18n::{available_locales, t};
 
-    use super::{fps_limit_text, view_card};
+    use super::{fps_limit_text, view_rows};
     use crate::morrowind_profile::{IniSettings, MorrowindProfile, NO_FPS_LIMIT};
 
-    /// Draws the View card for a few frames with no input, as an open
-    /// Display page does.
-    fn draw_view_card(settings: &mut Settings, fps_limit: &mut u32) {
+    /// Draws the view's rows for a few frames with no input, as an open
+    /// Settings page does.
+    fn draw_view_rows(settings: &mut Settings, fps_limit: &mut u32) {
         let ctx = Context::default();
         for _ in 0..3 {
             let _ = ctx.run_ui(RawInput::default(), |ui| {
-                view_card(ui, settings, fps_limit, (1920, 1080));
+                view_rows(ui, settings, fps_limit, (1920, 1080));
             });
         }
     }
 
     #[test]
-    fn drawing_the_view_card_changes_no_stored_value() {
+    fn drawing_the_view_rows_changes_no_stored_value() {
         // Values inside the range and outside it: a draw with no input must
         // leave each one as it was.
         for stored in [0, 1, 240, 300, 301, 1000, 2000] {
             let mut settings = Settings::default();
             let mut fps_limit = stored;
 
-            draw_view_card(&mut settings, &mut fps_limit);
+            draw_view_rows(&mut settings, &mut fps_limit);
 
             assert_eq!(fps_limit, stored, "the draw changed Max FPS {stored}");
             assert_eq!(settings, Settings::default(), "the draw changed a setting");
@@ -845,7 +653,7 @@ mod tests {
         assert_eq!(ini.fps_limit, stored, "the load changed the stored value");
 
         let mut settings = Settings::default();
-        draw_view_card(&mut settings, &mut ini.fps_limit);
+        draw_view_rows(&mut settings, &mut ini.fps_limit);
         assert_eq!(ini.fps_limit, stored, "the draw changed the loaded value");
 
         profile.save(&ini).unwrap();

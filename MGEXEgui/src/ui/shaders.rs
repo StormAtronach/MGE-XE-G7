@@ -1,4 +1,4 @@
-//! The **Set active shaders** window, and the Shader mods page of the main window.
+//! The **Set active shaders** editor, and the Shaders part of the Mods and tools page.
 //!
 //! A preset-and-feature pane on the left and the manual chain editor on the
 //! right behind the `Modding >>>` toggle. The seven feature dropdowns are
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{
     Align, Button, CentralPanel, Context, DragValue, Frame, Grid, Id, Label, Layout, Margin, Modal, Panel, Response,
-    RichText, ScrollArea, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WidgetText, vec2,
+    RichText, ScrollArea, Ui, WidgetText, vec2,
 };
 use mge_config::Settings;
 use rust_i18n::t;
@@ -24,9 +24,7 @@ use crate::{
     style,
 };
 
-use super::widgets::{
-    combo_index_localized_sized, labeled_row, preview_job, right_aligned, selectable_label, spinner_width, tooltip,
-};
+use super::widgets::{combo_index_localized_sized, labeled_row, preview_job, selectable_label, spinner_width, tooltip};
 
 /// Left pane width, sized for translated effect names beside the fixed-width
 /// combos.
@@ -46,15 +44,6 @@ const ACTIVE_H: f32 = 156.0;
 const NAME_COL_W: f32 = 180.0;
 /// Inner margin between a list box's border and its rows.
 const LIST_MARGIN: f32 = 2.0;
-
-/// Collapsed and expanded window sizes, the two states `Modding >>>` toggles
-/// between. They differ in height as well as width: the modding pane is the
-/// taller of the two, and denser egui rows would otherwise leave the collapsed
-/// state with dead air above its buttons. The collapsed width is wide enough
-/// for Polish and Russian effect labels beside their combo boxes. The expanded
-/// width has room for a warning beside a name of the active chain.
-const COLLAPSED_SIZE: [f32; 2] = [382.0, 344.0];
-const EXPANDED_SIZE: [f32; 2] = [856.0, 456.0];
 
 /// Combo ids, one per entry of `EFFECT_OPTIONS`. The combo helper wants a
 /// `&'static str` salt, so these cannot be generated from the loop index.
@@ -84,9 +73,9 @@ pub(crate) struct ShaderDialogs {
 
 pub struct ShaderSetupState {
     pub active: Vec<String>,
-    /// The problems of the chain's shaders when the window opened, by name.
+    /// The problems of the chain's shaders when the editor opened, by name.
     pub problems: BTreeMap<String, ShaderProblem>,
-    /// The chain's shaders when the window opened, by name ([`chain_shaders`]): the sort reads
+    /// The chain's shaders when the editor opened, by name ([`chain_shaders`]): the sort reads
     /// the names that the catalog does not list from here.
     pub others: BTreeMap<String, ShaderInfo>,
     /// Draft exposure time, committed to the settings by `Save` only, so
@@ -94,19 +83,14 @@ pub struct ShaderSetupState {
     pub hdr_time: f32,
     pub selected_available: Option<usize>,
     pub selected_active: Option<usize>,
-    /// Whether the modding pane is shown; drives the window width.
-    pub expanded: bool,
-    /// The first native viewport frame is rendered while hidden on Windows, then
-    /// the next frame reveals it to avoid the non-root viewport white flash.
-    pub viewport_ready: bool,
     /// The preset that waits for the player's answer: it replaces a chain of the player's own.
     pub pending_preset: Option<usize>,
 }
 
 impl ShaderSetupState {
-    /// The state of the window for the saved `chain`. The list shows the chain in the order that
+    /// The state of the editor for the saved `chain`. The list shows the chain in the order that
     /// the game uses (W805). This changes only the list: only Done writes it into the settings,
-    /// so a window closed with Cancel leaves the saved chain as it was.
+    /// so an editor closed with Cancel leaves the saved chain as it was.
     fn new(
         catalog: &ShaderCatalog,
         chain: &[String],
@@ -121,8 +105,6 @@ impl ShaderSetupState {
             hdr_time,
             selected_available: None,
             selected_active: None,
-            expanded: false,
-            viewport_ready: false,
             pending_preset: None,
         };
         state.sort_active(catalog);
@@ -158,14 +140,14 @@ fn apply_preset(catalog: &ShaderCatalog, state: &mut ShaderSetupState, preset: u
     state.selected_active = None;
 }
 
-/// What the window body decided this frame.
+/// What the editor decided this frame.
 enum Act {
     Done,
     Close,
 }
 
 impl GuiApp {
-    /// Opens the window. It reads the shader files now, so both lists show the
+    /// Opens the editor. It reads the shader files now, so both lists show the
     /// files and their problems of this moment.
     pub(crate) fn open_shader_setup(&mut self) {
         let root = self.store.root();
@@ -180,50 +162,13 @@ impl GuiApp {
         ));
     }
 
-    /// Called every frame from `show_dialogs`; renders the child window while
-    /// the setup state exists.
-    pub(super) fn show_shader_setup_dialog(&mut self, ctx: &Context) {
-        let Some(state) = self.ui.shaders.setup.as_ref() else {
-            return;
-        };
-
-        let size = if state.expanded { EXPANDED_SIZE } else { COLLAPSED_SIZE };
-        let viewport_ready = state.viewport_ready;
-        let mut builder = ViewportBuilder::default()
-            .with_title(t!("shaders.setup.title"))
-            .with_inner_size(size)
-            .with_resizable(false)
-            .with_clamp_size_to_monitor_size(true)
-            .with_visible(viewport_ready);
-        if let Some(icon) = crate::load_icon() {
-            builder = builder.with_icon(icon);
-        }
-
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("mge_shader_setup"), builder, |ui, _class| {
-            self.shader_setup_body(ui)
-        });
-
-        if let Some(state) = self.ui.shaders.setup.as_mut()
-            && !state.viewport_ready
-        {
-            state.viewport_ready = true;
-            ctx.request_repaint();
-        }
-    }
-
-    fn shader_setup_body(&mut self, ui: &mut Ui) {
+    /// The setup in place of the page.
+    pub(super) fn show_shader_setup(&mut self, ui: &mut Ui) {
         let Some(mut state) = self.ui.shaders.setup.take() else {
             return;
         };
 
-        // Dropped: the window closes and the draft goes with it, which is what
-        // the legacy form's `CancelButton` did.
-        if ui.ctx().input(|i| i.viewport().close_requested()) {
-            return;
-        }
-
         let mut act = None;
-        let mut toggled = false;
 
         let row_h = ui.spacing().interact_size.y;
         // The `ui.horizontal` wrapper is load-bearing here; see pitfall 23.
@@ -253,15 +198,13 @@ impl GuiApp {
                     // bound, so the pane needs its width pinning from the
                     // inside or it shrinks to its content (pitfall 21).
                     ui.set_min_width(LEFT_W);
-                    toggled = options_pane(ui, &self.ui.shaders.catalog, &mut state);
+                    options_pane(ui, &self.ui.shaders.catalog, &mut state);
                 });
-                if state.expanded {
-                    let width = ui.available_width();
-                    ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
-                        ui.set_min_width(width);
-                        modding_pane(ui, &self.ui.shaders.catalog, &mut state);
-                    });
-                }
+                let width = ui.available_width();
+                ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                    ui.set_min_width(width);
+                    modding_pane(ui, &self.ui.shaders.catalog, &mut state);
+                });
             });
         });
 
@@ -274,15 +217,6 @@ impl GuiApp {
             }
         }
 
-        if toggled {
-            state.expanded = !state.expanded;
-            // An immediate viewport's builder is replaced wholesale each frame
-            // rather than diffed into commands, so the resize has to be asked
-            // for explicitly.
-            let size = if state.expanded { EXPANDED_SIZE } else { COLLAPSED_SIZE };
-            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(Vec2::from(size)));
-        }
-
         match act {
             Some(Act::Done) => {
                 state.commit(&mut self.settings.mge);
@@ -293,12 +227,25 @@ impl GuiApp {
         }
     }
 
-    /// The Shader mods page: the post shaders of the shader folder and the core mods of the last
+    /// The Shaders part: the switch, the post shaders of the shader folder and the core mods of the last
     /// start. Only `.wgsl` files act on wgpu, so an `.fx` without one is named.
-    pub(crate) fn show_shader_mods(&mut self, ui: &mut Ui) {
+    pub(crate) fn show_shaders(&mut self, ui: &mut Ui) {
+        let mut open_setup = false;
+        let enabled = &mut self.settings.mge.render.enable_shaders;
         let catalog = &self.ui.shaders.catalog;
         let chain = &self.settings.mge.shaders.chain;
         style::card(ui, t!("shader_mods.post.title"), |ui| {
+            ui.horizontal(|ui| {
+                tooltip(
+                    ui.checkbox(enabled, t!("graphics.renderer.enable_shaders")),
+                    t!("graphics.renderer.enable_shaders_tip"),
+                );
+                open_setup = tooltip(
+                    ui.button(t!("graphics.renderer.shader_setup")),
+                    t!("graphics.renderer.shader_setup_tip"),
+                )
+                .clicked();
+            });
             if catalog.shaders.is_empty() {
                 style::hint(ui, t!("shader_mods.post.none").as_ref());
             }
@@ -348,17 +295,20 @@ impl GuiApp {
             }
             style::hint(ui, t!("shader_mods.core.hint").as_ref());
         });
+        if open_setup {
+            self.open_shader_setup();
+        }
     }
 }
 
-/// The left pane: quality preset, the seven feature dropdowns, the exposure
-/// spinner, and the pane toggle. Returns whether the toggle was clicked.
+/// The left pane: quality preset, the seven feature dropdowns and the exposure
+/// spinner.
 ///
 /// Neither the preset nor the feature selections are stored: both are read back
 /// out of the chain every frame, so a chain edited by hand on the right is
 /// described correctly here without a sync step. A preset replaces the whole
 /// chain. A changed dropdown changes only the shaders of its own effect.
-fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) -> bool {
+fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupState) {
     style::card(ui, t!("shaders.setup.options"), |ui| {
         let labels = preset_labels();
         let mut preset = matching_preset(&state.active);
@@ -431,21 +381,6 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
             }
         }
     });
-
-    ui.add_space(8.0);
-    let row_h = ui.spacing().interact_size.y;
-    let mut toggled = false;
-    right_aligned(ui, |ui| {
-        let label = if state.expanded {
-            t!("shaders.setup.modding_collapse")
-        } else {
-            t!("shaders.setup.modding_expand")
-        };
-        if ui.add_sized([98.0, row_h], Button::new(label)).clicked() {
-            toggled = true;
-        }
-    });
-    toggled
 }
 
 /// The right pane: the available-shader list, the active chain, and the

@@ -24,11 +24,11 @@ use crate::{
     last_start::LastStart,
     localization::LOCALE_OVERRIDE,
     platform::{DisplayMode, Monitor, RegistrySettings},
-    ui::{GeneratorState, Pane, Phase, SAVE_BAR_HEIGHT, SIDE_LIST_W},
+    ui::{GeneratorState, Pane, Phase, Section, WINDOW_SIZE},
 };
 
-/// The start size of the main window (main.rs), with the side list and the save bar.
-const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(724.0 + SIDE_LIST_W, 524.0 + SAVE_BAR_HEIGHT);
+/// The start size of the main window (main.rs).
+const MAIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]);
 
 /// The texture limit of the generator's size pickers, in place of the GPU's.
 const MAX_TEXTURE_DIMENSION: u32 = 16384;
@@ -211,6 +211,7 @@ fn the_pages_of_the_main_window() {
 
     // The window opens on the generator (D1495).
     assert_eq!(harness.state().ui.selected_pane, Pane::DistantLand);
+    wait_for_grass_scan(&mut harness);
     for pane in Pane::ALL {
         let name = page_picture(pane);
         harness.state_mut().ui.selected_pane = pane;
@@ -220,6 +221,34 @@ fn the_pages_of_the_main_window() {
         assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
     }
 
+    // Each folding part, open alone, and each editor that takes the place of the page.
+    for pane in Pane::ALL {
+        for &section in pane.sections() {
+            let ui = &mut harness.state_mut().ui;
+            ui.selected_pane = pane;
+            ui.open_sections = [section].into();
+            harness.run();
+            let name = format!("part_{section:?}").to_lowercase();
+            snapshot(&mut harness, &mut results, &name);
+            assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new(), "{name}");
+        }
+    }
+    harness.state_mut().ui.selected_pane = Pane::Tools;
+    harness.state_mut().ui.open_sections = [Section::Shaders, Section::Keys].into();
+    harness.run();
+    for (button, name) in [
+        ("graphics.renderer.shader_setup", "tool_shader_setup"),
+        ("input.card.macro_editor", "tool_macro_editor"),
+        ("input.card.key_remapper", "tool_key_remapper"),
+    ] {
+        harness.get_by_label(&t!(button)).click();
+        harness.run();
+        snapshot(&mut harness, &mut results, name);
+        harness.get_by_label(&t!("sections.back")).click();
+        harness.run();
+    }
+    harness.state_mut().ui.open_sections.clear();
+
     // "Find a setting" lists the settings that match, over the page; a click opens the page of
     // the setting and empties the field.
     harness.state_mut().ui.find = "fog".to_owned();
@@ -227,17 +256,29 @@ fn the_pages_of_the_main_window() {
     snapshot(&mut harness, &mut results, "main_find");
     harness.get_by_label(&t!("setting.fog_above_start")).click();
     harness.run();
-    assert_eq!(harness.state().ui.selected_pane, Pane::SkyAndWeather);
+    assert_eq!(harness.state().ui.selected_pane, Pane::Look);
+    assert!(harness.state().ui.open_sections.contains(&Section::Sky));
     assert!(harness.state().ui.find.is_empty());
 
     // The close question (D1189) with "Always save on exit" (D1209), over one change.
-    harness.state_mut().ui.selected_pane = Pane::Help;
+    harness.state_mut().ui.selected_pane = Pane::Settings;
     harness.state_mut().settings.mge.render.fov += 5.0;
     harness.state_mut().ui.save_bar.close_question = true;
     harness.run();
     snapshot(&mut harness, &mut results, "main_close_question");
 
     results.unwrap();
+}
+
+/// The first frames of the window, up to the end of the scan for grass. The scan runs in a
+/// thread, and the page shows a spinner meanwhile: `run` waits for a page that is still.
+fn wait_for_grass_scan(harness: &mut Harness<'_, GuiApp>) {
+    harness.step();
+    while generator(harness).grass_scan.is_running() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        harness.step();
+    }
+    harness.run();
 }
 
 /// The state of the Distant land page, which the harness shows.
@@ -288,12 +329,7 @@ fn the_views_of_the_generator() {
         .with_size(MAIN_WINDOW_SIZE)
         .build_eframe(|creation| fixture.app(&creation.egui_ctx));
     let mut results = SnapshotResults::new();
-    harness.run();
-    // The scan for grass runs in a thread, and the page shows whether it runs.
-    while generator(&mut harness).grass_scan.is_running() {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        harness.run();
-    }
+    wait_for_grass_scan(&mut harness);
 
     // Out of date after a run, with a grass plugin that the player picked.
     let distant = &mut harness.state_mut().ui.distant;

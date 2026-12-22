@@ -325,6 +325,7 @@ impl GuiApp {
         let adapter_changed = self.registry.adapter != self.saved.registry.adapter;
         self.settings = self.saved.settings.clone();
         self.registry = self.saved.registry;
+        self.close_tool();
         self.reset_generator();
         if adapter_changed {
             let monitor = platform::adapter_monitor(&self.ui.graphics.monitors, self.registry.adapter);

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{
     Align, Button, CentralPanel, ComboBox, Context, Id, Label, Layout, Modal, Panel, RichText, ScrollArea, TextEdit,
-    TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId,
+    TextStyle, Ui,
 };
 use rust_i18n::t;
 
@@ -17,16 +17,11 @@ use crate::{
 
 use super::{
     input::{support_card, turn_off_card},
-    labeled_row, tooltip,
+    labeled_row, split, tooltip,
 };
 
 /// The log files the Logs card offers, all of them written into the game root.
 const LOG_FILES: [&str; 2] = ["mgeXE.log", "nirender-host.log"];
-
-/// Log-viewer window geometry. Wide enough for the runtime's longest banner
-/// lines without a horizontal scroll, and freely resizable below that.
-const LOG_VIEWER_SIZE: [f32; 2] = [820.0, 580.0];
-const LOG_VIEWER_MIN_SIZE: [f32; 2] = [420.0, 240.0];
 
 pub(crate) struct ConfigUiState {
     pub(crate) clear_settings_on_reset: bool,
@@ -40,24 +35,14 @@ pub(crate) struct ConfigUiState {
 const QUESTION_W: f32 = 370.0;
 const QUESTION_BTN_W: f32 = 85.0;
 
-/// The open log file. Like the shader window this is a real
-/// second OS window rather than a floating `egui::Window`, so its state lives
-/// here and the viewport is drawn from it every frame.
+/// The open log file.
 pub(crate) struct LogViewerState {
-    /// File name, which is also the window title.
-    name: String,
     path: PathBuf,
     /// The file text, or why it could not be shown.
     body: Result<String, String>,
     /// Longest line in characters, cached because it sizes the no-wrap pane
     /// every frame and a log can be large.
     longest_line: usize,
-    /// Cleared until the window has been laid out once; see `viewport_ready` on
-    /// the shader windows.
-    viewport_ready: bool,
-    /// A viewport builder is not diffed (pitfall 24), so a *reopen* on another
-    /// file has to push its title through an explicit command.
-    title_synced: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,13 +168,15 @@ fn toml_only_keys() -> Vec<&'static str> {
         .collect()
 }
 
-fn toml_only_card(ui: &mut Ui) {
+/// Returns true when the file must open.
+fn toml_only_card(ui: &mut Ui) -> bool {
     style::card(ui, t!("config.toml_only.title"), |ui| {
         tooltip(
             ui.label(t!("config.toml_only.line")),
             format!("{}\n\n{}", t!("config.toml_only.tip"), toml_only_keys().join("\n")),
         );
-    });
+        ui.button(t!("config.toml_only.open")).clicked()
+    })
 }
 
 fn import_export_card(ui: &mut Ui) -> Option<ConfigRequest> {
@@ -222,25 +209,52 @@ fn reset_card(ui: &mut Ui, clear_settings: &mut bool) -> bool {
 }
 
 impl GuiApp {
-    /// The Advanced page: the switches that turn things off, and the file actions.
-    pub(crate) fn show_advanced(&mut self, ui: &mut Ui) {
-        turn_off_card(ui, &mut self.settings.mge.runtime);
+    /// The part "Fix a problem": the last start, the logs, the switches that turn a part off, and
+    /// the settings file.
+    pub(crate) fn show_repair(&mut self, ui: &mut Ui) {
+        style::card(ui, t!("graphics.renderer.title"), |ui| {
+            tooltip(
+                ui.label(LastStart::summary(self.last_start.as_ref())),
+                t!("graphics.renderer.last_start_tip"),
+            );
+        });
         ui.add_space(3.0);
-        support_card(ui, &mut self.settings.ini);
-        ui.add_space(3.0);
-        toml_only_card(ui);
-        ui.add_space(3.0);
-        if let Some(request) = import_export_card(ui) {
+        let mut log_name = None;
+        let mut request = None;
+        let mut open_file = false;
+        split(
+            ui,
+            |ui| {
+                log_name = logs_card(ui);
+                ui.add_space(3.0);
+                turn_off_card(ui, &mut self.settings.mge.runtime);
+                ui.add_space(3.0);
+                support_card(ui, &mut self.settings.ini);
+            },
+            |ui| {
+                request = import_export_card(ui);
+                ui.add_space(3.0);
+                let clear = &mut self.ui.config.clear_settings_on_reset;
+                if reset_card(ui, clear) {
+                    request = Some(ConfigRequest::Reset(*clear));
+                }
+                ui.add_space(3.0);
+                open_file = toml_only_card(ui);
+            },
+        );
+        if let Some(log_name) = log_name {
+            self.open_log(log_name);
+        }
+        if let Some(request) = request {
             self.request_config_action(request);
         }
-        ui.add_space(3.0);
-        if reset_card(ui, &mut self.ui.config.clear_settings_on_reset) {
-            self.request_config_action(ConfigRequest::Reset(self.ui.config.clear_settings_on_reset));
+        if open_file && let Err(error) = platform::open_with_shell(&self.store.root().join(mge_config::FILE_NAME)) {
+            self.set_error(format!("{error:#}"));
         }
         setting_facts::next_start_line(ui);
     }
 
-    /// The Help page: the preferences of this program, the logs and the instructions.
+    /// The part "Language and help".
     pub(crate) fn show_help(&mut self, ui: &mut Ui) {
         let mut save_on_exit = self.settings.mge.gui.save_on_exit;
         if let Some(error) = help_card(
@@ -253,17 +267,6 @@ impl GuiApp {
         }
         if save_on_exit != self.settings.mge.gui.save_on_exit {
             self.set_save_on_exit(save_on_exit);
-        }
-        ui.add_space(3.0);
-        style::card(ui, t!("graphics.renderer.title"), |ui| {
-            tooltip(
-                ui.label(LastStart::summary(self.last_start.as_ref())),
-                t!("graphics.renderer.last_start_tip"),
-            );
-        });
-        ui.add_space(3.0);
-        if let Some(log_name) = logs_card(ui) {
-            self.open_log(log_name);
         }
         ui.add_space(3.0);
         instruction_cards(ui);
@@ -338,69 +341,22 @@ impl GuiApp {
         }
     }
 
-    /// Opens `name` from the game root in the log window, replacing whatever it
-    /// was showing. Reopening keeps the window on screen rather than blinking it
-    /// through another hidden first frame.
+    /// Opens the log `name` of the game root.
     pub(crate) fn open_log(&mut self, name: &str) {
         let path = self.store.root().join(name);
         let (body, longest_line) = read_log(&path);
-        let viewport_ready = self.ui.config.log_viewer.as_ref().is_some_and(|viewer| viewer.viewport_ready);
         self.ui.config.log_viewer = Some(LogViewerState {
-            name: name.to_owned(),
             path,
             body,
             longest_line,
-            viewport_ready,
-            title_synced: false,
         });
     }
 
-    pub(crate) fn show_log_viewer(&mut self, ctx: &Context) {
-        let Some((name, viewport_ready)) = self
-            .ui
-            .config
-            .log_viewer
-            .as_ref()
-            .map(|viewer| (viewer.name.clone(), viewer.viewport_ready))
-        else {
-            return;
-        };
-
-        let mut builder = ViewportBuilder::default()
-            .with_title(name)
-            .with_inner_size(LOG_VIEWER_SIZE)
-            .with_min_inner_size(LOG_VIEWER_MIN_SIZE)
-            .with_clamp_size_to_monitor_size(true)
-            .with_visible(viewport_ready);
-        if let Some(icon) = crate::load_icon() {
-            builder = builder.with_icon(icon);
-        }
-
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("mge_log_viewer"), builder, |ui, _class| {
-            self.log_viewer_body(ui)
-        });
-
-        if let Some(viewer) = self.ui.config.log_viewer.as_mut()
-            && !viewer.viewport_ready
-        {
-            viewer.viewport_ready = true;
-            ctx.request_repaint();
-        }
-    }
-
-    fn log_viewer_body(&mut self, ui: &mut Ui) {
-        // Dropped: the window closes, and nothing here needs saving.
+    /// The log in place of the page.
+    pub(crate) fn show_log(&mut self, ui: &mut Ui) {
         let Some(mut viewer) = self.ui.config.log_viewer.take() else {
             return;
         };
-        if ui.ctx().input(|i| i.viewport().close_requested()) {
-            return;
-        }
-        if !viewer.title_synced {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Title(viewer.name.clone()));
-            viewer.title_synced = true;
-        }
-
         let mut reload = false;
         let mut error = None;
         Panel::top("log_viewer_head").show(ui, |ui| {
@@ -485,8 +441,8 @@ impl GuiApp {
 
 fn instruction_cards(ui: &mut Ui) {
     style::card(ui, t!("instructions.getting_started.title"), |ui| {
-        ui.label(t!("instructions.getting_started.graphics"));
         ui.label(t!("instructions.getting_started.generate"));
+        ui.label(t!("instructions.getting_started.graphics"));
         ui.label(t!("instructions.getting_started.adjust"));
         ui.label(t!("instructions.getting_started.save"));
     });
@@ -508,7 +464,7 @@ fn instruction_cards(ui: &mut Ui) {
 mod tests {
     use super::toml_only_keys;
 
-    /// Each setting that the Advanced page names as "only in mgeXE.toml" is a key of the file.
+    /// Each setting that the part "Fix a problem" names as "only in mgeXE.toml" is a key of the file.
     /// The list holds the keys of D1196.
     #[test]
     fn the_toml_only_keys_are_keys_of_the_file() {

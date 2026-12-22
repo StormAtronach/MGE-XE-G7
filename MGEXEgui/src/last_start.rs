@@ -68,7 +68,7 @@ impl LastStart {
         })
     }
 
-    /// The line of the grass on the Distant Land tab: the grass core mod of a wgpu start, or none.
+    /// The line under the grass switch: the grass core mod of a wgpu start, or none.
     pub fn grass_line(last: Option<&Self>) -> String {
         let loaded = last.is_some_and(|last| {
             last.renderer == LastRenderer::Wgpu && last.core_mods.iter().any(|name| name == GRASS_CORE_MOD)
@@ -88,7 +88,7 @@ impl LastStart {
         }
     }
 
-    /// The line of the core mods for the Shader mods page.
+    /// The line of the core mods for the Shaders part.
     pub fn core_mods_line(last: Option<&Self>) -> String {
         let loaded = Self::loaded_core_mods(last);
         if last.is_none() {
@@ -100,7 +100,7 @@ impl LastStart {
         }
     }
 
-    /// The line of the renderer on the Help page.
+    /// The line of the renderer in the part "Fix a problem".
     pub fn summary(last: Option<&Self>) -> String {
         let Some(last) = last else {
             return t!("graphics.renderer.last_start_none").into_owned();
@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(LastStart::grass_line(None), none);
     }
 
-    /// W336 piece 6: the Shader mods page names the core mods of a wgpu start, as the grass line does.
+    /// W336 piece 6: the Shaders part names the core mods of a wgpu start, as the grass line does.
     #[test]
     fn the_core_mods_line_names_the_core_mods_of_a_wgpu_start() {
         let with =

@@ -1,8 +1,7 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Button, CentralPanel, Context, Frame, Id, Layout, Margin, Modal, Rect, RichText, Ui, UiBuilder,
-    ViewportBuilder, ViewportCommand, ViewportId, vec2,
+    self, Align, Button, CentralPanel, Context, Frame, Id, Layout, Margin, Modal, Rect, RichText, Ui, UiBuilder, vec2,
 };
 use rust_i18n::t;
 
@@ -10,10 +9,9 @@ use crate::{app::GuiApp, input::input_label, platform::KeyCapture, style};
 
 use super::MACRO_KEYS;
 
-/// State of the key remapper window.
+/// State of the key remapper.
 ///
-/// There is no draft: edits go directly into `settings.input.remap` and closing
-/// the window is simply the end of the session. The per-edit commit lives in
+/// There is no draft: edits go directly into `settings.input.remap` and Back is simply the end of the session. The per-edit commit lives in
 /// the capture overlay instead.
 #[derive(Default)]
 pub struct RemapEditorState {
@@ -21,8 +19,6 @@ pub struct RemapEditorState {
     /// the modal overlay on screen.
     pub capture_source: Option<usize>,
     pub capture: Option<KeyCapture>,
-    viewport_ready: bool,
-    focus_pending: bool,
 }
 
 /// The remapper's keyboard: `MACRO_KEYS` minus the two mouse rows.
@@ -78,8 +74,7 @@ enum RemapOutcome {
 }
 
 /// The centred capture overlay, on the same `egui::Modal` idiom as the shader
-/// editor's flags dialog. Rendered inside the remapper viewport, so it belongs
-/// to that window rather than the main one.
+/// editor's flags dialog.
 fn remap_modal(ctx: &Context, source: usize) -> RemapOutcome {
     let mut outcome = RemapOutcome::Waiting;
 
@@ -118,15 +113,12 @@ fn remap_modal(ctx: &Context, source: usize) -> RemapOutcome {
 }
 
 impl GuiApp {
-    pub(in crate::ui) fn show_remap_dialog(&mut self, ctx: &Context) {
+    /// The key remapper in place of the page.
+    pub(in crate::ui) fn show_key_remapper(&mut self, ui: &mut Ui) {
         let Some(state) = self.ui.input.remap_editor.as_mut() else {
             return;
         };
 
-        // Polled here rather than in the viewport body so the repaint request
-        // lands on the parent viewport, which is what re-runs the immediate
-        // child. `KeyCapture` reads `GetAsyncKeyState`, so it does not care
-        // which window is drawing.
         if let Some(source) = state.capture_source
             && let Some(capture) = state.capture.as_mut()
         {
@@ -136,48 +128,13 @@ impl GuiApp {
                     state.capture_source = None;
                     state.capture = None;
                 }
-                None => ctx.request_repaint_after(Duration::from_millis(16)),
+                None => ui.ctx().request_repaint_after(Duration::from_millis(16)),
             }
         }
 
-        let viewport_ready = state.viewport_ready;
-        let mut builder = ViewportBuilder::default()
-            .with_title(t!("input.remap.title"))
-            .with_inner_size([764.0, 239.0])
-            .with_resizable(false)
-            .with_clamp_size_to_monitor_size(true)
-            .with_visible(viewport_ready);
-        if let Some(icon) = crate::load_icon() {
-            builder = builder.with_icon(icon);
-        }
-
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("mge_key_remapper"), builder, |ui, _class| {
-            self.remap_editor_body(ui)
-        });
-
-        if let Some(state) = self.ui.input.remap_editor.as_mut()
-            && !state.viewport_ready
-        {
-            state.viewport_ready = true;
-            state.focus_pending = true;
-            ctx.request_repaint();
-        }
-    }
-
-    fn remap_editor_body(&mut self, ui: &mut Ui) {
         let Some(mut state) = self.ui.input.remap_editor.take() else {
             return;
         };
-
-        // Closing the native window ends the session; there is nothing to
-        // discard, every edit is already in `self.settings.input.remap`.
-        if ui.ctx().input(|input| input.viewport().close_requested()) {
-            return;
-        }
-        if state.focus_pending {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-            state.focus_pending = false;
-        }
 
         let capture_source = state.capture_source;
         let remap = &mut self.settings.input.remap;

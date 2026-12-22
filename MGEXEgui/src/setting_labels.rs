@@ -1,4 +1,4 @@
-//! The label and the page of each setting, by its key (W336 piece 6). The save bar and the close
+//! The label and the place of each setting, by its key (W336 piece 6). The save bar and the close
 //! question name a change by its label, and "Find a setting" finds a setting by its label or its
 //! key.
 //!
@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use crate::{
     setting_facts::{self, Renderer},
-    ui::Pane,
+    ui::{Pane, Section, Spot},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -17,8 +17,9 @@ pub(crate) struct SettingLabel {
     pub(crate) key: &'static str,
     /// The locale key of the label. Most labels are the text of the control.
     pub(crate) label: &'static str,
-    /// The page that has the control. `None` for a setting with no control: Find skips it.
-    pub(crate) page: Option<Pane>,
+    /// The page or the part of a page that has the control. `None` for a setting with no
+    /// control: Find skips it.
+    pub(crate) spot: Option<Spot>,
 }
 
 impl SettingLabel {
@@ -27,243 +28,213 @@ impl SettingLabel {
     }
 }
 
-const fn row(key: &'static str, label: &'static str, page: Pane) -> SettingLabel {
+const fn row(key: &'static str, label: &'static str, spot: Spot) -> SettingLabel {
     SettingLabel {
         key,
         label,
-        page: Some(page),
+        spot: Some(spot),
     }
 }
 
 const fn no_control(key: &'static str, label: &'static str) -> SettingLabel {
-    SettingLabel { key, label, page: None }
+    SettingLabel { key, label, spot: None }
 }
 
-use Pane::{Advanced, Controls, Display, Distances, DistantLand, Effects, Help, LightAndShadow, SkyAndWeather, Water};
+const DISTANT_LAND: Spot = Spot::page(Pane::DistantLand);
+const SETTINGS: Spot = Spot::page(Pane::Settings);
+const SHADERS: Spot = Spot::section(Pane::Tools, Section::Shaders);
+const PBR: Spot = Spot::section(Pane::Tools, Section::Pbr);
+const KEYS: Spot = Spot::section(Pane::Tools, Section::Keys);
+const GAME: Spot = Spot::section(Pane::Tools, Section::Game);
+const REPAIR: Spot = Spot::section(Pane::Tools, Section::Repair);
+const HELP: Spot = Spot::section(Pane::Tools, Section::Help);
+const DISTANCES: Spot = Spot::section(Pane::Look, Section::Distances);
+const WATER: Spot = Spot::section(Pane::Look, Section::Water);
+const LIGHT: Spot = Spot::section(Pane::Look, Section::Light);
+const SKY: Spot = Spot::section(Pane::Look, Section::Sky);
 
 pub(crate) const LABELS: &[SettingLabel] = &[
     // The generator: one name for the whole `[generation]` table.
     no_control("generation", "setting.generation"),
     // Display.
-    row("Morrowind.ini [Application] Screen Width", "setting.screen_width", Display),
-    row("Morrowind.ini [Application] Screen Height", "setting.screen_height", Display),
+    row("Morrowind.ini [Application] Screen Width", "setting.screen_width", SETTINGS),
+    row("Morrowind.ini [Application] Screen Height", "setting.screen_height", SETTINGS),
     row(
         "Morrowind.ini [Application] Refresh Rate",
         "graphics.display.refresh_rate",
-        Display,
+        SETTINGS,
     ),
-    row("Morrowind.ini [Application] Fullscreen", "graphics.display.windowed", Display),
-    row("Morrowind.ini [Application] Adapter", "graphics.display.monitor", Display),
-    row("graphics.anti_aliasing", "graphics.display.antialiasing", Display),
+    row("Morrowind.ini [Application] Fullscreen", "graphics.display.window", SETTINGS),
+    row("Morrowind.ini [Application] Adapter", "graphics.display.monitor", SETTINGS),
+    row("graphics.anti_aliasing", "graphics.display.antialiasing", SETTINGS),
     row(
         "graphics.transparency_antialiasing",
         "graphics.display.transparency_antialiasing",
-        Display,
+        SETTINGS,
     ),
-    row("graphics.anisotropy", "graphics.display.anisotropic_filtering", Display),
-    row("graphics.vsync", "graphics.display.vsync", Display),
-    row("graphics.borderless", "graphics.display.borderless", Display),
-    row("render.window_align_x", "setting.window_x", Display),
-    row("render.window_align_y", "setting.window_y", Display),
-    row("render.fps_counter", "graphics.renderer.display_fps", Display),
-    row("runtime.renderer_frame_latency", "graphics.view.frame_latency", Display),
-    row("render.fov", "setting.fov", Display),
-    row("gui.match_fov_to_aspect_ratio", "graphics.renderer.auto_fov", Display),
-    row("Morrowind.ini [General] Max FPS", "graphics.renderer.fps_limiter", Display),
-    row("render.ui_scale", "graphics.renderer.ui_scaling", Display),
+    row("graphics.anisotropy", "graphics.display.anisotropic_filtering", SETTINGS),
+    row("graphics.vsync", "graphics.display.vsync", SETTINGS),
+    row("graphics.borderless", "graphics.display.borderless", SETTINGS),
+    row("render.window_align_x", "setting.window_x", SETTINGS),
+    row("render.window_align_y", "setting.window_y", SETTINGS),
+    row("render.fps_counter", "graphics.renderer.display_fps", SETTINGS),
+    row("runtime.renderer_frame_latency", "graphics.view.frame_latency", SETTINGS),
+    row("render.fov", "setting.fov", SETTINGS),
+    row("gui.match_fov_to_aspect_ratio", "graphics.renderer.auto_fov", SETTINGS),
+    row("Morrowind.ini [General] Max FPS", "graphics.renderer.fps_limiter", SETTINGS),
+    row("render.ui_scale", "graphics.renderer.ui_scaling", SETTINGS),
     row(
         "Morrowind.ini [General] Screen Shot Enable",
         "input.morrowind.screenshots",
-        Display,
+        SETTINGS,
     ),
-    row("render.screenshot_name", "graphics.screenshots.file_prefix", Display),
-    row("render.screenshot_format", "graphics.screenshots.format", Display),
-    row("render.screenshot_suffix", "graphics.screenshots.file_format", Display),
+    row("render.screenshot_name", "graphics.screenshots.file_prefix", SETTINGS),
+    row("render.screenshot_format", "graphics.screenshots.format", SETTINGS),
+    row("render.screenshot_suffix", "graphics.screenshots.file_format", SETTINGS),
     row(
         "render.screenshot_directory",
         "graphics.screenshots.output_directory",
-        Display,
+        SETTINGS,
     ),
     no_control("Morrowind.ini [General] Show FPS", "setting.morrowind_fps"),
     // Distant land.
-    row("distant_land.enabled", "distant.enabled", Distances),
-    row("distant_land.water_without_land", "distant.water_without_land", Distances),
-    row("distant_land.render_grass", "distant.render_grass", Distances),
-    row("distant_land.automatic_rebuild", "distant.auto_rebuild", DistantLand),
-    row("distant_land.wait_on_load", "distant.wait_on_load", DistantLand),
-    row("distant_land.draw_distance", "distant.draw_distance.cells", Distances),
-    row("gui.auto_distances", "distant.automatic.enabled", Distances),
-    row("gui.auto_distance_mode", "setting.auto_distance_mode", Distances),
-    row("distant_land.statics", "distant.statics.enabled", Distances),
-    row("distant_land.near_static_end", "setting.near_static_end", Distances),
-    row("distant_land.far_static_min_size", "setting.far_static_min_size", Distances),
-    row("distant_land.far_static_end", "setting.far_static_end", Distances),
+    row("distant_land.enabled", "distant.enabled", SETTINGS),
+    row("distant_land.water_without_land", "distant.water_without_land", SETTINGS),
+    row("distant_land.render_grass", "distant.render_grass", SETTINGS),
+    row("distant_land.automatic_rebuild", "distant.auto_rebuild", DISTANT_LAND),
+    row("distant_land.wait_on_load", "distant.wait_on_load", DISTANT_LAND),
+    row("distant_land.draw_distance", "distant.draw_distance.cells", SETTINGS),
+    row("gui.auto_distances", "distant.automatic.enabled", DISTANCES),
+    row("gui.auto_distance_mode", "setting.auto_distance_mode", DISTANCES),
+    row("distant_land.statics", "distant.statics.enabled", SETTINGS),
+    row("distant_land.near_static_end", "setting.near_static_end", DISTANCES),
+    row("distant_land.far_static_min_size", "setting.far_static_min_size", DISTANCES),
+    row("distant_land.far_static_end", "setting.far_static_end", DISTANCES),
     row(
         "distant_land.very_far_static_min_size",
         "setting.very_far_static_min_size",
-        Distances,
+        DISTANCES,
     ),
-    row("distant_land.very_far_static_end", "setting.very_far_static_end", Distances),
+    row("distant_land.very_far_static_end", "setting.very_far_static_end", DISTANCES),
     // Water.
-    row("distant_land.water.reflect_sky", "setting.reflect_sky", Water),
-    row("distant_land.water.reflect_land", "setting.reflect_land", Water),
+    row("distant_land.water.reflect_sky", "setting.reflect_sky", WATER),
+    row("distant_land.water.reflect_land", "setting.reflect_land", WATER),
     row(
         "distant_land.water.reflect_near_statics",
         "setting.reflect_near_statics",
-        Water,
+        WATER,
     ),
-    row("distant_land.water.reflect_interiors", "setting.reflect_interiors", Water),
-    row("distant_land.water.blur_reflections", "distant.water.blur_reflections", Water),
+    row("distant_land.water.reflect_interiors", "setting.reflect_interiors", WATER),
+    row("distant_land.water.blur_reflections", "distant.water.blur_reflections", WATER),
     row(
         "distant_land.water.blur_contact_hardening",
         "distant.water.blur_contact_hardening",
-        Water,
+        WATER,
     ),
     row(
         "distant_land.water.reflection_resolution",
         "distant.water.reflection_resolution",
-        Water,
+        SETTINGS,
     ),
-    row("distant_land.water.dynamic_ripples", "distant.water.dynamic_ripples", Water),
-    row("distant_land.water.wave_height", "distant.water.wave_height", Water),
-    row("distant_land.water.caustics_intensity", "distant.water.caustics", Water),
+    row("distant_land.water.dynamic_ripples", "distant.water.dynamic_ripples", WATER),
+    row("distant_land.water.wave_height", "distant.water.wave_height", WATER),
+    row("distant_land.water.caustics_intensity", "distant.water.caustics", WATER),
     row(
         "distant_land.water.volume_reflection_cells",
         "distant.water.volume_reflection",
-        Water,
+        WATER,
     ),
-    row("distant_land.water.volume_shadows", "setting.volume_shadows", Water),
-    row("distant_land.water.volume_point_lights", "setting.volume_point_lights", Water),
-    row("distant_land.water.volume_caustics", "setting.volume_caustics", Water),
+    row("distant_land.water.volume_shadows", "setting.volume_shadows", WATER),
+    row("distant_land.water.volume_point_lights", "setting.volume_point_lights", WATER),
+    row("distant_land.water.volume_caustics", "setting.volume_caustics", WATER),
     // Light and shadow.
-    row(
-        "distant_land.shadows.enabled",
-        "distant.lighting.solar_shadows",
-        LightAndShadow,
-    ),
-    row("distant_land.shadows.map_resolution", "setting.shadow_detail", LightAndShadow),
+    row("distant_land.shadows.enabled", "distant.lighting.solar_shadows", SETTINGS),
+    row("distant_land.shadows.map_resolution", "setting.shadow_detail", SETTINGS),
     row(
         "distant_land.shadows.cast_characters",
         "distant.lighting.cast_characters",
-        LightAndShadow,
+        LIGHT,
     ),
-    row(
-        "distant_land.shadows.cast_objects",
-        "distant.lighting.cast_objects",
-        LightAndShadow,
-    ),
-    row(
-        "distant_land.shadows.cast_terrain",
-        "distant.lighting.cast_terrain",
-        LightAndShadow,
-    ),
+    row("distant_land.shadows.cast_objects", "distant.lighting.cast_objects", LIGHT),
+    row("distant_land.shadows.cast_terrain", "distant.lighting.cast_terrain", LIGHT),
     row(
         "distant_land.shadows.actor_distance",
         "distant.lighting.actor_distance",
-        LightAndShadow,
+        LIGHT,
     ),
-    row(
-        "distant_land.per_pixel_lighting",
-        "distant.lighting.per_pixel",
-        LightAndShadow,
-    ),
-    row("distant_land.per_pixel_mode", "setting.per_pixel_mode", LightAndShadow),
-    row(
-        "distant_land.per_pixel_light_fade",
-        "distant.lighting.light_fade",
-        LightAndShadow,
-    ),
-    row(
-        "distant_land.per_pixel_light_fade_radius",
-        "setting.light_fade_radius",
-        LightAndShadow,
-    ),
-    row("render.tone_curve", "distant.lighting.tone_curve", LightAndShadow),
+    row("distant_land.per_pixel_lighting", "distant.lighting.per_pixel", SETTINGS),
+    row("distant_land.per_pixel_mode", "setting.per_pixel_mode", SETTINGS),
+    row("distant_land.per_pixel_light_fade", "distant.lighting.light_fade", LIGHT),
+    row("distant_land.per_pixel_light_fade_radius", "setting.light_fade_radius", LIGHT),
+    row("render.tone_curve", "distant.lighting.tone_curve", LIGHT),
     row(
         "Morrowind.ini [LightAttenuation] ConstantValue",
         "setting.light_constant",
-        LightAndShadow,
+        LIGHT,
     ),
-    row(
-        "Morrowind.ini [LightAttenuation] LinearValue",
-        "setting.light_linear",
-        LightAndShadow,
-    ),
+    row("Morrowind.ini [LightAttenuation] LinearValue", "setting.light_linear", LIGHT),
     row(
         "Morrowind.ini [LightAttenuation] QuadraticValue",
         "setting.light_quadratic",
-        LightAndShadow,
+        LIGHT,
     ),
     row(
         "Morrowind.ini [General] High Detail Shadows",
         "input.morrowind.actor_shadows",
-        LightAndShadow,
+        LIGHT,
     ),
     // Sky and weather.
-    row("distant_land.fog.above_water_start", "setting.fog_above_start", SkyAndWeather),
-    row("distant_land.fog.above_water_end", "setting.fog_above_end", SkyAndWeather),
-    row("distant_land.fog.below_water_start", "setting.fog_below_start", SkyAndWeather),
-    row("distant_land.fog.below_water_end", "setting.fog_below_end", SkyAndWeather),
-    row("distant_land.fog.interior_start", "setting.fog_interior_start", SkyAndWeather),
-    row("distant_land.fog.interior_end", "setting.fog_interior_end", SkyAndWeather),
-    row("distant_land.fog.exponential", "distant.fog.exponential", SkyAndWeather),
-    row(
-        "distant_land.fog.atmosphere_scattering",
-        "distant.fog.scattering",
-        SkyAndWeather,
-    ),
-    row("distant_land.weather.*.wind", "distant.weather.wind_factor", SkyAndWeather),
-    row(
-        "distant_land.weather.*.fog_ratio",
-        "distant.weather.fog_range_factor",
-        SkyAndWeather,
-    ),
-    row(
-        "distant_land.weather.*.fog_offset",
-        "distant.weather.fog_offset",
-        SkyAndWeather,
-    ),
-    row("distant_land.grass.interior_wind", "setting.interior_wind", SkyAndWeather),
+    row("distant_land.fog.above_water_start", "setting.fog_above_start", SKY),
+    row("distant_land.fog.above_water_end", "setting.fog_above_end", SKY),
+    row("distant_land.fog.below_water_start", "setting.fog_below_start", SKY),
+    row("distant_land.fog.below_water_end", "setting.fog_below_end", SKY),
+    row("distant_land.fog.interior_start", "setting.fog_interior_start", SKY),
+    row("distant_land.fog.interior_end", "setting.fog_interior_end", SKY),
+    row("distant_land.fog.exponential", "distant.fog.exponential", SKY),
+    row("distant_land.fog.atmosphere_scattering", "distant.fog.scattering", SKY),
+    row("distant_land.weather.*.wind", "distant.weather.wind_factor", SKY),
+    row("distant_land.weather.*.fog_ratio", "distant.weather.fog_range_factor", SKY),
+    row("distant_land.weather.*.fog_offset", "distant.weather.fog_offset", SKY),
+    row("distant_land.grass.interior_wind", "setting.interior_wind", SKY),
     // Effects.
-    row("render.enable_shaders", "graphics.renderer.enable_shaders", Effects),
-    row("shaders.chain", "setting.shader_chain", Effects),
-    row("render.hdr_reaction_time", "shaders.setup.exposure_time", Effects),
+    row("render.enable_shaders", "graphics.renderer.enable_shaders", SHADERS),
+    row("shaders.chain", "setting.shader_chain", SHADERS),
+    row("render.hdr_reaction_time", "shaders.setup.exposure_time", SHADERS),
+    // PBR textures.
+    row("render.pbr_materials", "pbr.materials", PBR),
+    row("render.pbr_green", "pbr.green", PBR),
     // Controls.
-    row("input.macros", "setting.macros", Controls),
-    row("input.triggers", "setting.triggers", Controls),
-    row("input.remap", "setting.key_remap", Controls),
-    row("runtime.custom_camera", "input.camera.custom", Controls),
-    row("runtime.camera_x", "setting.camera_x", Controls),
-    row("runtime.camera_y", "setting.camera_y", Controls),
-    row("runtime.camera_z", "setting.camera_z", Controls),
-    row("runtime.skip_intro", "input.mge.skip_intro", Controls),
-    row(
-        "Morrowind.ini [General] AllowYesToAll",
-        "input.morrowind.yes_to_all",
-        Controls,
-    ),
-    row("Morrowind.ini [General] Subtitles", "input.morrowind.subtitles", Controls),
-    row("Morrowind.ini [General] ShowHitFader", "input.morrowind.hit_fader", Controls),
-    row("runtime.menu_caching", "input.mge.pause_menus", Controls),
-    row("runtime.crosshair_autohide", "input.mge.crosshair_autohide", Controls),
-    row("render.messages", "input.mge.messages", Controls),
-    row("render.message_timeout_ms", "input.mge.message_duration", Controls),
+    row("input.macros", "setting.macros", KEYS),
+    row("input.triggers", "setting.triggers", KEYS),
+    row("input.remap", "setting.key_remap", KEYS),
+    row("runtime.custom_camera", "input.camera.custom", GAME),
+    row("runtime.camera_x", "setting.camera_x", GAME),
+    row("runtime.camera_y", "setting.camera_y", GAME),
+    row("runtime.camera_z", "setting.camera_z", GAME),
+    row("runtime.skip_intro", "input.mge.skip_intro", GAME),
+    row("Morrowind.ini [General] AllowYesToAll", "input.morrowind.yes_to_all", GAME),
+    row("Morrowind.ini [General] Subtitles", "input.morrowind.subtitles", GAME),
+    row("Morrowind.ini [General] ShowHitFader", "input.morrowind.hit_fader", GAME),
+    row("runtime.menu_caching", "input.mge.pause_menus", GAME),
+    row("runtime.crosshair_autohide", "input.mge.crosshair_autohide", GAME),
+    row("render.messages", "input.mge.messages", GAME),
+    row("render.message_timeout_ms", "input.mge.message_duration", GAME),
     // Advanced.
-    row("runtime.disabled", "input.mge.disable_mge", Advanced),
-    row("runtime.mwse_disabled", "input.mge.disable_mwse", Advanced),
+    row("runtime.disabled", "input.mge.disable_mge", REPAIR),
+    row("runtime.mwse_disabled", "input.mge.disable_mwse", REPAIR),
     row(
         "Morrowind.ini [General] DontThreadLoad",
         "input.morrowind.thread_loading",
-        Advanced,
+        REPAIR,
     ),
     row(
         "Morrowind.ini [General] Disable Audio",
         "input.morrowind.disable_audio",
-        Advanced,
+        REPAIR,
     ),
     // Help.
-    row("gui.language", "config.language", Help),
-    row("gui.save_on_exit", "save_bar.save_on_exit", Help),
+    row("gui.language", "config.language", HELP),
+    row("gui.save_on_exit", "save_bar.save_on_exit", HELP),
 ];
 
 fn row_of(key: &str) -> Option<&'static SettingLabel> {
@@ -295,7 +266,7 @@ pub(crate) fn label_of(path: &str) -> String {
     }
 }
 
-/// The settings that "Find a setting" lists for `text`: each row with a page whose label or key
+/// The settings that "Find a setting" lists for `text`: each row with a place whose label or key
 /// holds the text, case ignored. A control that only the Direct3D 9 renderer read is hidden on
 /// its page (Q4), so Find skips it too.
 pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
@@ -305,7 +276,7 @@ pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
     }
     LABELS
         .iter()
-        .filter(|row| row.page.is_some())
+        .filter(|row| row.spot.is_some())
         .filter(|row| setting_facts::of(row.key).is_none_or(|fact| fact.renderer != Renderer::Direct3D9))
         .filter(|row| row.text().to_lowercase().contains(&text) || row.key.to_lowercase().contains(&text))
         .collect()
@@ -377,10 +348,11 @@ mod tests {
     }
 
     #[test]
-    fn each_page_of_the_table_is_in_the_side_list() {
-        for row in LABELS {
-            if let Some(page) = row.page {
-                assert!(Pane::ALL.contains(&page), "{}", row.key);
+    fn each_place_of_the_table_is_on_a_page() {
+        for spot in LABELS.iter().filter_map(|row| row.spot) {
+            assert!(Pane::ALL.contains(&spot.pane));
+            if let Some(section) = spot.section {
+                assert!(spot.pane.sections().contains(&section), "{section:?}");
             }
         }
     }

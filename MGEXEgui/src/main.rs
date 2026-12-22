@@ -64,10 +64,8 @@ fn run() -> Result<(), String> {
     };
 
     let mut viewport = ViewportBuilder::default()
-        // The side list is left of the pages and the save bar is below them: the window is
-        // that much wider and taller, so that the pages keep the room of the old tabs.
-        .with_inner_size([724.0 + ui::SIDE_LIST_W, 524.0 + ui::SAVE_BAR_HEIGHT])
-        .with_min_inner_size([700.0 + ui::SIDE_LIST_W, 480.0 + ui::SAVE_BAR_HEIGHT])
+        .with_inner_size(ui::WINDOW_SIZE)
+        .with_min_inner_size(ui::WINDOW_MIN_SIZE)
         .with_resizable(true);
 
     if let Some(icon) = load_icon() {

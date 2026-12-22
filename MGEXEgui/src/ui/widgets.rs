@@ -193,10 +193,10 @@ pub(super) fn combo_value_preview_localized<Value: Copy + PartialEq>(
         .fold(0.0_f32, f32::max)
         + ui.spacing().item_spacing.x * 2.0;
 
-    let selected = preview_job(ui, &names[selected_index], previews[selected_index], name_col_w);
     Some(
         ComboBox::from_id_salt(id)
-            .selected_text(selected)
+            // The previews show in the open list only: a row has no room for them.
+            .selected_text(names[selected_index].as_str())
             .icon(style::combo_arrow_icon)
             .width(width)
             .show_ui(ui, |ui| {
@@ -209,22 +209,10 @@ pub(super) fn combo_value_preview_localized<Value: Copy + PartialEq>(
     )
 }
 
-/// A fixed-width cell whose contents are laid out from the right edge inward, so
-/// controls of differing widths still share one alignment edge and wide controls
-/// grow leftward into free space instead of displacing their label.
-pub(super) fn control_cell(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui)) {
-    let height = ui.spacing().interact_size.y;
-    ui.allocate_ui_with_layout(egui::vec2(width, height), Layout::right_to_left(Align::Center), contents);
-}
-
 /// `DragValue` takes its minimum size from `interact_size`, so widening that is the
 /// only way to make one fill its slot instead of shrinking to fit its digits.
 pub(super) fn spinner_width(ui: &mut Ui, width: f32) {
     ui.spacing_mut().interact_size.x = width;
-}
-
-pub(super) fn vertical_rule(ui: &mut Ui, height: f32) {
-    ui.add_sized([10.0, height], egui::Separator::default().vertical().spacing(10.0));
 }
 
 pub(super) fn labeled_row(ui: &mut Ui, label: &str, contents: impl FnOnce(&mut Ui)) -> Response {
@@ -304,17 +292,6 @@ pub(super) fn split(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(
     });
 }
 
-/// A trailing control pushed to the right edge of its own row.
-///
-/// The `ui.horizontal` wrapper is load-bearing: a bare `with_layout` using a
-/// horizontal layout claims the *whole* remaining height of a vertical parent,
-/// which silently pushes anything below it out of the pane.
-pub(super) fn right_aligned(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), contents);
-    });
-}
-
 /// A feature checkbox on the left with the option it governs on the right edge.
 ///
 /// The WinForms tab paired several toggles with a single dependent control this
@@ -336,18 +313,6 @@ pub(super) fn check_row<R>(
 
 /// Shared width of every spinner in the two-column tabs.
 pub(super) const SPIN_W: f32 = 72.0;
-
-pub(super) fn aspect_ratio(width: u32, height: u32) -> String {
-    if width == 0 || height == 0 {
-        return "—".to_owned();
-    }
-
-    let (mut a, mut b) = (width, height);
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    format!("{}:{}", width / a, height / a)
-}
 
 /// A read-only boxed value, styled like a disabled text box. The text is centred:
 /// these hold short numeric readouts, and left-aligning them leaves a ragged gap

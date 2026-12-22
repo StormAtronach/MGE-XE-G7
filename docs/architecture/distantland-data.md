@@ -313,7 +313,7 @@ setting is on in a new job. The file holds no baked light, and the setting `bake
 
 Generation lives in the `distantland/` subtree and has two entry points.
 
-The configuration GUI (`MGEXEgui.exe`, `MGEXEgui/src/ui/generate/`) is a child window that
+The first page of the configuration GUI (`MGEXEgui.exe`, `MGEXEgui/src/ui/generate/`)
 discovers the plugin load order from `Morrowind.ini` + data directories, edits the
 `distantland` `GenerationSettings`/`GenerationJob`, and runs `ensure_generated` on a
 worker thread directly against `Data Files`. The generator holds the exclusive writer lock

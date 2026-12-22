@@ -3,12 +3,13 @@ mod distant;
 mod generate;
 mod graphics;
 mod input;
+mod pages;
+mod pbr;
 mod save_bar;
 mod shaders;
-mod side_list;
 mod widgets;
 
-use std::time::Instant;
+use std::{collections::BTreeSet, time::Instant};
 
 use eframe::egui::{Align, Button, Color32, Context, Id, Key, Layout, Modal, RichText};
 use rust_i18n::t;
@@ -28,10 +29,10 @@ use distant::DistantUiState;
 pub(crate) use generate::{GeneratorState, Phase};
 use graphics::GraphicsUiState;
 use input::InputDialogs;
+pub(crate) use pages::{Pane, Section, Spot, WINDOW_MIN_SIZE, WINDOW_SIZE};
 pub(crate) use save_bar::SAVE_BAR_HEIGHT;
 use save_bar::SaveBarState;
 use shaders::ShaderDialogs;
-pub(crate) use side_list::{Pane, SIDE_LIST_W};
 use widgets::*;
 
 /// Width of the About modal, matching the resolution dialog's client area.
@@ -49,6 +50,8 @@ pub(crate) struct FeedbackState {
 
 pub(crate) struct UiState {
     pub(crate) selected_pane: Pane,
+    /// The parts of the pages that are unfolded.
+    pub(crate) open_sections: BTreeSet<pages::Section>,
     pub(crate) feedback: FeedbackState,
     pub(crate) graphics: GraphicsUiState,
     pub(crate) distant: DistantUiState,
@@ -71,6 +74,7 @@ impl UiState {
     ) -> Self {
         Self {
             selected_pane: Pane::DistantLand,
+            open_sections: BTreeSet::new(),
             feedback: FeedbackState {
                 title: t!("feedback.information").into_owned(),
                 text: t!("messages.settings_loaded").into_owned(),
@@ -107,10 +111,6 @@ impl GuiApp {
     pub(crate) fn show_dialogs(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.show_weather_dialog(ctx);
         self.show_resolution_dialog(ctx);
-        self.show_macro_dialog(ctx);
-        self.show_remap_dialog(ctx);
-        self.show_shader_setup_dialog(ctx);
-        self.show_log_viewer(ctx);
         self.show_about_dialog(ctx);
         self.show_config_question(ctx);
         self.show_close_question(ctx);

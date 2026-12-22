@@ -77,7 +77,6 @@ missing_one = "Отсутствует один обязательный элем
 missing_other = "Отсутствуют обязательные элементы удалённого ландшафта (%{count}), в том числе %{items}. Сначала запустите генератор удалённого ландшафта."
 
 [distant.draw_distance]
-title = "Дальность прорисовки"
 cells = "Дальность прорисовки в ячейках"
 
 distance_tip = "Задаёт максимальную дальность прорисовки удалённого ландшафта и объектов в ячейках внешнего мира."
@@ -369,32 +368,29 @@ none = "Нет"
 title = "Дисплей"
 resolution = "Разрешение"
 resolution_value = "%{width} × %{height}"
-aspect_ratio = "Соотношение сторон"
-select_resolution = "Задать разрешение экрана"
 refresh_rate = "Частота обновления"
 antialiasing = "Сглаживание"
 anisotropic_filtering = "Анизотропная фильтрация"
 vsync = "Вертикальная синхронизация"
-windowed = "Оконный режим"
 borderless = "Без рамки"
 window_location = "Расположение окна"
 transparency_antialiasing = "Smooth leaf edges"
 transparency_antialiasing_tip = "Smooths the cut-out edges of leaves, grass and fences with the samples of the anti-aliasing (alpha to coverage). Needs anti-aliasing."
 
 resolution_tip = "Показывает настроенное разрешение экрана или размер окна Morrowind. Оно сохраняется в Morrowind.ini [Application], который MWSE читает вместо реестра при каждом запуске: изменение настройки из этого раздела, например гаммы, в меню настроек игры или в Morrowind Launcher не сохраняется."
-aspect_ratio_tip = "Показывает пропорции, вычисленные из выбранного разрешения."
-select_resolution_tip = "Изменяет разрешение экрана Morrowind. Пользовательские размеры доступны в оконном режиме."
 antialiasing_tip = "Сглаживает неровные края полигонов, повышая уровень мультисэмплинга."
 anisotropic_filtering_tip = "Повышает резкость текстур, видимых под острым углом."
 vsync_tip = "Синхронизирует вывод кадров с частотой монитора."
-windowed_tip = "Запускает Morrowind в окне вместо полноэкранного режима."
-borderless_tip = "Убирает рамку, чтобы оконный режим мог заполнить экран как полноэкранный."
 window_location_tip = "Выбирает край или угол экрана, к которому привязано окно Morrowind."
 monitor = "Монитор"
 monitor_tip = "Монитор, который использует игра. Полноэкранный режим занимает его, а окно без рамки открывается на нём. Список разрешений показывает его режимы. Окно с рамкой сохраняет своё положение. Сохраняется как Adapter в Morrowind.ini [Application]."
 monitor_entry = "%{name}, %{width} × %{height}"
 monitor_primary = "%{entry} (основной)"
 monitor_missing = "Адаптер %{adapter}: не подключён (игра использует основной монитор)"
+window = "Window"
+window_tip = "Borderless is a window without a frame, for switching to other programs quickly. Fullscreen covers the chosen monitor alone."
+fullscreen = "Fullscreen"
+framed = "With a frame"
 
 [graphics.renderer]
 last_start_none = "Запуски ещё не записаны"
@@ -432,7 +428,6 @@ file_prefix_tip = "Задаёт префикс в начале имени каж
 format_tip = "Выбирает формат изображения для снимков MGE XE."
 file_format_tip = "Выбирает поля времени, номера, персонажа и игрового времени после префикса."
 output_directory_tip = "Задаёт папку для снимков MGE XE. Пустое значение использует Morrowind/Screenshots."
-clear_directory_tip = "Удаляет выбранную папку и восстанавливает стандартную Morrowind/Screenshots."
 
 [graphics.screenshots.suffix]
 timestamp = "Временная метка"
@@ -452,8 +447,6 @@ options = "Параметры шейдера"
 quality_preset = "Предустановка качества"
 exposure_time = "Время реакции на воздействие"
 seconds = "сек"
-modding_collapse = "<<< Моддинг"
-modding_expand = "Моддинг >>>"
 available = "Доступные шейдеры"
 active = "Активные шейдеры"
 double_click_hint = "Дважды кликните для добавления или удаления шейдеров из активного списка."
@@ -668,7 +661,6 @@ use_overrides_tip = "Применяет файлы переопределени�
 [generator.grass]
 selected_count = "%{selected} из %{total} выбрано"
 none_found = "Плагины травы не найдены. Если растительность лежит вне Data Files, добавьте её папку через «Каталоги данных…»."
-in_load_order = "в порядке загрузки"
 scanning = "Поиск плагинов травы…"
 rescan = "Пересканировать"
 title = "Трава"
@@ -710,16 +702,10 @@ downscale = "Уменьшать все текстуры"
 
 [pages]
 distant_land = "Удалённый ландшафт"
-display = "Display"
-water = "Water"
-light_and_shadow = "Light and shadow"
-sky_and_weather = "Sky and weather"
-effects = "Effects"
-controls = "Controls"
-shader_mods = "Shader mods"
-advanced = "Advanced"
-help = "Help"
-distances = "Distances"
+settings = "Settings"
+tools = "Mods and tools"
+look = "Look"
+look_hint = "The look is best set in the game, where you see it change: Mod Config, MGE XE. This page goes away when the menu in the game has all of these settings."
 
 [config]
 language = "Язык"
@@ -752,9 +738,9 @@ clear_unknown_tip = "Оставляет настройки генератора 
 
 [instructions.getting_started]
 title = "Начало работы"
-graphics = "2. Choose the display and image-quality options on the Display page."
+graphics = "2. Choose the screen, the quality and the speed on the Settings page."
 generate = "1. Generate distant land on the Distant land page, and wait until it finishes."
-adjust = "3. Настройте дальний рендеринг, туман, воду и освещение по вкусу."
+adjust = "3. Shaders, keys and macros are on the Mods and tools page. The look is set in the game."
 save = "4. Click Save in the bar at the bottom, then start Morrowind the usual way."
 
 [instructions.shaders]
@@ -847,12 +833,10 @@ disable_mwse_line = "The game starts without MWSE and without MGE XE. Lua mods d
 title = "In the game"
 
 [graphics.view]
-title = "View"
 frame_latency = "Frames queued for the GPU"
 frame_latency_tip = "The frames that may wait for the graphics card, 1 to 3. 1 gives the least lag of the mouse when the graphics card is the slow part, but fewer frames. 2 keeps the game and the card both busy. Acts at the next start of the game."
 
 [graphics.post_shaders]
-title = "Post shaders"
 
 [shader_mods.post]
 title = "Post shaders"
@@ -874,6 +858,7 @@ last_start_no_start = "Core mods: no start recorded yet"
 title = "Settings in mgeXE.toml only"
 line = "Some settings are only in mgeXE.toml. Their defaults fit almost every player."
 tip = "To change one, edit mgeXE.toml in the game folder while the game is closed. The comments in the file say what each setting does. The settings:"
+open = "Open mgeXE.toml"
 
 [setting]
 screen_width = "Screen width"
@@ -950,3 +935,40 @@ none_hint = "Pick the grass if you use any, then click Generate."
 title = "Advanced options"
 tip = "The landscape, the statics, the texture sizes, the detail of the meshes, and when the distant land is made again."
 rebuild = "Rebuild"
+
+[sections]
+shaders = "Shaders"
+shaders_line = "post shaders, their order, core mods"
+pbr = "PBR textures"
+pbr_line = "metal and roughness maps from a texture set"
+keys = "Keys and macros"
+keys_line = "key remapper, macro editor"
+game = "Camera and game options"
+game_line = "third person, subtitles, opening movie, Yes to All"
+repair = "Fix a problem"
+repair_line = "logs, reset, import, turn MGE XE or MWSE off"
+help = "Language and help"
+help_line = "language, first steps, about"
+distances = "Distances"
+distances_line = "automatic distances, ends and sizes of distant objects"
+water = "Water"
+water_line = "reflections, ripples, waves, caustics"
+light = "Light and shadow"
+light_line = "what casts shadows, light falloff, tone curve"
+sky = "Sky and weather"
+sky_line = "fog, wind"
+back = "Back"
+back_tip = "Goes back to the page. An editor drops the changes that you did not confirm with Done."
+
+[pbr]
+title = "PBR textures"
+materials = "Use PBR texture maps"
+materials_tip = "Lights the textures that have PBR maps (metal, roughness, normal) with them. Install a PBR texture set first, one at a time."
+green = "Made for"
+green_tip = "The page of the texture set says which shaders it is made for. With the wrong choice, shiny and rough are swapped."
+roughness = "OpenMW-PBR by wareya"
+smoothness = "zesterer's shaders (such as MET)"
+warning = "Turn Project Atlas off to see the maps on its textures. A large set needs more graphics memory."
+
+[graphics.quality]
+title = "Quality and speed"

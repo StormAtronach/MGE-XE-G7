@@ -165,15 +165,18 @@ const MACRO_KEYS: &[KeyVisual] = &[
 ];
 
 impl GuiApp {
-    /// The Controls page: the input, the camera and what the game does around the player.
-    pub(crate) fn show_controls(&mut self, ui: &mut Ui) {
+    /// The part "Keys and macros".
+    pub(crate) fn show_keys(&mut self, ui: &mut Ui) {
         input_card(
             ui,
             &self.settings.input,
             &mut self.ui.input.macro_editor,
             &mut self.ui.input.remap_editor,
         );
-        ui.add_space(3.0);
+    }
+
+    /// The part "Camera and game options".
+    pub(crate) fn show_game(&mut self, ui: &mut Ui) {
         camera_card(ui, &mut self.settings.mge.runtime);
         ui.add_space(3.0);
         game_card(ui, &mut self.settings.mge, &mut self.settings.ini);
