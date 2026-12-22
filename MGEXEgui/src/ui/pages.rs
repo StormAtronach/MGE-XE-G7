@@ -25,9 +25,6 @@ pub(crate) enum Pane {
     DistantLand,
     Settings,
     Tools,
-    /// The look settings. They leave this program when the game's menu has all of them
-    /// (D1494).
-    Look,
 }
 
 /// A part of a page that folds.
@@ -39,22 +36,17 @@ pub(crate) enum Section {
     Game,
     Repair,
     Help,
-    Distances,
-    Water,
-    Light,
-    Sky,
 }
 
 impl Pane {
     /// The pages in the order of the tabs.
-    pub(crate) const ALL: [Self; 4] = [Self::DistantLand, Self::Settings, Self::Tools, Self::Look];
+    pub(crate) const ALL: [Self; 3] = [Self::DistantLand, Self::Settings, Self::Tools];
 
     pub(crate) fn translation_key(self) -> &'static str {
         match self {
             Self::DistantLand => "pages.distant_land",
             Self::Settings => "pages.settings",
             Self::Tools => "pages.tools",
-            Self::Look => "pages.look",
         }
     }
 
@@ -70,7 +62,6 @@ impl Pane {
                 Section::Repair,
                 Section::Help,
             ],
-            Self::Look => &[Section::Distances, Section::Water, Section::Light, Section::Sky],
         }
     }
 }
@@ -84,10 +75,6 @@ impl Section {
             Self::Game => "game",
             Self::Repair => "repair",
             Self::Help => "help",
-            Self::Distances => "distances",
-            Self::Water => "water",
-            Self::Light => "light",
-            Self::Sky => "sky",
         }
     }
 }
@@ -133,17 +120,7 @@ impl GuiApp {
             Pane::DistantLand => self.show_generator(ui),
             Pane::Settings => page_scroll(ui, "settings", |ui| self.show_settings(ui)),
             Pane::Tools if self.tool_open() => self.show_tool(ui),
-            pane @ (Pane::Tools | Pane::Look) => page_scroll(ui, pane.translation_key(), |ui| {
-                if pane == Pane::Look {
-                    style::hint(ui, t!("pages.look_hint"));
-                    ui.add_space(4.0);
-                }
-                self.show_sections(ui, pane);
-                if pane == Pane::Look {
-                    // The fog follows the draw distance, also while its part is folded.
-                    self.derive_distant_settings();
-                }
-            }),
+            Pane::Tools => page_scroll(ui, "tools", |ui| self.show_sections(ui, Pane::Tools)),
         }
     }
 
@@ -192,10 +169,6 @@ impl GuiApp {
                 Section::Game => self.show_game(ui),
                 Section::Repair => self.show_repair(ui),
                 Section::Help => self.show_help(ui),
-                Section::Distances => self.show_distances(ui),
-                Section::Water => self.show_water(ui),
-                Section::Light => self.show_light_and_shadow(ui),
-                Section::Sky => self.show_sky_and_weather(ui),
             });
             ui.add_space(4.0);
         }
@@ -253,7 +226,7 @@ impl GuiApp {
     }
 
     /// The settings that match the text of "Find a setting": label, place and key. A click on a
-    /// label opens its place.
+    /// label opens its place. A setting of the game's menu alone shows where it is, with no click.
     fn show_find_results(&mut self, ui: &mut egui::Ui) {
         let rows = setting_labels::find(&self.ui.find);
         let mut opened = None;
@@ -265,6 +238,11 @@ impl GuiApp {
             Grid::new("find_results").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
                 for row in &rows {
                     let Some(spot) = row.spot else {
+                        // Find lists a setting with no control only when the game's menu has it.
+                        ui.label(row.text());
+                        ui.label(RichText::new(t!("find.in_game")).color(style::MUTED));
+                        ui.label(RichText::new(row.key).color(style::MUTED));
+                        ui.end_row();
                         continue;
                     };
                     // The look of a tab: the theme's link colour is the card's.

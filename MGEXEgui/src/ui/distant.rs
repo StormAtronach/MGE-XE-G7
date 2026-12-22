@@ -1,9 +1,6 @@
-//! Distant Land UI: the settings tab and the weather dialog window (`weather`), which uses
-//! the layout vocabulary in `dialog_layout`.
+//! The state of the distant land, and its settings on the Settings page.
 
-mod dialog_layout;
 mod page;
-mod weather;
 
 use crate::{
     distant::{DistantLandStatus, PluginChanges},
@@ -18,8 +15,6 @@ pub(crate) struct DistantUiState {
     /// or its report has no plugin list; an error when the load order cannot be read. It reads
     /// Morrowind.ini, so it is kept, not made in each frame (`GuiApp::refresh_plugin_changes`).
     pub(crate) plugin_changes: Option<Result<PluginChanges, String>>,
-    /// The weather fog/wind window, when open. `None` while closed.
-    weather: Option<weather::WeatherEditorState>,
     /// The state of the Distant land page. `None` until the page shows the first time.
     /// Owned by `ui/generate.rs`.
     pub(crate) generator: Option<GeneratorState>,
@@ -30,7 +25,6 @@ impl DistantUiState {
         Self {
             status,
             plugin_changes: None,
-            weather: None,
             generator: None,
         }
     }

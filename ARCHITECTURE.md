@@ -458,16 +458,16 @@ Native Rust/egui configuration tool. Responsibilities:
 - Edits game-root `mgeXE.toml` through the shared `mge-config` typed schema and
   `toml_edit` document layer. Unknown keys, comments, whitespace, and relative item order
   survive targeted saves; revisions and atomic replacement guard concurrent edits.
-- Manages graphics and distant-land runtime settings, per-weather fog/wind and lighting,
+- Manages the graphics and distant-land settings that cost speed. The look settings (fog, weathers,
+  water, what casts shadows, tone curve) are in the in-game menu only. Also manages
   structured macros/triggers/key remaps, shader-chain/source/flags, Morrowind preferences
   through native `Get/WritePrivateProfile* A` calls, and the 32-bit registry view.
 - Enumerates display modes with Win32. It intentionally has no DirectX device, shader
   compiler, or preview renderer; the game runtime owns shader errors and live preview.
-- Owns **distant-land configuration and generation**. The Distant Land tab's generator
-  button opens a second native window (an egui child viewport) holding the Plugins,
-  Landscape, Statics and Advanced settings, edits the `[generation]` table in `mgeXE.toml`, and runs
+- Owns **distant-land configuration and generation**. The Distant land page, the
+  first of the three pages, edits the `[generation]` table in `mgeXE.toml` and runs
   `distantland::ensure_generated` on a worker thread with per-stage progress. An
-  existing incompatible tree is classified when that window opens: consent is asked
+  existing incompatible tree is classified when that page opens: consent is asked
   before a run replaces it, and a tree from a newer format is refused outright. After a
   successful run the generated set is re-inspected and activated in the render settings.
 - Embeds English, French, Polish, and Russian `rust-i18n` catalogs. `gui.language`

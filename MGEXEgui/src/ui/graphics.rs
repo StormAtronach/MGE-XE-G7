@@ -350,6 +350,7 @@ impl GuiApp {
             columns[1].with_layout(layout, |ui| self.show_quality(ui));
         });
         setting_facts::next_start_line(ui);
+        style::hint(ui, t!("pages.look_in_game").as_ref());
     }
 
     fn show_screen(&mut self, ui: &mut Ui) {

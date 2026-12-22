@@ -1,4 +1,4 @@
-use eframe::egui::{self, Align, Button, ComboBox, IntoAtoms, Layout, Response, RichText, Stroke, Ui};
+use eframe::egui::{self, Align, Button, ComboBox, IntoAtoms, Layout, Response, Stroke, Ui};
 use rust_i18n::t;
 
 use crate::style;
@@ -233,54 +233,6 @@ pub(super) fn spin_row(ui: &mut Ui, label: &str, enabled: bool, spinner: egui::D
     })
 }
 
-/// Label on the left, a right-aligned pair of spinners sharing the column edge.
-pub(super) fn range_row(
-    ui: &mut Ui,
-    label: &str,
-    enabled: bool,
-    start: egui::DragValue<'_>,
-    end: egui::DragValue<'_>,
-) -> Response {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        let avail = ui.available_width();
-        let needed = SPIN_W * 2.0 + ui.spacing().item_spacing.x;
-        ui.add_space((avail - needed).max(0.0));
-        spinner_width(ui, SPIN_W);
-        // Left-to-right: creation order matches visual and tab order.
-        ui.add_enabled(enabled, start);
-        ui.add_enabled(enabled, end);
-    })
-    .response
-}
-
-/// Column captions for a run of [`range_row`]s.
-pub(super) fn range_header(ui: &mut Ui, start: &str, end: &str) {
-    let height = ui.spacing().interact_size.y;
-    ui.horizontal(|ui| {
-        ui.label("");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            for caption in [end, start] {
-                ui.add_sized([SPIN_W, height], egui::Label::new(RichText::new(caption).color(style::MUTED)));
-            }
-        });
-    });
-}
-
-/// A muted group caption inside a card, occupying a full widget row.
-///
-/// A bare `ui.label` is only as tall as its galley, about 16px at body 12,
-/// where every widget row is `spacing.interact_size.y` (20). One caption is
-/// therefore enough to throw two columns of cards 4px out of vertical alignment,
-/// which is exactly what it did to this tab. Use this rather than `style::hint`
-/// for anything that heads a run of rows.
-pub(super) fn caption_row(ui: &mut Ui, text: &str) {
-    ui.horizontal(|ui| {
-        ui.set_min_height(ui.spacing().interact_size.y);
-        ui.label(RichText::new(text).color(style::MUTED));
-    });
-}
-
 /// Two even sub-columns, for packing short checkbox runs the way the WinForms
 /// group boxes did instead of stacking them into a tall single file.
 pub(super) fn split(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
@@ -313,40 +265,3 @@ pub(super) fn check_row<R>(
 
 /// Shared width of every spinner in the two-column tabs.
 pub(super) const SPIN_W: f32 = 72.0;
-
-/// A read-only boxed value, styled like a disabled text box. The text is centred:
-/// these hold short numeric readouts, and left-aligning them leaves a ragged gap
-/// beside the fixed-width box.
-///
-/// The box is allocated at an exact size and painted directly rather than built
-/// from a `Frame` around a `Label`, because a container sizes itself to its
-/// content: the row height then follows the *text's* metrics, and these fields
-/// do not all draw from the same font (`1280 × 1410` resolves U+00D7 through a
-/// fallback face with taller metrics than ASCII digits). Painting also keeps the
-/// stroke inside the allocation, so the box occupies exactly `width`.
-pub(super) fn value_field(ui: &mut Ui, text: impl Into<String>, width: f32) -> Response {
-    let height = ui.spacing().interact_size.y;
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-
-    let visuals = ui.visuals();
-    ui.painter().rect(
-        rect,
-        2.0,
-        visuals.extreme_bg_color,
-        visuals.widgets.inactive.bg_stroke,
-        egui::StrokeKind::Inside,
-    );
-    // Clipped, since nothing here can grow the box to fit an overlong value.
-    ui.painter().with_clip_rect(rect).text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        text.into(),
-        egui::TextStyle::Body.resolve(ui.style()),
-        visuals.text_color(),
-    );
-    response
-}

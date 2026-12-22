@@ -254,10 +254,12 @@ fn the_pages_of_the_main_window() {
     harness.state_mut().ui.find = "fog".to_owned();
     harness.run();
     snapshot(&mut harness, &mut results, "main_find");
-    harness.get_by_label(&t!("setting.fog_above_start")).click();
+    harness.state_mut().ui.find = "subtitles".to_owned();
     harness.run();
-    assert_eq!(harness.state().ui.selected_pane, Pane::Look);
-    assert!(harness.state().ui.open_sections.contains(&Section::Sky));
+    harness.get_by_label(&t!("input.morrowind.subtitles")).click();
+    harness.run();
+    assert_eq!(harness.state().ui.selected_pane, Pane::Tools);
+    assert!(harness.state().ui.open_sections.contains(&Section::Game));
     assert!(harness.state().ui.find.is_empty());
 
     // The close question (D1189) with "Always save on exit" (D1209), over one change.

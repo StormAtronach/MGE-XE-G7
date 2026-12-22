@@ -1,6 +1,7 @@
 --[[
 	The settings of the game menu: one row for each mgeXE.toml key whose place is "setup
-	program and in-game menu" (MGEXEgui's setting_facts.rs, place GuiAndGameMenu).
+	program and in-game menu" or "in-game menu" (MGEXEgui's setting_facts.rs, places GuiAndGameMenu
+	and GameMenu).
 
 	A test of MGEXEgui (setting_facts.rs, game_menu_keys) reads the key and the also of each row
 	of this file and checks that they are exactly the keys of that place. So a new

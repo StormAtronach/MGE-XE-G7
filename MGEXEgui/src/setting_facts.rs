@@ -37,6 +37,8 @@ pub enum Place {
     Gui,
     /// MGEXEgui and the in-game menu: it acts at once, and both save it.
     GuiAndGameMenu,
+    /// The in-game menu only: the look, which the player tunes where it shows (D1494).
+    GameMenu,
     /// Only in mgeXE.toml: the default fits almost every player (D1196).
     TomlOnly,
     /// No place: only the Direct3D 9 renderer read it. Its control is hidden (Q4).
@@ -55,7 +57,7 @@ const fn setting(key: &'static str, renderer: Renderer, place: Place) -> Fact {
     Fact { key, renderer, place }
 }
 
-use Place::{Direct3D9Only, Gui, GuiAndGameMenu, TomlOnly};
+use Place::{Direct3D9Only, GameMenu, Gui, GuiAndGameMenu, TomlOnly};
 use Renderer::{Both, Direct3D9, Wgpu};
 
 pub const FACTS: &[Fact] = &[
@@ -109,62 +111,62 @@ pub const FACTS: &[Fact] = &[
     // mgeHost64 renderer.rs:2007, statics.rs:2080.
     setting("distant_land.draw_distance", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2127-2132 (the water flags, renderer.rs:6570-6574).
-    setting("distant_land.water.reflect_sky", Both, GuiAndGameMenu),
-    setting("distant_land.water.reflect_land", Both, GuiAndGameMenu),
-    setting("distant_land.water.blur_reflections", Both, GuiAndGameMenu),
+    setting("distant_land.water.reflect_sky", Both, GameMenu),
+    setting("distant_land.water.reflect_land", Both, GameMenu),
+    setting("distant_land.water.blur_reflections", Both, GameMenu),
     // mgeHost64 renderer.rs:2128; not in d3d8's inidata.h.
-    setting("distant_land.water.blur_contact_hardening", Wgpu, GuiAndGameMenu),
+    setting("distant_land.water.blur_contact_hardening", Wgpu, GameMenu),
     // mgeHost64 renderer.rs (DistantLand::start); not in d3d8's inidata.h.
     setting("distant_land.water.reflection_resolution", Wgpu, Gui),
-    setting("distant_land.water.reflect_near_statics", Both, GuiAndGameMenu),
-    setting("distant_land.water.reflect_interiors", Both, GuiAndGameMenu),
+    setting("distant_land.water.reflect_near_statics", Both, GameMenu),
+    setting("distant_land.water.reflect_interiors", Both, GameMenu),
     // mgeHost64 renderer.rs:2124; d3d8 mged3d8device.cpp:1695-1700.
-    setting("distant_land.water.dynamic_ripples", Both, GuiAndGameMenu),
+    setting("distant_land.water.dynamic_ripples", Both, GameMenu),
     // mgeHost64 renderer.rs:2125.
-    setting("distant_land.water.wave_height", Both, GuiAndGameMenu),
+    setting("distant_land.water.wave_height", Both, GameMenu),
     // mgeHost64 renderer.rs:2048.
-    setting("distant_land.water.caustics_intensity", Both, GuiAndGameMenu),
+    setting("distant_land.water.caustics_intensity", Both, GameMenu),
     // mgeHost64 renderer.rs:2151-2161.
-    setting("distant_land.water.volume_reflection_cells", Both, GuiAndGameMenu),
-    setting("distant_land.water.volume_shadows", Both, GuiAndGameMenu),
-    setting("distant_land.water.volume_point_lights", Both, GuiAndGameMenu),
-    setting("distant_land.water.volume_caustics", Both, GuiAndGameMenu),
+    setting("distant_land.water.volume_reflection_cells", Both, GameMenu),
+    setting("distant_land.water.volume_shadows", Both, GameMenu),
+    setting("distant_land.water.volume_point_lights", Both, GameMenu),
+    setting("distant_land.water.volume_caustics", Both, GameMenu),
     // mgeHost64 renderer.rs:2063 and 6640 (USE_SHADOWS), 2065 (the map size).
     setting("distant_land.shadows.enabled", Both, GuiAndGameMenu),
     setting("distant_land.shadows.map_resolution", Both, Gui),
     // mgeHost64 renderer.rs:2064 and 6641 (the cast mask of the settings record, d3d8
     // mged3d8device.cpp sendSettings); the game menu sets them through d3d8 apiffi.cpp. The
     // Direct3D 9 path does not read them.
-    setting("distant_land.shadows.cast_characters", Wgpu, GuiAndGameMenu),
-    setting("distant_land.shadows.cast_objects", Wgpu, GuiAndGameMenu),
-    setting("distant_land.shadows.cast_terrain", Wgpu, GuiAndGameMenu),
+    setting("distant_land.shadows.cast_characters", Wgpu, GameMenu),
+    setting("distant_land.shadows.cast_objects", Wgpu, GameMenu),
+    setting("distant_land.shadows.cast_terrain", Wgpu, GameMenu),
     // The settings record too (version 4).
-    setting("distant_land.shadows.actor_distance", Wgpu, GuiAndGameMenu),
+    setting("distant_land.shadows.actor_distance", Wgpu, GameMenu),
     // mgeHost64 renderer.rs:2017-2020; d3d8 mged3d8device.cpp:2245-2246, ffeshader.cpp:400-431.
     setting("distant_land.per_pixel_lighting", Both, GuiAndGameMenu),
     setting("distant_land.per_pixel_mode", Both, GuiAndGameMenu),
-    setting("distant_land.per_pixel_light_fade", Both, GuiAndGameMenu),
-    setting("distant_land.per_pixel_light_fade_radius", Both, GuiAndGameMenu),
+    setting("distant_land.per_pixel_light_fade", Both, GameMenu),
+    setting("distant_land.per_pixel_light_fade_radius", Both, GameMenu),
     // Not clear: no part of the game reads them; the GUI derives the distances from them.
     setting("gui.auto_distances", Both, Gui),
     setting("gui.auto_distance_mode", Both, Gui),
     // mgeHost64 renderer.rs:2215, statics.rs:2071-2079.
     setting("distant_land.statics", Both, GuiAndGameMenu),
-    setting("distant_land.near_static_end", Both, GuiAndGameMenu),
+    setting("distant_land.near_static_end", Both, GameMenu),
     setting("distant_land.far_static_min_size", Both, Gui),
-    setting("distant_land.far_static_end", Both, GuiAndGameMenu),
+    setting("distant_land.far_static_end", Both, GameMenu),
     setting("distant_land.very_far_static_min_size", Both, Gui),
-    setting("distant_land.very_far_static_end", Both, GuiAndGameMenu),
+    setting("distant_land.very_far_static_end", Both, GameMenu),
     // d3d8 sendEnvironment, mged3d8device.cpp:1349-1362.
-    setting("distant_land.fog.above_water_start", Both, GuiAndGameMenu),
-    setting("distant_land.fog.above_water_end", Both, GuiAndGameMenu),
-    setting("distant_land.fog.below_water_start", Both, GuiAndGameMenu),
-    setting("distant_land.fog.below_water_end", Both, GuiAndGameMenu),
-    setting("distant_land.fog.interior_start", Both, GuiAndGameMenu),
-    setting("distant_land.fog.interior_end", Both, GuiAndGameMenu),
+    setting("distant_land.fog.above_water_start", Both, GameMenu),
+    setting("distant_land.fog.above_water_end", Both, GameMenu),
+    setting("distant_land.fog.below_water_start", Both, GameMenu),
+    setting("distant_land.fog.below_water_end", Both, GameMenu),
+    setting("distant_land.fog.interior_start", Both, GameMenu),
+    setting("distant_land.fog.interior_end", Both, GameMenu),
     // d3d8 mged3d8device.cpp:1316, 1416 (the environment flags).
-    setting("distant_land.fog.exponential", Both, GuiAndGameMenu),
-    setting("distant_land.fog.atmosphere_scattering", Both, GuiAndGameMenu),
+    setting("distant_land.fog.exponential", Both, GameMenu),
+    setting("distant_land.fog.atmosphere_scattering", Both, GameMenu),
     // mgeHost64 renderer.rs:2004, config.rs:85.
     setting("distant_land.enabled", Both, GuiAndGameMenu),
     // mgeHost64 renderer.rs:2117 (`water_on`); d3d8 inidata.h:34.
@@ -176,12 +178,12 @@ pub const FACTS: &[Fact] = &[
     // d3d8 mged3d8device.cpp:2026, 2074 (namespace Deviceless).
     setting("distant_land.wait_on_load", Wgpu, Gui),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
-    setting("render.tone_curve", Wgpu, GuiAndGameMenu),
+    setting("render.tone_curve", Wgpu, GameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
-    setting("distant_land.grass.interior_wind", Both, GuiAndGameMenu),
-    setting("distant_land.weather.*.wind", Both, GuiAndGameMenu),
-    setting("distant_land.weather.*.fog_ratio", Both, GuiAndGameMenu),
-    setting("distant_land.weather.*.fog_offset", Both, GuiAndGameMenu),
+    setting("distant_land.grass.interior_wind", Both, GameMenu),
+    setting("distant_land.weather.*.wind", Both, GameMenu),
+    setting("distant_land.weather.*.fog_ratio", Both, GameMenu),
+    setting("distant_land.weather.*.fog_offset", Both, GameMenu),
     // In-game tab.
     // d3d8 main.cpp:161 (DllMain).
     setting("runtime.disabled", Both, Gui),
@@ -379,7 +381,7 @@ mod tests {
             .collect()
     }
 
-    /// Each key of the place "setup program and in-game menu" has a row in the game menu, and
+    /// Each key of the places with the in-game menu has a row in the game menu, and
     /// the game menu has no other key (D1195; the plan of W336 piece 5).
     #[test]
     fn game_menu_keys() {
@@ -393,7 +395,7 @@ mod tests {
 
         let placed: BTreeSet<&str> = FACTS
             .iter()
-            .filter(|fact| fact.place == GuiAndGameMenu)
+            .filter(|fact| matches!(fact.place, GuiAndGameMenu | GameMenu))
             .flat_map(|fact| fact.key.split(", "))
             .collect();
         let missing: Vec<&&str> = placed.difference(&unique).collect();
@@ -401,7 +403,7 @@ mod tests {
         assert!(
             missing.is_empty() && extra.is_empty(),
             "the game menu (bindings.lua) lacks the keys {missing:?} and has the keys {extra:?} \
-             that are not of the place GuiAndGameMenu"
+             that have no place in the game menu"
         );
     }
 

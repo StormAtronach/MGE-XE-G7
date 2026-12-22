@@ -150,7 +150,7 @@ pub(super) fn camera_card(ui: &mut Ui, settings: &mut RuntimeSettings) {
     });
 }
 
-pub(in crate::ui) fn light_attenuation_card(ui: &mut Ui, settings: &mut IniSettings) {
+pub(super) fn light_attenuation_card(ui: &mut Ui, settings: &mut IniSettings) {
     style::card(ui, t!("input.lighting.title"), |ui| {
         tooltip(
             spin_row(

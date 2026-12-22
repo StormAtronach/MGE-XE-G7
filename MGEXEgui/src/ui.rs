@@ -109,7 +109,6 @@ impl UiState {
 
 impl GuiApp {
     pub(crate) fn show_dialogs(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        self.show_weather_dialog(ctx);
         self.show_resolution_dialog(ctx);
         self.show_about_dialog(ctx);
         self.show_config_question(ctx);

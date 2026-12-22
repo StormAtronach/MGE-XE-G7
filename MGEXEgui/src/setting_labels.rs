@@ -18,7 +18,7 @@ pub(crate) struct SettingLabel {
     /// The locale key of the label. Most labels are the text of the control.
     pub(crate) label: &'static str,
     /// The page or the part of a page that has the control. `None` for a setting with no
-    /// control: Find skips it.
+    /// control here: Find lists it only when the game's menu has it.
     pub(crate) spot: Option<Spot>,
 }
 
@@ -40,6 +40,12 @@ const fn no_control(key: &'static str, label: &'static str) -> SettingLabel {
     SettingLabel { key, label, spot: None }
 }
 
+/// A setting of the game's menu alone ([`setting_facts::Place::GameMenu`]). The save bar can name
+/// it: the automatic distances set some of them.
+const fn in_game(key: &'static str, label: &'static str) -> SettingLabel {
+    SettingLabel { key, label, spot: None }
+}
+
 const DISTANT_LAND: Spot = Spot::page(Pane::DistantLand);
 const SETTINGS: Spot = Spot::page(Pane::Settings);
 const SHADERS: Spot = Spot::section(Pane::Tools, Section::Shaders);
@@ -48,10 +54,6 @@ const KEYS: Spot = Spot::section(Pane::Tools, Section::Keys);
 const GAME: Spot = Spot::section(Pane::Tools, Section::Game);
 const REPAIR: Spot = Spot::section(Pane::Tools, Section::Repair);
 const HELP: Spot = Spot::section(Pane::Tools, Section::Help);
-const DISTANCES: Spot = Spot::section(Pane::Look, Section::Distances);
-const WATER: Spot = Spot::section(Pane::Look, Section::Water);
-const LIGHT: Spot = Spot::section(Pane::Look, Section::Light);
-const SKY: Spot = Spot::section(Pane::Look, Section::Sky);
 
 pub(crate) const LABELS: &[SettingLabel] = &[
     // The generator: one name for the whole `[generation]` table.
@@ -104,98 +106,84 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     row("distant_land.automatic_rebuild", "distant.auto_rebuild", DISTANT_LAND),
     row("distant_land.wait_on_load", "distant.wait_on_load", DISTANT_LAND),
     row("distant_land.draw_distance", "distant.draw_distance.cells", SETTINGS),
-    row("gui.auto_distances", "distant.automatic.enabled", DISTANCES),
-    row("gui.auto_distance_mode", "setting.auto_distance_mode", DISTANCES),
+    row("gui.auto_distances", "distant.automatic.enabled", SETTINGS),
+    row("gui.auto_distance_mode", "setting.auto_distance_mode", SETTINGS),
     row("distant_land.statics", "distant.statics.enabled", SETTINGS),
-    row("distant_land.near_static_end", "setting.near_static_end", DISTANCES),
-    row("distant_land.far_static_min_size", "setting.far_static_min_size", DISTANCES),
-    row("distant_land.far_static_end", "setting.far_static_end", DISTANCES),
+    in_game("distant_land.near_static_end", "setting.near_static_end"),
+    row("distant_land.far_static_min_size", "setting.far_static_min_size", SETTINGS),
+    in_game("distant_land.far_static_end", "setting.far_static_end"),
     row(
         "distant_land.very_far_static_min_size",
         "setting.very_far_static_min_size",
-        DISTANCES,
+        SETTINGS,
     ),
-    row("distant_land.very_far_static_end", "setting.very_far_static_end", DISTANCES),
+    in_game("distant_land.very_far_static_end", "setting.very_far_static_end"),
     // Water.
-    row("distant_land.water.reflect_sky", "setting.reflect_sky", WATER),
-    row("distant_land.water.reflect_land", "setting.reflect_land", WATER),
-    row(
-        "distant_land.water.reflect_near_statics",
-        "setting.reflect_near_statics",
-        WATER,
-    ),
-    row("distant_land.water.reflect_interiors", "setting.reflect_interiors", WATER),
-    row("distant_land.water.blur_reflections", "distant.water.blur_reflections", WATER),
-    row(
+    in_game("distant_land.water.reflect_sky", "setting.reflect_sky"),
+    in_game("distant_land.water.reflect_land", "setting.reflect_land"),
+    in_game("distant_land.water.reflect_near_statics", "setting.reflect_near_statics"),
+    in_game("distant_land.water.reflect_interiors", "setting.reflect_interiors"),
+    in_game("distant_land.water.blur_reflections", "distant.water.blur_reflections"),
+    in_game(
         "distant_land.water.blur_contact_hardening",
         "distant.water.blur_contact_hardening",
-        WATER,
     ),
     row(
         "distant_land.water.reflection_resolution",
         "distant.water.reflection_resolution",
         SETTINGS,
     ),
-    row("distant_land.water.dynamic_ripples", "distant.water.dynamic_ripples", WATER),
-    row("distant_land.water.wave_height", "distant.water.wave_height", WATER),
-    row("distant_land.water.caustics_intensity", "distant.water.caustics", WATER),
-    row(
+    in_game("distant_land.water.dynamic_ripples", "distant.water.dynamic_ripples"),
+    in_game("distant_land.water.wave_height", "distant.water.wave_height"),
+    in_game("distant_land.water.caustics_intensity", "distant.water.caustics"),
+    in_game(
         "distant_land.water.volume_reflection_cells",
         "distant.water.volume_reflection",
-        WATER,
     ),
-    row("distant_land.water.volume_shadows", "setting.volume_shadows", WATER),
-    row("distant_land.water.volume_point_lights", "setting.volume_point_lights", WATER),
-    row("distant_land.water.volume_caustics", "setting.volume_caustics", WATER),
+    in_game("distant_land.water.volume_shadows", "setting.volume_shadows"),
+    in_game("distant_land.water.volume_point_lights", "setting.volume_point_lights"),
+    in_game("distant_land.water.volume_caustics", "setting.volume_caustics"),
     // Light and shadow.
     row("distant_land.shadows.enabled", "distant.lighting.solar_shadows", SETTINGS),
     row("distant_land.shadows.map_resolution", "setting.shadow_detail", SETTINGS),
-    row(
-        "distant_land.shadows.cast_characters",
-        "distant.lighting.cast_characters",
-        LIGHT,
-    ),
-    row("distant_land.shadows.cast_objects", "distant.lighting.cast_objects", LIGHT),
-    row("distant_land.shadows.cast_terrain", "distant.lighting.cast_terrain", LIGHT),
-    row(
-        "distant_land.shadows.actor_distance",
-        "distant.lighting.actor_distance",
-        LIGHT,
-    ),
+    in_game("distant_land.shadows.cast_characters", "distant.lighting.cast_characters"),
+    in_game("distant_land.shadows.cast_objects", "distant.lighting.cast_objects"),
+    in_game("distant_land.shadows.cast_terrain", "distant.lighting.cast_terrain"),
+    in_game("distant_land.shadows.actor_distance", "distant.lighting.actor_distance"),
     row("distant_land.per_pixel_lighting", "distant.lighting.per_pixel", SETTINGS),
     row("distant_land.per_pixel_mode", "setting.per_pixel_mode", SETTINGS),
-    row("distant_land.per_pixel_light_fade", "distant.lighting.light_fade", LIGHT),
-    row("distant_land.per_pixel_light_fade_radius", "setting.light_fade_radius", LIGHT),
-    row("render.tone_curve", "distant.lighting.tone_curve", LIGHT),
+    in_game("distant_land.per_pixel_light_fade", "distant.lighting.light_fade"),
+    in_game("distant_land.per_pixel_light_fade_radius", "setting.light_fade_radius"),
+    in_game("render.tone_curve", "distant.lighting.tone_curve"),
     row(
         "Morrowind.ini [LightAttenuation] ConstantValue",
         "setting.light_constant",
-        LIGHT,
+        GAME,
     ),
-    row("Morrowind.ini [LightAttenuation] LinearValue", "setting.light_linear", LIGHT),
+    row("Morrowind.ini [LightAttenuation] LinearValue", "setting.light_linear", GAME),
     row(
         "Morrowind.ini [LightAttenuation] QuadraticValue",
         "setting.light_quadratic",
-        LIGHT,
+        GAME,
     ),
     row(
         "Morrowind.ini [General] High Detail Shadows",
         "input.morrowind.actor_shadows",
-        LIGHT,
+        GAME,
     ),
     // Sky and weather.
-    row("distant_land.fog.above_water_start", "setting.fog_above_start", SKY),
-    row("distant_land.fog.above_water_end", "setting.fog_above_end", SKY),
-    row("distant_land.fog.below_water_start", "setting.fog_below_start", SKY),
-    row("distant_land.fog.below_water_end", "setting.fog_below_end", SKY),
-    row("distant_land.fog.interior_start", "setting.fog_interior_start", SKY),
-    row("distant_land.fog.interior_end", "setting.fog_interior_end", SKY),
-    row("distant_land.fog.exponential", "distant.fog.exponential", SKY),
-    row("distant_land.fog.atmosphere_scattering", "distant.fog.scattering", SKY),
-    row("distant_land.weather.*.wind", "distant.weather.wind_factor", SKY),
-    row("distant_land.weather.*.fog_ratio", "distant.weather.fog_range_factor", SKY),
-    row("distant_land.weather.*.fog_offset", "distant.weather.fog_offset", SKY),
-    row("distant_land.grass.interior_wind", "setting.interior_wind", SKY),
+    in_game("distant_land.fog.above_water_start", "setting.fog_above_start"),
+    in_game("distant_land.fog.above_water_end", "setting.fog_above_end"),
+    in_game("distant_land.fog.below_water_start", "setting.fog_below_start"),
+    in_game("distant_land.fog.below_water_end", "setting.fog_below_end"),
+    in_game("distant_land.fog.interior_start", "setting.fog_interior_start"),
+    in_game("distant_land.fog.interior_end", "setting.fog_interior_end"),
+    in_game("distant_land.fog.exponential", "distant.fog.exponential"),
+    in_game("distant_land.fog.atmosphere_scattering", "distant.fog.scattering"),
+    in_game("distant_land.weather.*.wind", "distant.weather.wind_factor"),
+    in_game("distant_land.weather.*.fog_ratio", "distant.weather.fog_range_factor"),
+    in_game("distant_land.weather.*.fog_offset", "distant.weather.fog_offset"),
+    in_game("distant_land.grass.interior_wind", "setting.interior_wind"),
     // Effects.
     row("render.enable_shaders", "graphics.renderer.enable_shaders", SHADERS),
     row("shaders.chain", "setting.shader_chain", SHADERS),
@@ -266,9 +254,9 @@ pub(crate) fn label_of(path: &str) -> String {
     }
 }
 
-/// The settings that "Find a setting" lists for `text`: each row with a place whose label or key
-/// holds the text, case ignored. A control that only the Direct3D 9 renderer read is hidden on
-/// its page (Q4), so Find skips it too.
+/// The settings that "Find a setting" lists for `text`: each row with a place here or in the
+/// game's menu whose label or key holds the text, case ignored. A control that only the
+/// Direct3D 9 renderer read is hidden on its page (Q4), so Find skips it too.
 pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
     let text = text.trim().to_lowercase();
     if text.is_empty() {
@@ -276,7 +264,9 @@ pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
     }
     LABELS
         .iter()
-        .filter(|row| row.spot.is_some())
+        .filter(|row| {
+            row.spot.is_some() || setting_facts::of(row.key).is_some_and(|fact| fact.place == setting_facts::Place::GameMenu)
+        })
         .filter(|row| setting_facts::of(row.key).is_none_or(|fact| fact.renderer != Renderer::Direct3D9))
         .filter(|row| row.text().to_lowercase().contains(&text) || row.key.to_lowercase().contains(&text))
         .collect()
@@ -312,14 +302,17 @@ mod tests {
         );
     }
 
-    /// Each setting that the player sets in the GUI (its place is Gui or GuiAndGameMenu) has a
-    /// label. A setting only in mgeXE.toml, or only for Direct3D 9, has none.
+    /// Each setting that the player sets in the GUI or in the game's menu has a label, and a control
+    /// here only when the GUI sets it. A setting only in mgeXE.toml, or only for Direct3D 9, has none.
     #[test]
     fn every_setting_of_the_gui_has_a_label() {
-        let in_the_gui = |fact: &&Fact| matches!(fact.place, Place::Gui | Place::GuiAndGameMenu);
+        let in_the_gui = |fact: &&Fact| matches!(fact.place, Place::Gui | Place::GuiAndGameMenu | Place::GameMenu);
         for fact in FACTS.iter().filter(in_the_gui) {
             for key in keys_of(fact.key) {
                 assert_english_label(&key);
+                let here = row_of(&key).unwrap().spot.is_some();
+                assert!(!here || fact.place != Place::GameMenu, "{key} has a control here");
+                assert!(here || fact.place != Place::GuiAndGameMenu, "{key} has no control here");
             }
         }
     }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use mge_config::{
     Anisotropy, AntiAliasing, AutoDistanceMode, AutoDistances, ConfigDocument, PerPixelMode, ReflectionResolution,
-    STATIC_MIN_SIZE_RANGE, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve, VSync,
+    STATIC_MIN_SIZE_RANGE, ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
 };
 use rust_i18n::t;
 
@@ -16,20 +16,6 @@ use crate::{
 pub const VERSION_NUMBER: &str = env!("CARGO_PKG_VERSION");
 pub const VERSION_STRING: &str = concat!("MGE-XE G7 Fork v", env!("CARGO_PKG_VERSION"));
 pub const CONFIG_SCHEMA_VERSION: u32 = mge_config::SCHEMA_VERSION;
-
-/// Localization keys for the weather rows, in `WeatherSet::as_array` order.
-pub const WEATHER_NAMES: [&str; 10] = [
-    "weather.clear",
-    "weather.cloudy",
-    "weather.foggy",
-    "weather.overcast",
-    "weather.rain",
-    "weather.thunderstorm",
-    "weather.ashstorm",
-    "weather.blight",
-    "weather.snow",
-    "weather.blizzard",
-];
 
 /// The GUI's live edit state.
 ///
@@ -323,12 +309,6 @@ pub const SS_SUFFIX_PREVIEWS: [&str; 4] = ["2020-07-04 12.50.11.808", "0048", "P
 pub const PPL_VALUES: [(PerPixelMode, &str); 2] = [
     (PerPixelMode::Always, "distant.lighting.always"),
     (PerPixelMode::InteriorsOnly, "distant.lighting.interiors_only"),
-];
-pub const TONE_CURVE_VALUES: [(ToneCurve, &str); 4] = [
-    (ToneCurve::Mge, "distant.lighting.tone_curve_mge"),
-    (ToneCurve::KhronosPbrNeutral, "distant.lighting.tone_curve_khronos"),
-    (ToneCurve::None, "distant.lighting.tone_curve_none"),
-    (ToneCurve::Agx, "distant.lighting.tone_curve_agx"),
 ];
 pub const REFLECTION_RESOLUTION_VALUES: [(ReflectionResolution, &str); 2] = [
     (ReflectionResolution::Full, "distant.water.resolution_full"),

@@ -7,8 +7,8 @@ use eframe::egui::Ui;
 use crate::app::GuiApp;
 
 use macro_editor::MacroEditorState;
-use page::{camera_card, game_card, input_card};
-pub(super) use page::{light_attenuation_card, screenshot_switch, support_card, turn_off_card};
+use page::{camera_card, game_card, input_card, light_attenuation_card};
+pub(super) use page::{screenshot_switch, support_card, turn_off_card};
 use remapper::RemapEditorState;
 
 pub(crate) struct InputDialogs {
@@ -180,6 +180,8 @@ impl GuiApp {
         camera_card(ui, &mut self.settings.mge.runtime);
         ui.add_space(3.0);
         game_card(ui, &mut self.settings.mge, &mut self.settings.ini);
+        ui.add_space(3.0);
+        light_attenuation_card(ui, &mut self.settings.ini);
         crate::setting_facts::next_start_line(ui);
     }
 }
