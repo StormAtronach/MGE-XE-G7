@@ -1548,6 +1548,8 @@ pub struct DistantLand {
     /// The GPU time in ms of a frame's made mip levels (`render.mip_budget_ms`, W770): 0 is
     /// the fixed budget of blocks.
     mip_budget_ms: f32,
+    /// The PBR maps of the textures light them (`render.pbr_materials`, W755).
+    pbr_materials: bool,
     /// Whether the window waits for the refresh of the screen (`graphics.vsync`, any
     /// interval but `immediate`).
     vsync: bool,
@@ -2327,6 +2329,7 @@ impl DistantLand {
             },
             tone_curve: document.settings().render.tone_curve,
             mip_budget_ms: document.settings().render.mip_budget_ms,
+            pbr_materials: document.settings().render.pbr_materials,
             vsync: document.settings().graphics.vsync.waits_for_screen(),
             post: None,
             tone_end: None,
@@ -3595,6 +3598,7 @@ impl Extension for DistantLand {
             texture_slots: self.texture_slots,
             samples: self.samples,
             tone_at_end: tones_at_end(self.tone_curve),
+            pbr_materials: self.pbr_materials,
         }
     }
 

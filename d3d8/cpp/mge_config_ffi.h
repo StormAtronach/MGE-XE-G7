@@ -28,6 +28,7 @@ extern "C" MgeConfigStatus __cdecl mge_config_set_str(
     MgeConfigDoc* document, const char* path, const char* value);
 extern "C" MgeConfigStatus __cdecl mge_config_get_lines(
     const MgeConfigDoc* document, const char* path, char* output, std::size_t capacity);
+extern "C" unsigned int __cdecl mge_config_pbr_materials(const MgeConfigDoc* document);
 extern "C" MgeConfigStatus __cdecl mge_config_auto_distance_state(
     const MgeConfigDoc* document, std::uint32_t* outEnabled, std::uint32_t* outMode);
 extern "C" MgeConfigStatus __cdecl mge_config_menu_setting_value(

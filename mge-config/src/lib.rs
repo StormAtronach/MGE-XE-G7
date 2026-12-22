@@ -500,6 +500,29 @@ mod tests {
         }
     }
 
+    /// The PBR materials are off in the default document and in a file without the key, and the
+    /// plugin's answer follows the key.
+    #[test]
+    fn pbr_materials_reads_on_and_off_and_answers_the_plugin() {
+        let default_line = "pbr_materials = false";
+        assert!(DEFAULT_DOCUMENT.contains(default_line));
+        for (written, on) in [(default_line, false), ("pbr_materials = true", true), ("", false)] {
+            let root = test_root(&format!("pbr-materials-{}", written.len()));
+            let path = root.join(FILE_NAME);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(&path, DEFAULT_DOCUMENT.replace(default_line, written)).unwrap();
+            let c_path = CString::new(path.to_str().unwrap()).unwrap();
+            let mut document = ptr::null_mut();
+            unsafe {
+                ffi::open(c_path.as_ptr(), &mut document);
+                assert_eq!(ffi::pbr_materials(document), on, "written {written:?}");
+                ffi::close(document);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+        assert!(!unsafe { ffi::pbr_materials(ptr::null()) });
+    }
+
     /// W765 and W766: the default document has `render.tone_curve = "mge"`; the other three
     /// values read as theirs; a value that is not known and a file without the key read as Mge,
     /// the first with a warning of its path.

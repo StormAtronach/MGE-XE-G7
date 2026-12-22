@@ -196,6 +196,7 @@ struct ConfigurationStruct {
     // The setup program's switch of the automatic distances and its mode, as the loaded
     // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
     unsigned int ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const;
+    bool PbrMaterials() const;
 
     // The index of a weather in the per-weather tables: the game's id for 0 (clear) to 9
     // (blizzard), and 0 for any other id. A custom weather (id 10 to 254) takes the values of

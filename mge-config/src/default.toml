@@ -74,6 +74,11 @@ tone_curve = "mge"
 # a new area sooner and costs more GPU time in the frames after a load. 0 uses a fixed amount
 # of work in each frame instead of a time. Read once when the renderer starts.
 mip_budget_ms = 0.5
+# The wgpu renderer lights a texture that has PBR maps (a texture pack's <name>_spec.dds, with
+# <name>_nh.dds or <name>_n.dds) with its metal, its roughness and its normals. Textures without
+# such maps look the same on or off. More textures are loaded, so it needs more memory of the
+# graphics card. Read once when the game starts.
+pbr_materials = false
 
 # General runtime options.
 [runtime]
@@ -169,7 +174,7 @@ per_pixel_light_fade_radius = 1.75
 # its own colour and its whole falloff. On: the lights as MGE XE on Direct3D 9
 # decodes them (the linear part of the falloff dropped, some lights grey).
 per_pixel_original_lights = false
-# The light of the PBR path of the wgpu renderer (MGE_XE_PBR=1). "game": each light
+# The light of the PBR path of the wgpu renderer (render.pbr_materials). "game": each light
 # with the strength and the falloff of the game. "bright": like OpenMW's PBR shaders:
 # lights and the sun 2.4 times as strong and a falloff with the square of the
 # distance, so a light is brighter near its source and shorter in reach.

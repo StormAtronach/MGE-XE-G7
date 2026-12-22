@@ -249,6 +249,10 @@ unsigned int ConfigurationStruct::ReadAutoDistanceState(unsigned int* enabled, u
     return static_cast<unsigned int>(mge_config_auto_distance_state(configDocument, enabled, mode));
 }
 
+bool ConfigurationStruct::PbrMaterials() const {
+    return mge_config_pbr_materials(configDocument) != 0;
+}
+
 int ConfigurationStruct::weatherTableIndex(int weatherID) {
     return (weatherID >= 0 && weatherID <= 9) ? weatherID : 0;
 }

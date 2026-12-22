@@ -121,6 +121,7 @@ the same mapping ten times.
 | (new, no INI key) | `render.table_order` |
 | (new, no INI key) | `render.tone_curve` |
 | (new, no INI key) | `render.mip_budget_ms` |
+| (new, no INI key) | `render.pbr_materials` |
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws
@@ -283,7 +284,7 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   pixel with each light of the game in its own colour and with its whole falloff. `true`
   decodes the lights as MGE XE on Direct3D 9 does.
 - `distant_land.pbr_lights` (default `"game"`): the light of the PBR path of the wgpu
-  renderer. The key acts only with the environment variable `MGE_XE_PBR=1`. `"game"` lights
+  renderer. The key acts only with `render.pbr_materials`. `"game"` lights
   each PBR draw with the strength and the falloff of the game. `"bright"` lights it as
   OpenMW's PBR shaders do: the lights and the sun 2.4 times as strong, a falloff of
   1 / ((d^2 + 16) * linear^2), half the specular light on a surface that is not metal, and

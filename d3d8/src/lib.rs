@@ -120,6 +120,15 @@ pub unsafe extern "C" fn mge_config_auto_distances(
     }
 }
 
+/// Whether the player turned the PBR materials on (`render.pbr_materials`): 1 or 0.
+///
+/// # Safety
+/// - `document` must be null or a valid pointer to an open [`FfiDocument`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_pbr_materials(document: *const FfiDocument) -> u32 {
+    u32::from(unsafe { mge_config::ffi::pbr_materials(document) })
+}
+
 /// Retrieves a string value at key `path`.
 ///
 /// # Safety

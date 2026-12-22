@@ -325,6 +325,12 @@ extern "C" float __cdecl MGE_LightFadeRadius(float constant, float linear, float
     return MWBridge::get()->pointLightRadius(constant, linear, quadratic);
 }
 
+// The nirender plugin asks this one time, before the game's first texture: whether it looks for the
+// PBR maps of the textures (render.pbr_materials). DllMain has read the settings before.
+extern "C" UINT __cdecl MGE_PbrMaterials() {
+    return Session::wgpu() && Configuration.PbrMaterials() ? 1 : 0;
+}
+
 // The nirender plugin calls this for each message of the extension in the helper, at the end
 // of a frame of the game. See Deviceless::message.
 extern "C" void __cdecl MGE_StreamMessage(UINT id, const void* data, UINT length) {

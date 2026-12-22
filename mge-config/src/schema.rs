@@ -359,7 +359,7 @@ impl PerPixelMode {
     }
 }
 
-/// The wgpu renderer: the light of the PBR path (the switch `MGE_XE_PBR`).
+/// The wgpu renderer: the light of the PBR path (`render.pbr_materials`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PbrLights {
@@ -466,6 +466,9 @@ pub struct RenderSettings {
     /// D1183): 0.1 to 4.0, or 0 for the fixed budget of blocks in each frame. Read by
     /// numidium.exe when it starts.
     pub mip_budget_ms: f32,
+    /// The wgpu renderer lights a texture that has PBR maps with them (W755, the owner's D1123).
+    /// Read at the start of the game, by d3d8.dll for the plugin and by numidium.exe.
+    pub pbr_materials: bool,
 }
 
 /// The tone curve of the wgpu renderer (W765, the owner's D1134). "mge": the curve that a colour
@@ -522,6 +525,7 @@ impl Default for RenderSettings {
             table_order: TableOrder::Grouped,
             tone_curve: ToneCurve::Mge,
             mip_budget_ms: 0.5,
+            pbr_materials: false,
         }
     }
 }
@@ -630,8 +634,8 @@ pub struct DistantLandSettings {
     /// them (one falloff number of each light dropped, some lights grey): the look before the
     /// wgpu renderer. Off: each light with its own colour and its whole falloff.
     pub per_pixel_original_lights: bool,
-    /// The light of the PBR path of the wgpu renderer. It acts only with the switch
-    /// `MGE_XE_PBR=1`.
+    /// The light of the PBR path of the wgpu renderer. It acts only with
+    /// `render.pbr_materials`.
     pub pbr_lights: PbrLights,
     /// The wgpu renderer lights each pixel of a particle (true, as MGE XE on Direct3D 9).
     /// False (the default) lights a particle as the original engine does: at its four corners,

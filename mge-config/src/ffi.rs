@@ -303,6 +303,15 @@ pub unsafe fn auto_distance_state(document: *const FfiDocument, out_enabled: *mu
     FfiStatus::Ok
 }
 
+/// `render.pbr_materials`, for the plugin (`MGE_PbrMaterials` of d3d8). False without a document.
+///
+/// # Safety
+/// `document` is null or a live document handle.
+pub unsafe fn pbr_materials(document: *const FfiDocument) -> bool {
+    // SAFETY: The caller retains a live immutable document handle, or gives null.
+    unsafe { document.as_ref() }.is_some_and(|document| document.config.settings().render.pbr_materials)
+}
+
 /// The id of `runtime.custom_camera` in the game menu's `MGE_MenuSettingGet` and
 /// `MGE_MenuSettingSet` (d3d8 apiffi.cpp).
 pub const MENU_SETTING_CUSTOM_CAMERA: u32 = 0;
