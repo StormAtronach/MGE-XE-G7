@@ -265,6 +265,13 @@ local function addControl(parent, row, weather, label)
 	table.insert(setting.components, component)
 end
 
+-- Writes the changes: mgeXE.toml, and the file of the shader values.
+local function keep()
+	changes.keep()
+	shaderparams.save()
+	tes3.messageBox{ message = i18n("MsgSaved") }
+end
+
 -- The line of the changes that are not kept, with Keep and Undo. It also reads the state of
 -- the automatic distances and the weather again, before the rows of its page are made.
 local function addChangeLine(page)
@@ -281,20 +288,17 @@ local function addChangeLine(page)
 			block.childAlignY = 0.5
 			local label = block:createLabel{}
 			label.widthProportional = 1.0
-			local keep = block:createButton{ text = i18n("Keep") }
+			local keepButton = block:createButton{ text = i18n("Keep") }
 			local undo = block:createButton{ text = i18n("Undo") }
 
 			local function show()
 				local count = changes.count(currentValue)
 				label.text = count > 0 and i18n("ChangesNotKept", { count = count }) or ""
-				keep.visible = count > 0
+				keepButton.visible = count > 0
 				undo.visible = count > 0
 				block:getTopLevelMenu():updateLayout()
 			end
-			keep:register(tes3.uiEvent.mouseClick, function()
-				changes.keep()
-				tes3.messageBox{ message = i18n("MsgSaved") }
-			end)
+			keepButton:register(tes3.uiEvent.mouseClick, keep)
 			undo:register(tes3.uiEvent.mouseClick, function()
 				this.undo()
 			end)
@@ -544,6 +548,11 @@ end
 -- Puts back the old value of each change, then makes the page again with the old values.
 function this.undo()
 	changes.undo()
+	-- The Parameters window shows the values from before the Undo.
+	local parameters = tes3ui.findMenu("MenuMGE-XE-Params")
+	if parameters then
+		parameters:destroy()
+	end
 	if template and template.currentPage and template.elements and template.elements.pageBlock then
 		template:clickTab(template.currentPage)
 	end
@@ -575,8 +584,7 @@ local function askAfterClose()
 			buttons = {
 				{ text = i18n("Keep"), callback = function()
 					showOptionsMenu()
-					changes.keep()
-					tes3.messageBox{ message = i18n("MsgSaved") }
+					keep()
 				end },
 				{ text = i18n("Undo"), callback = function()
 					showOptionsMenu()

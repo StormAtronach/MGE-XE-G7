@@ -1,7 +1,6 @@
 return {
     ["PleaseUpgrade"] = "Veuillez mettre à jour MGE XE vers la version 0.14+.",
 	["Parameters"] = "Paramètres",
-	["ParamsNote"] = "La plupart des valeurs reviennent au départ quand vous quittez.",
 	["ResetAll"] = "Tout réinitialiser",
 	["Reload"] = "Recharger",
 	["Switch"] = "Basculer",

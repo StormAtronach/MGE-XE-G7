@@ -48,5 +48,7 @@ local function onInitialized(mod)
 	-- after each load.
 	hotreload.start()
 	event.register("loaded", hotreload.start)
+	-- After the mods, which load their shaders and set their first values here too.
+	event.register("loaded", shaderparams.applySaved, { priority = -1000 })
 end
 event.register("initialized", onInitialized)

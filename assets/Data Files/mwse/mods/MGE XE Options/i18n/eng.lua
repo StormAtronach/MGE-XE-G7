@@ -1,7 +1,6 @@
 return {
     ["PleaseUpgrade"] = "Update MGE XE to version 0.14+.",
 	["Parameters"] = "Parameters",
-	["ParamsNote"] = "Most values reset when you quit.",
 	["ResetAll"] = "Reset all",
 	["Reload"] = "Reload",
 	["Switch"] = "Switch",

@@ -321,9 +321,9 @@ shaders on the page Effects.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
   variable of the shader that a mod can set (the variables of its header; not
   the variables that Numidium sets itself, such as `time` or `eyepos`). A change is in the
-  picture at once. Numidium keeps the values of the line `settings` (see "Settings"). The
-  other values are not saved: they are for a look by eye. The button
-  "Reload" of the window loads the shader again by hand.
+  picture at once. The button "Keep" of the menu saves the values that you changed, in the
+  MWSE config file "Numidium shader values". The button "Reload" of the window loads the
+  shader again by hand.
 
 Each number has an input box, which takes any value, and the buttons - and +. A file
 `<name>.toml` beside the shader (`XEshaders/<name>.toml`) describes the parameters:

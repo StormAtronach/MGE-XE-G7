@@ -1,7 +1,6 @@
 return {
     ["PleaseUpgrade"] = "Zaktualizuj MGE XE do wersji 0.14+.",
 	["Parameters"] = "Parametry",
-	["ParamsNote"] = "Większość wartości wraca po wyjściu z gry.",
 	["ResetAll"] = "Resetuj wszystko",
 	["Reload"] = "Przeładuj",
 	["Switch"] = "Przełącz",

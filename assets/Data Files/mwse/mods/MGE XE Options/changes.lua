@@ -17,6 +17,8 @@ local this = {}
 local before = {}
 -- The setter of each changed setting, by the same name.
 local setters = {}
+-- The getter of each changed setting that brings its own, by the same name.
+local getters = {}
 -- The functions that show the count again, by the element that shows it.
 local listeners = {}
 
@@ -35,11 +37,13 @@ local function notify()
 	end
 end
 
--- Notes the value of a setting before a change; the first note of a setting counts.
-function this.record(name, oldValue, setter)
+-- Notes the value of a setting before a change; the first note of a setting counts. `getter`
+-- is for a setting that the pages do not have (a parameter of a shader).
+function this.record(name, oldValue, setter, getter)
 	if before[name] == nil then
 		before[name] = oldValue
 		setters[name] = setter
+		getters[name] = getter
 	end
 end
 
@@ -49,11 +53,18 @@ function this.changed()
 end
 
 -- The number of settings whose value now differs from the value before their first change.
--- `current` gives the value of a setting by its name.
+-- `current` gives the value of a setting of the pages by its name.
 function this.count(current)
 	local count = 0
 	for name, oldValue in pairs(before) do
-		if not same(current(name), oldValue) then
+		-- A parameter of a shader can be very small, so each difference counts.
+		local differs
+		if getters[name] then
+			differs = getters[name]() ~= oldValue
+		else
+			differs = not same(current(name), oldValue)
+		end
+		if differs then
 			count = count + 1
 		end
 	end
@@ -74,6 +85,7 @@ function this.keep()
 	mge.saveConfig()
 	before = {}
 	setters = {}
+	getters = {}
 	notify()
 end
 
@@ -82,6 +94,7 @@ function this.undo()
 	local old, set = before, setters
 	before = {}
 	setters = {}
+	getters = {}
 	for name, value in pairs(old) do
 		set[name](value)
 	end

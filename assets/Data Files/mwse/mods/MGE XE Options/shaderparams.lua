@@ -28,15 +28,20 @@
 	buttons - and +. The box takes any value of a post shader; the renderer keeps
 	its own parameters to their range and to whole steps.
 
-	The values of a group are not saved, and neither are the values of a shader's variables.
-	The exception is the settings of a shader (the line `//! settings:` of its WGSL file):
-	d3d8.dll keeps them in `<shader>.values.toml` beside the shader (shadervalues.cpp,
-	mge-config post_values.rs, W576 part 4).
+	Saved are the values that the player changed in this window, and no others: mods set
+	variables too, some in each frame. Keep of the menu writes them into the config file
+	"Numidium shader values" of MWSE, and this.applySaved sets them again after each load of a
+	game. Reset takes a value out of the file.
+
+	The settings of a shader (the line `//! settings:` of its WGSL file) have a second place,
+	for mods that set them: d3d8.dll keeps them in `<shader>.values.toml` beside the shader
+	(shadervalues.cpp, mge-config post_values.rs, W576 part 4).
 ]=]--
 
 local this = {}
 
 local lfs = require("lfs")
+local changes = require("MGE XE Options.changes")
 local hotreload = require("MGE XE Options.hotreload")
 local nirender = include("akulakhan")
 
@@ -52,6 +57,34 @@ local driven = {
 	fov = true, time = true, waterlevel = true, isInterior = true, isUnderwater = true,
 	pointlightcount = true, pointlightpos = true, pointlightcol = true, mgeflags = true,
 }
+
+-- The values that the player changed: a table for each shader, by the key of the entry, and
+-- one for the parameters of the renderer. A change is here at once and in the file after Keep.
+local savedName = "Numidium shader values"
+local saved = mwse.loadConfig(savedName, { shaders = {}, renderer = {} })
+
+function this.save()
+	mwse.saveConfig(savedName, saved)
+end
+
+-- True when two values are the same for a player: a number goes through a float of 32 bits.
+local function same(a, b)
+	if type(a) == "number" and type(b) == "number" then
+		return math.abs(a - b) <= 1e-6 * math.abs(a)
+	end
+	return a == b
+end
+
+-- Notes the value of an entry in `saved`; its start value needs no note.
+local function note(entry, value)
+	local values = saved.renderer
+	if entry.shader then
+		saved.shaders[entry.shader] = saved.shaders[entry.shader] or {}
+		values = saved.shaders[entry.shader]
+	end
+	if same(value, entry.start) then value = nil end
+	values[entry.key] = value
+end
 
 -- The entries of a file of parameters, in their order; none for a file that is not there.
 local function readList(path)
@@ -108,14 +141,14 @@ end
 local firstValues = {}
 
 -- A row of the window: `label`, `about`, `get()`, `set(value)`, `start`, and for a number
--- `step`, `integer`, and `least` and `most` when it has a range; `toggle` for a switch; `note` for a row with a text
--- only.
+-- `step`, `integer`, and `least` and `most` when it has a range; `toggle` for a switch;
+-- `note` for a row with a text only.
 local function entriesOfGroup(group)
 	local entries = {}
 	for _, p in ipairs(builtinList()) do
 		if (p.name:match("^([^.]+)%.") or p.name) == group then
 			table.insert(entries, {
-				label = p.label or p.name, about = p.about, start = p.start,
+				key = p.name, label = p.label or p.name, about = p.about, start = p.start,
 				least = p.least, most = p.most, step = p.step,
 				get = function() return builtinValues[p.name] or p.start end,
 				set = function(value)
@@ -154,6 +187,8 @@ local function entriesOfShader(shader)
 	local entries = {}
 	local function add(key, entry, p)
 		if first[key] == nil then first[key] = entry.get() end
+		entry.key = key
+		entry.shader = shader.name
 		entry.label = entry.label or key
 		entry.about = entry.about or p.about
 		entry.start = type(p.start) == entry.kind and p.start or first[key]
@@ -198,6 +233,25 @@ local function entriesOfShader(shader)
 		end
 	end
 	return entries
+end
+
+-- Sets the saved values again: for each loaded shader, and for the renderer. The entries note
+-- the first values of a shader, for Reset, before a saved value goes in. A mod that sets a
+-- variable while the game runs still wins.
+function this.applySaved()
+	local function apply(entries, values)
+		for _, entry in ipairs(entries) do
+			local value = values[entry.key]
+			if value ~= nil and entry.set and type(value) == type(entry.start) then entry.set(value) end
+		end
+	end
+	for _, shader in pairs(mge.shaders.list) do
+		local values = saved.shaders[shader.name]
+		if values and next(values) then apply(entriesOfShader(shader), values) end
+	end
+	if next(saved.renderer) then
+		for _, group in ipairs(this.builtinGroups()) do apply(entriesOfGroup(group), saved.renderer) end
+	end
 end
 
 -- A number as a text: seven digits, which hide the rounding of a 32-bit float (0.3 and not
@@ -270,7 +324,15 @@ local function createRow(parent, entry, menu)
 			value = math.max(entry.least, math.min(entry.most, value))
 			value = entry.least + math.floor((value - entry.least) / entry.step + 0.5) * entry.step
 		end
-		entry.set(value)
+		-- Undo of the menu calls the same function, so the note follows it.
+		local function setAndNote(new)
+			entry.set(new)
+			note(entry, new)
+		end
+		local name = string.format("parameter:%s:%s", entry.shader or "", entry.key)
+		changes.record(name, entry.get(), setAndNote, entry.get)
+		setAndNote(value)
+		changes.changed()
 		return value
 	end
 	local function apply(value)
@@ -338,18 +400,13 @@ function this.open(target)
 	menu.width = 540
 	-- No taller than the screen, with room for the title above the window.
 	local _, screenHeight = tes3ui.getViewportSize()
-	menu.height = math.min(screenHeight - 60, 170 + 44 * math.max(1, #entries))
+	menu.height = math.min(screenHeight - 60, 130 + 44 * math.max(1, #entries))
 	menu.minWidth = 440
 	menu.minHeight = 240
 	-- At the left of the screen, so that the picture stays in view.
 	menu.positionX = -0.5 * menu.maxWidth + 20
 	menu.positionY = 0.5 * menu.height
 	menu.visible = true
-
-	local note = menu:createLabel{text = i18n("ParamsNote")}
-	note.wrapText = true
-	note.widthProportional = 1.0
-	note.borderAllSides = 8
 
 	-- The result of the last load of the shader, when one is known.
 	local status = menu:createLabel{id = "MGE-XE-Params:Status", text = ""}
