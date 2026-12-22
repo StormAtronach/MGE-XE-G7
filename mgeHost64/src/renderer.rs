@@ -4559,17 +4559,8 @@ impl Extension for DistantLand {
             flags: kinds.map(|facts| self.shade_flags(&facts)),
             ..TableShade::default()
         };
-        let opaque = DrawFacts {
-            class: CLASS_OBJECT,
-            blend_enable: false,
-            source_blend: 0,
-            destination_blend: 0,
-            depth_write: true,
-            specular_power: 0.0,
-            emissive: [0.0; 4],
-            particles: false,
-        };
-        if let Some((direction, light)) = self.shadow_sun(&opaque) {
+        // The opaque kind with a depth write.
+        if let Some((direction, light)) = self.shadow_sun(&kinds[1]) {
             table.extension5 = direction;
             table.extension7 = light;
         }
