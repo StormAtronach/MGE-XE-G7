@@ -365,12 +365,14 @@ function this.open(target)
 	menu = tes3ui.createMenu{id = "MenuMGE-XE-Params", dragFrame = true}
 	menu.text = i18n("Parameters") .. ": " .. title
 	menu.width = 540
-	menu.height = math.min(760, 230 + 96 * math.max(1, #entries))
+	-- No taller than the screen, with room for the title above the window.
+	local _, screenHeight = tes3ui.getViewportSize()
+	menu.height = math.min(760, screenHeight - 60, 230 + 96 * math.max(1, #entries))
 	menu.minWidth = 440
 	menu.minHeight = 240
 	-- At the left of the screen, so that the picture stays in view.
 	menu.positionX = -0.5 * menu.maxWidth + 20
-	menu.positionY = 0.5 * menu.height + 20
+	menu.positionY = 0.5 * menu.height
 	menu.visible = true
 
 	local note = menu:createLabel{text = i18n("ParamsNote")}
