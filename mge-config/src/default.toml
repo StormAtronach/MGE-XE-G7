@@ -94,7 +94,7 @@ mwse_disabled = false
 # or dx12. Read by numidium.exe when it starts; nirender-host.log names the one in use.
 renderer_backend = "auto"
 # The room for the textures of a frame of the wgpu renderer: 0 lets the renderer choose
-# (what the graphics card allows, at most 16384), or the most slots, 256 to 1048576
+# (what the graphics card allows, at most 16320), or the most slots, 256 to 1048576
 # (another value counts as 0). A texture past a full room draws white, and
 # nirender-host.log says so. Read by numidium.exe when it starts.
 renderer_texture_slots = 0

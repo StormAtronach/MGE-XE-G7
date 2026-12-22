@@ -282,7 +282,7 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 
 - `runtime.renderer_texture_slots` (default `0`): the room for the textures of a frame of
   the wgpu renderer (its texture arrays). `0` lets the renderer choose: the room of the
-  graphics card, at most 16384. A number from 256 to 1048576 is the most slots (at most the
+  graphics card, at most 16320. A number from 256 to 1048576 is the most slots (at most the
   card's room); another value counts as `0`. The textures of the objects the renderer keeps
   and the textures of the frame's other draws share the room; 256 slots stay for the latter.
   A slot is freed when no object uses its texture, and free slots at the end of the room
