@@ -28,8 +28,7 @@ fixed shard set is complete only when all 128 files are inventoried and validate
 does not parse `generation_report.toml`, so a missing, malformed, or edited report cannot change
 serveability.
 
-Runtime format declarations live in `d3d8/cpp/mge/dlformat.h` (C++, with `static_assert` layout
-guards). Terrain has a Rust ABI mirror in `mgeHost64/src/abi/terrain.rs`; static mesh
+The formats are declared in Rust only; the C++ copy, `dlformat.h`, had no reader and went (W840). Terrain has a Rust ABI mirror in `mgeHost64/src/abi/terrain.rs`; static mesh
 runtime metadata crosses IPC as `DistantStatic` / `DistantSubset` in
 `mgeHost64/src/abi/render.rs`. The file writers live in the sibling
 `distantland` crate. **All relevant mirrors and their format-specific versions move together.**
@@ -119,8 +118,7 @@ v6 appends the palette table:
 | 152 | `palette_record_size: u32` | Always 16. |
 | 156 | `palette_count: u32` | Total palette records across all subsets. |
 
-`SubsetRecord` is 168 bytes, 8-byte aligned (`dlformat.h`, with `static_assert` guards;
-Rust `distant_statics.rs`):
+`SubsetRecord` is 168 bytes, 8-byte aligned (Rust `distant_statics.rs`):
 
 | Offset | Field | Meaning |
 | --- | --- | --- |
@@ -142,8 +140,7 @@ Rust `distant_statics.rs`):
 | 160 | `look_length: u32` | Without the NUL; 0 = none. |
 | 164 | `reserved: u32` | Zero. |
 
-Subset flags (`KnownFlagsMask` = `0x1F` in `dlformat.h`, `KNOWN_SUBSET_FLAGS` in the wgpu
-helper). The writer (`static_mesh_writer.rs`) composes them from five properties only:
+Subset flags (`KNOWN_SUBSET_FLAGS` = `0x1F` in the wgpu helper). The writer (`static_mesh_writer.rs`) composes them from five properties only:
 
 | Bit | Meaning |
 | --- | --- |

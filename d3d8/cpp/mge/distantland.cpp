@@ -3,7 +3,6 @@
 #include "mgedinput.h"
 #include "configuration.h"
 #include "distantland.h"
-#include "distantshader.h"
 #include "postshaders.h"
 #include "mwbridge.h"
 #include "statusoverlay.h"

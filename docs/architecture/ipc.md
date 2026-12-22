@@ -149,7 +149,7 @@ Keep them bit-identical:
 - Selected ABI sizes and offsets are asserted in `mgeHost64/src/abi/layout_tests.rs` —
   coverage is deliberate, not exhaustive (`DynVisParameters` and `ParameterUnion` have none).
   On the C++ side `bridge.h` carries `static_assert(sizeof(Parameters) == 136)` and
-  `dlformat.h`/`distantland.h` carry the format and runtime-constant assertions. **Any change
+  `distantland.h` carries the runtime-constant assertions. **Any change
   is a lockstep change to both halves plus an assertion covering it.**
 - `DistantSubset` is 144 bytes in the current ABI. The original 64-byte subset metadata
   comes first, then a 56-byte generated `HorizonFootprint` at offset 64, `farFaces`

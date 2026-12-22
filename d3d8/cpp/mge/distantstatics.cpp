@@ -3,8 +3,6 @@
 #include "configuration.h"
 #include "distantland.h"
 #include "waterlook.h"
-#include "dlformat.h"
-#include "dlmapping.h"
 #include "mgeversion.h"
 #include "ipc/dlshare.h"
 

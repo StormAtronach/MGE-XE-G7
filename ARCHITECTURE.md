@@ -353,7 +353,7 @@ far the engine attaches a light (`lightAttachRadius`).
 - `support/crashlog.cpp` — vectored exception handler writing crash dumps/logs.
 - `visibleset.cpp` — `VisibleSet`, the draw loop over host-streamed `RenderMesh` records
   (all culling quadtrees live in the host).
-- `dlformat.h` — length-aware decoder for the host-pinned distant-land output descriptor.
+- `mgeversion.h` — the C++ copy of the distant land version.
   Build its Win32 harness with `cargo build -p dl-contract-test --target i686-pc-windows-msvc
   --release`. Run it with no arguments to check the C++ `MGE_DL_VERSION` against the generator's,
   or pass
@@ -482,7 +482,7 @@ Native Rust/egui configuration tool. Responsibilities:
 `assets/` ships verbatim into the release package (and to `$(MorrowindDir)` when configured):
 
 - `Data Files/shaders/core` — core pipeline effects (must match the runtime's pass/variable
-  expectations; `distantshader.h` and `DistantLand` effect-handle lookups bind to them).
+  expectations).
 - `Data Files/shaders/core-mods` — optional user/community overlays composed into the core
   effects at load (`XE Mod *.fx`).
 - `Data Files/shaders/XEshaders` — default post-process shaders (SSAO, bloom, DoF, etc.).
@@ -505,14 +505,13 @@ These constants gate interop and must move together:
 | `mge_config::SCHEMA_VERSION` (3) | `mge-config/src/schema.rs` | root `schema_version` in `mgeXE.toml`; mismatches warn, known fields load, and the current version is written on save |
 | `MGE_SAVE_VERSION` (47) | `mgeversion.h` | Legacy constant only; no longer governs persistent configuration |
 | `MGE_DL_VERSION` (22) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
-| `terrain.bin` layout | `d3d8/cpp/mge/dlformat.h` (`TerrainBin`) + static asserts | `distantland` writer and reader, [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
-| Fixed `static_meshes_000..127` v6 layout/order | `d3d8/cpp/mge/dlformat.h` (`StaticMeshesBin`), `d3d8/cpp/mge/distantinit.cpp` | `distantland` writer; client loader builds concatenated `DistantSubset` records; `mgeHost64/src/renderer/statics.rs` reads the shards itself |
-| UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP`, `dlformat.h` `StaticMeshesBin::MaxPaletteEntries` | `uvBoundPalette[128]` in `assets/Data Files/shaders/core/XE Common.fx`. Rust and C++ disagreeing fails at load; HLSL disagreeing does not, so all three sites cross-reference each other |
-| Subset flag mask (`0x1F`) | `dlformat.h` `KnownFlagsMask`, `distantland` `static_mesh_writer.rs` | `KNOWN_SUBSET_FLAGS` in `mgeHost64/src/renderer/statics.rs`; a new bit needs an `MGE_DL_VERSION` bump |
+| `terrain.bin` layout | `distantland` writer | its reader in the same crate; no C++ reads it (W840), [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
+| Fixed `static_meshes_000..127` v6 layout/order | `distantland` writer (`distant_statics.rs`) | `mgeHost64/src/renderer/statics.rs` reads the shards itself |
+| UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP` | `uvBoundPalette[128]` in `assets/Data Files/shaders/core/XE Common.fx`. A difference does not fail at load, so the two sites cross-reference each other |
+| Subset flag mask (`0x1F`) | `distantland` `static_mesh_writer.rs` | `KNOWN_SUBSET_FLAGS` in `mgeHost64/src/renderer/statics.rs`; a new bit needs an `MGE_DL_VERSION` bump |
 | `terrain_occlusion.bin` (`XEOCCL02` v2) | `distantland` `terrain_occlusion.rs` | no reader since the IPC host mode went (C1), [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) |
 | `lights.data` (`XELIGHT1` v3) | `distantland/crates/formats/src/lights.rs` (`LIGHTS_VERSION`, `Lights::to_bytes`), filled by `distantland/src/generation/lights.rs` | `parse_lights` of the same module, called by `read` in `mgeHost64/src/renderer/distant_lights.rs`: one layout with its writer, its reader and their tests, [`distantland-data.md`](docs/architecture/distantland-data.md) section 4a |
 | Stream extension record ids (1-13) | `Deviceless` in `d3d8/cpp/mge/mged3d8device.cpp` | the `*_ID` constants of `mgeHost64/src/renderer.rs`, [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) |
-| Core shader passes/variables | `d3d8/cpp/mge/distantshader.h`, `distantland.h` handles | `assets/Data Files/shaders/core/*.fx` |
 
 Also sticky: Morrowind memory offsets (`mwbridge.cpp`), the D3D8 interface layout
 (`proxydx/d3d8header.h`), and MWSE opcode numbers (`d3d8/cpp/mwse/mgebridge.cpp`).

@@ -106,7 +106,7 @@ filtering stay consistent.
 The on-disk component table, loader metadata, and IPC fields form one contract:
 
 - static file declarations and validation:
-  `d3d8/cpp/mge/dlformat.h`;
+  `distantland/crates/formats/src/distant_statics.rs`;
 - client classification and index construction:
   `d3d8/cpp/mge/distantstatics.cpp`;
 - C++ IPC mirror: `d3d8/cpp/ipc/bridge.h`;

@@ -703,7 +703,7 @@ also require generator serialization tests and end-to-end regeneration validatio
 | generator occlusion asset writer | `distantland/crates/formats/src/terrain_occlusion.rs` |
 | Rust IPC payload | `mgeHost64/src/abi/protocol.rs` |
 | Rust generated footprint ABI | `mgeHost64/src/abi/render.rs` |
-| C++ shared ABI | `d3d8/cpp/ipc/bridge.h`, `d3d8/cpp/mge/dlformat.h` |
+| C++ shared ABI | `d3d8/cpp/ipc/bridge.h` |
 | live C++ FFI | `d3d8/cpp/mge/apiffi.cpp` |
 | per-frame client integration | `d3d8/cpp/mge/distantland.cpp`, `renderwater.cpp`, and `d3d8/cpp/ipc/client.*` |
 | terrain byte format | [`terrain-bin.md`](terrain-bin.md) |

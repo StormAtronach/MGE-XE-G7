@@ -1,6 +1,5 @@
 
 #include "distantland.h"
-#include "distantshader.h"
 #include "configuration.h"
 #include "mwbridge.h"
 #include "postshaders.h"
