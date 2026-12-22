@@ -396,6 +396,8 @@ by `numidium.exe`: by Numidium's part, and by the nirender host crate for the tw
 switches. The helper's other switches are in `DEVELOPERS.md` of
 the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/master/DEVELOPERS.md>.
 
+- `MGE_XE_GRASS_CPU=1`: the CPU chooses the grass, as on a device without indirect draws, to
+  compare with the choice on the GPU.
 - `MGE_XE_SKIP=water,terrain,statics,grass,blend,glows,lamps,smoke`: the parts named are not
   drawn, for a replay that tests one suspect at a time. `glows` leaves out the glows of the
   distant lights; `lamps` leaves out the light of the distant lamps on the land and the
@@ -453,16 +455,6 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   Without the switch the call does no hashing.
 - `MGE_XE_DISTANT_LAND_DIR=<folder>`: the distant land of another folder, for a replay or a
   test.
-- `MGE_XE_SHADOW_SKIP_LOADED_STATICS=1`: a test switch (W437 8.1). The sets of the shadow map
-  skip the distant statics in the cells that the game has loaded, whose own shapes the helper's
-  table casts. Without it they cast there too, and the statics report counts them ("in the
-  loaded cells"). For an A/B of the GPU time of that double cast; not for play.
-- `MGE_XE_SHADOW_MAP_MARKS=0`: the sets of the shadow map keep the distant statics in the
-  marked cells (W437 (e')). A cell is marked when its map tile recorded every shape of the game
-  that casts in it; the table casts those shapes, so by default the sets skip each place that
-  lies inside one marked cell, with the margin of the map camera's view at its top. The skip
-  needs both table casts on (`cast_characters` and `cast_objects`). The statics report counts
-  the skipped places ("skipped in the marked cells").
 - `MGE_XE_SHADOW_CLIPPED=1`: the casters of the shadow map take the clipped depth, as on a
   device without `DEPTH_CLIP_CONTROL` (W874). The depth range of each cascade then reaches 8192
   units toward the sun past its sphere, so its steps of 16 bits are coarser. Without it, on a

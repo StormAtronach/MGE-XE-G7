@@ -246,6 +246,9 @@ interior_end = 2.0
 [distant_land.grass]
 # Constant grass wind for interiors without weather, from 0 to 1.
 interior_wind = 0.075
+# How far the grass goes, from 1 to 4. 1 ends it near you. 3 goes three times as far, and the
+# grass gets sparser with the distance.
+distance = 3.0
 
 # Dynamic sun shadows.
 [distant_land.shadows]

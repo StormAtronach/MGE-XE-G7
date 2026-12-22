@@ -53,6 +53,7 @@ local volumeReflectionCells = 11
 local volumeShadows = 12
 local volumePointLights = 13
 local volumeCaustics = 14
+local grassDistance = 15
 
 local function hasD3d8()
 	return d3d8 ~= nil
@@ -195,6 +196,10 @@ local rows = {
 		label = "distantStatics", help = "distantStaticsHelp", binding = feature("distantStatics") },
 	{ key = "distant_land.render_grass", page = "distantLand", common = true, control = "onoff",
 		label = "grass", help = "grassHelp", binding = feature("grass") },
+	{ key = "distant_land.grass.distance", page = "distantLand", control = "slider",
+		min = 1.0, max = 4.0, step = 0.25, decimals = 2,
+		label = "grassDistance", help = "grassDistanceHelp", available = hasD3d8,
+		binding = menuNumber(grassDistance) },
 	{ key = "distant_land.draw_distance", page = "distantLand", common = true, control = "slider",
 		min = 1.0, max = 300.0, sliderMin = 3, sliderMax = 15, step = 0.1, decimals = 1,
 		field = "drawDistance",

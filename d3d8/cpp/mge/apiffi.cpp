@@ -134,7 +134,7 @@ extern "C" {
     // 6 distant_land.per_pixel_light_fade (0 or 1) and 7 its radius, 8 render.tone_curve (0 to 3),
     // 9 distant_land.water.dynamic_ripples, 10 blur_contact_hardening, 11
     // volume_reflection_cells, 12 to 14 volume_shadows, volume_point_lights and
-    // volume_caustics (0 or 1). Unknown ids: the get gives 0.
+    // volume_caustics (0 or 1), 15 distant_land.grass.distance. Unknown ids: the get gives 0.
     float MGE_MenuSettingGet(int id) {
         switch (id) {
         case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
@@ -152,6 +152,7 @@ extern "C" {
         case 12: return Configuration.Look.VolumeShadows ? 1.0f : 0.0f;
         case 13: return Configuration.Look.VolumePointLights ? 1.0f : 0.0f;
         case 14: return Configuration.Look.VolumeCaustics ? 1.0f : 0.0f;
+        case 15: return Configuration.Grass.Distance;
         default: return 0.0f;
         }
     }
@@ -186,6 +187,7 @@ extern "C" {
         case 12: Configuration.Look.VolumeShadows = allowed != 0.0f; break;
         case 13: Configuration.Look.VolumePointLights = allowed != 0.0f; break;
         case 14: Configuration.Look.VolumeCaustics = allowed != 0.0f; break;
+        case 15: Configuration.Grass.Distance = allowed; break;
         default: return;
         }
     }

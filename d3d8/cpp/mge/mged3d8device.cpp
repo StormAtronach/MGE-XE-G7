@@ -692,10 +692,12 @@ namespace Deviceless {
         UINT waterLook;
         // In cells.
         float volumeReflectionCells;
+        // Version 6: how far the grass goes, in view ranges of the game.
+        float grassDistance;
     };
-    static_assert(sizeof(Settings) == 80, "record 4 of version 5 has 20 words");
+    static_assert(sizeof(Settings) == 84, "record 4 of version 6 has 21 words");
     static const UINT SettingsId = 4;
-    static const UINT SettingsVersion = 5;
+    static const UINT SettingsVersion = 6;
     static const UINT SettingsDebugLight = 1;
     static const UINT SettingsCastCharacters = 1;
     static const UINT SettingsCastObjects = 2;
@@ -739,6 +741,7 @@ namespace Deviceless {
             | (Configuration.Look.VolumePointLights ? SettingsVolumeLights : 0)
             | (Configuration.Look.VolumeCaustics ? SettingsVolumeCaustics : 0);
         s.volumeReflectionCells = Configuration.Look.VolumeReflectionCells;
+        s.grassDistance = Configuration.Grass.Distance;
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;

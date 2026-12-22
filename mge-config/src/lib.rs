@@ -1695,7 +1695,11 @@ function = 3
         for value in [-1.0, 0.5, 4.0, f32::INFINITY, f32::NAN] {
             assert_eq!(menu_setting_value(curve, value), None, "curve {value}");
         }
-        assert_eq!(menu_setting_value(15, 0.5), None);
+        let grass = ffi::MENU_SETTING_GRASS_DISTANCE;
+        assert_eq!(menu_setting_value(grass, 2.5), Some(2.5));
+        assert_eq!(menu_setting_value(grass, 0.0), Some(1.0));
+        assert_eq!(menu_setting_value(grass, 9.0), Some(4.0));
+        assert_eq!(menu_setting_value(16, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 

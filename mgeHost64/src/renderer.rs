@@ -263,6 +263,9 @@ pub struct Settings {
     pub water_look: u32,
     /// `distant_land.water.volume_reflection_cells`.
     pub volume_reflection_cells: f32,
+    /// Version 6: how far the grass goes, in view ranges of the game
+    /// (`distant_land.grass.distance`).
+    pub grass_distance: f32,
 }
 
 /// [`Settings::water_look`]: `distant_land.water.blur_contact_hardening`.
@@ -419,12 +422,13 @@ impl Settings {
             tone_curve: all.render.tone_curve.runtime_value(),
             water_look: water_look_of(&land.water),
             volume_reflection_cells: land.water.volume_reflection_cells,
+            grass_distance: land.grass.distance,
         }
     }
 
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -550,7 +554,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 7;
+const EXTENSION_FORMAT: u32 = 8;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -1562,6 +1566,8 @@ pub struct DistantLand {
     /// How far from the camera the characters and the loose objects cast
     /// ([`Settings::shadow_actor_distance`]).
     actor_distance: f32,
+    /// How far the grass goes, in view ranges of the game ([`Settings::grass_distance`]).
+    grass_distance: f32,
     /// The table's casts into the cascades in the session (W437), for the line at the end.
     table_casts: shadow::TableCasts,
     /// The cast switches changed: the next shadow map writes its casters in a line
@@ -2355,6 +2361,7 @@ impl DistantLand {
             temporal_frame: None,
             shadow_casters: 0,
             actor_distance: 0.0,
+            grass_distance: 1.0,
             table_casts: shadow::TableCasts::default(),
             casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
@@ -4905,6 +4912,20 @@ impl Extension for DistantLand {
         } else {
             pass_report::note_skipped(part::STATICS, NO_STATICS);
         }
+        if !scene.interior && !skipped("grass") {
+            // The grass past the far plane of the game. The game draws its own cells over it.
+            let mut frame = self.grass_frame(scene);
+            if frame.end > frame.eye[3]
+                && let Some(statics) = self.statics.as_mut()
+            {
+                frame.past = Some(frame.planes[5]);
+                frame.planes = planes;
+                frame.shadow = None;
+                pass.push_debug_group("far grass");
+                statics.draw_far_grass(scene, pass, &frame);
+                pass.pop_debug_group();
+            }
+        }
         for kind in self.chosen_sprites() {
             // The clamp of the scene (W766) before each draw that blends.
             replay.scene_blend(pass, kind.blend(), None);
@@ -5105,6 +5126,8 @@ impl Extension for DistantLand {
         };
         views.write(scene.queue, view::tier_game(k), &self.frame_view(scene, &scene.projection));
         let mut frame = self.grass_frame(scene);
+        // A view of its own keeps the range of the game.
+        frame.end = frame.eye[3];
         frame.shadow = None;
         let Some(statics) = self.statics.as_mut() else {
             pass_report::note_skipped(part::GRASS, NO_STATICS);
@@ -6581,6 +6604,9 @@ impl DistantLand {
                 settings.water_look, settings.volume_reflection_cells
             ));
         }
+        if before.is_some_and(|b| b.grass_distance != settings.grass_distance) {
+            changes.push(format!("grass to {} view ranges", settings.grass_distance));
+        }
         if before.is_some_and(|b| b.tone_curve != settings.tone_curve) {
             changes.push(format!("tone curve {:?}", self.tone_wanted));
         }
@@ -6611,6 +6637,9 @@ impl DistantLand {
         self.shadows_enabled = on(USE_SHADOWS);
         self.shadow_casters = settings.shadow_casters & SHADOW_CASTS_ALL;
         self.actor_distance = settings.shadow_actor_distance;
+        if settings.grass_distance.is_finite() {
+            self.grass_distance = settings.grass_distance.max(1.0);
+        }
         if settings.light_fade.is_finite() {
             self.per_pixel.fade = settings.light_fade.max(0.0);
         }
@@ -7127,6 +7156,12 @@ impl DistantLand {
                 [e.foot_pos[0], e.foot_pos[1], e.foot_pos[2], e.foot_valid as f32]
             }),
             planes: nirender_wgpu::view_planes(&scene.view, &scene.projection),
+            end: {
+                let near = environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range);
+                // Not past the distant land, which has the ground under it.
+                (near * self.grass_distance).min(self.draw_distance).max(near)
+            },
+            past: None,
             // The shadow map of the frame (an exterior or a cell like one, with shadows on),
             // as `renderGrassInst` of the Direct3D 9 path.
             shadow: self

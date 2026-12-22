@@ -105,6 +105,7 @@ use super::{CELL, dds_texture, sphere_in};
 mod cull;
 mod far_water;
 mod grass;
+mod grass_gpu;
 
 pub(super) use grass::grass_source;
 use grass::{
@@ -1154,6 +1155,10 @@ struct Gpu {
     /// [`tier_set`] less [`FIXED_SETS`]), made when a call first needs it; `None` while it is
     /// not made, or after it was freed.
     grass_sets: Vec<Option<GrassSet>>,
+    /// The buffers of the grass past the view range of the game, made at its first call.
+    far_grass: Option<GrassSet>,
+    /// The choice of the grass on the GPU, when the device can do it.
+    grass_gpu: Option<grass_gpu::GrassGpu>,
     /// The map of one texel at depth 1 that stands for the shadow map in the group of a view of
     /// its own (`nirender_wgpu::no_shadow_map`).
     grass_no_shadow: std::rc::Rc<wgpu::TextureView>,
@@ -1745,7 +1750,25 @@ impl Statics {
         self.prepare_calls = 0;
         self.prepare_seconds = 0.0;
         self.culled_sets.clear();
-        if let (Some(gpu), Some(device), Some(queue)) = (self.gpu.as_ref(), self.device.as_ref(), self.queue.as_ref()) {
+        let grass_calls = self.grass_stats.calls;
+        if let (Some(gpu), Some(device), Some(queue)) = (self.gpu.as_mut(), self.device.as_ref(), self.queue.as_ref()) {
+            if let Some(grass) = gpu.grass_gpu.as_mut()
+                && grass_calls > 0
+            {
+                let (bytes, cells) = grass.size();
+                let (brought, seconds) = grass.take_brought();
+                let [main, far] = grass.take_stats(device, queue).map(|counts| counts.map(|n| n / grass_calls));
+                println!(
+                    "statics report {label}: grass (GPU): for each frame {} places and {} triangles near, {} places and {} triangles far, {} over the limit; {cells} cells in {:.0} MB; {brought} cells brought in {:.1} ms",
+                    main[0],
+                    main[1],
+                    far[0],
+                    far[1],
+                    main[2] + far[2],
+                    bytes as f64 / 1e6,
+                    seconds * 1000.0
+                );
+            }
             if let Some(culling) = gpu.culling.as_ref() {
                 for ((name, stats), counts) in names.iter().zip(self.set_stats.iter()).zip(culling.take_stats(device, queue))
                 {
@@ -1863,6 +1886,9 @@ impl Statics {
             if let (Some(gpu), Some(device)) = (self.gpu.as_mut(), self.device.as_ref()) {
                 if let Some(culling) = gpu.culling.as_mut() {
                     culling.set_groups(device, &self.shown);
+                }
+                if let Some(grass) = gpu.grass_gpu.as_mut() {
+                    grass.groups_changed();
                 }
             }
             let hidden = self.shown.iter().skip(1).filter(|shown| **shown == 0).count();
@@ -2613,7 +2639,7 @@ impl Statics {
     pub fn views_bytes(&self) -> u64 {
         let Some(gpu) = self.gpu.as_ref() else { return 0 };
         gpu.culling.as_ref().map_or(0, cull::Culling::views_bytes)
-            + gpu.grass_sets.iter().flatten().count() as u64 * GRASS_SET_BYTES
+            + gpu.grass_sets.iter().chain([&gpu.far_grass]).flatten().count() as u64 * GRASS_SET_BYTES
     }
 
     /// The frees of the parts of a set so far, counted by the freeing calls themselves.
@@ -3910,6 +3936,10 @@ fn make_gpu(
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    // `MGE_XE_GRASS_CPU` keeps the choice on the CPU, to compare the two.
+    let grass_gpu = (culling.is_some() && !catalog.grass.is_empty() && std::env::var_os("MGE_XE_GRASS_CPU").is_none())
+        .then(|| grass_gpu::GrassGpu::new(device, &catalog.grass, |subset| catalog.subsets[subset as usize].texture));
+    println!("grass: chosen on the {}", if grass_gpu.is_some() { "GPU" } else { "CPU" });
     Gpu {
         pipelines,
         pipeline_layout,
@@ -3929,6 +3959,8 @@ fn make_gpu(
         grass_picture_pipeline,
         grass_pipeline_layout,
         grass_sets: Vec::new(),
+        far_grass: None,
+        grass_gpu,
         grass_no_shadow: no_shadow,
         grass_no_history: no_history,
         grass_groups: vec![grass_group],

@@ -183,6 +183,7 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     in_game("distant_land.weather.*.fog_ratio", "distant.weather.fog_range_factor"),
     in_game("distant_land.weather.*.fog_offset", "distant.weather.fog_offset"),
     in_game("distant_land.grass.interior_wind", "setting.interior_wind"),
+    in_game("distant_land.grass.distance", "setting.grass_distance"),
     // Effects.
     row("render.enable_shaders", "graphics.renderer.enable_shaders", SHADERS),
     row("shaders.chain", "setting.shader_chain", SHADERS),

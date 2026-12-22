@@ -91,6 +91,8 @@ return {
 	["distantStaticsHelp"] = "Distant buildings, trees and rocks.",
 	["grass"] = "Grass",
 	["grassHelp"] = "Needs grass from the distant land generator.",
+	["grassDistance"] = "Grass distance",
+	["grassDistanceHelp"] = "1 ends the grass near you. Higher numbers show it farther away.",
 	["shadows"] = "Sun shadows",
 	["shadowCastCharacters"] = "Characters cast shadows",
 	["shadowCastObjects"] = "Objects cast shadows",

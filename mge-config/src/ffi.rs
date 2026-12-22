@@ -343,6 +343,8 @@ pub const MENU_SETTING_VOLUME_SHADOWS: u32 = 12;
 pub const MENU_SETTING_VOLUME_POINT_LIGHTS: u32 = 13;
 /// The id of `distant_land.water.volume_caustics` in the same pair.
 pub const MENU_SETTING_VOLUME_CAUSTICS: u32 = 14;
+/// The id of `distant_land.grass.distance` in the same pair.
+pub const MENU_SETTING_GRASS_DISTANCE: u32 = 15;
 
 /// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
 /// 1 for a switch (on for any value but 0), a number clamped to its schema range, and the number
@@ -365,6 +367,10 @@ pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
         | MENU_SETTING_VOLUME_CAUSTICS => Some(if value != 0.0 { 1.0 } else { 0.0 }),
         MENU_SETTING_INTERIOR_WIND => {
             let (min, max) = crate::GRASS_INTERIOR_WIND_RANGE;
+            Some(value.clamp(min, max))
+        }
+        MENU_SETTING_GRASS_DISTANCE => {
+            let (min, max) = crate::GRASS_DISTANCE_RANGE;
             Some(value.clamp(min, max))
         }
         MENU_SETTING_SHADOW_ACTOR_DISTANCE => {

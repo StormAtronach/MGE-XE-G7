@@ -181,6 +181,8 @@ pub const FACTS: &[Fact] = &[
     setting("render.tone_curve", Wgpu, GameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
     setting("distant_land.grass.interior_wind", Both, GameMenu),
+    // The settings record (version 6).
+    setting("distant_land.grass.distance", Wgpu, GameMenu),
     setting("distant_land.weather.*.wind", Both, GameMenu),
     setting("distant_land.weather.*.fog_ratio", Both, GameMenu),
     setting("distant_land.weather.*.fog_offset", Both, GameMenu),
@@ -423,6 +425,7 @@ mod tests {
             ("distant_land.fog.interior_start", mge_config::FOG_INTERIOR_START_RANGE),
             ("distant_land.fog.interior_end", mge_config::FOG_INTERIOR_END_RANGE),
             ("distant_land.grass.interior_wind", mge_config::GRASS_INTERIOR_WIND_RANGE),
+            ("distant_land.grass.distance", mge_config::GRASS_DISTANCE_RANGE),
             ("distant_land.shadows.actor_distance", mge_config::SHADOW_ACTOR_DISTANCE_RANGE),
             (
                 "distant_land.water.volume_reflection_cells",

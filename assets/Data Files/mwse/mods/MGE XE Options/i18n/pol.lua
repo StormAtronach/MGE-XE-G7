@@ -96,6 +96,8 @@ return {
 	["fogHelp"] = "W komórkach. Na końcu mgła zakrywa wszystko.",
 	["FOVHelp"] = "Poziome, w stopniach.",
 	["grassHelp"] = "Wymaga trawy z generatora odległego terenu.",
+	["grassDistance"] = "Odległość trawy",
+	["grassDistanceHelp"] = "1: trawa kończy się blisko ciebie. Większa liczba pokazuje ją dalej.",
 	["HDRReactionSpeedHelp"] = "W sekundach, dla shaderów HDR.",
 	["InteriorWind"] = "Wiatr trawy we wnętrzach",
 	["Keep"] = "Zachowaj",

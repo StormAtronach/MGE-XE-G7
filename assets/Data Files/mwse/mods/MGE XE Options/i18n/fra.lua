@@ -96,6 +96,8 @@ return {
 	["fogHelp"] = "En cellules. À sa fin, le brouillard cache tout.",
 	["FOVHelp"] = "Horizontal, en degrés.",
 	["grassHelp"] = "Nécessite l'herbe du générateur de paysages distants.",
+	["grassDistance"] = "Distance de l'herbe",
+	["grassDistanceHelp"] = "1 : l'herbe s'arrête près de vous. Un nombre plus grand la montre plus loin.",
 	["HDRReactionSpeedHelp"] = "En secondes, pour les shaders HDR.",
 	["InteriorWind"] = "Vent sur l'herbe des intérieurs",
 	["Keep"] = "Conserver",

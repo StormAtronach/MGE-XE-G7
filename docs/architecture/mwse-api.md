@@ -233,7 +233,7 @@ range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast
 look: `distant_land.per_pixel_light_fade` and its `_radius`, `render.tone_curve` (0 to 3, the order
 of mge-config's `ToneCurve`), and `dynamic_ripples`, `blur_contact_hardening`,
 `volume_reflection_cells`, `volume_shadows`, `volume_point_lights` and `volume_caustics` of
-`distant_land.water`. The game menu's `autodistances.lua` and
+`distant_land.water`. The id 15 is `distant_land.grass.distance`, clamped to its schema range. The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use

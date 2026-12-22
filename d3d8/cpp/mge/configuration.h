@@ -163,6 +163,8 @@ struct ConfigurationStruct {
         // Constant wind vector magnitude applied to grass in interiors, which have no weather to
         // drive the per-weather wind factors. Same units as the smoothed exterior wind vector.
         float InteriorWind;
+        // How far the grass goes, in view ranges of the game (distant_land.grass.distance).
+        float Distance;
     } Grass;
 
     // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the

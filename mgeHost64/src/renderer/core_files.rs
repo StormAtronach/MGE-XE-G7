@@ -682,7 +682,8 @@ mod tests {
         // `cascades` has `shadow_of_cascades_temporal` and its two helpers.
         // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
         // `point_light_falloff` (audit D1, part 2).
-        assert_eq!(fnv(GRASS.text()), 0xc3f4_a250_ca44_bdbd);
+        // W878: the grass past the view range of the game has the fog of the distant land.
+        assert_eq!(fnv(GRASS.text()), 0xfaa9_0efa_c5af_fab2);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);

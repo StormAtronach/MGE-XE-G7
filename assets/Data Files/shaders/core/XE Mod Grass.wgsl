@@ -22,7 +22,7 @@
 // The view group (`view.rs`, group 0) comes before this code: the game view in `u`, with the
 // linear fog of the near cells in `u.fog.zw`. The values of the grass are in group 1.
 struct Grass {
-    // x: the end of the grass (the view range of the game).
+    // x: the end of the grass. y: the distance from which it has the fog of the distant land.
     range: vec4f,
     // The fog colour of the near cells.
     fog_color: vec4f,
@@ -67,8 +67,14 @@ struct In {
     @location(4) world0: vec4f,
     @location(5) world1: vec4f,
     @location(6) world2: vec4f,
-    // x: 1 for a model with bent normals.
+    // x: 1 for a model with bent normals. yz: how much wider and taller the grass is than its
+    // model, past the view range of the game; 0 for the size of the model.
     @location(7) model: vec4f,
+}
+
+// The start of the fog of the distant land (`fog_with`).
+fn fog_range() -> f32 {
+    return g.range.y;
 }
 
 struct Out {
@@ -144,7 +150,11 @@ fn bnoise(x: f32) -> f32 {
     world = vec3f(world.xy + moved, world.z - sink);
     out.position = clip_of(world);
     // The normal goes through the world matrix and is not made of length 1 again.
-    let n = vec4f(normalize(in.normal.xyz * 2.0 - 1.0), 0.0);
+    var n = vec4f(normalize(in.normal.xyz * 2.0 - 1.0), 0.0);
+    if in.model.y > 0.0 {
+        // The light of a piece does not change with its size.
+        n = vec4f(n.xyz / in.model.yyz, 0.0);
+    }
     out.normal = vec3f(dot(n, in.world0), dot(n, in.world1), dot(n, in.world2));
     let to_vertex = world - u.eye.xyz;
     out.relative = to_vertex;
@@ -197,6 +207,13 @@ override ALPHA_TO_COVERAGE: bool = false;
             v *= select(clamp(4.0 * fogatt, 0.0, 1.0), fogatt, g.shadow.z > 0.5);
         }
         color = sun_shadow_color(color, v, g.shade.rgb);
+    }
+    let distance = length(in.relative);
+    if distance > g.range.y {
+        // Past the view range of the game: the lamps and the fog of the distant land.
+        let world = in.relative + u.eye.xyz;
+        let lamps = lamp_sums(world, normalize(seen));
+        return vec4f(fog_with(color + texel.rgb * lamps.surface, world, true, lamps.air), coverage);
     }
     // The pipeline writes no alpha: the alpha is only the coverage.
     if fog_view_on() {

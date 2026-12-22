@@ -12,9 +12,10 @@ use nirender_wgpu::objects::Create;
 use nirender_wgpu::wgpu;
 
 use super::{
-    FAILED, Geometry, GrassParts, Resident, STATICS_VERTEX, Statics, VERTEX, World, cells_around, hidden, world_matrix,
+    FAILED, Geometry, GrassParts, Resident, STATICS_VERTEX, Statics, VERTEX, World, cells_around, grass_gpu, hidden,
+    world_matrix,
 };
-use crate::renderer::core_files::{GRASS, SHADOW};
+use crate::renderer::core_files::{COMMON, GRASS, SHADOW};
 use crate::renderer::sphere_in;
 
 /// `MaxGrassElements` of the Direct3D 9 path: the grass records of a frame.
@@ -55,28 +56,86 @@ impl GrassPlace {
         )
     }
 
-    /// Why the place is not in the view of the eye with the view range and the planes of the
-    /// view: [`None`] when it is taken.
-    fn miss(&self, eye: [f32; 3], range: f32, planes: &[[f32; 4]; 6]) -> Option<GrassMiss> {
+    /// Why the place, with its radius times `growth`, is not in the view of the eye with the view
+    /// range and the planes of the view: [`None`] when it is taken.
+    fn miss(&self, eye: [f32; 3], range: f32, planes: &[[f32; 4]; 6], growth: f32) -> Option<GrassMiss> {
+        let radius = self.radius * growth;
         let to = [
             self.position[0] - eye[0],
             self.position[1] - eye[1],
             self.position[2] - eye[2],
         ];
-        let reach = range + self.radius;
+        let reach = range + radius;
         if to[0] * to[0] + to[1] * to[1] + to[2] * to[2] > reach * reach {
             return Some(GrassMiss::TooFar);
         }
-        if !sphere_in(planes, self.position, self.radius) {
+        if !sphere_in(planes, self.position, radius) {
             return Some(GrassMiss::OutOfView);
         }
         None
     }
 }
 
+/// The grass past the view range of the game (W878): with the distance fewer places have their
+/// grass, and those that keep it grow, so the ground stays covered.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Thin {
+    /// All the grass is there up to this distance: the view range of the game.
+    start: f32,
+    /// No grass is there from this distance on.
+    end: f32,
+}
+
+impl Thin {
+    pub(super) fn new(start: f32, end: f32) -> Thin {
+        Thin { start, end }
+    }
+
+    /// The part of the way to the end after which the last grass goes.
+    pub(super) const FADE: f32 = 0.8;
+    /// The powers of the distance with which a piece grows wide and tall. A piece that grew as
+    /// fast as the distance would keep all of the cover, and look like a bush from the side.
+    pub(super) const WIDE: f32 = 0.75;
+    pub(super) const TALL: f32 = 0.35;
+
+    /// The share of the places that keep their grass at `distance`: it falls with the square of
+    /// the distance, so a ring twice as far has the same number of pieces for each degree.
+    fn share(&self, distance: f32) -> f32 {
+        if distance <= self.start {
+            return 1.0;
+        }
+        let near = self.start / distance;
+        let fade = (self.end - distance) / (self.end * (1.0 - Self::FADE));
+        near * near * fade.clamp(0.0, 1.0)
+    }
+
+    /// The rank of a place, 0 to 1: the place keeps its grass while the share is over it. The
+    /// steps of the golden ratio spread the ranks of places that follow each other.
+    pub(super) fn rank(index: u32) -> f32 {
+        (index.wrapping_mul(0x9E37_79B9) >> 8) as f32 / (1 << 24) as f32
+    }
+
+    /// How much wider and taller the grass of a place is at `distance`, or [`None`] when it has
+    /// none. A piece shrinks into the ground before it goes, so none disappears at once.
+    fn size(&self, index: u32, distance: f32) -> Option<[f32; 2]> {
+        let (share, rank) = (self.share(distance), Self::rank(index));
+        if share <= rank {
+            return None;
+        }
+        let shown = ((share - rank) / ((rank / 0.85).min(1.0) - rank).max(1e-6)).min(1.0);
+        let far = (distance / self.start).max(1.0);
+        Some([far.powf(Self::WIDE) * shown, far.powf(Self::TALL) * shown])
+    }
+
+    /// The most that a piece grows.
+    pub(super) fn growth(&self) -> f32 {
+        (self.end / self.start).max(1.0).powf(Self::WIDE)
+    }
+}
+
 /// A run of the places of a grass cell that lie in one tile, with the box of their positions and
 /// the largest radius among them.
-struct GrassTile {
+pub(super) struct GrassTile {
     first: u32,
     count: u32,
     min: [f32; 3],
@@ -104,7 +163,7 @@ impl GrassTile {
         tile
     }
 
-    fn range(&self) -> std::ops::Range<usize> {
+    pub(super) fn range(&self) -> std::ops::Range<usize> {
         self.first as usize..(self.first + self.count) as usize
     }
 
@@ -114,17 +173,18 @@ impl GrassTile {
     /// radius in place of the radius. The operations are those of the place test and each is
     /// monotonic in the position and in the radius, so a place inside the box cannot pass where
     /// the box fails, in the numbers of the machine too.
-    fn misses(&self, eye: [f32; 3], range: f32, planes: &[[f32; 4]; 6]) -> bool {
+    pub(super) fn misses(&self, eye: [f32; 3], range: f32, planes: &[[f32; 4]], growth: f32) -> bool {
+        let radius = self.radius * growth;
         let to: [f32; 3] =
             core::array::from_fn(|axis| (self.min[axis] - eye[axis]).max(0.0).max(eye[axis] - self.max[axis]));
-        let reach = range + self.radius;
+        let reach = range + radius;
         if to[0] * to[0] + to[1] * to[1] + to[2] * to[2] > reach * reach {
             return true;
         }
         planes.iter().any(|plane| {
             let corner: [f32; 3] =
                 core::array::from_fn(|axis| if plane[axis] >= 0.0 { self.max[axis] } else { self.min[axis] });
-            plane[0] * corner[0] + plane[1] * corner[1] + plane[2] * corner[2] + plane[3] < -self.radius
+            plane[0] * corner[0] + plane[1] * corner[1] + plane[2] * corner[2] + plane[3] < -radius
         })
     }
 }
@@ -134,7 +194,7 @@ impl GrassTile {
 #[derive(Default)]
 pub(super) struct GrassCell {
     pub(super) places: Vec<u32>,
-    tiles: Vec<GrassTile>,
+    pub(super) tiles: Vec<GrassTile>,
 }
 
 impl GrassCell {
@@ -164,10 +224,11 @@ impl GrassCell {
         eye: [f32; 3],
         range: f32,
         planes: &'a [[f32; 4]; 6],
+        growth: f32,
     ) -> impl Iterator<Item = (usize, u32)> + 'a {
         self.tiles
             .iter()
-            .filter(move |tile| !tile.misses(eye, range, planes))
+            .filter(move |tile| !tile.misses(eye, range, planes, growth))
             .flat_map(move |tile| tile.range().map(move |at| (at, self.places[at])))
     }
 }
@@ -273,6 +334,11 @@ struct GrassSight {
     range: f32,
     planes: [[f32; 4]; 6],
     limit: usize,
+    /// The grass past the view range of the game, when there is some.
+    thin: Option<Thin>,
+    /// The far plane of the game, for the call before the world of the game: the grass that is
+    /// wholly before it is left to the call at the end of that world.
+    past: Option<[f32; 4]>,
 }
 
 /// What a grass call needs of a subset that is on the GPU.
@@ -288,6 +354,18 @@ pub(super) struct GrassDraw {
     subset: u32,
     record: [f32; 12],
     bent: f32,
+    /// How much wider and taller the grass is: 0 for the size of the model.
+    size: [f32; 2],
+}
+
+/// A grass record with the axes of its model wider and taller.
+fn grown(mut record: [f32; 12], size: [f32; 2]) -> [f32; 12] {
+    for row in record.as_chunks_mut::<4>().0 {
+        row[0] *= size[0];
+        row[1] *= size[0];
+        row[2] *= size[1];
+    }
+    record
 }
 
 impl World {
@@ -314,10 +392,11 @@ impl World {
         mut keep: GrassKeep<'_>,
     ) -> bool {
         let eye = sight.eye;
+        let growth = sight.thin.map_or(1.0, |thin| thin.growth());
         for (x, y) in cells_around(eye, sight.range) {
             let Some(cell) = self.grass_cells.get(&(x, y)) else { continue };
             keep.walk((x, y));
-            let mut places = cell.reachable(eye, sight.range, &sight.planes).peekable();
+            let mut places = cell.reachable(eye, sight.range, &sight.planes, growth).peekable();
             if places.peek().is_none() {
                 counts.skipped += cell.places.len() as u64;
                 continue;
@@ -331,7 +410,28 @@ impl World {
                     counts.hidden += 1;
                     continue;
                 }
-                match place.miss(eye, sight.range, &sight.planes) {
+                let mut size = [0.0; 2];
+                let mut place_growth = 1.0;
+                if let Some(thin) = sight.thin {
+                    let to: [f32; 3] = core::array::from_fn(|axis| place.position[axis] - eye[axis]);
+                    let distance = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+                    if distance > thin.start {
+                        let Some(grown) = thin.size(index, distance) else {
+                            counts.too_far += 1;
+                            continue;
+                        };
+                        size = grown;
+                        place_growth = grown[0].max(grown[1]);
+                    }
+                }
+                if let Some(plane) = sight.past {
+                    let p = place.position;
+                    if plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] + plane[3] > place.radius * place_growth {
+                        counts.out_of_view += 1;
+                        continue;
+                    }
+                }
+                match place.miss(eye, sight.range, &sight.planes, place_growth) {
                     Some(GrassMiss::TooFar) => {
                         counts.too_far += 1;
                         continue;
@@ -352,12 +452,16 @@ impl World {
                     if draws.len() == sight.limit {
                         return true;
                     }
-                    let record = *record.get_or_insert_with(|| kept.record(at, place, &mut counts.records_made));
+                    let record = *record.get_or_insert_with(|| {
+                        let record = kept.record(at, place, &mut counts.records_made);
+                        if size == [0.0; 2] { record } else { grown(record, size) }
+                    });
                     draws.push(GrassDraw {
                         texture: on_gpu.texture,
                         subset: id,
                         record,
                         bent: on_gpu.bent,
+                        size,
                     });
                 }
                 counts.without_resident += (draws.len() == draws_before) as u64;
@@ -457,9 +561,11 @@ pub(super) const GRASS_SET_BYTES: u64 = (GRASS_RECORDS * GRASS_RECORD) as u64
 
 /// Where the grass of a call goes: the main view at the end of the world of the game, or a
 /// view of its own (the `k`th call at the end of the world in the frame, D82 section 3.4f).
+/// `Far` is the main view with the distant land, for the grass past the far plane of the game.
 #[derive(Clone, Copy)]
 pub enum GrassTarget {
     Main,
+    Far,
     View(usize),
 }
 
@@ -478,6 +584,10 @@ pub struct GrassFrame {
     /// The position of the player, and 1 in w when it is known.
     pub foot: [f32; 4],
     pub planes: [[f32; 4]; 6],
+    /// How far the grass goes: the view range of the game, or more (`distant_land.grass.distance`).
+    pub end: f32,
+    /// The far plane of the game, for the call with the distant land.
+    pub past: Option<[f32; 4]>,
     /// The shadow map of the frame, when the frame has one.
     pub shadow: Option<GrassShadow>,
     /// The values of the shadow: the built-in ones or those of a core mod.
@@ -520,7 +630,7 @@ pub(super) const GRASS_GROUPS_KEPT: usize = 3;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct GrassUniforms {
-    /// x: the end of the grass.
+    /// x: the end of the grass. y: the distance from which it has the fog of the distant land.
     range: [f32; 4],
     fog_color: [f32; 4],
     sun_color: [f32; 4],
@@ -545,10 +655,13 @@ pub(super) struct GrassUniforms {
 /// the session (`core_mods.rs`).
 pub(in crate::renderer) fn grass_source(draw_hooks: &str, grass_hooks: &str) -> String {
     format!(
-        "{}{}{}{draw_hooks}{grass_hooks}",
+        "{}{}{}{}{}{}{grass_hooks}",
         crate::renderer::view::wgsl(),
+        COMMON.part("scattering"),
+        COMMON.part("fog"),
         GRASS.stored(None),
-        SHADOW.part("receiver")
+        SHADOW.part("receiver"),
+        crate::renderer::lamp_grid::light_wgsl(draw_hooks)
     )
 }
 
@@ -561,7 +674,7 @@ pub(super) const GRASS_UNITS: [crate::renderer::core_mods::ModFile; 3] = [
 ];
 
 /// The three columns of a world matrix of Direct3D that a position uses, as a grass record.
-fn grass_record(world: &[f32; 16]) -> [f32; 12] {
+pub(super) fn grass_record(world: &[f32; 16]) -> [f32; 12] {
     [
         world[0], world[4], world[8], world[12], world[1], world[5], world[9], world[13], world[2], world[6], world[10],
         world[14],
@@ -728,6 +841,37 @@ pub(super) fn make_grass_group(
     })
 }
 
+/// The buffers and the group of a grass call that is not that of the main view: no shadow.
+fn make_grass_set(device: &wgpu::Device, gpu: &super::Gpu) -> GrassSet {
+    let uniforms = device.counted_buffer(&wgpu::BufferDescriptor {
+        label: Some("grass, a call of its own"),
+        size: size_of::<GrassUniforms>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let records = device.counted_buffer(&wgpu::BufferDescriptor {
+        label: Some("grass, the places of a call of its own"),
+        size: (GRASS_RECORDS * GRASS_RECORD) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let receiver = crate::renderer::shadow::ReceiverBuffer::new(device);
+    let group = make_grass_group(
+        device,
+        &gpu.grass_layout,
+        (&uniforms, &receiver),
+        &gpu.grass_sampler,
+        (&gpu.grass_no_shadow, &gpu.grass_shadow_sampler),
+        (&gpu.grass_no_history, &gpu.grass_history_sampler),
+    );
+    GrassSet {
+        records,
+        uniforms,
+        receiver,
+        group,
+    }
+}
+
 impl Statics {
     /// Makes the pipelines of the statics and of the grass again with the hooks of the session
     /// now, after a reload of the core mods (`mge.reloadDistantLand`, W426). The guard is that of
@@ -776,6 +920,22 @@ impl Statics {
         self.grass_stats.drawn += self.grass_draws.len() as u64;
     }
 
+    /// Draws the grass past the far plane of the game, with the distant land.
+    pub fn draw_far_grass(&mut self, scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, frame: &GrassFrame) {
+        if self.failed || !self.settings.grass {
+            return;
+        }
+        if let Some(gpu) = self.gpu.as_mut()
+            && gpu.far_grass.is_none()
+        {
+            gpu.far_grass = Some(make_grass_set(scene.device, gpu));
+        }
+        let started = Instant::now();
+        let _ = self.draw_grass_timed(scene, pass, frame, GrassTarget::Far);
+        self.grass_stats.seconds += started.elapsed().as_secs_f64();
+        self.grass_stats.drawn += self.grass_draws.len() as u64;
+    }
+
     /// Draws the grass of a view of its own, the `k`th call at the end of the world in the
     /// frame: the view group `view::tier_game(k)` has the projection of the game, and the call
     /// has places, uniforms and a group of its own. The view has no shadow on its grass. The
@@ -808,34 +968,8 @@ impl Statics {
         }
         let mut made = 0;
         if gpu.grass_sets[k].is_none() {
-            let uniforms = device.counted_buffer(&wgpu::BufferDescriptor {
-                label: Some("grass, a view of its own"),
-                size: size_of::<GrassUniforms>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let records = device.counted_buffer(&wgpu::BufferDescriptor {
-                label: Some("grass, the places of a view of its own"),
-                size: (GRASS_RECORDS * GRASS_RECORD) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let receiver = crate::renderer::shadow::ReceiverBuffer::new(device);
-            let group = make_grass_group(
-                device,
-                &gpu.grass_layout,
-                (&uniforms, &receiver),
-                &gpu.grass_sampler,
-                (&gpu.grass_no_shadow, &gpu.grass_shadow_sampler),
-                (&gpu.grass_no_history, &gpu.grass_history_sampler),
-            );
             made += GRASS_SET_BYTES;
-            gpu.grass_sets[k] = Some(GrassSet {
-                records,
-                uniforms,
-                receiver,
-                group,
-            });
+            gpu.grass_sets[k] = Some(make_grass_set(device, gpu));
         }
         made
     }
@@ -886,11 +1020,20 @@ impl Statics {
                 };
             }
         }
+        let on_gpu = self.choose_on_gpu(scene, frame, target);
+        let mut counts = GrassParts::default();
+        self.grass_draws.clear();
+        if on_gpu.is_none()
+            && let Some(catalog) = self.catalog.clone()
+        {
+            self.choose_on_cpu(frame, &catalog, main, &mut counts);
+        }
         let (Some(catalog), Some(gpu)) = (self.catalog.clone(), self.gpu.as_ref()) else {
             return Err("no catalog or GPU objects of the statics yet");
         };
         let view_index = match target {
             GrassTarget::Main => crate::renderer::view::GAME,
+            GrassTarget::Far => crate::renderer::view::MAIN,
             GrassTarget::View(k) => crate::renderer::view::tier_game(k),
         };
         let Some(view) = self.view_groups.get(view_index).and_then(Option::as_ref) else {
@@ -903,78 +1046,47 @@ impl Statics {
                 &gpu.grass_receiver,
                 &gpu.grass_groups[main_group].group,
             ),
-            GrassTarget::View(k) => match gpu.grass_sets.get(k).and_then(Option::as_ref) {
+            GrassTarget::View(_) | GrassTarget::Far => match match target {
+                GrassTarget::View(k) => gpu.grass_sets.get(k).and_then(Option::as_ref),
+                _ => gpu.far_grass.as_ref(),
+            } {
                 Some(set) => (&set.records, &set.uniforms, &set.receiver, &set.group),
                 None => return Err("the grass set of the view is not made"),
             },
         };
-        let Some(world) = catalog.worlds.get(&self.world) else {
+        if !catalog.worlds.contains_key(&self.world) {
             return Err("the world space has no grass");
-        };
-        let eye = [frame.eye[0], frame.eye[1], frame.eye[2]];
+        }
         let view_range = frame.eye[3];
-        self.grass_draws.clear();
-        let mut counts = GrassParts::default();
-        let choose_started = Instant::now();
-        let sight = GrassSight {
-            eye,
-            range: view_range,
-            planes: frame.planes,
-            limit: GRASS_RECORDS,
-        };
-        let keep = self.grass_kept.begin(&self.world);
-        let (shown, resident) = (&self.shown, &self.resident);
-        let cut = world.choose_grass(
-            &catalog.grass,
-            &sight,
-            |group| hidden(shown, group),
-            |subset| {
-                let r = resident.get(&subset)?;
-                Some(GrassSubset {
-                    texture: catalog.subsets[subset as usize].texture,
-                    bent: r.bent as u32 as f32,
-                })
-            },
-            &mut self.grass_draws,
-            &mut counts,
-            keep,
-        );
-        self.grass_kept.end();
         if main {
             self.grass_frames += 1;
-            self.grass_cut += cut as u64;
         }
-        counts.choose_seconds = choose_started.elapsed().as_secs_f64();
-        counts.draws = self.grass_draws.len() as u64;
-        if self.grass_draws.is_empty() {
+        let (records_buffer, empty) = match &on_gpu {
+            Some((call, slots)) => (
+                gpu.grass_gpu.as_ref().map_or(records_buffer, |chosen| chosen.records(*call)),
+                slots.is_empty(),
+            ),
+            None => {
+                scene
+                    .queue
+                    .write_buffer(records_buffer, 0, bytemuck::cast_slice(&self.grass_records));
+                (records_buffer, self.grass_draws.is_empty())
+            }
+        };
+        if empty {
             self.note_grass(main, &counts);
             return Ok(0);
         }
-        let sort_started = Instant::now();
-        self.grass_order
-            .sort(self.grass_draws.iter().map(|draw| (draw.texture, draw.subset)));
-        counts.sort_seconds = sort_started.elapsed().as_secs_f64();
-        let records_started = Instant::now();
-        let draws = &self.grass_draws;
-        self.grass_records.clear();
-        self.grass_records
-            .extend(self.grass_order.keys.iter().flat_map(|&(_, _, index)| {
-                let draw = &draws[index as usize];
-                draw.record.into_iter().chain([draw.bent, 0.0, 0.0, 0.0])
-            }));
-        if self.grass_hash {
-            println!(
-                "{}",
-                GrassHash::of(&self.grass_records).line(self.grass_frames, main, self.grass_records.len(), cut)
-            );
-        }
-        scene
-            .queue
-            .write_buffer(records_buffer, 0, bytemuck::cast_slice(&self.grass_records));
-        counts.records_seconds = records_started.elapsed().as_secs_f64();
         let setup_started = Instant::now();
         let uniforms = GrassUniforms {
-            range: [view_range, 0.0, 0.0, 0.0],
+            // Without more distance the grass keeps the fog of the near cells to its end, also
+            // the pieces that reach a little past the range.
+            range: [
+                frame.end,
+                if frame.end > view_range { view_range } else { f32::MAX },
+                0.0,
+                0.0,
+            ],
             fog_color: frame.fog_color,
             sun_color: frame.sun_color,
             ambient: frame.ambient,
@@ -1016,6 +1128,27 @@ impl Statics {
         pass.set_vertex_buffer(1, records_buffer.slice(..));
         counts.setup_seconds = setup_started.elapsed().as_secs_f64();
         let draw_started = Instant::now();
+        if let (Some((call, slots)), Some(chosen)) = (&on_gpu, gpu.grass_gpu.as_ref()) {
+            let mut bound = None;
+            for &slot in slots {
+                let subset = chosen.subsets[slot as usize];
+                let texture = catalog.subsets[subset as usize].texture;
+                let Some(Resident {
+                    geometry: Geometry::Own { vertices, indexes },
+                    ..
+                }) = self.resident.get(&subset)
+                else {
+                    continue;
+                };
+                if bound.replace(texture) != Some(texture) {
+                    pass.set_bind_group(2, &gpu.textures[texture as usize], &[]);
+                }
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
+                chosen.draw(pass, *call, slot);
+            }
+            return Ok(slots.len());
+        }
         // One draw for each run of places with the same subset.
         let mut start = 0;
         while start < self.grass_order.keys.len() {
@@ -1045,6 +1178,114 @@ impl Statics {
             self.grass_drawn += self.grass_draws.len() as u64;
         }
         Ok(self.grass_draws.len())
+    }
+
+    /// Chooses the grass of the main view or of its far grass on the GPU, in a command buffer
+    /// before the frame: the call and the slots to draw. [`None`] for a view of its own and
+    /// without the GPU choice: the CPU then chooses.
+    fn choose_on_gpu(&mut self, scene: &SceneView, frame: &GrassFrame, target: GrassTarget) -> Option<(usize, Vec<u32>)> {
+        let (call, name) = match target {
+            GrassTarget::Main => (grass_gpu::MAIN, "grass: the GPU cull"),
+            GrassTarget::Far => (grass_gpu::FAR, "far grass: the GPU cull"),
+            GrassTarget::View(_) => return None,
+        };
+        let catalog = self.catalog.clone()?;
+        let chosen = self.gpu.as_mut()?.grass_gpu.as_mut()?;
+        let world = catalog.worlds.get(&self.world)?;
+        let sight = grass_gpu::Sight {
+            eye: [frame.eye[0], frame.eye[1], frame.eye[2]],
+            near: frame.eye[3],
+            end: frame.end,
+            planes: frame.planes,
+            past: frame.past,
+        };
+        let (device, queue) = (scene.device, scene.queue);
+        chosen.bring_pages(
+            device,
+            queue,
+            scene.frame,
+            (&self.world, world),
+            &catalog.grass,
+            &self.shown,
+            &sight,
+        );
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("grass, cull"),
+        });
+        let at = scene
+            .commands
+            .stamps()
+            .begin(&mut encoder, name, nirender_wgpu::stamps::StampKind::Before);
+        let resident = &self.resident;
+        let slots = chosen.choose(device, queue, &mut encoder, call, world, &sight, |subset| {
+            let r = resident.get(&subset)?;
+            Some((r.faces[0] * 3, r.bent))
+        });
+        scene.commands.stamps().end(&mut encoder, at);
+        scene.commands.defer(encoder.finish());
+        Some((call, slots))
+    }
+
+    /// Chooses the grass of a call on the CPU and makes their records.
+    fn choose_on_cpu(&mut self, frame: &GrassFrame, catalog: &super::Catalog, main: bool, counts: &mut GrassParts) {
+        self.grass_records.clear();
+        let Some(world) = catalog.worlds.get(&self.world) else {
+            return;
+        };
+        let choose_started = Instant::now();
+        let sight = GrassSight {
+            eye: [frame.eye[0], frame.eye[1], frame.eye[2]],
+            range: frame.end,
+            planes: frame.planes,
+            limit: GRASS_RECORDS,
+            thin: (frame.end > frame.eye[3]).then(|| Thin::new(frame.eye[3], frame.end)),
+            past: frame.past,
+        };
+        let keep = self.grass_kept.begin(&self.world);
+        let (shown, resident) = (&self.shown, &self.resident);
+        let cut = world.choose_grass(
+            &catalog.grass,
+            &sight,
+            |group| hidden(shown, group),
+            |subset| {
+                let r = resident.get(&subset)?;
+                Some(GrassSubset {
+                    texture: catalog.subsets[subset as usize].texture,
+                    bent: r.bent as u32 as f32,
+                })
+            },
+            &mut self.grass_draws,
+            counts,
+            keep,
+        );
+        self.grass_kept.end();
+        if main {
+            self.grass_cut += cut as u64;
+        }
+        counts.choose_seconds = choose_started.elapsed().as_secs_f64();
+        counts.draws = self.grass_draws.len() as u64;
+        if self.grass_draws.is_empty() {
+            return;
+        }
+        let sort_started = Instant::now();
+        self.grass_order
+            .sort(self.grass_draws.iter().map(|draw| (draw.texture, draw.subset)));
+        counts.sort_seconds = sort_started.elapsed().as_secs_f64();
+        let records_started = Instant::now();
+        let draws = &self.grass_draws;
+        self.grass_records.clear();
+        self.grass_records
+            .extend(self.grass_order.keys.iter().flat_map(|&(_, _, index)| {
+                let draw = &draws[index as usize];
+                draw.record.into_iter().chain([draw.bent, draw.size[0], draw.size[1], 0.0])
+            }));
+        if self.grass_hash {
+            println!(
+                "{}",
+                GrassHash::of(&self.grass_records).line(self.grass_frames, main, self.grass_records.len(), cut)
+            );
+        }
+        counts.records_seconds = records_started.elapsed().as_secs_f64();
     }
 
     /// Adds the counts of a grass call of the main view to the report; the calls of the views
@@ -1106,7 +1347,7 @@ mod tests {
     use super::super::{GrassParts, World, world_matrix};
     use super::{
         GRASS_KEEP_CALLS, GRASS_RECORDS, GrassDraw, GrassHash, GrassKept, GrassMiss, GrassOrder, GrassPlace, GrassSight,
-        GrassSubset, GrassTile, grass_record,
+        GrassSubset, GrassTile, Thin, grass_record,
     };
     use crate::renderer::CELL;
 
@@ -1270,6 +1511,8 @@ mod tests {
             range: 500.0 + lcg(state) * 7000.0,
             planes,
             limit: GRASS_RECORDS,
+            thin: None,
+            past: None,
         }
     }
 
@@ -1329,6 +1572,7 @@ mod tests {
                             subset: id,
                             record,
                             bent: on_gpu.bent,
+                            size: [0.0; 2],
                         });
                     }
                 }
@@ -1501,10 +1745,12 @@ mod tests {
                     cell.places.len()
                 );
                 for tile in &cell.tiles {
-                    let taken = cell.places[tile.range()]
-                        .iter()
-                        .any(|index| grass[*index as usize].miss(sight.eye, sight.range, &sight.planes).is_none());
-                    if tile.misses(sight.eye, sight.range, &sight.planes) {
+                    let taken = cell.places[tile.range()].iter().any(|index| {
+                        grass[*index as usize]
+                            .miss(sight.eye, sight.range, &sight.planes, 1.0)
+                            .is_none()
+                    });
+                    if tile.misses(sight.eye, sight.range, &sight.planes, 1.0) {
                         assert!(!taken);
                         skipped += 1;
                     } else {
@@ -1535,18 +1781,18 @@ mod tests {
         let eye = [500.0, 500.0, 0.0];
         // The far corner (1000, 1000) is 414 units inside; the near corner (10, 10) is 986 outside.
         let cutting = [[side, side, 0.0, -1000.0]; 6];
-        assert_eq!(grass[0].miss(eye, 5000.0, &cutting), Some(GrassMiss::OutOfView));
-        assert_eq!(grass[1].miss(eye, 5000.0, &cutting), None);
-        assert!(!tile.misses(eye, 5000.0, &cutting));
+        assert_eq!(grass[0].miss(eye, 5000.0, &cutting, 1.0), Some(GrassMiss::OutOfView));
+        assert_eq!(grass[1].miss(eye, 5000.0, &cutting, 1.0), None);
+        assert!(!tile.misses(eye, 5000.0, &cutting, 1.0));
         // The plane moved out by 600 units: every place of the tile is outside it.
         let outside = [[side, side, 0.0, -1600.0]; 6];
-        assert_eq!(grass[1].miss(eye, 5000.0, &outside), Some(GrassMiss::OutOfView));
-        assert!(tile.misses(eye, 5000.0, &outside));
+        assert_eq!(grass[1].miss(eye, 5000.0, &outside, 1.0), Some(GrassMiss::OutOfView));
+        assert!(tile.misses(eye, 5000.0, &outside, 1.0));
         // The same plane with a radius of 200 on a place: it is taken, so the tile stays.
         let round = [at(10.0, 10.0, 0.0), at(1000.0, 1000.0, 200.0)];
         let tile = GrassTile::of(0, &[&round[0], &round[1]]);
-        assert_eq!(round[1].miss(eye, 5000.0, &outside), None);
-        assert!(!tile.misses(eye, 5000.0, &outside));
+        assert_eq!(round[1].miss(eye, 5000.0, &outside, 1.0), None);
+        assert!(!tile.misses(eye, 5000.0, &outside, 1.0));
     }
 
     /// The tiles of a cell follow the tile grid, row by row, and keep the order of the catalog
@@ -1689,6 +1935,153 @@ mod tests {
     }
 
     /// The uniforms of the grass and of its shadow have the layout of the shader.
+    /// A place keeps its grass or not by its distance alone, and once it is gone it does not come
+    /// back farther away. The share falls with the square of the distance and is 0 at the end.
+    #[test]
+    fn far_grass_thins_out_and_does_not_come_back() {
+        let thin = Thin {
+            start: 7168.0,
+            end: 21504.0,
+        };
+        let shown = |distance: f32| (0..10000).filter(|index| thin.size(*index, distance).is_some()).count();
+        assert_eq!(shown(7168.0), 10000);
+        assert!(shown(14336.0).abs_diff(2500) < 20, "{}", shown(14336.0));
+        assert_eq!(shown(21504.0), 0);
+        for index in 0..500 {
+            let mut gone = false;
+            for step in 0..400 {
+                let size = thin.size(index, 7168.0 + step as f32 * 36.0);
+                assert!(!(gone && size.is_some()), "the place {index} comes back");
+                gone |= size.is_none();
+                assert!(size.is_none_or(|size| size[0] <= thin.growth() && size[1] <= size[0]));
+            }
+        }
+    }
+
+    /// A choice with more distance has each draw of the choice without it, as it was, and more.
+    #[test]
+    fn more_distance_keeps_the_near_grass_as_it_is() {
+        let mut state = 5;
+        let (world, grass) = random_world(&mut state, 4000);
+        let mut kept = GrassKept::default();
+        let mut more = 0;
+        for _ in 0..60 {
+            let near = GrassSight {
+                range: 3000.0,
+                ..random_sight(&mut state)
+            };
+            let far = GrassSight {
+                range: 9000.0,
+                thin: Some(Thin {
+                    start: 3000.0,
+                    end: 9000.0,
+                }),
+                ..near
+            };
+            let mut choose = |sight: &GrassSight| {
+                let mut draws = Vec::new();
+                let mut counts = GrassParts::default();
+                world.choose_grass(&grass, sight, hidden_group, on_gpu, &mut draws, &mut counts, kept.begin(b""));
+                kept.end();
+                draws
+            };
+            let (near_draws, far_draws) = (choose(&near), choose(&far));
+            let inside = |draw: &&GrassDraw| {
+                let to: f32 = (0..3).map(|axis| (draw.record[axis * 4 + 3] - near.eye[axis]).powi(2)).sum();
+                to.sqrt() < 2999.0
+            };
+            let a: Vec<_> = near_draws.iter().filter(inside).collect();
+            let b: Vec<_> = far_draws.iter().filter(inside).collect();
+            assert_eq!(a, b);
+            more += far_draws.len() - b.len();
+        }
+        assert!(more > 100, "{more}");
+    }
+
+    /// The GPU chooses the grass that the CPU chooses, with and without more distance: the same
+    /// places and records near the eye, and the same far ones within the precision of the GPU.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_gpu_chooses_the_grass_of_the_cpu() {
+        use crate::renderer::statics::grass_gpu::{FAR, GrassGpu, MAIN, Sight};
+        use nirender_wgpu::wgpu;
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: nirender_wgpu::required_features(),
+            required_limits: nirender_wgpu::fixed_limits(),
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).expect("a device");
+        let mut state = 11;
+        let (world, grass) = random_world(&mut state, 6000);
+        let mut gpu = GrassGpu::new(&device, &grass, |subset| subset % 3);
+        let shown = [1, 1, 1, 0, 1, 1, 1, 1];
+        assert!(grass.iter().all(|place| (place.group as usize) < shown.len()));
+        let mut kept = GrassKept::default();
+        let (mut all, mut differ) = (0, 0);
+        for frame in 0..400 {
+            let random = random_sight(&mut state);
+            let end = if frame % 2 == 0 { random.range } else { random.range * 2.5 };
+            let far = frame % 4 == 3;
+            let sight = GrassSight {
+                range: end,
+                thin: (end > random.range).then(|| Thin::new(random.range, end)),
+                past: far.then_some([1.0, 0.0, 0.0, -random.eye[0] - 500.0]),
+                ..random
+            };
+            let mut draws = Vec::new();
+            let mut counts = GrassParts::default();
+            world.choose_grass(&grass, &sight, hidden_group, on_gpu, &mut draws, &mut counts, kept.begin(b""));
+            kept.end();
+            let seen = Sight {
+                eye: sight.eye,
+                near: random.range,
+                end,
+                planes: sight.planes,
+                past: sight.past,
+            };
+            let call = if far { FAR } else { MAIN };
+            // One cell comes in a frame: enough frames for all of them.
+            for step in 0..50 {
+                gpu.bring_pages(&device, &queue, frame * 50 + step, (b"", &world), &grass, &shown, &seen);
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let slots = gpu.choose(&device, &queue, &mut encoder, call, &world, &seen, |subset| {
+                on_gpu(subset).map(|on_gpu| (30, on_gpu.bent > 0.0))
+            });
+            queue.submit([encoder.finish()]);
+            let mut chosen: std::collections::HashMap<_, Vec<[f32; 16]>> = Default::default();
+            if !slots.is_empty() {
+                for (subset, record) in gpu.chosen(&device, &queue, call) {
+                    let place = [record[3].to_bits(), record[7].to_bits(), record[11].to_bits()];
+                    chosen.entry((subset, place)).or_default().push(record);
+                }
+            }
+            all += draws.len();
+            for draw in &draws {
+                let r = draw.record;
+                let key = (draw.subset, [r[3].to_bits(), r[7].to_bits(), r[11].to_bits()]);
+                let Some(record) = chosen.get_mut(&key).and_then(Vec::pop) else {
+                    differ += 1;
+                    continue;
+                };
+                let tolerance = if draw.size == [0.0; 2] { 0.0 } else { 0.01 };
+                let expected = r.iter().chain([&draw.bent, &draw.size[0], &draw.size[1]]);
+                for (a, b) in expected.zip(&record) {
+                    assert!((a - b).abs() <= tolerance * a.abs().max(1.0), "{draw:?} {record:?}");
+                }
+            }
+            differ += chosen.values().map(Vec::len).sum::<usize>();
+        }
+        assert!(all > 5000, "{all}");
+        // A place at the very edge of a test may fall on the other side.
+        assert!(differ <= 3, "{differ} of {all}");
+        assert!(gpu.take_stats(&device, &queue)[MAIN][0] > 0);
+    }
+
     #[test]
     fn the_uniforms_have_the_layout_of_the_shader() {
         use nirender_wgpu::wgpu::naga;

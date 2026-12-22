@@ -45,6 +45,8 @@ pub const FOG_INTERIOR_START_RANGE: (f32, f32) = (-0.9, 299.9);
 pub const FOG_INTERIOR_END_RANGE: (f32, f32) = (0.1, 300.0);
 // Same span as the per-weather wind factors it stands in for.
 pub const GRASS_INTERIOR_WIND_RANGE: (f32, f32) = (0.0, 1.0);
+/// `distant_land.grass.distance`, in view ranges of the game (7168 units).
+pub const GRASS_DISTANCE_RANGE: (f32, f32) = (1.0, 4.0);
 /// `distant_land.shadows.actor_distance`, in game units: 8192 is one cell.
 pub const SHADOW_ACTOR_DISTANCE_RANGE: (f32, f32) = (0.0, 8192.0);
 /// `distant_land.water.volume_reflection_cells`, in cells.
@@ -819,11 +821,17 @@ pub struct GrassSettings {
     /// per-weather wind factors. In the same units as the exterior wind vector those factors
     /// scale, so `0.0` leaves interior grass with only the shader's faint idle shimmer.
     pub interior_wind: f32,
+    /// How far the grass goes, in view ranges of the game: 1 ends it with the near cells. Past
+    /// them it thins out with the distance.
+    pub distance: f32,
 }
 
 impl Default for GrassSettings {
     fn default() -> Self {
-        Self { interior_wind: 0.075 }
+        Self {
+            interior_wind: 0.075,
+            distance: 3.0,
+        }
     }
 }
 
