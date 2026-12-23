@@ -20,7 +20,7 @@
 //!   the high mark. A subset of another world space (an interior cell with statics has its
 //!   own coordinates) counts as the farthest (`distance_here`). The merged
 //!   subsets on the GPU stay under a cap, as in the IPC host mode of old: what the memory budget of
-//!   the GPU (`VK_EXT_memory_budget`, read by `nirender_wgpu::gpu::memory_budget`, which
+//!   the GPU (read by `nirender_wgpu::gpu::memory_budget`, which
 //!   `MGE_XE_GPU_BUDGET_MB` replaces for a test) leaves after the memory in use and a margin, lowered
 //!   when other programs take memory; without a budget, `distant_land.statics_fallback_cap_mb`.
 //!   When the cap is full, a merged subset farther from the camera goes for a nearer one.

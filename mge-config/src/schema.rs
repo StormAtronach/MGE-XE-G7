@@ -657,7 +657,7 @@ pub struct DistantLandSettings {
     pub far_static_min_size: f32,
     pub very_far_static_min_size: f32,
     /// The wgpu renderer: the most megabytes of merged distant statics on the GPU when the
-    /// GPU does not give its memory budget (`VK_EXT_memory_budget`). 0: no limit.
+    /// GPU does not give its memory budget. 0: no limit.
     pub statics_fallback_cap_mb: u32,
     /// The wgpu renderer: which merged distant statics stay on the GPU.
     pub statics_residency: StaticsResidency,

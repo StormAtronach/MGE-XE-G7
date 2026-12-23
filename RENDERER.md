@@ -155,8 +155,7 @@ This section gives the checks behind them.
   them. With a GPU without the features for this (`nirender-host.log`: `the places are
   chosen on the CPU`), the CPU chooses them.
 - The merged distant statics stay under a limit of GPU memory. The limit comes from the
-  memory budget of the GPU on Vulkan. Without a budget (Direct3D 12, or a driver without
-  the extension) the limit is `statics_fallback_cap_mb` under `[distant_land]`: 1024 MB at
+  memory budget of the GPU. When the driver gives no budget, the limit is `statics_fallback_cap_mb` under `[distant_land]`: 1024 MB at
   the start, `0` for no limit. When the limit is full, a far static can show late.
 - The merged distant statics stay on the GPU after the camera leaves them, up to a high mark
   (`statics_residency = "auto"` and `statics_resident_mb` under `[distant_land]`; `0` is half
@@ -444,8 +443,8 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
 - `MGE_XE_STATICS_CAP_MB=<n>`: a fixed cap of the merged subsets of the distant statics, in
   place of `distant_land.statics_fallback_cap_mb`.
 - `MGE_XE_GPU_BUDGET_MB=<n>`: the cap of the merged subsets and the room of the views of their
-  own take n MiB as the GPU's memory budget, in place of the driver's Vulkan budget, for the
-  check of a small card on a large one (W719). It does nothing without a Vulkan budget. The
+  own take n MiB as the GPU's memory budget, in place of the driver's budget, for the
+  check of a small card on a large one (W719). It does nothing when the driver gives no budget. The
   plugin's `DEVELOPERS.md` has it.
 - `MGE_XE_GRASS_HASH=1`: each grass call prints a line with the hash of its record list, in two
   forms: `ordered` (the records in the order of the draw) and `unordered` (the sum of the hashes

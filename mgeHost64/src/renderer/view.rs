@@ -238,7 +238,7 @@ impl SpareTable {
 pub const SPARE_IDLE_FRAMES: u64 = 60;
 
 /// What the views of their own may have on the GPU when the budget of the memory heap is not
-/// known (a backend other than Vulkan, or no `VK_EXT_memory_budget`).
+/// known (the driver gives none).
 pub const FIXED_BUDGET: u64 = 256 << 20;
 
 /// The most bytes that the sets of the views of their own may have, those that exist now
