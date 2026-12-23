@@ -140,11 +140,8 @@ pub(crate) fn prepare_textures(
     let mut prepared_source_bytes = 0_u64;
     for (key, image) in inputs {
         let (width, height) = image.dimensions();
-        let (trimmed_rect, source) = compute_trim_rect(&image, 0);
-        let (width, height, trimmed, source) = match trimmed_rect {
-            Some(rect) => (rect.w, rect.h, true, source),
-            None => (width, height, false, Rect::new(0, 0, width, height)),
-        };
+        // The full texture, with its transparent border: see `ATLAS_TRIM`.
+        let source = Rect::new(0, 0, width, height);
         prepared_source_bytes = prepared_source_bytes.saturating_add(image.as_raw().len() as u64);
         layout_items.push(LayoutItem {
             key: key.clone(),
@@ -152,7 +149,7 @@ pub(crate) fn prepare_textures(
             h: height,
             source: Some(source),
             source_size: Some(image.dimensions()),
-            trimmed,
+            trimmed: ATLAS_TRIM,
         });
         content_fingerprints.insert(key.clone(), visible_content_fingerprint(&image, source));
         images.insert(key, image);

@@ -1399,45 +1399,37 @@ fn apply_opaque_atlas(
 }
 
 #[test]
-fn planned_page_composes_trimmed_sources_at_their_frame_origin() {
-    // Trim and compose are only correct together: the packer allocates a frame sized to the visible
-    // rectangle, and compositing must land exactly those pixels at the frame origin. A source with
-    // a fully transparent border is the case where an off-by-one in either half shows up.
+fn a_texture_keeps_its_transparent_border_in_the_atlas() {
+    // A mesh's UVs cover the full texture. A frame without the transparent border would stretch the
+    // visible part over the full mesh: a glowbug of 5 x 4 texels in 64 x 64 was 12.8 times too wide.
     with_temp_cwd(|temp| {
         const VISIBLE: image::Rgba<u8> = image::Rgba([40, 80, 220, 255]);
         let texture_root = temp.join("textures").join("streaming");
         fs::create_dir_all(&texture_root).unwrap();
-        let mut trimmed = image::RgbaImage::from_pixel(10, 8, image::Rgba([0, 0, 0, 0]));
+        let mut bordered = image::RgbaImage::from_pixel(10, 8, image::Rgba([0, 0, 0, 0]));
         for y in 2..6 {
             for x in 3..8 {
-                trimmed.put_pixel(x, y, VISIBLE);
+                bordered.put_pixel(x, y, VISIBLE);
             }
         }
-        trimmed.save(texture_root.join("trimmed.tga")).unwrap();
+        bordered.save(texture_root.join("bordered.tga")).unwrap();
 
         let vfs = make_test_vfs(temp);
-        let textures: IndexSet<String> = ["streaming\\trimmed.tga".to_string()].into_iter().collect();
+        let textures: IndexSet<String> = ["streaming\\bordered.tga".to_string()].into_iter().collect();
         let dims: HashMap<String, u32> = textures.iter().map(|key| (key.clone(), 64)).collect();
 
         let (prepared, _alias) =
-            super::pack::prepare_textures(&textures, &vfs, &dims, TextureDedupeMode::Off, AtlasDomain::Opaque);
+            super::pack::prepare_textures(&textures, &vfs, &dims, TextureDedupeMode::Off, AtlasDomain::Alpha);
         let images = prepared.images;
         let atlas = super::pack::pack_layout_only(prepared.layout_items, TEST_GPU_MAX).unwrap();
 
         let page = atlas.pages.first().expect("one texture should pack into one page");
         let frame = page.frames.first().expect("the page should hold the packed texture");
-        assert!(frame.trimmed);
-        assert_eq!(
-            (frame.source.x, frame.source.y, frame.source.w, frame.source.h),
-            (3, 2, 5, 4),
-            "frame should cover only the visible rectangle of the source"
-        );
+        assert_eq!((frame.frame.w, frame.frame.h), (10, 8), "the frame covers the full texture");
 
         let composed = super::pack::compose_planned_page(&images, page);
-        for y in 0..frame.source.h {
-            for x in 0..frame.source.w {
-                assert_eq!(*composed.get_pixel(frame.frame.x + x, frame.frame.y + y), VISIBLE);
-            }
+        for (x, y, pixel) in bordered.enumerate_pixels() {
+            assert_eq!(composed.get_pixel(frame.frame.x + x, frame.frame.y + y), pixel);
         }
     });
 }

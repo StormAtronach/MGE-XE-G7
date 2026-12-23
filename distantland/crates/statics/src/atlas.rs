@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use rkyv::{Archive, Deserialize, Serialize};
 
 use tex_packer_core::{
-    AlgorithmFamily, LayoutItem, MaxRectsHeuristic, PackerConfig, Rect, compute_trim_rect, pack_layout_items,
+    AlgorithmFamily, LayoutItem, MaxRectsHeuristic, PackerConfig, Rect, pack_layout_items,
 };
 use tracing::info_span;
 

@@ -9,8 +9,9 @@ pub(crate) const ATLAS_BORDER_PADDING: u32 = 8;
 pub(crate) const ATLAS_TEXTURE_PADDING: u32 = 0;
 /// Pixels extruded at each texture edge to prevent bilinear bleed across frame boundaries.
 pub(crate) const ATLAS_TEXTURE_EXTRUSION: u32 = 16;
-/// Whether transparent borders are trimmed before packing.
-pub(crate) const ATLAS_TRIM: bool = true;
+/// Transparent borders stay. A mesh's UVs cover the full texture, and its UV bounds cover the
+/// frame, so a frame without the border would stretch the visible part over the full mesh.
+pub(crate) const ATLAS_TRIM: bool = false;
 
 /// Largest texture, in texels on the longest side, that can actually be placed on a page whose
 /// cap is `atlas_max_size`.
