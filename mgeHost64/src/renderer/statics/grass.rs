@@ -2014,7 +2014,9 @@ mod tests {
             required_limits: nirender_wgpu::fixed_limits(),
             ..Default::default()
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).expect("a device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device");
         let mut state = 11;
         let (world, grass) = random_world(&mut state, 6000);
         let mut gpu = GrassGpu::new(&device, &grass, |subset| subset % 3);

@@ -1098,7 +1098,7 @@ impl LampBinding {
 
     /// The lamps and the grid of `grid`: written into the buffers when they fit there, else in
     /// new buffers, which the view groups then take (`generation`). True for new buffers.
-    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, grid: &LampGrid) -> bool {
+    pub fn set(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, grid: &LampGrid) -> bool {
         let mut values = grid.values;
         values.values[1] = self.current.values[1];
         (values.haze, values.haze_end) = (self.current.haze, self.current.haze_end);
@@ -1121,7 +1121,7 @@ impl LampBinding {
     /// where it ends, and the height of the water plane, under which a light has no haze; the
     /// time and the depth of the flicker and pulse. The buffer is written only when they change:
     /// while the game's time runs, at each frame.
-    pub fn set_frame(&mut self, queue: &wgpu::Queue, strength: f32, haze: HazeFrame, motion: MotionFrame) {
+    pub fn set_frame(&mut self, queue: &nirender_wgpu::queue::Queue, strength: f32, haze: HazeFrame, motion: MotionFrame) {
         if self.current.take_frame(strength, haze, motion) {
             queue.write_buffer(&self.values, 0, bytemuck::bytes_of(&self.current));
         }

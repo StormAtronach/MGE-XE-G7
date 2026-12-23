@@ -1059,7 +1059,7 @@ impl DistantLights {
     /// ([`super::lamp_grid::MadeLamps::points`]): the points of the same lamps as the light on the
     /// ground (audit C3). They go to the place of the block's points in the buffer; a record
     /// only takes lamps away, so there are never more of them than the file has.
-    pub fn set_points(&mut self, queue: &wgpu::Queue, block: &Key, points: &[u8]) {
+    pub fn set_points(&mut self, queue: &nirender_wgpu::queue::Queue, block: &Key, points: &[u8]) {
         let Some(glows) = self.glows.as_mut() else { return };
         let Some(range) = glows.ranges.get_mut(block) else { return };
         range.count = (points.len() / LIGHT_LAMP_SIZE) as u32;

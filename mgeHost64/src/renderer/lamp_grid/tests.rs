@@ -1000,7 +1000,9 @@ struct Case {{ flags: u32, phase: f32, time: f32, depth: f32 }}
     let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .map(nirender_wgpu::queue::Queue::pair)
+        .expect("a device");
     let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("lamp motion test"),
         source: wgpu::ShaderSource::Wgsl(code.into()),

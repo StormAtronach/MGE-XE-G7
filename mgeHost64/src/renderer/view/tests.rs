@@ -486,7 +486,9 @@ fn the_groups_of_a_set_are_made_on_demand_and_freed_whole() {
     let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .map(nirender_wgpu::queue::Queue::pair)
+        .expect("a device");
     let mut light = LampBinding::new(&device);
     let mut views = ViewBinding::new(&device);
     assert!(!views.is_ready());

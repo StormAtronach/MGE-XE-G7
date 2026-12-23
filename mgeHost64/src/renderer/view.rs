@@ -691,7 +691,7 @@ impl ViewBinding {
 
     /// The values of a view for the frame. Each view has a buffer of its own: the writes come
     /// before all commands of the frame. A view whose set is not made is not written.
-    pub fn write(&self, queue: &wgpu::Queue, view: usize, values: &View) {
+    pub fn write(&self, queue: &nirender_wgpu::queue::Queue, view: usize, values: &View) {
         if let Some(buffer) = self.buffers.get(view).and_then(Option::as_ref) {
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(values));
         }

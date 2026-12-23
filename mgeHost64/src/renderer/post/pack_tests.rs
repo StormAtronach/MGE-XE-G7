@@ -40,7 +40,9 @@ fn cases_on_gpu(terms: &str, cases: &str, count: u32) -> Vec<[f32; 4]> {
     let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .map(nirender_wgpu::queue::Queue::pair)
+        .expect("a device");
     let target = device.counted_texture(&wgpu::TextureDescriptor {
         label: Some("test glow"),
         size: wgpu::Extent3d {

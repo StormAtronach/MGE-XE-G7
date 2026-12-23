@@ -707,7 +707,7 @@ impl ShadowTemporal {
     pub fn run(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         encoder: &mut wgpu::CommandEncoder,
         inputs: &Inputs,
     ) -> Option<Reset> {

@@ -1714,8 +1714,9 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device");
 
         let source = format!("{}{PROBE}", shader());
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1805,8 +1806,9 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device");
         let mods = crate::renderer::core_mods::CoreMods::built_in();
         // A mod has the time from `water_time`, not from the values of the water.
         let built_in = mods.hooks(crate::renderer::core_mods::ModFile::Water);

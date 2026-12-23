@@ -15,10 +15,12 @@ const WALL: f64 = 100.0;
 /// `shadow.kernel`: the radius of pass A's disk is half of it, 2.5 texels.
 const KERNEL: f32 = 5.0;
 
-fn device() -> (wgpu::Device, wgpu::Queue) {
+fn device() -> (wgpu::Device, nirender_wgpu::queue::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-    pollster::block_on(adapter.request_device(&Default::default())).expect("a device")
+    pollster::block_on(adapter.request_device(&Default::default()))
+        .map(nirender_wgpu::queue::Queue::pair)
+        .expect("a device")
 }
 
 /// The camera of the test: at the origin looking along z, y up; 2 x 0.5 across at distance 1,
@@ -74,7 +76,7 @@ fn temporal_frame(frame: u64, size: (u32, u32), reset: Option<Reset>) -> Tempora
 }
 
 /// The shadow map: depth 0.25 on the texels left of 32 in every cascade, 1 elsewhere.
-fn shadow_map(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+fn shadow_map(device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue) -> wgpu::TextureView {
     let size = wgpu::Extent3d {
         width: MAP,
         height: MAP,
@@ -156,7 +158,7 @@ fn clear_depth(encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, di
 }
 
 /// The r and g of each pixel of a target of the passes, row by row.
-fn read(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView) -> Vec<[f32; 2]> {
+fn read(device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, view: &wgpu::TextureView) -> Vec<[f32; 2]> {
     const COPY: &str = "
 @group(0) @binding(0) var source: texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -288,7 +290,7 @@ fn expected(px: u32) -> f64 {
 #[allow(clippy::too_many_arguments)]
 fn run_frame(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &nirender_wgpu::queue::Queue,
     temporal: &mut ShadowTemporal,
     depth: &wgpu::TextureView,
     map: &wgpu::TextureView,

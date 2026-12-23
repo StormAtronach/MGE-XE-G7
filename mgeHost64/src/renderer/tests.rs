@@ -2368,8 +2368,9 @@ mod set_free_tests {
             required_limits: nirender_wgpu::fixed_limits(),
             ..Default::default()
         };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&descriptor)).expect("a device with the helper's features and limits");
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device with the helper's features and limits");
         let mut views = view::ViewBinding::new(&device);
         let commands = nirender_wgpu::FrameCommands::default();
         let scene = nirender_wgpu::SceneView {
@@ -2516,8 +2517,9 @@ mod interior_start_tests {
             required_limits: nirender_wgpu::fixed_limits(),
             ..Default::default()
         };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&descriptor)).expect("a device with the helper's features and limits");
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device with the helper's features and limits");
         let commands = nirender_wgpu::FrameCommands::default();
         let scene = nirender_wgpu::SceneView {
             device: &device,
@@ -2594,7 +2596,7 @@ mod frame_value_tests {
     /// A device with the helper's features and limits: the frame makes the post chain too.
     struct TestDevice {
         device: wgpu::Device,
-        queue: wgpu::Queue,
+        queue: nirender_wgpu::queue::Queue,
         commands: nirender_wgpu::FrameCommands,
     }
 
@@ -2609,6 +2611,7 @@ mod frame_value_tests {
                 ..Default::default()
             };
             let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+                .map(nirender_wgpu::queue::Queue::pair)
                 .expect("a device with the helper's features and limits");
             TestDevice {
                 device,
@@ -4713,8 +4716,9 @@ mod tone_curve_tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device");
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tone curve test"),
             source: wgpu::ShaderSource::Wgsl(code.into()),

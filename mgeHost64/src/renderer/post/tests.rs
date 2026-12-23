@@ -100,7 +100,9 @@ fn hdr_run_with_busy_gpu(busy: std::time::Duration, busy_after_map: std::time::D
     let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .map(nirender_wgpu::queue::Queue::pair)
+        .expect("a device");
     let blit_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("test blit"),
         entries: &[

@@ -284,7 +284,7 @@ impl ReceiverBuffer {
         }))
     }
 
-    pub fn write(&self, queue: &wgpu::Queue, receiver: &Receiver) {
+    pub fn write(&self, queue: &nirender_wgpu::queue::Queue, receiver: &Receiver) {
         queue.write_buffer(&self.0, 0, bytemuck::bytes_of(receiver));
     }
 
@@ -1841,7 +1841,7 @@ mod gpu_tests {
     }
 
     /// The pipeline and the resources of `caster`.
-    fn caster_draw(device: &wgpu::Device, queue: &wgpu::Queue, caster: &Caster) -> CasterDraw {
+    fn caster_draw(device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, caster: &Caster) -> CasterDraw {
         match *caster {
             Caster::Rectangle { right, depth, unclipped } => {
                 let text = caster_source(right, depth);
@@ -1882,7 +1882,7 @@ mod gpu_tests {
     /// vertices and the instance of one place in one vertex buffer (32-bit floats in place of
     /// the packed formats: the shader sees the same values). The view's matrix relative to the
     /// eye is the identity and the eye is at 0, so a world position is its clip position.
-    fn statics_caster(device: &wgpu::Device, queue: &wgpu::Queue, alpha_test: bool) -> CasterDraw {
+    fn statics_caster(device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, alpha_test: bool) -> CasterDraw {
         let text = crate::renderer::statics::shadow_source();
         let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("test statics caster"),
@@ -2091,7 +2091,7 @@ fn shadow_history(p: vec4f, own: f32) -> f32 {{ return own; }}
     }
 
     /// A device with the unclipped depth when the adapter has it.
-    fn device() -> (wgpu::Device, wgpu::Queue) {
+    fn device() -> (wgpu::Device, nirender_wgpu::queue::Queue) {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
@@ -2099,11 +2099,13 @@ fn shadow_history(p: vec4f, own: f32) -> f32 {{ return own; }}
             required_features: adapter.features() & wgpu::Features::DEPTH_CLIP_CONTROL,
             ..Default::default()
         };
-        pollster::block_on(adapter.request_device(&descriptor)).expect("a device")
+        pollster::block_on(adapter.request_device(&descriptor))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device")
     }
 
     /// The shadow amount of each receiver of `setup`.
-    fn amounts(device: &wgpu::Device, queue: &wgpu::Queue, setup: &Setup) -> Vec<f32> {
+    fn amounts(device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, setup: &Setup) -> Vec<f32> {
         let map = device.counted_texture(&wgpu::TextureDescriptor {
             label: Some("test shadow map"),
             size: wgpu::Extent3d {

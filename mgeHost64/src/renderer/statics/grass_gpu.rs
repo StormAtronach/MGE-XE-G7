@@ -434,7 +434,7 @@ impl GrassGpu {
     pub fn bring_pages(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         frame: u64,
         (name, world): (&[u8], &World),
         grass: &[GrassPlace],
@@ -487,7 +487,7 @@ impl GrassGpu {
     fn put(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         key: (i32, i32),
         world: &World,
         grass: &[GrassPlace],
@@ -561,7 +561,7 @@ impl GrassGpu {
     pub fn choose(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         encoder: &mut wgpu::CommandEncoder,
         call: usize,
         world: &World,
@@ -687,7 +687,7 @@ impl GrassGpu {
 
     /// The records, the triangles and the records past the limit of both calls since the last
     /// time, which starts them again. It waits for the GPU.
-    pub fn take_stats(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> [[u64; 3]; 2] {
+    pub fn take_stats(&self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue) -> [[u64; 3]; 2] {
         let size = STATS as u64 * 4;
         let start = self.subsets.len() as u64 * 8;
         core::array::from_fn(|call| {
@@ -704,7 +704,7 @@ impl GrassGpu {
 /// The words of a part of a buffer, which is then set to 0 with `clear`. It waits for the GPU.
 fn read_buffer<T: Pod>(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &nirender_wgpu::queue::Queue,
     buffer: &wgpu::Buffer,
     start: u64,
     size: u64,
@@ -735,7 +735,7 @@ fn read_buffer<T: Pod>(
 #[cfg(test)]
 impl GrassGpu {
     /// The chosen records of a call: the subset and the 16 numbers of each.
-    pub fn chosen(&self, device: &wgpu::Device, queue: &wgpu::Queue, call: usize) -> Vec<(u32, [f32; 16])> {
+    pub fn chosen(&self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, call: usize) -> Vec<(u32, [f32; 16])> {
         let buffers = &self.calls[call];
         let draws: Vec<[u32; 5]> = read_buffer(device, queue, &buffers.draws, 0, buffers.draws.size(), false);
         let records: Vec<[f32; 16]> = read_buffer(device, queue, &buffers.records, 0, buffers.records.size(), false);

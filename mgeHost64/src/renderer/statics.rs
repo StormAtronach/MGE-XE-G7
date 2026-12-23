@@ -1395,7 +1395,7 @@ pub struct Statics {
     draws: Vec<(u32, u32, u32, u32)>,
     /// The device and its queue, for the pools and the culling outside a draw.
     device: Option<wgpu::Device>,
-    queue: Option<wgpu::Queue>,
+    queue: Option<nirender_wgpu::queue::Queue>,
     /// The main view drew since the slots that went were last made free: a new frame.
     frame_ended: bool,
     /// A pool could not grow for a subset: said once.
@@ -2368,7 +2368,7 @@ impl Statics {
     }
 
     /// Makes the buffers of the subsets that the reader thread has ready, for a part of a frame.
-    fn take_arrivals(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, eye: [f32; 3]) {
+    fn take_arrivals(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, eye: [f32; 3]) {
         let Some(arrivals) = self.arrivals.as_ref() else { return };
         let (mut count, mut bytes) = (0, 0);
         // The places of the merged subsets that arrived in play, counted after the loop.

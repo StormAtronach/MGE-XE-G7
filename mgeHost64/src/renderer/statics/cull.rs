@@ -87,7 +87,7 @@ impl Pools {
     pub fn put(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         texture: u32,
         vertices: &[u8],
         indexes: &[u8],
@@ -168,7 +168,7 @@ impl Pools {
     pub fn reserve(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &nirender_wgpu::queue::Queue,
         texture: u32,
         vertex_count: u32,
         index_count: u32,
@@ -259,7 +259,7 @@ fn pool_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> w
 /// Gives the bytes added.
 fn grow(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &nirender_wgpu::queue::Queue,
     buffer: &mut wgpu::Buffer,
     ranges: &mut Ranges,
     needed: u32,
@@ -287,7 +287,7 @@ fn aligned_capacity(capacity: u64, unit: u64, max_bytes: u64) -> u32 {
 /// the bytes of the old one. Gives the bytes added; [`None`] when it would not be larger.
 fn grow_to(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &nirender_wgpu::queue::Queue,
     buffer: &mut wgpu::Buffer,
     ranges: &mut Ranges,
     capacity: u64,
@@ -907,7 +907,13 @@ impl Culling {
 
     /// Puts the compute passes of a set into `encoder`, which goes to the GPU before the
     /// commands that draw the set.
-    pub fn encode(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, set: usize, uniforms: &CullUniforms) {
+    pub fn encode(
+        &self,
+        queue: &nirender_wgpu::queue::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        set: usize,
+        uniforms: &CullUniforms,
+    ) {
         let Some(world) = self.world.as_ref() else { return };
         let Some(buffers) = world.sets.get(set).and_then(Option::as_ref) else {
             return;
@@ -960,7 +966,7 @@ impl Culling {
 
     /// Reads the counts of the sets since the last call, and sets them to 0. Waits for the GPU.
     /// A set with no buffers reads as zeros.
-    pub fn take_stats(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<[u32; STATS]> {
+    pub fn take_stats(&self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue) -> Vec<[u32; STATS]> {
         let Some(world) = self.world.as_ref() else { return Vec::new() };
         let size = STATS as u64 * 4;
         let read = device.counted_buffer(&wgpu::BufferDescriptor {
@@ -1053,8 +1059,9 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .map(nirender_wgpu::queue::Queue::pair)
+            .expect("a device");
         // Three near places (the level of the range is 0) and one far place (level 2), all of tier 2,
         // in the middle of their cells in y.
         let place = |x: f32, subset: u32| Place {
