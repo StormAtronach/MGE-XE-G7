@@ -149,6 +149,28 @@ statics = {
     'f\flora_tree_mh_01.nif' = { type = "far" },
     'f\flora_tree_mh_02.nif' = { type = "far" },
 
+    # Glowbugs of Tamriel Data, OAAB Data and other mods. They are too small to see in the
+    # distance, and a copy of them would hang still in the air.
+    'tr\f\tr_act_glowbug_01.nif' = { ignore = true },
+    'tr\f\tr_act_glowbug_02.nif' = { ignore = true },
+    'tr\f\tr_act_glowbug_03.nif' = { ignore = true },
+    'tr\f\tr_act_glowbug_04.nif' = { ignore = true },
+    'tr\f\tr_act_glowbug_05.nif' = { ignore = true },
+    'tr\f\tr_act_glowbugs_01.nif' = { ignore = true },
+    'tr\f\tr_act_glowbugs_02.nif' = { ignore = true },
+    'tr\f\tr_act_glowbugs_03.nif' = { ignore = true },
+    'tr\f\tr_act_glowbugs_04.nif' = { ignore = true },
+    'tr\f\tr_act_glowbugs_05.nif' = { ignore = true },
+    'tt\teal_glowbugs_1.nif' = { ignore = true },
+    'tt\teal_glowbugs_2.nif' = { ignore = true },
+    'tt\teal_glowbugs_3.nif' = { ignore = true },
+    'tt\teal_glowbugs_4.nif' = { ignore = true },
+    'tt\teal_glowbugs_5.nif' = { ignore = true },
+    'oaab\e\glowbugsparticles.nif' = { ignore = true },
+    'oaab\e\glowbugsparticles02.nif' = { ignore = true },
+    'oaab\e\glowbugsparticles03.nif' = { ignore = true },
+    'oaab\e\glowbugsparticles04.nif' = { ignore = true },
+
     # Bloodmoon. `ignore_script` keeps the standing stones visible without treating
     # their attached scripts as ordinary dynamic-disable controllers.
     'f\terrain_bm_icelayer_01.nif' = { type = "far" },
