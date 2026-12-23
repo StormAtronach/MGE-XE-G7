@@ -8,9 +8,7 @@ use image_dds::ddsfile::D3DFormat;
 use rayon::prelude::*;
 use rkyv::{Archive, Deserialize, Serialize};
 
-use tex_packer_core::{
-    AlgorithmFamily, LayoutItem, MaxRectsHeuristic, PackerConfig, Rect, pack_layout_items,
-};
+use tex_packer_core::{AlgorithmFamily, LayoutItem, MaxRectsHeuristic, PackerConfig, Rect, pack_layout_items};
 use tracing::info_span;
 
 use crate::mge_xe::distant_statics::StaticType;
