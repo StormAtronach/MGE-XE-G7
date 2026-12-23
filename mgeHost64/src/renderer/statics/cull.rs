@@ -1,6 +1,7 @@
 //! The distant statics chosen and drawn from the GPU.
 //!
-//! The geometry of the statics that the draws use is in pools, one for each texture: a vertex
+//! The geometry of the statics that the draws use is in pools, one for each texture (more for a
+//! texture with much geometry, `super::PoolTextures`; each counts as a texture here): a vertex
 //! buffer and an index buffer with the subsets one after the other. A draw of a pool names its
 //! subset by the first index and the first vertex, and its place by the first instance, so one
 //! call draws all the places of a texture that are in view.
@@ -83,7 +84,8 @@ impl Pools {
     }
 
     /// Puts the vertices and the indexes of a subset into the pool of its texture. [`None`] when
-    /// the pool cannot grow to hold it (the largest buffer of the device).
+    /// the pool cannot grow to hold it (the largest buffer of the device, or no memory). It then
+    /// keeps what it has.
     pub fn put(
         &mut self,
         device: &wgpu::Device,
@@ -98,12 +100,7 @@ impl Pools {
         if pool.is_none() {
             let vertex_capacity = FIRST_VERTICES.max(vertex_count.next_power_of_two());
             let index_capacity = FIRST_INDEXES.max(index_count.next_power_of_two());
-            *pool = Some(Pool {
-                vertices: pool_buffer(device, vertex_capacity as u64 * VERTEX, wgpu::BufferUsages::VERTEX),
-                indexes: pool_buffer(device, index_capacity as u64 * 2, wgpu::BufferUsages::INDEX),
-                vertex_ranges: Ranges::new(vertex_capacity),
-                index_ranges: Ranges::new(index_capacity),
-            });
+            *pool = Some(Pool::new(device, vertex_capacity, index_capacity)?);
             self.bytes += vertex_capacity as u64 * VERTEX + index_capacity as u64 * 2;
         }
         let pool = pool.as_mut()?;
@@ -180,12 +177,10 @@ impl Pools {
             // Multiples of 4 units, as `grow_to` makes them.
             let vertex_capacity = FIRST_VERTICES.max((vertex_count + 3) & !3);
             let index_capacity = FIRST_INDEXES.max((index_count + 3) & !3);
-            *pool = Some(Pool {
-                vertices: pool_buffer(device, vertex_capacity as u64 * VERTEX, wgpu::BufferUsages::VERTEX),
-                indexes: pool_buffer(device, index_capacity as u64 * 2, wgpu::BufferUsages::INDEX),
-                vertex_ranges: Ranges::new(vertex_capacity),
-                index_ranges: Ranges::new(index_capacity),
-            });
+            *pool = Pool::new(device, vertex_capacity, index_capacity);
+            if pool.is_none() {
+                return;
+            }
             self.bytes += vertex_capacity as u64 * VERTEX + index_capacity as u64 * 2;
             return;
         }
@@ -244,18 +239,32 @@ impl Pools {
     }
 }
 
-fn pool_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.counted_buffer(&wgpu::BufferDescriptor {
+/// A buffer for a pool; [`None`] when the GPU has no memory for it.
+fn pool_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> Option<wgpu::Buffer> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let buffer = device.counted_buffer(&wgpu::BufferDescriptor {
         label: Some("distant statics, a pool"),
         size,
         usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
-    })
+    });
+    pollster::block_on(scope.pop()).is_none().then_some(buffer)
+}
+
+impl Pool {
+    fn new(device: &wgpu::Device, vertex_capacity: u32, index_capacity: u32) -> Option<Pool> {
+        Some(Pool {
+            vertices: pool_buffer(device, vertex_capacity as u64 * VERTEX, wgpu::BufferUsages::VERTEX)?,
+            indexes: pool_buffer(device, index_capacity as u64 * 2, wgpu::BufferUsages::INDEX)?,
+            vertex_ranges: Ranges::new(vertex_capacity),
+            index_ranges: Ranges::new(index_capacity),
+        })
+    }
 }
 
 /// A larger buffer for a pool, with the bytes of the old one: a quarter larger, or more when
-/// `needed` does not fit in that. Not twice the size: a pool of the merged subsets of one
-/// texture reaches gigabytes, and a doubling then leaves as much unused (records entry 166).
+/// `needed` does not fit in that. Not twice the size, which can leave as much unused (records
+/// entry 166).
 /// Gives the bytes added.
 fn grow(
     device: &wgpu::Device,
@@ -284,7 +293,8 @@ fn aligned_capacity(capacity: u64, unit: u64, max_bytes: u64) -> u32 {
 }
 
 /// A buffer for a pool of `capacity` units (at most the largest buffer of the device), with
-/// the bytes of the old one. Gives the bytes added; [`None`] when it would not be larger.
+/// the bytes of the old one. Gives the bytes added; [`None`] when it would not be larger or there
+/// is no memory for it, and the pool then keeps the old one.
 fn grow_to(
     device: &wgpu::Device,
     queue: &nirender_wgpu::queue::Queue,
@@ -303,7 +313,7 @@ fn grow_to(
         device,
         capacity as u64 * unit,
         buffer.usage() & (wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX),
-    );
+    )?;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("distant statics, a pool grows"),
     });

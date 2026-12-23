@@ -285,6 +285,7 @@ struct Subset {
     look: Option<Box<Look>>,
     /// The sphere of the subset in the space of its model: the centre and the radius.
     sphere: [f32; 4],
+    /// Its pool, which has one texture ([`Catalog::pool_textures`]).
     texture: u32,
     /// The place of its first palette entry in the palette buffer.
     palette: u32,
@@ -360,6 +361,8 @@ struct Catalog {
     /// its name as the game has it.
     worlds: HashMap<Vec<u8>, World>,
     textures: Vec<String>,
+    /// The texture of each pool ([`PoolTextures`]), an index of `textures`.
+    pool_textures: Vec<u32>,
     palettes: Vec<[f32; 4]>,
     /// The one place of each merged subset.
     merged_place: HashMap<u32, u32>,
@@ -482,6 +485,36 @@ pub(super) fn tables_problem_in(folder: &Path) -> Option<String> {
     })
 }
 
+/// The most bytes of the subsets of one pool. A pool grows into a new buffer, with the old one
+/// there until the copy is done. The merged subsets of one texture reach gigabytes, and the GPU
+/// then had no memory for both.
+const POOL_BYTES: u64 = 256 << 20;
+
+/// The pools of the subsets, each with its texture (an index of [`Catalog::textures`]). A
+/// texture with more than [`POOL_BYTES`] of subsets has more than one.
+#[derive(Default)]
+struct PoolTextures {
+    textures: Vec<u32>,
+    /// The pool of each texture that takes subsets now, with the bytes in it.
+    open: HashMap<u32, (u32, u64)>,
+}
+
+impl PoolTextures {
+    /// The pool for the next subset of a texture.
+    fn place(&mut self, texture: u32, bytes: u64) -> u32 {
+        if let Some((pool, used)) = self.open.get_mut(&texture)
+            && *used + bytes <= POOL_BYTES
+        {
+            *used += bytes;
+            return *pool;
+        }
+        let pool = self.textures.len() as u32;
+        self.textures.push(texture);
+        self.open.insert(texture, (pool, bytes));
+        pool
+    }
+}
+
 /// Reads the tables of the 128 files and the places of `usage.data`.
 fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogError> {
     let statics_folder = folder.join("statics");
@@ -489,6 +522,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let mut subsets: Vec<Subset> = Vec::new();
     let mut textures: Vec<String> = Vec::new();
     let mut texture_ids: HashMap<String, u32> = HashMap::new();
+    let mut pools = PoolTextures::default();
     // The first entry is for a subset without a palette: all of the texture.
     let mut palettes: Vec<[f32; 4]> = vec![[0.0, 1.0, 0.0, 1.0]];
     let (mut ordinary_bytes, mut merged_bytes) = (0u64, 0u64);
@@ -543,7 +577,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
                 water,
                 look,
                 sphere: [sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius],
-                texture,
+                texture: pools.place(texture, bytes),
                 palette,
                 components,
                 grass: false,
@@ -683,6 +717,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
         instances,
         worlds,
         textures,
+        pool_textures: pools.textures,
         palettes,
         merged_place,
         grass,
@@ -1666,6 +1701,7 @@ impl Statics {
             instances: vec![place],
             worlds,
             textures: vec!["late-catalog-missing.dds".to_string()],
+            pool_textures: vec![0],
             palettes: vec![[1.0; 4]],
             merged_place: HashMap::new(),
             grass: Vec::new(),
@@ -2308,7 +2344,7 @@ impl Statics {
         let catalog = loaded.catalog.clone();
         self.select_cap(scene.device);
         println!(
-            "distant statics: {} subsets ({} of water, {} dry spaces), {} places in the exterior and {} interior cells, {} grass places, {} textures; {:.0} MB ordinary, {:.0} MB merged",
+            "distant statics: {} subsets ({} of water, {} dry spaces), {} places in the exterior and {} interior cells, {} grass places, {} textures in {} pools; {:.0} MB ordinary, {:.0} MB merged",
             catalog.subsets.len(),
             catalog.subsets.iter().filter(|s| matches!(s.water, 1 | 2)).count(),
             catalog.subsets.iter().filter(|s| s.water == 3).count(),
@@ -2316,6 +2352,7 @@ impl Statics {
             catalog.worlds.len() - 1,
             catalog.grass.len(),
             catalog.textures.len(),
+            catalog.pool_textures.len(),
             catalog.ordinary_bytes as f64 / 1e6,
             catalog.merged_bytes as f64 / 1e6
         );
@@ -2431,7 +2468,7 @@ impl Statics {
                     if !self.pool_full {
                         self.pool_full = true;
                         println!(
-                            "distant statics: {}: the pool of a texture cannot grow for a subset of {size} bytes; it is not drawn until a slot of the pool goes free",
+                            "distant statics: {}: the pool of a texture cannot grow for a subset of {size} bytes (no memory, or the largest buffer); it is not drawn until a slot of the pool goes free",
                             self.stamp()
                         );
                     }
@@ -2630,7 +2667,7 @@ impl Statics {
             (true, false) => culling.next_set_bytes(),
             // The list of the world space is not made yet: all the places of the catalog are
             // an upper bound of its length.
-            (false, _) => cull::set_bytes(catalog.instances.len() as u32, catalog.textures.len()),
+            (false, _) => cull::set_bytes(catalog.instances.len() as u32, catalog.pool_textures.len()),
         }
     }
 
@@ -3691,7 +3728,6 @@ fn make_gpu(
         )
         .counted_view(&Default::default());
     let mut missing = Vec::new();
-    let mut textures = Vec::with_capacity(catalog.textures.len());
     let mut texture_views = Vec::with_capacity(catalog.textures.len());
     for (name, bytes) in catalog.textures.iter().zip(&loaded.textures) {
         let view = match bytes.as_ref().map(|bytes| dds_texture(scene, name, bytes)) {
@@ -3705,16 +3741,26 @@ fn make_gpu(
                 white.clone()
             }
         };
-        textures.push(device.counted_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("distant statics, textures"),
-            layout: &texture_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        }));
         texture_views.push(view);
     }
+    let texture_views: Vec<wgpu::TextureView> = catalog
+        .pool_textures
+        .iter()
+        .map(|&texture| texture_views[texture as usize].clone())
+        .collect();
+    let textures = texture_views
+        .iter()
+        .map(|view| {
+            device.counted_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("distant statics, textures"),
+                layout: &texture_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }],
+            })
+        })
+        .collect();
     if !missing.is_empty() {
         println!(
             "distant statics: {} textures are white: {}",
@@ -3810,7 +3856,7 @@ fn make_gpu(
         contents: bytemuck::cast_slice(&instance_data),
         usage: wgpu::BufferUsages::VERTEX,
     });
-    let pools = cull::Pools::new(catalog.textures.len(), device);
+    let pools = cull::Pools::new(catalog.pool_textures.len(), device);
     let culling = if cull::supported(device) {
         let places: Vec<cull::Place> = catalog
             .instances
@@ -3829,7 +3875,7 @@ fn make_gpu(
             device,
             &places,
             catalog.subsets.len(),
-            catalog.textures.len(),
+            catalog.pool_textures.len(),
         ))
     } else {
         println!(
@@ -4642,6 +4688,19 @@ mod tests {
     }
 
     #[test]
+    fn a_texture_with_much_geometry_has_more_than_one_pool() {
+        let mut pools = super::PoolTextures::default();
+        assert_eq!(pools.place(7, 200 * MB), 0);
+        assert_eq!(pools.place(3, 200 * MB), 1);
+        assert_eq!(pools.place(7, 56 * MB), 0);
+        assert_eq!(pools.place(7, 1), 2);
+        // A subset over the limit has a pool of its own.
+        assert_eq!(pools.place(7, 300 * MB), 3);
+        assert_eq!(pools.place(3, 1), 1);
+        assert_eq!(pools.textures, [7, 3, 7, 7]);
+    }
+
+    #[test]
     fn the_cap_leaves_a_margin_of_an_eighth_of_the_budget() {
         // 8 GB: the margin is 1 GB; 4 GB in use, 100 MB of it merged.
         assert_eq!(cap_from_budget(8192 * MB, 4096 * MB, 100 * MB), 100 * MB + 3072 * MB);
@@ -4781,6 +4840,7 @@ mod reader_tests {
             instances: Vec::new(),
             worlds: HashMap::new(),
             textures: Vec::new(),
+            pool_textures: Vec::new(),
             palettes: Vec::new(),
             merged_place: HashMap::new(),
             grass: Vec::new(),
