@@ -1271,6 +1271,22 @@ fn a_broken_lighting_file_is_dropped_alone() {
     }
 }
 
+/// The world shader takes the alpha of a mod's `material_color` for that of the material, unless the
+/// file says that it changes it; the constant is in the text one time.
+#[test]
+fn a_lighting_file_says_when_it_changes_the_alpha() {
+    let hook = "fn material_color(p: MaterialPixel) -> vec4f { return vec4f(p.diffuse_light, p.alpha * 0.5); }\n";
+    for (line, keeps) in [("", true), ("//! changes_alpha: material_color\n", false)] {
+        let mods = lighting_mods(&format!("{}{line}{hook}", header_line()));
+        assert!(mods.uses(ModFile::Lighting), "{:?}", mods.report());
+        let world = super::super::draw_shader_text(&mods.draw_hooks(), None);
+        assert_eq!(world.matches("const MGE_XE_SHADE_KEEPS_ALPHA: bool = ").count(), 1);
+        assert!(world.contains(&format!("const MGE_XE_SHADE_KEEPS_ALPHA: bool = {keeps};")));
+    }
+    let wrong = lighting_mods(&format!("{}//! changes_alpha: sun_shadow_color\n{hook}", header_line()));
+    assert!(!wrong.uses(ModFile::Lighting));
+}
+
 /// The sample of the mod authors' page (docs/core-mods.md, the lighting hooks) is a file that
 /// each home takes, with the three hooks.
 #[test]

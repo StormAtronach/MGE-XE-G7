@@ -686,6 +686,14 @@ Where they act:
 - **`sun_shadow_color`**: the objects of the game without PBR maps, and the grass. The shadow on
   water volumes and on objects with PBR maps takes the light of the sun away, not the colour.
 
+The renderer takes the alpha of `material_color` to be `p.alpha`, and tests the holes of leaves,
+fences and hair with it before it runs the light. If your `material_color` gives another alpha,
+say so with the line `//! changes_alpha: material_color` after the interface line.
+
+Without the line, a surface with an alpha test can have holes or edges in the wrong places. With
+it, the picture is right and the plants cost more GPU time. A Numidium up to 0.8.5 does not know
+the line and does not use a file that has it.
+
 An object with PBR maps and the `BRIGHT` mode has a falloff of its own. It takes the hook's
 result divided by the falloff of the game, so a hook changes it in the same proportion.
 

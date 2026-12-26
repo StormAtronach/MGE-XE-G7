@@ -652,7 +652,7 @@ fn clouds_color(p: CloudPixel) -> vec4f {
         }
         assert_eq!(nirender_wgpu::draw_bits::EXTENSION_OWN & nirender_wgpu::PBR_BIT, 0);
         assert!(!draw_shade().contains("& PBR_BIT"));
-        assert_eq!(draw_shade().matches("draw_pbr()").count(), 2);
+        assert_eq!(draw_shade().matches("draw_pbr()").count(), 3);
     }
 
     /// W755 v3.4 A: "bright" divides the diffuse and the specular light of each light by pi, the

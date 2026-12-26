@@ -451,6 +451,19 @@ fn pbr_diffuse_color(vertex_color: vec4f) -> vec3f {
     return pbr_linear(clamp(color, vec3f(0.0), vec3f(1.0)));
 }
 
+// The alpha that `extension_shade` gives the pixel, without its light: the renderer tests it before the
+// light. Keep it in step with `extension_shade` and `lit_color`.
+fn extension_shade_alpha(in: VertexOut) -> f32 {
+    let vertex_stage_color = (draw.counts.w & NO_LIGHTS_BIT) != 0u && !draw_pbr() && (draw.light_range.w & FLAT_BIT) == 0u;
+    if (draw.counts.w & SHADE_LIGHTS_BIT) == 0u || (draw.flags.x != 0u && vertex_stage_color) {
+        return in.color.a;
+    }
+    if draw.flags.x == 0u || draw.more.x == 1u {
+        return in.vertex_color.a;
+    }
+    return draw.material_diffuse.a;
+}
+
 fn extension_shade(in: VertexOut) -> vec4f {
     shadow_v = 0.0;
     shadow_map_v = 0.0;

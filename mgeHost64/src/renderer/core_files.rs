@@ -732,7 +732,7 @@ mod tests {
         assert_eq!(fnv(WORLD.part("material_color")), 0x3454_b39e_9038_79de);
         assert_eq!(fnv(WORLD.part("sun_shadow_color")), 0xdf43_4f8c_ad6b_1a7b);
         assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
-        assert_eq!(fnv(WORLD.part("shade")), 0x61b0_aa21_8233_4cf4);
+        assert_eq!(fnv(WORLD.part("shade")), 0xa338_b6d7_712d_323b);
         // The z axis of the camera of each view (`camera_z`, audit C7).
         assert_eq!(fnv(COMMON.part("view")), 0xc243_fb0c_1460_f0b8);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);

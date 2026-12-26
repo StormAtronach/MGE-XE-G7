@@ -781,7 +781,7 @@ The built-in hooks, the struct `MaterialPixel` and the library are in
 | Hook | Where it runs | Description |
 | --- | --- | --- |
 | `point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32` | pixel | How strong a point or spot light is at a distance. `terms` is its constant, linear and quadratic term, `end_inverse` 1 over its end, 0 for no end. The built-in gives `light_falloff` times `light_end_fade`. |
-| `material_color(p: MaterialPixel) -> vec4f` | pixel, vertex | The colour and alpha of a lit pixel before its textures. The built-in gives `p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive`, and `p.alpha`. |
+| `material_color(p: MaterialPixel) -> vec4f` | pixel, vertex | The colour and alpha of a lit pixel before its textures. The built-in gives `p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive`, and `p.alpha`. A file whose hook gives another alpha than `p.alpha` has the line `//! changes_alpha: material_color`. |
 | `sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f` | pixel | The colour with the shadow of the sun on it. `shadow` is 0 to 1, `tint` how much of each channel the full shadow takes. The built-in gives `color * (1.0 - shadow * tint)`. |
 
 | `MaterialPixel` | Type | Description |

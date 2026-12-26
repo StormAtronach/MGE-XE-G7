@@ -104,7 +104,9 @@
 //!   lamps on the water volumes, so a light is the same near and far; the haze of the lamps keeps
 //!   the built-in (D498). The material is that of the draws without PBR maps, the shadow that of
 //!   the same draws and of the grass. The struct is [`LIGHTING_INTERFACE`], the library
-//!   [`LIGHTING_LIBRARY`]. The built-ins are parts of `XE Mod World.wgsl`.
+//!   [`LIGHTING_LIBRARY`]. The built-ins are parts of `XE Mod World.wgsl`. The renderer takes
+//!   `p.alpha` for the alpha of `material_color` before the light runs; a file that gives another
+//!   alpha has the line `//! changes_alpha: material_color`.
 //!
 //! A hook may call the other hooks of its file, also those that the file leaves to the
 //! built-ins. A hook that never ends stops the GPU: the renderer does not limit a hook.
@@ -132,6 +134,20 @@ const HOOK_FORM: Form = Form {
     keys: &[],
     layout: Layout::Spaced,
 };
+
+/// The key of a lighting file whose `material_color` gives another alpha than `p.alpha`:
+/// `//! changes_alpha: material_color`. Without the line, the alpha test and the depth pass of the
+/// world take the alpha of the material before the light.
+const CHANGES_ALPHA: &str = "changes_alpha";
+
+/// The `//!` lines of a file of hooks that has the hook `material_color`.
+const LIGHTING_FORM: Form = Form {
+    keys: &[CHANGES_ALPHA],
+    ..HOOK_FORM
+};
+
+/// What [`CHANGES_ALPHA`] adds to the hooks, for the world shader (`extension_shade_alpha`).
+pub(crate) const SHADE_CHANGES_ALPHA: &str = "const MGE_XE_SHADE_KEEPS_ALPHA: bool = false;\n";
 
 /// The `//!` lines of `XE Mod Shadow Data.wgsl`.
 const DATA_FORM: Form = Form {
@@ -2026,9 +2042,19 @@ fn hook_file(
     tail: &str,
     homes: &[Home],
 ) -> Result<(String, Vec<&'static str>), String> {
-    shader_header::read(text, &HOOK_FORM)?;
+    let lights = hooks.iter().any(|hook| hook.name == "material_color");
+    let header = shader_header::read(text, if lights { &LIGHTING_FORM } else { &HOOK_FORM })?;
+    let changes_alpha = header.first(CHANGES_ALPHA);
+    if let Some(other) = changes_alpha.filter(|hook| *hook != "material_color") {
+        return Err(format!(
+            "`{CHANGES_ALPHA}: {other}`: the one hook that it can name is `material_color`"
+        ));
+    }
     let defined = rules(text, hooks, library, library_names)?;
     let mut joined = hook_text(hooks, &defined, text);
+    if changes_alpha.is_some() {
+        joined.push_str(SHADE_CHANGES_ALPHA);
+    }
     joined.push_str(tail);
     for home in homes {
         (home.check)(&joined).map_err(|problem| format!("the {} fails with it: {problem}", home.name))?;
