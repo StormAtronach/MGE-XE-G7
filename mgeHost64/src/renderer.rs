@@ -3858,13 +3858,24 @@ impl Extension for DistantLand {
                     self.end_tone(),
                 )
             }));
+            if let Some(post) = self.post.as_mut().filter(|_| !self.synchronous) {
+                let root = self.root.clone();
+                post.compile_in_background(Box::new(move |name| data_file(&root, name)));
+            }
         }
-        // The shaders that a mod loaded or changed since the last frame.
+        // The shaders that a mod loaded or changed since the last frame, and those that the
+        // thread of the post shaders made.
         let end_tone = self.end_tone();
         if let Some(post) = self.post.as_mut() {
             post.set_tone(scene.device, end_tone);
             post.set_debug(scene, self.debug_view.post_term());
+            let mut names = post.take_made(scene);
             for name in std::mem::take(&mut self.shader_states_new) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            for name in names {
                 if let Some(state) = self.shader_states.iter().find(|state| state.name == name) {
                     let root = self.root.clone();
                     post.set_state(scene, state, &|name| data_file(&root, name));
@@ -4428,7 +4439,7 @@ impl Extension for DistantLand {
                 return;
             }
             // `far blends on` or `far blends off`: the blends of the game past its far plane, for
-            // an A/B inside one run (W886, `nirender_wgpu::depth::set_far_blends`).
+            // an A/B inside one run (W886, `nirender_wgpu::depth::set_far_blends`; on at the start).
             if let Some(mode) = core::str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| text.trim().strip_prefix("far blends "))

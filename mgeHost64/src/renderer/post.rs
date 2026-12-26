@@ -19,14 +19,16 @@ use nirender_wgpu::{SceneView, wgpu};
 
 use super::shadow::Receiver;
 
+mod compile;
 mod definition;
 mod hdr;
 mod status;
 
+pub use compile::Reader;
+use compile::{Background, Compiler, Done, Made};
 use definition::*;
 use hdr::*;
 pub use status::{ShaderState, ShaderStatus};
-use status::{compiler_part, own_lines};
 
 /// The variables that MGE XE gives a shader (section 2 of the specification), as one
 /// uniform. The matrices are the rows of Direct3D, so that `mview[row][col]` of HLSL is
@@ -906,11 +908,14 @@ pub struct Post {
     told_unknown: Vec<String>,
     /// The result of the last load of each shader, for the file that the game reads.
     pub status: ShaderStatus,
+    compiler: Compiler,
+    /// The thread that compiles the shaders of the mods ([`Post::compile_in_background`]). Without
+    /// it, they compile on the frame thread.
+    background: Option<Background>,
     /// The layouts of the groups of the shaders: the frame, the shader, the pass.
     frame_layout: wgpu::BindGroupLayout,
     shader_layout: wgpu::BindGroupLayout,
     pass_layout: wgpu::BindGroupLayout,
-    pipeline_layout: wgpu::PipelineLayout,
     /// The uniform `modv` of a shader without variables.
     no_values: wgpu::Buffer,
     /// The lights of a frame without lights: one light of zeros.
@@ -1205,7 +1210,11 @@ impl Post {
             frame_layout,
             shader_layout,
             pass_layout,
-            pipeline_layout,
+            compiler: Compiler {
+                device: device.clone(),
+                layout: pipeline_layout,
+            },
+            background: None,
             no_values,
             no_lights,
             hdr_reaction,
@@ -1246,117 +1255,47 @@ impl Post {
         post
     }
 
-    /// Compiles the shader `name` from its WGSL file and puts it at the end of the chain.
-    /// Returns false, and tells the log one time, for a name with no file, for a file whose
-    /// first lines are not right, and for a shader that does not compile. The caller calls
-    /// `order` after it.
+    /// Compiles the shader `name` on this thread and puts it at the end of the chain. Returns
+    /// false for a shader that does not run ([`Compiler::compile`]); the log tells it one time. The
+    /// caller calls `order` after it.
     fn load(&mut self, scene: &SceneView, name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> bool {
-        let _long = nirender_wgpu::LongStep::begin();
         if self.chain.iter().any(|c| c.name == name) {
             return true;
         }
         if self.failed.iter().any(|failed| failed == name) {
             return false;
         }
+        let _long = nirender_wgpu::LongStep::begin();
+        let made = self.compiler.compile(name, read);
+        self.put(scene, name, made)
+    }
+
+    /// Puts a shader that compiled at the end of the chain, or notes one that did not: then it
+    /// returns false.
+    fn put(&mut self, scene: &SceneView, name: &str, made: Result<Made, String>) -> bool {
         let device = scene.device;
-        let shader = match Definition::of_chain_name(name, read) {
-            Ok(definition) => definition,
-            Err(skip) => {
-                println!("{}", skip.line);
-                self.status.note(name, Some(skip.note));
+        let Made {
+            shader,
+            passes,
+            textures,
+        } = match made {
+            Ok(made) => made,
+            Err(note) => {
+                self.status.note(name, Some(note));
                 self.failed.push(name.to_string());
                 return false;
             }
         };
-        let functions = variables_wgsl(&shader.variables);
-        let (text, entries, form) = shader.compiled_text();
-        if form == LastForm::Other {
-            println!(
-                "post: the last pass of the shader {} is not `@fragment fn <name>(in: Quad) -> @location(0) vec4f {{` of its own; its picture stays in 8 bits",
-                shader.name
-            );
-        }
-        let half_floats = shader.half_floats(form);
-        let source = format!("{COMMON}\n{functions}\n{text}");
-        // An error of the WGSL of a file, or a pass that is not a function of it, comes
-        // back from the scope and does not stop the program.
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.counted_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&shader.name),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-        let passes: Vec<CompiledPass> = shader
-            .passes
-            .iter()
-            .zip(&entries)
-            .zip(&half_floats)
-            .map(|(((_, scale, _), entry), half_float)| {
-                let format = if *half_float {
-                    wgpu::TextureFormat::Rgba16Float
-                } else {
-                    wgpu::TextureFormat::Rgba8Unorm
-                };
-                let pipeline = device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(&shader.name),
-                    layout: Some(&self.pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: None,
-                        ..Default::default()
-                    },
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry.as_str()),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                });
-                CompiledPass {
-                    pipeline,
-                    scale: *scale,
-                    half_float: *half_float,
-                }
-            })
-            .collect();
-        if let Some(error) = pollster::block_on(scope.pop()) {
-            // The lines of the message count the common part and the functions of the
-            // variables first.
-            let before = COMMON.lines().count() + functions.lines().count() + 2;
-            println!(
-                "post: the shader {} does not compile; skipped (its first line is the line {before} of the message):\n{error}",
-                shader.name
-            );
-            // For the author: the line numbers of the file.
-            let error = error.to_string();
-            let message = own_lines(compiler_part(&error), before - 1);
-            self.status.note(name, Some(message));
-            self.failed.push(name.to_string());
-            return false;
-        }
         self.status.note(name, None);
         self.needs_hdr |= shader.requires_hdr;
         // The textures of the shader. One that is not found reads as black, as on Direct3D 9.
-        let textures: Vec<wgpu::TextureView> = shader
-            .textures
+        let textures: Vec<wgpu::TextureView> = textures
             .iter()
-            .map(|name| {
-                let path = format!("textures/{name}");
-                match read(&path)
+            .map(|(name, bytes)| {
+                match bytes
+                    .as_ref()
                     .ok_or_else(|| "no file".to_string())
-                    .and_then(|bytes| super::image_texture(scene, name, &bytes))
+                    .and_then(|bytes| super::image_texture(scene, name, bytes))
                 {
                     Ok(view) => view,
                     Err(problem) => {
@@ -1433,31 +1372,74 @@ impl Post {
         );
     }
 
+    /// Compiles the shaders of the mods on a thread of their own from now on. `read` gives the
+    /// files on that thread.
+    pub fn compile_in_background(&mut self, read: Reader) {
+        self.background = Background::start(self.compiler.clone(), read);
+    }
+
+    /// Puts the shaders that the thread made into the chain, and gives their names: the caller
+    /// sets their newest state ([`Post::set_state`]) in the same frame. A reloaded shader takes the
+    /// place of the old one, which ran until now; one that does not compile takes the old one out.
+    pub fn take_made(&mut self, scene: &SceneView) -> Vec<String> {
+        let mut names = Vec::new();
+        while let Some(Done { name, reloads, made }) = self.background.as_mut().and_then(Background::next) {
+            self.reloads.insert(name.clone(), reloads);
+            let place = self.take_out(&name);
+            if self.put(scene, &name, made) {
+                self.keep_place(&name, place);
+            }
+            self.order();
+            names.push(name);
+        }
+        names
+    }
+
+    /// Takes a shader out of the chain and forgets that it failed, before a new try. Gives its
+    /// place among the shaders that came in.
+    fn take_out(&mut self, name: &str) -> Option<usize> {
+        self.failed.retain(|failed| failed != name);
+        let at = self.chain.iter().position(|c| c.name == name)?;
+        Some(self.chain.remove(at).sequence)
+    }
+
+    fn keep_place(&mut self, name: &str, place: Option<usize>) {
+        if let (Some(sequence), Some(shader)) = (place, self.chain.iter_mut().find(|c| c.name == name)) {
+            shader.sequence = sequence;
+        }
+    }
+
     /// Takes the state of a shader that a mod loaded: the shader comes into the chain when
-    /// it is not there, and gets its on or off state, its priority and its variables.
+    /// it is not there, and gets its on or off state, its priority and its variables. With the
+    /// thread of [`Post::compile_in_background`], the shader comes some frames later
+    /// ([`Post::take_made`]).
     pub fn set_state(&mut self, scene: &SceneView, state: &ShaderState, read: &dyn Fn(&str) -> Option<Vec<u8>>) {
         // A mod reloaded the shader: its WGSL file and its textures are read again, as a
-        // reload on Direct3D 9 makes the effect again. A shader that did not compile gets a new try. The shader keeps its place
-        // among the shaders that came in.
-        let mut place = None;
-        if self.reloads.get(&state.name).copied().unwrap_or(0) != state.reloads {
-            self.reloads.insert(state.name.clone(), state.reloads);
-            self.failed.retain(|failed| *failed != state.name);
-            if let Some(at) = self.chain.iter().position(|c| c.name == state.name) {
-                place = Some(self.chain.remove(at).sequence);
+        // reload on Direct3D 9 makes the effect again. A shader that did not compile gets a new
+        // try. The shader keeps its place among the shaders that came in.
+        let reloaded = self.reloads.get(&state.name).copied().unwrap_or(0) != state.reloads;
+        let mut known = self.chain.iter().any(|c| c.name == state.name);
+        if let Some(background) = self.background.as_mut() {
+            if reloaded || !(known || self.failed.contains(&state.name)) {
+                background.ask(&state.name, state.reloads);
             }
-            println!("post: {}: reloaded by a mod", state.name);
-        }
-        let known = self.chain.iter().any(|c| c.name == state.name);
-        if !known && !self.load(scene, &state.name, read) {
-            return;
+            // The old shader of a reload runs until the new one is there.
+        } else {
+            let mut place = None;
+            if reloaded {
+                self.reloads.insert(state.name.clone(), state.reloads);
+                place = self.take_out(&state.name);
+                known = false;
+                println!("post: {}: reloaded by a mod", state.name);
+            }
+            if !known && !self.load(scene, &state.name, read) {
+                return;
+            }
+            self.keep_place(&state.name, place);
         }
         let Some(shader) = self.chain.iter_mut().find(|c| c.name == state.name) else {
             return;
         };
-        if let Some(sequence) = place {
-            shader.sequence = sequence;
-        }
         let reorder = !known
             || shader.enabled != state.enabled
             || state.priority.is_some_and(|priority| priority != shader.own_priority);

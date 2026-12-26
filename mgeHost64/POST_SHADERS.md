@@ -229,7 +229,8 @@ has it; the category, `priority_adjust`, `requires_hdr` and `disable_sunglare` c
 the header too. Without a `.wgsl` file, the shader does not load: `mge.shaders.load` and
 `mge.shaders.find` give `nil`, also when a file `my_shader.fx` is there. Numidium does not
 read the `.fx` file. The renderer loads the shader of that name
-when a mod loads it: the file `my_shader.wgsl`. A shader that a mod loaded is
+when a mod loads it: the file `my_shader.wgsl`. It compiles in the background, so the game does
+not stop for it, and the shader draws some frames later. A shader that a mod loaded is
 on until the mod turns it off, and has its place in the chain by its category, as on
 Direct3D 9.
 
@@ -244,7 +245,7 @@ file and its textures), and the variables go back
 to the values of the file, as a reload on Direct3D 9 makes the effect again. A mod that
 writes a texture while the game runs (a canvas, a colour table, a mask) calls it to show
 the new texture; an author of a shader calls it after a change of the `.wgsl` file, and a
-shader that did not compile gets a new try. `mge.saveScreenshot` writes its file in this
+shader that did not compile gets a new try. The old shader draws until the new one is ready. `mge.saveScreenshot` writes its file in this
 mode too (`.png`, `.bmp`, `.tga`, `.dds`, `.jpg`), with the post shaders in it, with or
 without the interface of the game.
 

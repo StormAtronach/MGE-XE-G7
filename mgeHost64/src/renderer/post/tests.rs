@@ -1,4 +1,5 @@
 //! The unit tests of `renderer::post` (split from post.rs by W804).
+use super::status::{compiler_part, own_lines};
 use super::*;
 
 /// New values of the variables are no change of the layout; a new variable, another number

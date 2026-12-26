@@ -547,7 +547,7 @@ Alpha blending, colour only.
 - **Errors**: `gpu::watch` logs uncaptured errors (`gpu error N (kind, adapter ...)`) and
   the program goes on; the broken draw or pass does nothing. A lost device is logged, a
   message box comes up, and the host drains the stream. Post shaders of mods compile inside
-  an error scope. After a shader or layout change, look for `gpu error` in the log.
+  an error scope, in a live session on a thread of their own (`post/compile.rs`). After a shader or layout change, look for `gpu error` in the log.
 - **Group 0 is the view group** (`view.rs`) for a helper pipeline that draws into the
   world: put a value that each pipeline of a view shares into `View`, and a value of one
   pipeline into its group 1. A uniform struct in Rust gets a test of its size against its

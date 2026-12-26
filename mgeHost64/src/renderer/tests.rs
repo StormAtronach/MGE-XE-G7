@@ -3398,6 +3398,87 @@ mod frame_value_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A shader of a mod compiles on the thread of the chain (W676): it is not in the chain in the
+    /// frame that asks, and it comes with a later one. A reload keeps the old shader until the new
+    /// one is there; a reload that does not compile takes it out. Two reloads while the thread
+    /// works give the newest file.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_shader_of_a_mod_compiles_on_the_thread_of_the_chain() {
+        use std::sync::{Arc, Mutex};
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = gpu.scene();
+        let good = |text: &str| {
+            format!(
+                "//! interface: mge-xe-wgsl 1\n//! passes: main_ps\n@fragment fn main_ps(in: Quad) -> @location(0) vec4f {{\n    return {text};\n}}\n"
+            )
+        };
+        let file = Arc::new(Mutex::new(good("vec4f(1.0)")));
+        // Held by the test, the thread waits for its file: the answer cannot come before the check.
+        let reader = {
+            let file = file.clone();
+            move |path: &str| (path == "shaders/XEshaders/w676.wgsl").then(|| file.lock().unwrap().clone().into_bytes())
+        };
+        let waves = water::flat_wave_texture(&scene);
+        let mut post = Post::new(&scene, &[], waves, &|_| None, 1.0, None);
+        post.compile_in_background(Box::new(reader));
+        let state = |reloads| post::ShaderState {
+            name: "w676".to_string(),
+            enabled: true,
+            priority: None,
+            reloads,
+            values: Vec::new(),
+        };
+        let not_here = |_: &str| -> Option<Vec<u8>> { panic!("the frame thread reads no file") };
+        // The frames until a shader comes, as the renderer runs them.
+        let wait = |post: &mut Post, reloads| {
+            for _ in 0..2000 {
+                let names = post.take_made(&scene);
+                if !names.is_empty() {
+                    assert_eq!(names, ["w676"]);
+                    post.set_state(&scene, &state(reloads), &not_here);
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("the shader did not come in 10 s");
+        };
+
+        let held = file.lock().unwrap();
+        post.set_state(&scene, &state(0), &not_here);
+        assert!(
+            post.take_made(&scene).is_empty() && post.is_empty(),
+            "the frame does not wait"
+        );
+        drop(held);
+        wait(&mut post, 0);
+        assert!(!post.is_empty());
+        assert!(
+            post.status.text().contains("shader w676\nloads 1\nok"),
+            "{}",
+            post.status.text()
+        );
+
+        // Two reloads; the thread has the first one when the second comes.
+        let mut held = file.lock().unwrap();
+        post.set_state(&scene, &state(1), &not_here);
+        post.set_state(&scene, &state(2), &not_here);
+        assert!(!post.is_empty(), "the old shader runs during the reload");
+        *held = good("no_such_name");
+        drop(held);
+        wait(&mut post, 2);
+        assert!(post.is_empty(), "a shader that does not compile does not run");
+        // The second reload was asked again when the first came back.
+        wait(&mut post, 2);
+        let text = post.status.text();
+        assert!(text.contains("shader w676\nloads 3\nerror"), "{text}");
+        *file.lock().unwrap() = good("vec4f(0.5)");
+        post.set_state(&scene, &state(3), &not_here);
+        wait(&mut post, 3);
+        assert!(!post.is_empty(), "a repaired shader runs again");
+    }
+
     /// `run_post` gives false when the chain gave an error (W766 commit 6, the Reviewer's C3 of
     /// verdict 1154): the chain wrote nothing, so the callers tone or copy the picture. The frame
     /// has the inputs of the chain (a record) and a post state, but the chain has no shader and the
