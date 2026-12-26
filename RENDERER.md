@@ -268,6 +268,9 @@ Differences from MGE XE on Direct3D 9 that are by design, not issues:
   the renderer's parameters window can give them a coarser one: 0 (the level of the distance,
   the start), 1, or 2 (the coarsest). A static with no triangles at that level takes the next
   finer one, never finer than the level of its distance.
+  The three far cascades take turns, so a frame draws the near one and one far one. The
+  parameter "Far shadows: frames" (`shadow.far_every`) has the number of frames: 4 at the start,
+  1 draws all cascades in each frame. The far shadow of a thing that moves can be 3 frames late.
 - A skinned shape takes every authored influence. On Direct3D 9 a vertex has at most 4, so a
   picture differs on a triangle with over 4 bones across its vertices.
 - The character in the inventory is lighter than on Direct3D 9. The light is the one that

@@ -248,6 +248,15 @@ most = 8192.0
 step = 256.0
 
 [[parameter]]
+name = "shadow.far_every"
+label = "Far shadows: frames"
+about = "Far shadows are drawn again after this many frames. More is faster. 1 is each frame."
+start = 4.0
+least = 1.0
+most = 8.0
+step = 1.0
+
+[[parameter]]
 name = "shadow.temporal"
 label = "Smoothing over time"
 about = "1 on, 0 off. Steadies the edges when the sun moves."

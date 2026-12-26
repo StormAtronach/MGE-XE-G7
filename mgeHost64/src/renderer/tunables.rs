@@ -82,6 +82,9 @@ pub const SHADOW_BLEND: &str = "shadow.blend";
 /// The length of the shadows that the culls keep, in world units: how far on the sun's side of
 /// a cascade's box a caster still casts into it ([`super::shadow::cull_reach`]).
 pub const SHADOW_CASTER_REACH: &str = "shadow.caster_reach";
+/// The frames from one drawing of the far cascades to the next ([`super::shadow::Turns`]): 1
+/// draws all cascades in each frame.
+pub const SHADOW_FAR_EVERY: &str = "shadow.far_every";
 /// The temporal history of the sun's shadow (`shadow_temporal.rs`): 1 on, 0 off (the picture
 /// without it, and no passes).
 pub const SHADOW_TEMPORAL: &str = "shadow.temporal";
@@ -269,6 +272,7 @@ mod tests {
             SHADOW_FIRST_END,
             SHADOW_BLEND,
             SHADOW_CASTER_REACH,
+            SHADOW_FAR_EVERY,
             SHADOW_TEMPORAL,
             SHADOW_TEMPORAL_ALPHA,
             SHADOW_TEMPORAL_CLAMP,

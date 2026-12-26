@@ -178,7 +178,7 @@ flowchart TD
         R["ripples: rain and player waves (Rgba16Float ping-pong)"]
         C["distant statics, cull: compute per set (main, mirror, 4 shadow cascades)"]
         L["distant lights, cull: compute"]
-        S["shadow map: for each of 4 cascades, land + statics + table casts into the Depth16 cast texture, then a copy into its layer of the map"]
+        S["shadow map: for each of the cascades that the frame draws (the first, and one or more of the 3 others), land + statics + table casts into the Depth16 cast texture, then a copy into its layer of the map"]
         W["water reflection: sky replay (no depth write), then land and statics (mirror set); mip levels"]
     end
     subgraph main["Main encoder"]
@@ -469,6 +469,13 @@ the receivers) and a Depth16Unorm cast texture of one layer. Each cascade's cast
 the cast texture, cleared to 1, and a copy puts it into the cascade's layer: the table casts bind
 the frame group, which holds the map, so the map cannot be their attachment. The receivers filter
 the map with a tent of 5 x 5 texels from 9 bilinear compares (`shadow_filter`, the core-mod hook).
+The far cascades take turns (`Turns`, the tunable `shadow.far_every`, 4 at the start): cascade 0
+draws in each frame, cascade 1 in each second frame, cascades 2 and 3 in one frame of 4 each. Between
+its turns a cascade keeps its layer together with the matrix that the layer was drawn with, so the
+receivers read the right place and nothing goes to the GPU for it, its statics cull too. While they
+take turns, cascades 1 to 3 are 10 % larger than their slices, the room for the camera to move. A
+layer is drawn again at once when the slice of the view leaves it (a fast turn), when the sun jumps,
+at a game load or a far move, and when other classes cast.
 **"shadow debug"**: 0 the depth array (F), read with `textureLoad`; 1 group and its pipeline,
 made only while the debug view `shadow-map` is on (`Shadow::set_debug`).
 

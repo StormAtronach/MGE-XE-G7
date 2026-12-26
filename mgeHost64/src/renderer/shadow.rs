@@ -242,6 +242,11 @@ pub struct Shadow {
     /// The reach of the receivers that the cascades end at ([`receiver_reach`]), for the log
     /// line of a change; 0 before the first frame.
     reach: f32,
+    /// Which layers the frames draw, and which of them this frame draws.
+    pub turns: Turns,
+    pub due: [bool; CASCADES],
+    /// The light of this frame, for the layers that it draws.
+    light: [f32; 3],
 }
 
 /// The values of the cascades for a receiver that has its points less the eye (the grass, the
@@ -530,6 +535,9 @@ pub struct Fit {
     /// The last part of each slice, where a pixel blends its cascade's shadow with the next
     /// one's, and where the last cascade fades out (the tunable `shadow.blend`).
     pub band: f32,
+    /// How much larger than its slice each cascade after the first is, as a part of its radius:
+    /// the room for the camera to move before its layer must be drawn again ([`Turns`]).
+    pub margin: f64,
 }
 
 impl Fit {
@@ -571,7 +579,10 @@ impl Cascades {
         fit: Fit,
     ) -> Self {
         let ends = slice_ends(reach, fit.first_end);
-        let spheres = Self::spheres(eye, eye_vec, tan, &ends, fit.band);
+        let mut spheres = Self::spheres(eye, eye_vec, tan, &ends, fit.band);
+        for (_, radius) in &mut spheres[1..] {
+            *radius *= 1.0 + fit.margin;
+        }
         let anchor = fit.snap.anchor(eye);
         let toward_sun = fit.toward_sun();
         Cascades {
@@ -599,6 +610,86 @@ impl Cascades {
             (centre, radius)
         })
     }
+}
+
+/// The margin of the far cascades while they take turns ([`Fit::margin`]): in a view of 90
+/// degrees, a turn of the camera of about 6 degrees stays inside.
+const TURNS_MARGIN: f64 = 0.1;
+
+/// The texels at the edge of a layer that a receiver inside the slice can read past its own
+/// place: the widest filter and the normal offset.
+const EDGE_TEXELS: f64 = 8.0;
+
+/// The turn of the sun that draws a kept layer again at once, as the cosine of the angle (about
+/// 0.1 degrees): a jump of the hour. At the timescale 30 the sun turns 0.125 degrees in a second.
+const SUN_JUMP: f64 = 0.999_998_5;
+
+/// Which cascades a frame draws. The first one is drawn in each frame. The others take turns
+/// (the tunable `shadow.far_every`), so that a frame draws one of them: cascade 1 each second
+/// frame, cascades 2 and 3 each `every` frames. Between its turns, a cascade keeps its layer of
+/// the map together with the matrix that the layer was drawn with, so the shadow of a thing that
+/// stands still stays in its place. A layer is drawn again at once when the slice of the view
+/// leaves it, when the sun jumps, and after [`Turns::forget`].
+#[derive(Default)]
+pub struct Turns {
+    frame: u32,
+    /// The light that each layer was drawn with, while its layer is in the map; [`None`]: the
+    /// layer must be drawn.
+    drawn: [Option<[f32; 3]>; CASCADES],
+}
+
+impl Turns {
+    /// The cascades that the next frame draws. `kept` has the matrices of the layers, and
+    /// `slices` the corners of the slice of each cascade in this frame.
+    fn next(
+        &mut self,
+        every: u32,
+        kept: &Cascades,
+        slices: &[[[f64; 3]; 8]; CASCADES],
+        light_vec: [f32; 3],
+        resolution: u32,
+    ) -> [bool; CASCADES] {
+        self.frame = self.frame.wrapping_add(1);
+        // The period of each cascade, and its place in it.
+        let turns = [(1, 0), (every.min(2), 0), (every, 1), (every, 1 + every / 2)];
+        core::array::from_fn(|i| {
+            let (period, place) = turns[i];
+            let its_turn = period <= 1 || self.frame % period == place % period;
+            let stays = self.drawn[i].is_some_and(|light| {
+                let cosine = dot64(light.map(f64::from), light_vec.map(f64::from));
+                cosine > SUN_JUMP && holds(&kept.world[i], &slices[i], resolution)
+            });
+            its_turn || !stays
+        })
+    }
+
+    /// All layers are drawn in the next frame: another place, or other casters.
+    pub fn forget(&mut self) {
+        self.drawn = [None; CASCADES];
+    }
+}
+
+/// The layer of the matrix `world` has all of `corners`, less [`EDGE_TEXELS`] at its sides.
+fn holds(world: &[f64; 16], corners: &[[f64; 3]; 8], resolution: u32) -> bool {
+    let side = 1.0 - 2.0 * EDGE_TEXELS / resolution as f64;
+    corners.iter().all(|p| {
+        let [x, y, depth]: [f64; 3] =
+            core::array::from_fn(|c| p[0] * world[c] + p[1] * world[4 + c] + p[2] * world[8 + c] + world[12 + c]);
+        x.abs() <= side && y.abs() <= side && (0.0..=1.0).contains(&depth)
+    })
+}
+
+/// The corners in the world of the part of the view from `near` to `far` along its axis: the
+/// camera at `eye` with the matrix `view`, and the half-angle tangents `tan`.
+fn slice_corners(eye: [f32; 3], view: &[f32; 16], tan: [f32; 2], near: f32, far: f32) -> [[f64; 3]; 8] {
+    let axis = |column: usize| [0, 1, 2].map(|row| f64::from(view[row * 4 + column]));
+    let (right, up, ahead) = (axis(0), axis(1), axis(2));
+    core::array::from_fn(|corner| {
+        let distance = f64::from(if corner & 4 == 0 { near } else { far });
+        let sign = |bit: usize| if corner & bit == 0 { -distance } else { distance };
+        let (x, y) = (sign(1) * f64::from(tan[0]), sign(2) * f64::from(tan[1]));
+        core::array::from_fn(|c| f64::from(eye[c]) + x * right[c] + y * up[c] + distance * ahead[c])
+    })
 }
 
 /// The cascade of a pixel at the distance `z` along the view axis, and the weight of the next
@@ -690,18 +781,22 @@ impl Shadow {
             cascades: Cascades::default(),
             viewproj: [[0.0; 16]; CASCADES],
             reach: 0.0,
+            turns: Turns::default(),
+            due: [true; CASCADES],
+            light: [0.0; 3],
         }
     }
 
-    /// The cascades of a frame: the camera at `eye` with the view axis `eye_vec`, its
+    /// The cascades of a frame: the camera at `eye` with the matrix `view`, its
     /// projection (the half angles of its view), the draw distance, the game's view range, the
     /// sun's light, the snap, the far end of cascade 0 and the band ([`Fit`]). The cascades end
     /// at the reach of the receivers ([`receiver_reach`]); a change of the reach gives one log
-    /// line.
+    /// line. The cascades that the frame does not draw ([`Turns`], with `every`) keep their
+    /// matrices.
     pub fn set_frame(
         &mut self,
         eye: [f32; 3],
-        eye_vec: [f32; 3],
+        view: &[f32; 16],
         projection: &[f32; 16],
         draw_distance: f32,
         near_view_range: f32,
@@ -709,6 +804,7 @@ impl Shadow {
         snap: Snap,
         first_end: f32,
         band: f32,
+        every: u32,
     ) {
         let reach = receiver_reach(draw_distance, near_view_range);
         if reach != self.reach {
@@ -723,8 +819,25 @@ impl Shadow {
             unclipped: self.unclipped,
             first_end,
             band,
+            margin: if every > 1 { TURNS_MARGIN } else { 0.0 },
         };
-        self.cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, fit);
+        let eye_vec = [view[2], view[6], view[10]];
+        let mut cascades = Cascades::new(eye, eye_vec, tan, reach, light_vec, self.resolution, fit);
+        let slices =
+            core::array::from_fn(|i| slice_corners(eye, view, tan, fit_start(&cascades.ends, i, band), cascades.ends[i]));
+        self.due = self.turns.next(every, &self.cascades, &slices, light_vec, self.resolution);
+        self.light = light_vec;
+        for i in (0..CASCADES).filter(|i| !self.due[*i]) {
+            cascades.world[i] = self.cascades.world[i];
+            cascades.ranges[i] = self.cascades.ranges[i];
+            cascades.texels[i] = self.cascades.texels[i];
+        }
+        // A layer that this frame draws has its new matrix from here on, and its casters from
+        // `store` on: a frame that ends before it draws the layer again.
+        for i in (0..CASCADES).filter(|i| self.due[*i]) {
+            self.turns.drawn[i] = None;
+        }
+        self.cascades = cascades;
         self.viewproj = self.cascades.world.map(|world| world.map(|v| v as f32));
     }
 
@@ -769,7 +882,8 @@ impl Shadow {
     }
 
     /// The depth of a cascade's casters into its layer of the map, after its pass.
-    pub fn store(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
+    pub fn store(&mut self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
+        self.turns.drawn[cascade] = Some(self.light);
         encoder.copy_texture_to_texture(
             self.cast.as_image_copy(),
             wgpu::TexelCopyTextureInfo {
@@ -1037,8 +1151,104 @@ mod tests {
                 unclipped: false,
                 first_end: FIRST_END,
                 band: BAND,
+                margin: 0.0,
             }
         }
+    }
+
+    /// The view of a camera with the axis `yaw` degrees from the north, level.
+    fn view_of(yaw: f64) -> [f32; 16] {
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let (right, up, ahead) = ([cos, -sin, 0.0], [0.0, 0.0, 1.0], [sin, cos, 0.0]);
+        let mut view = [0.0; 16];
+        for row in 0..3 {
+            view[row * 4] = right[row] as f32;
+            view[row * 4 + 1] = up[row] as f32;
+            view[row * 4 + 2] = ahead[row] as f32;
+        }
+        view
+    }
+
+    /// The layers of the frames of a camera that turns by `turn` degrees in each frame, as
+    /// [`super::Shadow::set_frame`] keeps them. Each slice is in its layer in every frame.
+    fn layers_drawn(every: u32, turn: f64, frames: usize, light: impl Fn(usize) -> [f32; 3]) -> Vec<[bool; CASCADES]> {
+        let (eye, tan, reach) = ([1000.0, -2000.0, 300.0], [1.0, 0.5625], 7168.0);
+        let mut turns = super::Turns::default();
+        let mut kept = Cascades::default();
+        (0..frames)
+            .map(|frame| {
+                let light = light_vector(Some(light(frame))).unwrap();
+                let view = view_of(turn * frame as f64);
+                let fit = Fit {
+                    unclipped: true,
+                    first_end: 1000.0,
+                    band: 0.2,
+                    margin: if every > 1 { super::TURNS_MARGIN } else { 0.0 },
+                    ..Fit::clipped(Snap::Anchor)
+                };
+                let new = Cascades::new(eye, [view[2], view[6], view[10]], tan, reach, light, 2048, fit);
+                let slices = core::array::from_fn(|i| {
+                    super::slice_corners(eye, &view, tan, super::fit_start(&new.ends, i, 0.2), new.ends[i])
+                });
+                let due = turns.next(every, &kept, &slices, light, 2048);
+                for i in 0..CASCADES {
+                    if due[i] {
+                        kept.world[i] = new.world[i];
+                        turns.drawn[i] = Some(light);
+                    } else {
+                        assert!(super::holds(&kept.world[i], &slices[i], 2048), "frame {frame}, cascade {i}");
+                    }
+                }
+                due
+            })
+            .collect()
+    }
+
+    const LOW_SUN: [f32; 3] = [0.9, 0.1, -0.3];
+
+    /// The far cascades take turns: after the first frame, which draws all, a still camera draws
+    /// cascade 0 and one more in each frame. With 1 every frame draws all, as before.
+    #[test]
+    fn the_far_cascades_take_turns() {
+        let drawn = layers_drawn(4, 0.0, 41, |_| LOW_SUN);
+        assert_eq!(drawn[0], [true; CASCADES]);
+        assert!(
+            drawn[1..]
+                .iter()
+                .all(|due| due[0] && due.iter().filter(|due| **due).count() == 2)
+        );
+        let times: [usize; CASCADES] = core::array::from_fn(|i| drawn[1..].iter().filter(|due| due[i]).count());
+        assert_eq!(times, [40, 20, 10, 10]);
+        assert!(
+            layers_drawn(1, 0.0, 9, |_| LOW_SUN)
+                .iter()
+                .all(|due| *due == [true; CASCADES])
+        );
+    }
+
+    /// A camera that turns 1.5 degrees in a frame (90 degrees in a second at 60 frames) stays in
+    /// the margin; one that turns 30 degrees leaves its layers, and they are drawn at once.
+    #[test]
+    fn a_layer_is_drawn_again_when_the_view_leaves_it() {
+        let far = |turn| {
+            layers_drawn(4, turn, 41, |_| LOW_SUN)[1..]
+                .iter()
+                .filter(|due| due[3])
+                .count()
+        };
+        assert_eq!(far(1.5), 10);
+        assert_eq!(far(30.0), 40);
+    }
+
+    /// The sun's own way in a frame leaves the turns alone; a jump of the hour draws all layers.
+    #[test]
+    fn a_jump_of_the_sun_draws_all_layers() {
+        let drawn = layers_drawn(4, 0.0, 20, |frame| {
+            let angle = 0.35 + 3.6e-5 * frame as f32 + if frame >= 10 { 0.2 } else { 0.0 };
+            [angle.cos(), 0.1, -angle.sin()]
+        });
+        let all: Vec<usize> = (0..20).filter(|frame| drawn[*frame] == [true; CASCADES]).collect();
+        assert_eq!(all, [0, 10]);
     }
 
     /// W874: the tunables `shadow.first_end` and `shadow.blend` give the far end of cascade 0

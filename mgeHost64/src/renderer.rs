@@ -3924,13 +3924,17 @@ impl Extension for DistantLand {
             };
             let first_end = self.tunables.get(tunables::SHADOW_FIRST_END);
             let band = self.tunables.get(tunables::SHADOW_BLEND);
+            let far_every = self.tunables.get(tunables::SHADOW_FAR_EVERY).round().max(1.0) as u32;
             match (self.shadow.as_mut(), self.environment, light_vec) {
                 (Some(shadow), Some(e), Some(light_vec)) => {
                     let eye = scene.eye.map(|v| v as f32);
-                    let eye_vec = [scene.view[2], scene.view[6], scene.view[10]];
+                    // Other classes cast now: no layer keeps the casters of before.
+                    if self.casters_to_report {
+                        shadow.turns.forget();
+                    }
                     shadow.set_frame(
                         eye,
-                        eye_vec,
+                        &scene.view,
                         &scene.projection,
                         self.draw_distance,
                         e.near_view_range,
@@ -3938,6 +3942,7 @@ impl Extension for DistantLand {
                         snap,
                         first_end,
                         band,
+                        far_every,
                     );
                     shadow.set_filter(filter);
                     values = shadow.frame_values(
@@ -4709,7 +4714,7 @@ impl Extension for DistantLand {
             let statics_cast = self.shadow_in_frame && self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
             if let Some(shadow) = self.shadow.as_ref().filter(|_| statics_cast) {
                 let toward_sun = shadow::cull_reach(shadow.unclipped, self.tunables.get(tunables::SHADOW_CASTER_REACH));
-                for (cascade, viewproj) in shadow.viewproj.iter().enumerate() {
+                for (cascade, viewproj) in shadow.viewproj.iter().enumerate().filter(|(cascade, _)| shadow.due[*cascade]) {
                     sets.push(statics::CullSet {
                         set: statics::SHADOW_SETS[cascade],
                         planes: nirender_wgpu::matrix::toward_light(nirender_wgpu::matrix::planes(viewproj), toward_sun),
@@ -4764,8 +4769,9 @@ impl Extension for DistantLand {
                 label: Some("shadow map"),
             });
             let at = scene.commands.stamps().begin(&mut encoder, "shadow map", StampKind::Before);
-            // Each cascade in turn: its casters into the cast texture, then its blur into its
-            // square of the atlas. The switches of `distant_land.shadows` choose the casters.
+            // Each cascade that this frame draws (`shadow::Turns`): its casters into the cast
+            // texture, then their depth into its layer of the map. The switches of
+            // `distant_land.shadows` choose the casters.
             let terrain_casts =
                 self.shadow_casters & SHADOW_CASTS_TERRAIN != 0 && self.tunables.get(tunables::SHADOW_TERRAIN) >= 0.5;
             let objects_cast = self.shadow_casters & SHADOW_CASTS_OBJECTS != 0;
@@ -4775,7 +4781,8 @@ impl Extension for DistantLand {
             }
             let mut casters = CastersLine::default();
             let toward_sun = shadow::cull_reach(shadow.unclipped, self.tunables.get(tunables::SHADOW_CASTER_REACH));
-            for cascade in 0..shadow::CASCADES {
+            let due = shadow.due;
+            for cascade in (0..shadow::CASCADES).filter(|cascade| due[*cascade]) {
                 let mut pass = shadow.begin(&mut encoder);
                 let viewproj = shadow.viewproj[cascade];
                 let layer_view = view::View {
@@ -5523,6 +5530,9 @@ impl DistantLand {
         self.arrival_times = arrival::Times::default();
         // The shadow's history of the place left behind does not serve the next frame.
         self.shadow_history.note_arrival();
+        if let Some(shadow) = self.shadow.as_mut() {
+            shadow.turns.forget();
+        }
     }
 
     /// What a frame with a shadow map knows for the shadow's history (`shadow_temporal.rs`):
