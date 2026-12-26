@@ -192,6 +192,21 @@ The renderer puts a common part before the file. A shader does not declare these
   The helper's report has the line "point lights of the world for the extension" with the
   numbers kept, outside the view and past the cap.
 
+- The sun's shadow and the height of the land, for effects in the air such as mist and rays of
+  light:
+  - `sun_shadow(p)`: 1 where the sun reaches a point and 0 in a shadow. `p` is the point less the
+    eye: `point - u.eyepos.xyz`. It reads the shadow map of the frame, so it knows the shadows of
+    the land, buildings, trees and actors, but only for points in the view;
+  - `sun_shadow_end()`: how far the shadow map goes along the view axis, 7168 units by default.
+    Past it, `sun_shadow` gives 1. It is 0 in a frame without a shadow map;
+  - `land_height(xy)`: x is the height of the land at a place in the world, smooth over about 500
+    units, and y is the mean height some 4500 units around. Where y is more than x, the place is
+    in a valley. The sea counts as height 0;
+  - `land_height_known()`: false in an interior and without distant land. `land_height` then
+    gives 0.
+
+  `tew_groundmist.wgsl` in the pack "Vapourmist - wgpu shaders" uses all of them.
+
 Each pass draws the whole of its target. A pass that uses `discard` keeps what the texture
 held at that pixel. The output of the last pass is what the next shader gets, whatever its
 size and format.

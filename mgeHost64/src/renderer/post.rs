@@ -17,6 +17,8 @@ use nirender_wgpu::gpu::KeptGroup;
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::{SceneView, wgpu};
 
+use super::shadow::Receiver;
+
 mod definition;
 mod hdr;
 mod status;
@@ -61,6 +63,38 @@ pub struct Variables {
     /// the weather it changes to, the ratio of the change, and 1 when the record came (all 0
     /// without it). The `weather_*` functions of [`COMMON`] read it.
     pub weather: [f32; 4],
+}
+
+/// The uniform of the world around the view, for the functions `sun_shadow` and `land_height` of
+/// [`COMMON`].
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct AroundValues {
+    receiver: Receiver,
+    /// The least corner of the height map in the world, and 1 over its size.
+    land_place: [f32; 4],
+    /// x: 1 with the sun's shadow map of the frame, y: 1 with the height map of the land.
+    known: [f32; 4],
+}
+
+/// What a run of the chain can read of the world around its view, each when the frame has it.
+#[derive(Clone, Copy, Default)]
+pub struct Around<'a> {
+    /// The sun's shadow map, and its values for points less the eye of this view.
+    pub shadow: Option<(&'a wgpu::TextureView, Receiver)>,
+    /// The height map of the land, in an exterior.
+    pub land: Option<&'a super::land_height::LandHeight>,
+}
+
+impl Around<'_> {
+    fn values(&self) -> AroundValues {
+        let flag = |known| if known { 1.0 } else { 0.0 };
+        AroundValues {
+            receiver: self.shadow.map_or_else(bytemuck::Zeroable::zeroed, |(_, receiver)| receiver),
+            land_place: self.land.map_or([0.0; 4], |land| land.place),
+            known: [flag(self.shadow.is_some()), flag(self.land.is_some()), 0.0, 0.0],
+        }
+    }
 }
 
 /// The uniform of the lights of the frame, for a shader that reads them (`frame_lights` and
@@ -144,6 +178,26 @@ struct FrameLightInfo {
 // values are gamma values; pow(c, 2.2) gives linear light. `lastshader` is the picture in 0..1. A
 // view of its own (a place) gives its own picture.
 @group(0) @binding(11) var hdrframe: texture_2d<f32>;
+// The world around the view, for a shader that calls `sun_shadow` or `land_height`.
+struct WorldAround {
+    // From a point less the eye to each cascade of the shadow map, the far ends of the cascades
+    // along the view axis, their depth ranges / 16384, the view axis (w the band between two
+    // cascades), the filter (x the bias in the unit of the ranges) and the sizes of the texels.
+    cascades: array<mat4x4f, 4>,
+    ends: vec4f,
+    ranges: vec4f,
+    axis: vec4f,
+    filter_values: vec4f,
+    texels: vec4f,
+    // The least corner of the height map in the world, and 1 over its size.
+    land_place: vec4f,
+    // x: 1 with a shadow map, y: 1 with a height map.
+    known: vec4f,
+}
+@group(0) @binding(12) var<uniform> world_around: WorldAround;
+@group(0) @binding(13) var sun_shadow_map: texture_depth_2d_array;
+@group(0) @binding(14) var sun_shadow_sampler: sampler_comparison;
+@group(0) @binding(15) var land_height_map: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
 // The variables of the shader that a mod sets from Lua. The renderer makes a function for
@@ -225,6 +279,40 @@ fn weather_other() -> f32 {
 fn weather_mix(by_weather: array<f32, 10>) -> f32 {
     var table = by_weather;
     return mix(table[weather_now()], table[weather_next()], weather_ratio());
+}
+
+// The light of the sun at a point of the view, given less the eye (`point - u.eyepos.xyz`): 1 in
+// the light, 0 in the shadow of the land, a building, a tree or an actor. One bilinear compare. The
+// shadow map ends at `sun_shadow_end()` along the view axis: the shadow fades out before it, and a
+// point past it, or a frame without a shadow map, gives 1. For points in the view only.
+fn sun_shadow(p: vec3f) -> f32 {
+    let z = dot(p, world_around.axis.xyz);
+    if world_around.known.x < 0.5 || z >= world_around.ends.w {
+        return 1.0;
+    }
+    var cascade = 0u;
+    while cascade < 3u && z >= world_around.ends[cascade] {
+        cascade++;
+    }
+    let place = world_around.cascades[cascade] * vec4f(p, 1.0);
+    let depth = min(place.z - world_around.filter_values.x / world_around.ranges[cascade], 1.0);
+    let uv = vec2f(0.5 + 0.5 * place.x, 0.5 - 0.5 * place.y);
+    let lit = textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv, cascade, depth);
+    return mix(lit, 1.0, smoothstep(0.85 * world_around.ends.w, world_around.ends.w, z));
+}
+// The end of the shadow map along the view axis, 0 without one.
+fn sun_shadow_end() -> f32 {
+    return world_around.ends.w * world_around.known.x;
+}
+// The land at a place in the world (xy): x its height, smooth over about 500 units, and y the mean
+// height of the land some 4500 units around. Where y is more than x, the place is in a valley. The
+// sea counts as height 0. (0, 0) without `land_height_known()`: an interior, or no distant land.
+fn land_height(at: vec2f) -> vec2f {
+    let uv = (at - world_around.land_place.xy) * world_around.land_place.zw;
+    return textureSampleLevel(land_height_map, linear_clamp, uv, 0.0).rg * world_around.known.y;
+}
+fn land_height_known() -> bool {
+    return world_around.known.y > 0.5;
 }
 
 fn rcpres() -> vec2f {
@@ -616,6 +704,8 @@ pub struct PostView {
     depth_uniform: wgpu::Buffer,
     /// The uniform of the lights of the frame ([`FrameLightInfo`]).
     light_info: wgpu::Buffer,
+    /// The uniform of the world around the view ([`AroundValues`]).
+    around: wgpu::Buffer,
     /// The uniform with the size of the target of each pass, by the name of the shader and the
     /// number of the pass in it, so that a reload or a reorder of the chain gives a pass no
     /// buffer of another. A buffer is written before its pass in every run.
@@ -677,6 +767,12 @@ impl PostView {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let around = device.counted_buffer(&wgpu::BufferDescriptor {
+            label: Some("post world around"),
+            size: size_of::<AroundValues>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         PostView {
             size: (0, 0),
             pool: Vec::new(),
@@ -685,6 +781,7 @@ impl PostView {
             uniforms,
             depth_uniform,
             light_info,
+            around,
             infos: std::collections::HashMap::new(),
             depth_group: KeptGroup::default(),
             frame_group: KeptGroup::default(),
@@ -820,6 +917,9 @@ pub struct Post {
     no_lights: wgpu::Buffer,
     hdr_reaction: f32,
     samplers: [wgpu::Sampler; 6],
+    /// The comparison sampler of the shadow map, and the map of a frame without one.
+    shadow_sampler: wgpu::Sampler,
+    no_shadow_map: std::rc::Rc<wgpu::TextureView>,
     white: wgpu::TextureView,
     /// A black pixel: what a shader reads from a texture that was not found, as from an
     /// unset texture of Direct3D 9.
@@ -928,6 +1028,11 @@ impl Post {
                 uniform(10, wgpu::ShaderStages::FRAGMENT),
                 // `hdrframe`, the float scene before the tone step (W766 commit 7).
                 colour(11),
+                // The world around the view ([`Around`]).
+                uniform(12, wgpu::ShaderStages::FRAGMENT),
+                texture(13, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2Array),
+                sampler(14, wgpu::SamplerBindingType::Comparison),
+                colour(15),
             ],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
@@ -1106,6 +1211,8 @@ impl Post {
             hdr_reaction,
             reloads: std::collections::HashMap::new(),
             samplers,
+            shadow_sampler: nirender_wgpu::shadow_compare_sampler(device),
+            no_shadow_map: nirender_wgpu::no_shadow_map(device, scene.queue),
             white,
             black,
             depth_pipeline,
@@ -1426,7 +1533,8 @@ impl Post {
     /// one frame (the main view and a picture) do not write the same buffer (the one-submit
     /// rule). `main_point` is the adaptation point of the main view, which a view without a
     /// measure of its own reads. `distant` has the depth terms of the projection of the distant
-    /// stage (`nirender_wgpu::depth::terms`), when its depth is a part of the depth frame.
+    /// stage (`nirender_wgpu::depth::terms`), when its depth is a part of the depth frame. `around`
+    /// is the world around this view.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -1438,6 +1546,7 @@ impl Post {
         environment_flags: u32,
         distant: Option<[f32; 2]>,
         main_point: [f32; 4],
+        around: Around,
     ) -> Result<(), nirender_wgpu::pass_report::Skip> {
         let picture = scene.picture.ok_or("no copy of the picture")?;
         let depth = scene.depth.ok_or("no copy of the depth")?;
@@ -1518,6 +1627,9 @@ impl Post {
         let eye = [variables.eyepos[0], variables.eyepos[1], variables.eyepos[2]];
         let light_info = FrameLightInfo::of(scene.lights.as_ref(), eye);
         scene.queue.write_buffer(&view.light_info, 0, bytemuck::bytes_of(&light_info));
+        scene
+            .queue
+            .write_buffer(&view.around, 0, bytemuck::bytes_of(&around.values()));
         let lights = scene
             .lights
             .as_ref()
@@ -1632,6 +1744,24 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 11,
                         resource: wgpu::BindingResource::TextureView(hdrframe),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: view.around.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: wgpu::BindingResource::TextureView(
+                            around.shadow.map_or(&self.no_shadow_map, |(map, _)| map),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 15,
+                        resource: wgpu::BindingResource::TextureView(around.land.map_or(&self.black, |land| &land.view)),
                     },
                 ],
             },

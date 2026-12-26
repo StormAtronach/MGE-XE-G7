@@ -165,6 +165,10 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `weather_ratio() -> f32` | How far the change is, 0 to 1. |
 | `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. A custom weather takes the value of clear. |
 | `weather_other() -> f32` | How much of the weather is a custom weather, 0 to 1. It is 1 while the weather is one, and the ratio during a change into or out of one. |
+| `sun_shadow(p: vec3f) -> f32` | The sun's light at a point: 1 in the light, 0 in a shadow. `p` is the point minus `u.eyepos.xyz`, and it must be in the view. It gives 1 past the end of the shadow map and in a frame without one. |
+| `sun_shadow_end() -> f32` | The end of the shadow map along the view axis, in world units. It is 0 without a shadow map. |
+| `land_height(at: vec2f) -> vec2f` | The land at a place in the world. x: its height, smooth over about 500 units. y: the mean height some 4500 units around. The sea counts as 0. |
+| `land_height_known() -> bool` | False in an interior and without distant land. `land_height` then gives 0. |
 | `rcpres() -> vec2f` | 1 over the size of the picture in pixels. |
 | `target_size() -> vec2f` | The size of this pass's target in pixels. |
 | `target_rcpres() -> vec2f` | 1 over the size of this pass's target. |
@@ -805,12 +809,14 @@ shared names, and a prefix makes a clash with them less likely.
 Post shaders. Each shader is joined with the common part and its own variable functions:
 
 - Values and textures: `u`, `depthframe`, `hdrframe`, `watertexture`, `frame_lights`, `frame_light_info`,
-  `modv`, `tex1` to `tex10`, `pass_info`, `lastshader`, `lastpass` and `pass0` to `pass7`.
+  `modv`, `tex1` to `tex10`, `pass_info`, `lastshader`, `lastpass`, `pass0` to `pass7`, `world_around`,
+  `sun_shadow_map`, `sun_shadow_sampler` and `land_height_map`.
 - Samplers: `point_clamp`, `point_wrap`, `point_mirror`, `linear_clamp`, `linear_wrap` and
   `linear_mirror`.
-- Structs: `Variables`, `FrameLight`, `FrameLightInfo`, `ModValues` and `Quad`.
+- Structs: `Variables`, `FrameLight`, `FrameLightInfo`, `WorldAround`, `ModValues` and `Quad`.
 - Functions: `mview`, `mproj`, `use_expfog`, `weather_known`, `weather_now`, `weather_next`,
-  `weather_ratio`, `weather_mix`, `weather_other`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
+  `weather_ratio`, `weather_mix`, `weather_other`, `sun_shadow`, `sun_shadow_end`, `land_height`,
+  `land_height_known`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
   `saturate3` and `vs`.
 - The name of each variable in your header, with `_` at its end where
   [Variables in WGSL](#variables-in-wgsl) says so.

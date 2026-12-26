@@ -51,6 +51,7 @@ mod frame_slots;
 use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering, view_scattering};
 mod lamp_grid;
 mod lamp_values;
+mod land_height;
 mod live_parts;
 mod lua_shapes;
 mod menu_keep;
@@ -71,7 +72,7 @@ use crate::abi::constants::{
 };
 use distantland::mge_xe::distant_terrain::{
     TERRAIN_ATLAS_FILE_NAME, TERRAIN_BLEND_PATTERNS_FILE_NAME, TERRAIN_FILE_NAME, TERRAIN_MATERIAL_FILE_NAME,
-    TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME, TerrainFile, load_terrain_file,
+    TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME, TerrainFile, TerrainMesh, load_terrain_file,
 };
 use mge_config::{ConfigDocument, FILE_NAME, ReflectionResolution};
 use nirender_wgpu::pass_report::{self, Skip};
@@ -1187,6 +1188,8 @@ struct Gpu {
     /// group only.
     shadow_pipeline: wgpu::RenderPipeline,
     meshes: Vec<Mesh>,
+    /// The height of the land from above, for the post shaders.
+    land_height: land_height::LandHeight,
     /// The numbers of the header of `terrain.bin` for the shader.
     terrain: [f32; 4],
     atlas: [f32; 4],
@@ -3219,6 +3222,26 @@ fn make_gpu(
             radius: mesh.bounding_sphere.radius,
         });
     }
+    let bounds = |pick: fn(f32, f32) -> f32, corner: fn(&TerrainMesh) -> [f32; 2]| {
+        terrain
+            .meshes
+            .iter()
+            .filter(|mesh| !mesh.vertices.is_empty())
+            .map(corner)
+            .reduce(|a, b| [pick(a[0], b[0]), pick(a[1], b[1])])
+            .unwrap_or_default()
+    };
+    let land_height = land_height::LandHeight::new(
+        scene,
+        &meshes,
+        wgpu::VertexBufferLayout {
+            array_stride: 20,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &attributes,
+        },
+        bounds(f32::min, |mesh| [mesh.bounding_box.min.x, mesh.bounding_box.min.y]),
+        bounds(f32::max, |mesh| [mesh.bounding_box.max.x, mesh.bounding_box.max.y]),
+    );
     let material = terrain.material_size_xy;
     Ok(Gpu {
         pipelines,
@@ -3228,6 +3251,7 @@ fn make_gpu(
         uniforms,
         shadow_pipeline,
         meshes,
+        land_height,
         terrain: [
             terrain.world_origin.x,
             terrain.world_origin.y,
@@ -5928,8 +5952,17 @@ impl DistantLand {
             pass_report::note_skipped(part::POST, NO_POST);
             return false;
         };
+        let axis = [scene.view[2], scene.view[6], scene.view[10]];
+        let around = post::Around {
+            shadow: self
+                .shadow
+                .as_ref()
+                .filter(|_| self.shadow_in_frame)
+                .map(|shadow| (&*shadow.map_view, shadow.receiver(scene.eye, axis))),
+            land: self.gpu.as_ref().filter(|_| !scene.interior).map(|gpu| &gpu.land_height),
+        };
         let main = self.post_main.get_or_insert_with(|| post::PostView::main(scene.device));
-        let ran = post.run(main, scene, encoder, target, &variables, flags, distant, [1.0; 4]);
+        let ran = post.run(main, scene, encoder, target, &variables, flags, distant, [1.0; 4], around);
         // A chain that gave an error wrote nothing (`Post::run` returns its errors before its first
         // pass): the callers tone or copy the picture in its place (W766 commit 6).
         if pass_report::note_result(part::POST, ran).is_none() {
@@ -5981,11 +6014,16 @@ impl DistantLand {
             pass_report::note_skipped(part::POST, NO_POST);
             return false;
         };
+        // The shadow map is fitted to the main view's camera: a view of its own has none.
+        let around = post::Around {
+            shadow: None,
+            land: self.gpu.as_ref().filter(|_| !scene.interior).map(|gpu| &gpu.land_height),
+        };
         let made = self.post_places[place].is_none();
         let view = self.post_places[place].get_or_insert_with(|| post::PostView::place(scene.device));
         let ran = if wanted > 0 {
             let ran = view::within_scope(&mut view::DeviceScope::new(scene.device), || {
-                post.run(view, scene, encoder, target, &variables, flags, distant, main_point)
+                post.run(view, scene, encoder, target, &variables, flags, distant, main_point, around)
             });
             self.views_budget_sample = None;
             let Some(ran) = ran else {
@@ -6000,7 +6038,7 @@ impl DistantLand {
             };
             ran
         } else {
-            post.run(view, scene, encoder, target, &variables, flags, distant, main_point)
+            post.run(view, scene, encoder, target, &variables, flags, distant, main_point, around)
         };
         pass_report::note_result(part::POST, ran);
         if made && self.post_view_lines < 12 {
