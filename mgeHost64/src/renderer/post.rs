@@ -200,6 +200,9 @@ struct WorldAround {
 @group(0) @binding(13) var sun_shadow_map: texture_depth_2d_array;
 @group(0) @binding(14) var sun_shadow_sampler: sampler_comparison;
 @group(0) @binding(15) var land_height_map: texture_2d<f32>;
+// The normals of the solid things of the game, and their distance along the view axis in w: read
+// them with `surface_normal`.
+@group(0) @binding(16) var normalframe: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
 // The variables of the shader that a mod sets from Lua. The renderer makes a function for
@@ -316,6 +319,24 @@ fn land_height(at: vec2f) -> vec2f {
 fn land_height_known() -> bool {
     return world_around.known.y > 0.5;
 }
+// The normal of the model at a pixel, in the world and of length 1, smooth over the faces as the
+// model has it; w is then 1. All 0 where the game has none that is in front: the distant land, the
+// sky, the water, the grass, a blended thing, the first-person arms. The renderer draws the normals
+// when a shader that is on calls this.
+fn surface_normal(pixel: vec2i) -> vec4f {
+    let at = clamp(pixel, vec2i(0), vec2i(textureDimensions(normalframe)) - 1);
+    let found = textureLoad(normalframe, at, 0);
+    let distance = textureLoad(depthframe, at, 0).r;
+    // With multisampling the depth is that of the nearest sample of the pixel: on a face that the eye
+    // sees at a flat angle, it can be a long way in front of the centre.
+    let size = vec2f(textureDimensions(normalframe));
+    let place = (2.0 * (vec2f(at) + 0.5) / size - 1.0) / vec2f(mproj(0, 0), -mproj(1, 1));
+    let ray = normalize((vec4f(place, 1.0, 0.0) * u.mview).xyz);
+    let pixel_width = 2.0 * distance / (mproj(1, 1) * size.y);
+    let depth_in_pixel = pixel_width / max(abs(dot(ray, found.xyz)), 0.03);
+    let in_front = abs(found.w - distance) < 0.5 + 0.002 * distance + depth_in_pixel;
+    return select(vec4f(0.0), vec4f(found.xyz, 1.0), in_front && dot(found.xyz, found.xyz) > 0.5);
+}
 
 fn rcpres() -> vec2f {
     return u.fog_near.zw;
@@ -405,6 +426,9 @@ fn last_pass(source: &str, passes: &[(String, u32, bool)]) -> LastPass {
     entries.push(format!("{CLAMPED_PREFIX}{entry}"));
     LastPass::Clamped(text, entries)
 }
+
+/// The function of [`COMMON`] that reads the normals of the game.
+const NORMAL_FUNCTION: &str = "surface_normal";
 
 /// The linear depth of the frame, as the depth frame of the Direct3D 9 path has it
 /// (`DistantLand::renderDepth`): the depth of the game where the game drew, else the depth
@@ -668,6 +692,8 @@ struct Compiled {
     reads_depth: bool,
     /// The code of the shader reads the lights of the frame (`frame_lights`).
     reads_lights: bool,
+    /// The code of the shader calls `surface_normal`: the frame then draws the normals of the game.
+    reads_normals: bool,
     passes: Vec<CompiledPass>,
     variables: Vec<VariableDef>,
     /// The uniform `modv` of the shader, when it has variables.
@@ -1038,6 +1064,11 @@ impl Post {
                 texture(13, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2Array),
                 sampler(14, wgpu::SamplerBindingType::Comparison),
                 colour(15),
+                texture(
+                    16,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D2,
+                ),
             ],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
@@ -1338,8 +1369,9 @@ impl Post {
             sequence: self.chain.len() + self.failed.len(),
             enabled: true,
             no_sun_glare: shader.no_sun_glare,
-            reads_depth: shader.source.contains("depthframe"),
+            reads_depth: shader.source.contains("depthframe") || shader.source.contains(NORMAL_FUNCTION),
             reads_lights: shader.source.contains("frame_lights"),
+            reads_normals: shader.source.contains(NORMAL_FUNCTION),
             passes,
             variables: shader.variables,
             values,
@@ -1508,6 +1540,14 @@ impl Post {
     /// A shader that is on reads the lights of the frame: the frame asks the renderer for them.
     pub fn reads_lights(&self) -> bool {
         self.chain.iter().any(|c| c.enabled && c.reads_lights)
+    }
+
+    /// A shader that runs in a frame with these flags calls `surface_normal`: the frame asks the
+    /// renderer for the normals of the game.
+    pub fn reads_normals(&self, environment_flags: u32) -> bool {
+        self.chain
+            .iter()
+            .any(|c| c.enabled && c.disable_flags & environment_flags == 0 && c.reads_normals)
     }
 
     /// Runs the chain on the picture and writes the result into `target`. `view` is the state of
@@ -1744,6 +1784,10 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 15,
                         resource: wgpu::BindingResource::TextureView(around.land.map_or(&self.black, |land| &land.view)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 16,
+                        resource: wgpu::BindingResource::TextureView(scene.normals.unwrap_or(&self.black)),
                     },
                 ],
             },

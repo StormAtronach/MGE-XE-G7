@@ -169,6 +169,7 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `sun_shadow_end() -> f32` | The end of the shadow map along the view axis, in world units. It is 0 without a shadow map. |
 | `land_height(at: vec2f) -> vec2f` | The land at a place in the world. x: its height, smooth over about 500 units. y: the mean height some 4500 units around. The sea counts as 0. |
 | `land_height_known() -> bool` | False in an interior and without distant land. `land_height` then gives 0. |
+| `surface_normal(pixel: vec2i) -> vec4f` | The normal of the model at a pixel, in the world and of length 1. It is smooth over the faces, as the model has it, and w is 1. All parts are 0 where the game has none: the sky, the water, the distant land, the grass, blended things, the first-person arms. The game's solid things are drawn one more time for it, only in a frame with a shader that calls it. Such a shader needs its own answer for the pixels without a normal, for example from `depthframe`. |
 | `rcpres() -> vec2f` | 1 over the size of the picture in pixels. |
 | `target_size() -> vec2f` | The size of this pass's target in pixels. |
 | `target_rcpres() -> vec2f` | 1 over the size of this pass's target. |
@@ -810,13 +811,13 @@ Post shaders. Each shader is joined with the common part and its own variable fu
 
 - Values and textures: `u`, `depthframe`, `hdrframe`, `watertexture`, `frame_lights`, `frame_light_info`,
   `modv`, `tex1` to `tex10`, `pass_info`, `lastshader`, `lastpass`, `pass0` to `pass7`, `world_around`,
-  `sun_shadow_map`, `sun_shadow_sampler` and `land_height_map`.
+  `sun_shadow_map`, `sun_shadow_sampler`, `land_height_map` and `normalframe`.
 - Samplers: `point_clamp`, `point_wrap`, `point_mirror`, `linear_clamp`, `linear_wrap` and
   `linear_mirror`.
 - Structs: `Variables`, `FrameLight`, `FrameLightInfo`, `WorldAround`, `ModValues` and `Quad`.
 - Functions: `mview`, `mproj`, `use_expfog`, `weather_known`, `weather_now`, `weather_next`,
   `weather_ratio`, `weather_mix`, `weather_other`, `sun_shadow`, `sun_shadow_end`, `land_height`,
-  `land_height_known`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
+  `land_height_known`, `surface_normal`, `rcpres`, `target_size`, `target_rcpres`, `saturate`,
   `saturate3` and `vs`.
 - The name of each variable in your header, with `_` at its end where
   [Variables in WGSL](#variables-in-wgsl) says so.

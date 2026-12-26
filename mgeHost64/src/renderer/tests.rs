@@ -2401,6 +2401,7 @@ mod set_free_tests {
             picture: None,
             depth: None,
             before_depth: None,
+            normals: None,
             lights: None,
         };
 
@@ -2549,6 +2550,7 @@ mod interior_start_tests {
             picture: None,
             depth: None,
             before_depth: None,
+            normals: None,
             lights: None,
         };
 
@@ -2650,6 +2652,7 @@ mod frame_value_tests {
                 picture: None,
                 depth: None,
                 before_depth: None,
+                normals: None,
                 lights: None,
             }
         }
@@ -3477,6 +3480,42 @@ mod frame_value_tests {
         post.set_state(&scene, &state(3), &not_here);
         wait(&mut post, 3);
         assert!(!post.is_empty(), "a repaired shader runs again");
+    }
+
+    /// The renderer draws the normals of the game only for a shader that runs in the frame and calls
+    /// `surface_normal`: not for one without the call, not for one that is off, and not in a frame
+    /// whose flags turn the shader off.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_normals_are_drawn_only_for_a_shader_that_runs_and_asks() {
+        const EXTERIOR: u32 = 2;
+        const INTERIOR: u32 = 1;
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = gpu.scene();
+        let waves = water::flat_wave_texture(&scene);
+        let chain = |colour: &str| {
+            let file = format!(
+                "//! interface: mge-xe-wgsl 1\n//! passes: main_ps\n//! mgeflags: {INTERIOR}\n@fragment fn main_ps(in: Quad) -> @location(0) vec4f {{\n    return {colour};\n}}\n"
+            );
+            let read = move |path: &str| (path == "shaders/XEshaders/normals.wgsl").then(|| file.clone().into_bytes());
+            Post::new(&scene, &["normals".to_string()], waves.clone(), &read, 1.0, None)
+        };
+        let without = chain("vec4f(1.0)");
+        assert!(!without.is_empty() && !without.reads_normals(EXTERIOR));
+        let mut with = chain("surface_normal(vec2i(in.position.xy))");
+        assert!(!with.is_empty(), "{}", with.status.text());
+        assert!(with.reads_normals(EXTERIOR));
+        assert!(!with.reads_normals(INTERIOR));
+        let off = post::ShaderState {
+            name: "normals".to_string(),
+            enabled: false,
+            priority: None,
+            reloads: 0,
+            values: Vec::new(),
+        };
+        with.set_state(&scene, &off, &|_| None);
+        assert!(!with.reads_normals(EXTERIOR));
     }
 
     /// `run_post` gives false when the chain gave an error (W766 commit 6, the Reviewer's C3 of

@@ -3627,6 +3627,19 @@ impl WorldEnd {
     }
 }
 
+/// The flags of the environment for the post chain, as `postProcess` of the Direct3D 9 path sets them:
+/// 1 an interior that is not like an exterior, 2 an exterior, 4 an interior that behaves as an
+/// exterior, 8 under water, 16 above, 32 the sun visible, 64 not. The key `mgeflags` of a shader
+/// names those that turn it off.
+fn post_flags(scene: &SceneView, frame: &FrameFacts) -> u32 {
+    let like_exterior = scene.like_exterior;
+    (if like_exterior { 0 } else { 1 })
+        | (if scene.interior { 0 } else { 2 })
+        | (if scene.interior && like_exterior { 4 } else { 0 })
+        | (if frame.under_water { 8 } else { 16 })
+        | (if frame.sun_vis >= 0.001 { 32 } else { 64 })
+}
+
 impl Extension for DistantLand {
     fn name(&self) -> String {
         build_id()
@@ -3894,6 +3907,11 @@ impl Extension for DistantLand {
         }
         let chain = self.chain_skip();
         let post = chain.is_none();
+        let normals = post
+            && self
+                .environment
+                .zip(self.post.as_ref())
+                .is_some_and(|(environment, chain)| chain.reads_normals(post_flags(scene, &FrameFacts::of(&environment))));
         // The glare of the sun of the game (class 8) goes when a shader draws its own sun.
         // This is apart from the engine's own glare (the jump at 0x4404FB): d3d8.dll asks MWSE
         // to turn it off when its chain at the start has such a shader
@@ -4020,6 +4038,7 @@ impl Extension for DistantLand {
             hold: self.volumes_ready || (self.water_on && self.water_enabled && self.water.is_none()),
             lights: (self.volume_point_lights && near_volumes && self.volumes_ready)
                 || self.post.as_ref().is_some_and(Post::reads_lights),
+            normals,
             clustered_lights: self.clustered_lights,
             world_lights: self.world_lights,
             // Where the plugin follows what is out of the view for the shadow map.
@@ -6162,14 +6181,7 @@ impl DistantLand {
             switches: [if exponential { 1.0 } else { 0.0 }, frame.night, frame.precipitation, 0.0],
             weather: Weather::uniform(self.weather),
         };
-        // The flags of the environment, as `postProcess` of the Direct3D 9 path sets them: 1
-        // an interior that is not like an exterior, 2 an exterior, 4 an interior that
-        // behaves as an exterior, 8 under water, 16 above, 32 the sun visible, 64 not.
-        let flags = (if like_exterior { 0 } else { 1 })
-            | (if scene.interior { 0 } else { 2 })
-            | (if scene.interior && like_exterior { 4 } else { 0 })
-            | (if frame.under_water { 8 } else { 16 })
-            | (if frame.sun_vis >= 0.001 { 32 } else { 64 });
+        let flags = post_flags(scene, &frame);
         // The depth of the distant land and the distant statics is a part of the depth frame
         // above the water only, as `DistantLand::renderDepth` of the Direct3D 9 path has
         // it. The numbers are those of the projection of `before_world`. With distant land
