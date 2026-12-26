@@ -25,7 +25,7 @@ The shader files of a pack are `.wgsl` files. The wgpu renderer does not read th
 | Skoomaesthesia - wgpu shaders | Skoomaesthesia (`skoomaesthesia.fx`) |
 | MM - Enhanced Invisibility - wgpu shaders | MM - Enhanced Invisibility (`Invisibility.fx`) |
 | Heat Haze - wgpu shaders | Heat Haze - A MGE XE Shader Mod (`heathaze.fx`) |
-| Vapourmist - wgpu shaders | Vapourmist (`tew_fogbox.fx`) |
+| Vapourmist - wgpu shaders | Vapourmist 5.1.0 (`tew_fogbox.fx`, `tew_dust.fx`) |
 | Eternal Shine - wgpu shaders | Eternal Shine (`Eternal Shine.fx`; the lights of the frame and the weather of the game, W622, in place of its Lua) |
 | Ultra Bloom - wgpu shaders | Ultra Bloom, the current version (`Ultra Bloom.fx`, `XERO-lut.fx`); no install has its `Ultra Bloom.fx` |
 | STEP Shaders Compilation - wgpu shaders | STEP Shaders Compilation (its 6 shaders) |
@@ -101,6 +101,11 @@ mods, and post shaders of mods that the renderer had no built-in port of.
   `depthframe` with a linear filter; the `.wgsl` reads it with `point_clamp`, the one filter that
   `depthframe` takes. The functions that the `.fx` does not call (`erot`, `GetNormal`) and the
   values of `GetDist` that it does not use are not in the `.wgsl`.
+- `Vapourmist - wgpu shaders/shaders/XEshaders/tew_fogbox.wgsl` and `tew_dust.wgsl`: from
+  `tew_fogbox.fx` (md5 bf4a50e688d3174cee99fa29e0471dc3) and `tew_dust.fx` (md5
+  3e447c2a867a0ae8317e62e92fc4b11f) of Vapourmist 5.1.0. The mod changed the names of the
+  variables in 5.1.0: with an older Vapourmist this pack draws no fog. The numbers that
+  `tew_dust.fx` has as variables, and that the mod does not set, are constants in the `.wgsl`.
 
 ## Fixes that the mods do not have
 
@@ -156,9 +161,6 @@ The `.fx` copies that each exported pack was made from. All copies of a pack gav
   107c674f342c078c631c81eaf03023e4, of `mods/Heat Haze - A MGE XE Shader Mod` in Morrowind
   Refreshed, Morrowind Refreshed (260602), Outlander and Outlander-test, and of our
   `mods/Shader port tests` in Morrowind75testing.
-- `Vapourmist - wgpu shaders/shaders/XEshaders/tew_fogbox.wgsl`: `tew_fogbox.fx`, md5
-  2348d7e9db2854c4bc823fbad66ea1c6, of `mods/Vapourmist` in Outlander and Outlander-test and of
-  `mods/Vapourmist - A Cloud and Mist Mod` in Morrowind Refreshed (260602).
 - `Ultra Bloom - wgpu shaders/shaders/XEshaders/`, 2 files:
   - `Ultra Bloom.wgsl`: the port with its own numbers. No install has the `Ultra Bloom.fx` of the
     current version (the source of the port), so the file has no copy to take numbers from. The

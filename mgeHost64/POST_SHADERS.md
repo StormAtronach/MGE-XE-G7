@@ -34,7 +34,7 @@ The packs: Morrowind Graphics Guide Shaders (MGG SSAO, MGG darker interiors, fil
 deband_fogaware, Bloom Soft Sky), STEP Shaders Compilation (ColorMood, gammavtdt,
 alternatebloom, and its files with the names of stock shaders), Heat Haze (heathaze),
 Outlander Configuration (Special Process, Lens Effects, Cinematic Bokeh DoF), Magicka Expanded
-(oj_me_fog_box), Vapourmist (tew_fogbox), Skoomaesthesia (skoomaesthesia), Kogoruhn Expanded
+(oj_me_fog_box), Vapourmist (tew_fogbox, tew_dust), Skoomaesthesia (skoomaesthesia), Kogoruhn Expanded
 (Disorient), MM - Enhanced Invisibility (Invisibility), Inspect It (InspectIt/Bokeh), Modern
 Lockpicking, Ashfall (ashfall), Joy of Painting (the 23 shaders `jop_*`), Ultra Bloom (Ultra
 Bloom and XERO-lut; XERO-lut reads the colour table `Textures/XERO-lut.tga` of the mod), CRT

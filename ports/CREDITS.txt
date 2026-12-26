@@ -26,7 +26,7 @@ True Water - Flow Map - wgpu shaders: the True Water showcase "Flow Map", by Sto
 True Water - Odai - wgpu shaders: the True Water showcase "Odai", by StormAtronach; the foam from the water shader of tuxalin (MIT, its notice in tw_foam.wgsl).
 Ultra Bloom - wgpu shaders: Ultra Bloom; its page names the authors. Its page says that it is based on specialprocess.fx by Vtastek, and its LUT shader is by XeroFoxx. Nexus Mods 57438.
 Underwater Dust - wgpu shaders: Underwater dust raymarching, by vtastek (MIT, with vtastek's agreement; LICENSE.txt in the pack).
-Vapourmist - wgpu shaders: Vapourmist, by tewlwolow; the fog shader adapted to MGE XE by G7 and Safebox, and modified by tewlwolow. Nexus Mods 50517.
+Vapourmist - wgpu shaders: Vapourmist, by tewlwolow; the fog shader adapted to MGE XE by G7 and Safebox, and modified by tewlwolow; the dust by vtastek. Nexus Mods 50517.
 Watch the Skies (older, Morrowind Refreshed) - wgpu shaders: the older Watch the Skies of the Morrowind Refreshed mod list, by tewlwolow; the sun shafts by phal with tweaks by Hrnchamd, and the clouds by Dexter (vtastek), edited by tewlwolow. Nexus Mods 48636.
 Watch the Skies - wgpu shaders: Watch the Skies, by tewlwolow; the clouds by Dexter (vtastek), edited by tewlwolow, with thanks to Hrnchamd. Nexus Mods 48636.
 zesterer's shader ports - wgpu shaders: no mod. Our own code, written from descriptions of the techniques of zesterer's mods, not from their code (NOTE.txt in the pack).

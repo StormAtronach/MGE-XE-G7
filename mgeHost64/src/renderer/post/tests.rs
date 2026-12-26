@@ -748,14 +748,15 @@ fn the_last_pass_is_clamped_into_half_floats() {
 /// The files whose last pass, or a function that it calls, has a form that can pack data into
 /// 8 bits (a multiply by 255, `fract`, `floor`, `%`), each read (W660, verdicts 807 4.2 and
 /// 812 4.2): none stores data there. CRT, Disorient and deband_fogaware make noise,
-/// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the two fog
-/// boxes add their own ordered dither (ports of other authors' files keep it), Point Glow calls
+/// jop_adjuster wraps a hue, CRT draws scanlines, Invisibility moves a coordinate, the three fog
+/// boxes add their own dither (ports of other authors' files keep it) and the two of Vapourmist
+/// make noise, Point Glow calls
 /// its setting `near_floor` (no `floor`), jop_lut and XERO-lut find the slice of a colour
 /// table, Cinematic Bokeh DoF finds the place of a tap, SSAO S_A finds the texel of a depth
 /// read (W753), and underwaterdust repeats space into the cells of its dust. Eternal Shine and
 /// Point Glow have no dither of their own since W766 commit 5: their input is the float scene,
 /// and the output pass dithers once at the end.
-const LAST_PASS_FORMS_READ: [&str; 14] = [
+const LAST_PASS_FORMS_READ: [&str; 15] = [
     "CRT",
     "CRT Zoomed Out",
     "Cinematic Bokeh DoF",
@@ -768,6 +769,7 @@ const LAST_PASS_FORMS_READ: [&str; 14] = [
     "jop_adjuster",
     "jop_lut",
     "oj_me_fog_box",
+    "tew_dust",
     "tew_fogbox",
     "underwaterdust",
 ];
