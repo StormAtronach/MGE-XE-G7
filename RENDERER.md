@@ -403,6 +403,9 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   distant statics; `smoke` leaves out the distant smoke. While the game runs, `nirender.tune("skip water,grass")` changes the set,
   and `nirender.tune("skip none")` leaves nothing out. A change comes in at the end of the
   frame. Nothing is saved, and the debug overlay (F10) shows a set that differs from its start.
+- `nirender.tune("far blends on")` and `"far blends off"` (the start value), while the game runs:
+  the blended draws of the game, such as a mod's high clouds, go past the game's view range of
+  7168 units, and the distant land hides them.
 - `MGE_XE_LAND_BLEND=0` or `1`: the 4-texture ground blend of W811 off or on, over the setting
   `distant_land.land_blend`; `0` is the null arm of its tests. The blend adds the 4 textures in
   linear light. `MGE_XE_LAND_BLEND_LINEAR=0`: the blend adds the values of

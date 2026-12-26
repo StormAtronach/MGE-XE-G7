@@ -4403,6 +4403,16 @@ impl Extension for DistantLand {
                 println!("tune: lights {}", if self.world_lights { "world" } else { "engine" });
                 return;
             }
+            // `far blends on` or `far blends off`: the blends of the game past its far plane, for
+            // an A/B inside one run (W886, `nirender_wgpu::depth::set_far_blends`).
+            if let Some(mode) = core::str::from_utf8(bytes)
+                .ok()
+                .and_then(|text| text.trim().strip_prefix("far blends "))
+            {
+                let on = nirender_wgpu::depth::set_far_blends(mode.trim() == "on");
+                println!("tune: far blends {}", if on { "on" } else { "off" });
+                return;
+            }
             // `debug view <name> [term]`, `debug view off`, `debug lines <name> on|off`: the
             // debug view of the frame (`debug_view.rs`).
             if let Some(text) = core::str::from_utf8(bytes)
