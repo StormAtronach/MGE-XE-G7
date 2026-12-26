@@ -147,7 +147,7 @@ fn dedicated_grass_captures_interior_placements_with_their_cell() {
     let mut renamed = projections.clone();
     for placement in &mut renamed.grass_placements {
         if placement.interior_cell.is_some() {
-            placement.interior_cell = Some("Elsewhere".to_owned());
+            placement.interior_cell = Some("Elsewhere".into());
         }
     }
     let canonical = |placements: &[GrassPlacementProjection]| {

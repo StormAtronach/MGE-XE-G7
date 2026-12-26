@@ -175,25 +175,45 @@ pub trait CanonicalWrite {
 /// Integer and float primitives are always written little-endian. Variable-width values
 /// use `u64` length prefixes, including each member of a canonically sorted set, so adjacent
 /// fields cannot collide through different splits.
+///
+/// The bytes go into the hash as they come, [`HASH_PART`] at a time: a payload of millions of
+/// placements has hundreds of megabytes, and the writer never holds them together.
 #[derive(Debug, Default)]
 pub struct CanonicalWriter {
+    /// The bytes that are not in `hashed` yet.
     bytes: Vec<u8>,
+    /// The hash of the parts before `bytes`; `None` for a payload shorter than one part.
+    hashed: Option<Box<blake3::Hasher>>,
 }
+
+/// The bytes that [`CanonicalWriter`] holds before it hashes them.
+const HASH_PART: usize = 64 * 1024;
 
 impl CanonicalWriter {
     /// Creates an empty canonical writer.
     pub const fn new() -> Self {
-        Self { bytes: Vec::new() }
+        Self {
+            bytes: Vec::new(),
+            hashed: None,
+        }
+    }
+
+    fn append(&mut self, value: &[u8]) {
+        self.bytes.extend_from_slice(value);
+        if self.bytes.len() >= HASH_PART {
+            self.hashed.get_or_insert_default().update(&self.bytes);
+            self.bytes.clear();
+        }
     }
 
     /// Writes one unsigned byte.
     pub fn write_u8(&mut self, value: u8) {
-        self.bytes.push(value);
+        self.append(&[value]);
     }
 
     /// Writes a little-endian `u16`.
     pub fn write_u16(&mut self, value: u16) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.append(&value.to_le_bytes());
     }
 
     /// Writes a boolean as exactly `0` or `1`.
@@ -203,17 +223,17 @@ impl CanonicalWriter {
 
     /// Writes a little-endian `u32`.
     pub fn write_u32(&mut self, value: u32) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.append(&value.to_le_bytes());
     }
 
     /// Writes a little-endian `u64`.
     pub fn write_u64(&mut self, value: u64) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.append(&value.to_le_bytes());
     }
 
     /// Writes a little-endian `i32`.
     pub fn write_i32(&mut self, value: i32) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.append(&value.to_le_bytes());
     }
 
     /// Writes the raw IEEE-754 bits of an `f32` in little-endian order.
@@ -224,7 +244,7 @@ impl CanonicalWriter {
     /// Writes a length-prefixed byte string.
     pub fn write_bytes(&mut self, value: &[u8]) {
         self.write_u64(value.len() as u64);
-        self.bytes.extend_from_slice(value);
+        self.append(value);
     }
 
     /// Writes a length-prefixed UTF-8 string.
@@ -232,14 +252,19 @@ impl CanonicalWriter {
         self.write_bytes(value.as_bytes());
     }
 
-    /// Returns the canonical bytes accumulated so far.
+    /// Returns the canonical bytes, for a test that compares them.
+    ///
+    /// # Panics
+    ///
+    /// When the payload has [`HASH_PART`] bytes or more: the first of them are only in the hash.
     pub fn into_bytes(self) -> Vec<u8> {
+        assert!(self.hashed.is_none(), "a payload of {HASH_PART} bytes or more keeps no bytes");
         self.bytes
     }
 
     /// Returns the BLAKE3 digest of all canonical bytes written so far.
-    pub fn finish(self) -> [u8; 32] {
-        *blake3::hash(&self.bytes).as_bytes()
+    pub fn finish(mut self) -> [u8; 32] {
+        self.finish_and_clear()
     }
 
     /// Hashes the current bytes with BLAKE3, then clears the buffer while retaining capacity.
@@ -247,9 +272,12 @@ impl CanonicalWriter {
     /// The digest is identical to [`Self::finish`] on the same byte sequence. Intended for
     /// sequential unit loops that reuse one writer across many payloads.
     pub fn finish_and_clear(&mut self) -> [u8; 32] {
-        let digest = *blake3::hash(&self.bytes).as_bytes();
+        let digest = match self.hashed.take() {
+            Some(mut hashed) => hashed.update(&self.bytes).finalize(),
+            None => blake3::hash(&self.bytes),
+        };
         self.bytes.clear();
-        digest
+        *digest.as_bytes()
     }
 }
 

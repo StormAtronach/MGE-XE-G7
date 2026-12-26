@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hashbrown::HashMap;
 use itertools::Itertools;
 use rayon::prelude::*;
 use uncased::AsUncased;
@@ -145,11 +146,17 @@ impl Projections {
         overrides: &StaticOverrides,
     ) {
         let sources: BTreeSet<_> = grass_plugins.iter().filter_map(|path| normalized_filename(path)).collect();
+        // Millions of placements have a few dozen sources and meshes: they share the names.
+        let mut names: HashMap<String, Arc<str>> = HashMap::new();
+        let mut shared = |name: &str| match names.get(name) {
+            Some(shared) => Arc::clone(shared),
+            None => Arc::clone(names.entry(name.to_owned()).or_insert(Arc::from(name))),
+        };
         self.grass_placements = usage
             .cells
             .iter()
             .flat_map(|(cell_name, references)| {
-                let interior_cell = (cell_name != EXTERIOR_CELL).then(|| cell_name.clone());
+                let interior_cell = (cell_name != EXTERIOR_CELL).then(|| Arc::from(cell_name.as_str()));
                 references
                     .iter()
                     .map(move |(&key, reference)| (interior_cell.clone(), key, reference))
@@ -157,10 +164,10 @@ impl Projections {
             .filter_map(|(interior_cell, key, reference)| {
                 let source = usage.reference_source_name(key.source())?;
                 sources.contains(source).then(|| GrassPlacementProjection {
-                    source: source.to_owned(),
+                    source: shared(source),
                     index: key.index(),
                     interior_cell,
-                    mesh_key: normalize(reference.id.as_ref()).into_owned(),
+                    mesh_key: shared(&normalize(reference.id.as_ref())),
                     translation: vec3_bits(reference.translation),
                     rotation: vec3_bits(reference.rotation),
                     scale: reference.scale.to_bits(),
@@ -712,12 +719,12 @@ impl CanonicalWrite for UsageSettingsProjection {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct GrassPlacementProjection {
     /// Normalized owning plugin filename.
-    pub(crate) source: String,
+    pub(crate) source: Arc<str>,
     /// Occurrence-stable source-local index.
     pub(crate) index: u32,
     /// Exact name of the interior cell the placement sits in; `None` for the exterior.
-    pub(crate) interior_cell: Option<String>,
-    pub(crate) mesh_key: String,
+    pub(crate) interior_cell: Option<Arc<str>>,
+    pub(crate) mesh_key: Arc<str>,
     /// Raw translation component bits.
     pub(crate) translation: [u32; 3],
     /// Raw rotation component bits.

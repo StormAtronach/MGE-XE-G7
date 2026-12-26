@@ -151,3 +151,26 @@ fn work_item_dependencies_are_not_clipped_by_a_narrow_region() {
         [TerrainChunkUnitKey::new(0, 0), TerrainChunkUnitKey::new(1, 0)]
     );
 }
+
+/// The digests are in the state file of every generated distant land: a payload that goes into the
+/// hash in parts must give the digest of its bytes in one piece, at each length around a part.
+#[test]
+fn a_payload_hashed_in_parts_has_the_digest_of_its_bytes() {
+    for length in [0, 1, HASH_PART - 1, HASH_PART, HASH_PART + 1, 3 * HASH_PART + 7] {
+        let payload: Vec<u8> = (0..length).map(|at| (at * 31 % 251) as u8).collect();
+        let mut writer = CanonicalWriter::new();
+        for part in payload.chunks(4099) {
+            writer.append(part);
+        }
+        assert!(writer.bytes.len() < HASH_PART);
+        assert_eq!(
+            writer.finish_and_clear(),
+            *blake3::hash(&payload).as_bytes(),
+            "{length} bytes"
+        );
+
+        // The next payload of the same writer starts new.
+        writer.write_u32(7);
+        assert_eq!(writer.finish(), *blake3::hash(&7_u32.to_le_bytes()).as_bytes());
+    }
+}
