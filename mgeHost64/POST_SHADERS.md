@@ -205,8 +205,6 @@ The renderer puts a common part before the file. A shader does not declare these
   - `land_height_known()`: false in an interior and without distant land. `land_height` then
     gives 0.
 
-  `tew_groundmist.wgsl` in the pack "Vapourmist - wgpu shaders" uses all of them.
-
 Each pass draws the whole of its target. A pass that uses `discard` keeps what the texture
 held at that pixel. The output of the last pass is what the next shader gets, whatever its
 size and format.
