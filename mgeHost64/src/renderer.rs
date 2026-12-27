@@ -3840,14 +3840,16 @@ impl Extension for DistantLand {
             .environment
             .is_some_and(|e| e.flags & environment_flag::IN_WATER_VOLUME != 0);
         // The dynamic waves: the simulation of the frame, before a water surface reads it.
-        // It runs in a cell without water too, as on the Direct3D 9 path, and with distant
-        // land off: Direct3D 9 simulates the waves when `isDistantCell` is false, under
-        // `DYNAMIC_RIPPLES` alone (`DistantLand::renderStage0`, its else branch). Here the
-        // water is the only reader, so it follows the water.
+        // With distant land off too: the water is the only reader, so the waves run in a cell
+        // with water, and where the last frame drew a surface of a water volume. After a pause
+        // the first step is short (`MOST_FRAME_TIME`), and waves from another place are gone
+        // (`kept_part`).
         if !self.water_on {
             pass_report::note_skipped(part::DYNAMIC_WAVES, "the water is off");
         } else if !self.ripples_enabled {
             pass_report::note_skipped(part::DYNAMIC_WAVES, "the dynamic waves are off");
+        } else if !water_cell && !near_volumes {
+            pass_report::note_skipped(part::DYNAMIC_WAVES, "no water in the cell");
         } else {
             if let Some(e) = self.environment {
                 let ripples = self.ripples.get_or_insert_with(|| make_ripples(scene));
