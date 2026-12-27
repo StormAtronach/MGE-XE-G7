@@ -176,55 +176,6 @@ fn door_static_inflates_only_written_top_level_sphere_radius() {
     assert_eq!(stat.subsets[0].bounding_sphere.radius, 50.0);
 }
 
-#[test]
-fn horizon_footprint_requires_explicit_eligibility() {
-    let vfs = crate::Vfs {
-        data_dirs: vec![],
-        active_plugins: vec![],
-        archives: vec![],
-        maps: crate::vfs::directory_map::DirectoryMaps::default(),
-    };
-    let subset = Subset {
-        bounding_box: BoundingBox {
-            min: Vec3::new(0.0, 0.0, 0.0),
-            max: Vec3::new(4.0, 4.0, 3.0),
-        },
-        vertices: vec![
-            Vertex {
-                position: Vec3::new(0.0, 0.0, 1.0),
-                ..Vertex::default()
-            },
-            Vertex {
-                position: Vec3::new(4.0, 0.0, 2.0),
-                ..Vertex::default()
-            },
-            Vertex {
-                position: Vec3::new(0.0, 4.0, 3.0),
-                ..Vertex::default()
-            },
-        ],
-        triangles: vec![[0, 1, 2]],
-        texture: SubsetTexture::AtlasPage(0),
-        ..Subset::default()
-    };
-
-    let ordinary = DistantStatic {
-        subsets: vec![subset.clone()],
-        ..DistantStatic::default()
-    }
-    .into_distant_static(&vfs, 1.0);
-    assert_eq!(ordinary.subsets[0].horizon_footprint.vertex_count, 0);
-
-    let eligible = DistantStatic {
-        subsets: vec![subset],
-        horizon_footprint_eligible: true,
-        ..DistantStatic::default()
-    }
-    .into_distant_static(&vfs, 1.0);
-    assert_eq!(eligible.subsets[0].horizon_footprint.vertex_count, 3);
-    assert_eq!(eligible.subsets[0].horizon_footprint.max_z, 3.0);
-}
-
 fn test_vfs() -> crate::Vfs {
     crate::Vfs {
         data_dirs: vec![],

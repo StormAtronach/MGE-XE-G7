@@ -81,12 +81,6 @@ fn sample_state(terrain_enabled: bool) -> CommittedState {
                 128,
                 *blake3::hash(&[0; 128]).as_bytes(),
             ),
-            artifact_from_written(
-                ArtifactKind::TerrainOcclusion,
-                "terrain_occlusion.bin",
-                12,
-                *blake3::hash(b"XEOCCL02\x02\0\0\0").as_bytes(),
-            ),
         ]);
     }
     CommittedState::new(state_bytes, artifacts).unwrap()

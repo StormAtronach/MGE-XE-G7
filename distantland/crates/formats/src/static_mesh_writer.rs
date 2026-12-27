@@ -401,7 +401,6 @@ pub fn serialize_static_meshes(distant_statics: &PackedDistantStatics) -> anyhow
                     | (u32::from(subset.water == 2) << 3)
                     | (u32::from(subset.water == SUBSET_WATER_DRY_SPACE) << 4),
                 texture_path_length,
-                horizon_footprint: subset.horizon_footprint,
                 first_component_index: first_component,
                 component_count: subset_component_count,
                 first_palette_index: first_palette,

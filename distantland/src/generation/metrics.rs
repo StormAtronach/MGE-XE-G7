@@ -33,9 +33,6 @@ pub struct OutputWriteMetadata {
     /// Write outcome for `distantland\terrain.bin`.
     #[serde(rename = "terrain.bin", skip_serializing_if = "Option::is_none")]
     pub terrain_bin: Option<OutputWriteDecision>,
-    /// Write outcome for `distantland\terrain_occlusion.bin`.
-    #[serde(rename = "terrain_occlusion.bin", skip_serializing_if = "Option::is_none")]
-    pub terrain_occlusion: Option<OutputWriteDecision>,
     /// Write outcome for `distantland\terrain_atlas.dds`.
     #[serde(rename = "terrain_atlas.dds", skip_serializing_if = "Option::is_none")]
     pub terrain_atlas: Option<OutputWriteDecision>,
@@ -224,11 +221,6 @@ pub struct TerrainMetrics {
     pub rebuilt_keys: Vec<TerrainMeshWorkKey>,
     /// Whether the five height-independent DDS products were carried rather than rebuilt.
     pub dds_carried: bool,
-    /// Whether the coarse whole-domain occlusion builder ran.
-    ///
-    /// Occlusion remains explicitly coarse: this records that its builder scanned
-    /// the complete height domain, independently of the write decision its content gate reached.
-    pub occlusion_built_coarse: bool,
 }
 
 /// How one run produced its terrain mesh records.
@@ -279,7 +271,7 @@ impl DistantLandGpuMemoryEstimate {
 /// Sums the published artifact inventory into GPU-memory categories.
 ///
 /// Counts the final committed set, so carried atlas pages and reused static shards are
-/// included alongside freshly written ones. Host-only artifacts (version, usage, occlusion)
+/// included alongside freshly written ones. Host-only artifacts (version, usage)
 /// are never uploaded and are excluded.
 pub(super) fn summarize_gpu_memory(artifacts: &[RequiredArtifact]) -> DistantLandGpuMemoryEstimate {
     let mut estimate = DistantLandGpuMemoryEstimate::default();
@@ -290,7 +282,7 @@ pub(super) fn summarize_gpu_memory(artifacts: &[RequiredArtifact]) -> DistantLan
             ArtifactKind::TerrainPayload => &mut estimate.terrain_geometry_bytes,
             ArtifactKind::TerrainDds => &mut estimate.terrain_texture_bytes,
             // The lights file is uploaded too, but its lamps are a small buffer.
-            ArtifactKind::Version | ArtifactKind::Usage | ArtifactKind::TerrainOcclusion | ArtifactKind::Lights => {
+            ArtifactKind::Version | ArtifactKind::Usage | ArtifactKind::Lights => {
                 continue;
             }
         };
@@ -398,7 +390,6 @@ mod tests {
         let estimate = summarize_gpu_memory(&[
             artifact(ArtifactKind::Version, 100),
             artifact(ArtifactKind::Usage, 200),
-            artifact(ArtifactKind::TerrainOcclusion, 400),
             artifact(ArtifactKind::StaticShard, 8),
         ]);
 

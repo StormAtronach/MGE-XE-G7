@@ -271,6 +271,7 @@ impl WriterSession {
             }
             if path::TERRAIN_DDS_PATHS.contains(&name.as_ref())
                 || name == "terrain.bin"
+                // Written up to `MGE_DL_VERSION` 22.
                 || name == "terrain_occlusion.bin"
                 || name == LIGHTS_FILE_NAME
             {

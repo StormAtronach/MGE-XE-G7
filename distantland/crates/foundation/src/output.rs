@@ -11,11 +11,10 @@ use crate::mge_xe::distant_terrain::{
     TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME,
 };
 use crate::mge_xe::lights::LIGHTS_FILE_NAME;
-use crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_FILE_NAME;
 
 /// MGE XE distant land format version (must match `d3d8/cpp/mge/mgeversion.h`;
 /// `mgeHost64/src/abi/constants.rs` asserts the two are equal).
-pub const MGE_DL_VERSION: u8 = 22;
+pub const MGE_DL_VERSION: u8 = 23;
 
 /// What the byte of a `distantland\version` file says against [`MGE_DL_VERSION`], when it is
 /// not that version.
@@ -128,8 +127,6 @@ pub struct OutputPaths {
     pub version_path: PathBuf,
     /// `distantland\terrain.bin` payload when terrain is enabled.
     pub terrain_path: PathBuf,
-    /// `distantland\terrain_occlusion.bin`.
-    pub terrain_occlusion_path: PathBuf,
     /// `distantland\terrain_atlas.dds`.
     pub terrain_atlas_path: PathBuf,
     /// `distantland\terrain_material.dds`.
@@ -175,7 +172,6 @@ impl OutputPaths {
             output_root,
             version_path: distantland_dir.join("version"),
             terrain_path: distantland_dir.join(TERRAIN_FILE_NAME),
-            terrain_occlusion_path: distantland_dir.join(TERRAIN_OCCLUSION_FILE_NAME),
             terrain_atlas_path: distantland_dir.join(TERRAIN_ATLAS_FILE_NAME),
             terrain_material_path: distantland_dir.join(TERRAIN_MATERIAL_FILE_NAME),
             terrain_material_flags_path: distantland_dir.join(TERRAIN_MATERIAL_FLAGS_FILE_NAME),

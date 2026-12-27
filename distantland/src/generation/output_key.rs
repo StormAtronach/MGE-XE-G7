@@ -13,7 +13,6 @@ use crate::generation::unit_fingerprint::fingerprint_settings;
 use distantland_formats::distant_statics::STATIC_MESHES_VERSION;
 use distantland_formats::distant_terrain::TERRAIN_FILE_VERSION;
 use distantland_formats::lights::LIGHTS_VERSION;
-use distantland_formats::terrain_occlusion::TERRAIN_OCCLUSION_VERSION;
 use distantland_foundation::output::MGE_DL_VERSION;
 use distantland_foundation::state_db::state_format_version;
 use distantland_foundation::storage::state::{ArtifactKind, COMMITTED_STATE_VERSION};
@@ -22,7 +21,7 @@ use distantland_statics::atlas::atlas_cache_version;
 
 /// The numbers that decide whether a build reads another build's output, by name. A constant
 /// whose name ends in `VERSION` is in this list or in [`NOT_FORMAT`] (a test scans the sources).
-fn format_numbers() -> [(&'static str, u32); 11] {
+fn format_numbers() -> [(&'static str, u32); 10] {
     [
         ("MGE_DL_VERSION", u32::from(MGE_DL_VERSION)),
         ("STATE_FORMAT_VERSION", state_format_version()),
@@ -30,7 +29,6 @@ fn format_numbers() -> [(&'static str, u32); 11] {
         ("LIGHTS_VERSION", LIGHTS_VERSION),
         ("STATIC_MESHES_VERSION", STATIC_MESHES_VERSION),
         ("TERRAIN_FILE_VERSION", TERRAIN_FILE_VERSION),
-        ("TERRAIN_OCCLUSION_VERSION", TERRAIN_OCCLUSION_VERSION),
         ("STATICS_RECIPE_VERSION", STATICS_RECIPE_VERSION),
         ("TERRAIN_RECIPE_VERSION", TERRAIN_RECIPE_VERSION),
         ("LIGHTS_RECIPE_VERSION", LIGHTS_RECIPE_VERSION),
@@ -158,7 +156,7 @@ mod tests {
         }
         assert_eq!(parts.len(), format_numbers().len() + ArtifactKind::ALL.len());
         assert!(
-            parts.contains(&"MGE_DL_VERSION=22") && parts.contains(&"ArtifactKind.Lights=8"),
+            parts.contains(&"MGE_DL_VERSION=23") && parts.contains(&"ArtifactKind.Lights=8"),
             "{text}"
         );
 

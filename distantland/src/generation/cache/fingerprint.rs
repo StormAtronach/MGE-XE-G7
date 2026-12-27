@@ -100,7 +100,6 @@ fn fingerprint_static_mesh_input(key: &str, static_mesh: &crate::mge_xe::distant
     for subset in &static_mesh.subsets {
         hash_pod(&mut hasher, &subset.bounding_sphere);
         hash_pod(&mut hasher, &subset.bounding_box);
-        hash_pod(&mut hasher, &subset.horizon_footprint);
         hash_pod(&mut hasher, &(subset.vertices.len() as u64));
         hash_pod(&mut hasher, &(subset.triangles.len() as u64));
         // Hash the bytes that are actually serialized: the grass projection for grass, the full

@@ -609,16 +609,10 @@ pub(crate) fn terrain_dds_domain_digest(
 }
 
 /// Collapses terrain cell/chunk state and global preparation facts into the package gate.
-///
-/// This also gates the occlusion carry, so the occlusion file's own recipe constants are hashed
-/// here: every other occlusion input (per-cell heights, and the control region's origin and
-/// extent) already reaches the digest through the terrain-cell table and `terrain_global`.
 pub(crate) fn terrain_domain_digest(state: &GenerationState) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
-    writer.write_str("terrain_domain_v2");
+    writer.write_str("terrain_domain_v3");
     writer.write_bytes(TERRAIN_PACKAGE_INPUT_FINGERPRINT_MAGIC);
-    writer.write_u32(crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_VERSION);
-    writer.write_f32(crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_GRID_SPACING);
     write_coordinate_fingerprint_table(&mut writer, &state.units.terrain_cell);
     write_coordinate_fingerprint_table(&mut writer, &state.units.terrain_chunk);
     writer.write_bytes(&state.terrain_global);

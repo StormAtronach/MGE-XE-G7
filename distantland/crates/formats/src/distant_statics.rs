@@ -51,23 +51,6 @@ pub struct BoundingSphere {
     pub center: Vec3,
 }
 
-/// Maximum number of vertices in a generated terrain-horizon culling footprint.
-pub const HORIZON_FOOTPRINT_MAX_VERTS: usize = 6;
-
-/// Generated terrain-horizon culling footprint for one subset.
-#[derive(Pod, Zeroable, Clone, Copy, Default, Debug, PartialEq)]
-#[repr(C)]
-pub struct HorizonFootprint {
-    /// Subset-local maximum Z for the final subset geometry.
-    pub max_z: f32,
-    /// Number of valid vertices in `footprint_xy`; zero means no generated footprint.
-    pub vertex_count: u8,
-    /// Reserved padding; must be zero.
-    pub padding: [u8; 3],
-    /// Convex subset-local XY polygon. Unused slots are zero.
-    pub footprint_xy: [[f32; 2]; HORIZON_FOOTPRINT_MAX_VERTS],
-}
-
 /// One atlas rect in a subset's UV-bound palette, in lane order `[min_v, max_u, min_u, max_v]`.
 ///
 /// Static vertices select an entry by the ordinal stored in `PackedVertex.position[3]`; the
@@ -189,8 +172,6 @@ pub struct PackedSubset {
     /// Distant water: 0 = not water, 1 = reflects the sky and the scene, 2 = reflects the sky only.
     /// [`SUBSET_WATER_DRY_SPACE`] = a dry space in water, which is never drawn.
     pub water: u8,
-    /// Optional generated terrain-horizon culling footprint.
-    pub horizon_footprint: HorizonFootprint,
     /// Texture path serialized as a NUL-terminated path in the static mesh file.
     pub texture: Box<str>,
     /// Look line of distant water, as the mesh gives it after its `wv:` prefix. Empty when there
@@ -211,16 +192,16 @@ pub struct PackedDistantStatic {
     pub subsets: Vec<PackedSubset>,
 }
 
-/// Magic bytes for the v6 static-meshes file.
-pub const STATIC_MESHES_MAGIC: &[u8; 8] = b"XESTAT06";
-/// V6 file-format version.
-pub const STATIC_MESHES_VERSION: u32 = 6;
+/// Magic bytes for the v7 static-meshes file.
+pub const STATIC_MESHES_MAGIC: &[u8; 8] = b"XESTAT07";
+/// V7 file-format version.
+pub const STATIC_MESHES_VERSION: u32 = 7;
 /// Byte size of the file header.
 pub const HEADER_SIZE: usize = 160;
 /// Byte size of one `StaticRecord`.
 pub const STATIC_RECORD_SIZE: usize = 52;
 /// Byte size of one `SubsetRecord`.
-pub const SUBSET_RECORD_SIZE: usize = 168;
+pub const SUBSET_RECORD_SIZE: usize = 112;
 /// The value of [`PackedSubset::water`] for a dry space: a closed shape that holds no water.
 pub const SUBSET_WATER_DRY_SPACE: u8 = 3;
 
@@ -242,19 +223,19 @@ pub const GRASS_VERTEX_STRIDE: usize = std::mem::size_of::<PackedGrassVertex>();
 /// Byte size of one index element (`u16`).
 pub const INDEX_ELEMENT_SIZE: usize = 2;
 
-/// V6 static-meshes file header (160 bytes).
+/// V7 static-meshes file header (160 bytes).
 #[derive(Pod, Zeroable, Clone, Copy, Default, Debug, PartialEq)]
 #[repr(C)]
 pub struct StaticMeshesFileHeader {
-    /// Magic `XESTAT06`.
+    /// Magic `XESTAT07`.
     pub magic: [u8; 8],
-    /// File-format version (6).
+    /// File-format version (7).
     pub version: u32,
     /// Header byte size (160).
     pub header_size: u32,
     /// `StaticRecord` byte size (52).
     pub static_record_size: u32,
-    /// `SubsetRecord` byte size (168).
+    /// `SubsetRecord` byte size (112).
     pub subset_record_size: u32,
     /// Regular (non-grass) vertex byte stride (20).
     pub vertex_stride: u32,
@@ -341,8 +322,6 @@ pub struct SubsetRecord {
     pub flags: u32,
     /// Length of the texture path in bytes (excluding the trailing NUL).
     pub texture_path_length: u32,
-    /// Optional generated terrain-horizon culling footprint.
-    pub horizon_footprint: HorizonFootprint,
     /// Index of the first component owned by this subset.
     pub first_component_index: u32,
     /// Number of components owned by this subset.
@@ -690,7 +669,6 @@ pub fn deserialize_static_meshes(bytes: &[u8]) -> io::Result<Vec<PackedDistantSt
                 has_alpha: (subset.record.flags & 1) as u8,
                 has_uv_controller: ((subset.record.flags >> 1) & 1) as u8,
                 water: subset.water(),
-                horizon_footprint: subset.record.horizon_footprint,
                 components: subset.components,
                 palette: subset.palette,
                 texture: subset.texture,
@@ -749,7 +727,6 @@ fn table_subset(
             record.flags
         )));
     }
-    validate_horizon_footprint(record.horizon_footprint, subset_index)?;
     let texture = decode_texture_path(prefix, texture_blob, subset_index, record)?;
     let water_look = decode_water_look(prefix, texture_blob, subset_index, record)?;
 
@@ -1090,29 +1067,6 @@ fn validate_components(components: &[ComponentRecord], triangle_count: u32, subs
     Ok(())
 }
 
-fn validate_horizon_footprint(footprint: HorizonFootprint, subset_index: u32) -> io::Result<()> {
-    if usize::from(footprint.vertex_count) > HORIZON_FOOTPRINT_MAX_VERTS {
-        return Err(invalid_data(format!(
-            "static_meshes subset {subset_index} horizon footprint has {} vertices, maximum is {HORIZON_FOOTPRINT_MAX_VERTS}",
-            footprint.vertex_count
-        )));
-    }
-    if footprint.padding != [0; 3] {
-        return Err(invalid_data(format!(
-            "static_meshes subset {subset_index} horizon footprint padding must be zero"
-        )));
-    }
-    if footprint.footprint_xy[usize::from(footprint.vertex_count)..]
-        .iter()
-        .any(|point| *point != [0.0; 2])
-    {
-        return Err(invalid_data(format!(
-            "static_meshes subset {subset_index} horizon footprint has nonzero unused vertices"
-        )));
-    }
-    Ok(())
-}
-
 fn static_type_from_u32(value: u32) -> Option<StaticType> {
     u8::try_from(value).ok().and_then(static_type_from_u8)
 }
@@ -1218,13 +1172,6 @@ const _: () = {
     assert!(std::mem::offset_of!(BoundingBox, min) == 0);
     assert!(std::mem::offset_of!(BoundingBox, max) == 12);
 
-    assert!(std::mem::size_of::<HorizonFootprint>() == 56);
-    assert!(std::mem::align_of::<HorizonFootprint>() == 4);
-    assert!(std::mem::offset_of!(HorizonFootprint, max_z) == 0);
-    assert!(std::mem::offset_of!(HorizonFootprint, vertex_count) == 4);
-    assert!(std::mem::offset_of!(HorizonFootprint, padding) == 5);
-    assert!(std::mem::offset_of!(HorizonFootprint, footprint_xy) == 8);
-
     assert!(std::mem::size_of::<ComponentRecord>() == COMPONENT_RECORD_SIZE);
     assert!(std::mem::align_of::<ComponentRecord>() == 4);
     assert!(std::mem::offset_of!(ComponentRecord, first_triangle) == 0);
@@ -1309,14 +1256,13 @@ const _: () = {
     assert!(std::mem::offset_of!(SubsetRecord, triangle_count) == 68);
     assert!(std::mem::offset_of!(SubsetRecord, flags) == 72);
     assert!(std::mem::offset_of!(SubsetRecord, texture_path_length) == 76);
-    assert!(std::mem::offset_of!(SubsetRecord, horizon_footprint) == 80);
-    assert!(std::mem::offset_of!(SubsetRecord, first_component_index) == 136);
-    assert!(std::mem::offset_of!(SubsetRecord, component_count) == 140);
-    assert!(std::mem::offset_of!(SubsetRecord, first_palette_index) == 144);
-    assert!(std::mem::offset_of!(SubsetRecord, palette_count) == 148);
-    assert!(std::mem::offset_of!(SubsetRecord, look_offset) == 152);
-    assert!(std::mem::offset_of!(SubsetRecord, look_length) == 160);
-    assert!(std::mem::offset_of!(SubsetRecord, reserved) == 164);
+    assert!(std::mem::offset_of!(SubsetRecord, first_component_index) == 80);
+    assert!(std::mem::offset_of!(SubsetRecord, component_count) == 84);
+    assert!(std::mem::offset_of!(SubsetRecord, first_palette_index) == 88);
+    assert!(std::mem::offset_of!(SubsetRecord, palette_count) == 92);
+    assert!(std::mem::offset_of!(SubsetRecord, look_offset) == 96);
+    assert!(std::mem::offset_of!(SubsetRecord, look_length) == 104);
+    assert!(std::mem::offset_of!(SubsetRecord, reserved) == 108);
 };
 
 #[cfg(test)]

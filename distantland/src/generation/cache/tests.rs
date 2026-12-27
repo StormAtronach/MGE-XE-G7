@@ -104,37 +104,6 @@ fn test_generation_job(output_root: PathBuf) -> GenerationJob {
 }
 
 #[test]
-fn static_shard_fingerprint_tracks_horizon_footprint() {
-    use crate::mge_xe::distant_statics::{HorizonFootprint, PackedDistantStatic, PackedSubset};
-
-    let subset = PackedSubset {
-        texture: Box::<str>::from("atlas.dds"),
-        ..PackedSubset::default()
-    };
-    let first: crate::PackedDistantStatics = [(
-        "a.nif".to_string(),
-        PackedDistantStatic {
-            subsets: vec![subset.clone()],
-            ..PackedDistantStatic::default()
-        },
-    )]
-    .into_iter()
-    .collect();
-    let mut second = first.clone();
-    second.get_mut("a.nif").unwrap().subsets[0].horizon_footprint = HorizonFootprint {
-        max_z: 3.0,
-        vertex_count: 3,
-        footprint_xy: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        ..HorizonFootprint::default()
-    };
-
-    assert_ne!(
-        fingerprint_static_mesh_shard_inputs(0, &first),
-        fingerprint_static_mesh_shard_inputs(0, &second)
-    );
-}
-
-#[test]
 fn static_shard_fingerprint_tracks_components() {
     use crate::mge_xe::distant_statics::{ComponentRecord, PackedDistantStatic, PackedSubset};
 

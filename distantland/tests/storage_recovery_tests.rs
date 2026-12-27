@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use distantland::mge_xe::distant_terrain::load_terrain_file;
 use distantland::output_index::{OutputValidation, open_output_snapshot};
 use distantland::{
-    NullProgressReporter, OutputPaths, STATIC_MESH_SHARD_COUNT, StaticReuseMode, StaticTextureSizingMode,
+    MGE_DL_VERSION, NullProgressReporter, OutputPaths, STATIC_MESH_SHARD_COUNT, StaticReuseMode, StaticTextureSizingMode,
     TerrainMeshWorkKey, TerrainReuseMode, generate,
 };
 use distantland_test_support::{
@@ -64,33 +64,25 @@ fn true_noop_preserves_state_and_artifact_mtimes() {
     }
 }
 
-/// An unchanged terrain domain must carry the committed occlusion grid rather than rebuild it.
-///
-/// The byte-level content gate alone would also report `skipped_unchanged`, so this asserts on
-/// `occlusion_built_coarse` is the only signal that distinguishes "rebuilt then discarded" from
-/// "never scanned the height domain at all".
+/// An output of the version before is generated again, and its terrain occlusion file, which no
+/// version writes now, goes away.
 #[test]
-fn unchanged_terrain_domain_carries_occlusion_without_rebuilding_it() {
+fn an_output_of_the_version_before_is_rebuilt_without_its_occlusion_file() {
     let root = TempDir::new().unwrap();
     let inputs = build_hermetic_fixture(BASELINE_WORLD_V1, &root.path().join("inputs")).unwrap();
     let output_root = root.path().join("output");
     let job = hermetic_generation_job(&inputs, &output_root);
+    generate(&job, &mut NullProgressReporter).unwrap();
 
-    let initial = generate(&job, &mut NullProgressReporter).unwrap();
-    assert!(
-        initial.report.metrics.terrain.occlusion_built_coarse,
-        "the first run has no committed occlusion to carry"
-    );
+    let paths = OutputPaths::new(&output_root);
+    let leftover = paths.distantland_dir.join("terrain_occlusion.bin");
+    assert!(!leftover.exists(), "the generator still writes the occlusion file");
+    fs::write(&leftover, b"XEOCCL02").unwrap();
+    fs::write(&paths.version_path, [MGE_DL_VERSION - 1]).unwrap();
 
-    let repeat = generate(&job, &mut NullProgressReporter).unwrap();
-    assert!(
-        !repeat.report.metrics.terrain.occlusion_built_coarse,
-        "an unchanged terrain domain must skip the whole-domain occlusion scan"
-    );
-    assert_eq!(
-        repeat.report.cache.writes.terrain_occlusion,
-        Some(distantland::OutputWriteDecision::SkippedUnchanged)
-    );
+    generate(&job, &mut NullProgressReporter).unwrap();
+    assert!(!leftover.exists(), "the publication kept the file of the version before");
+    assert_eq!(fs::read(&paths.version_path).unwrap(), [MGE_DL_VERSION]);
 }
 
 #[test]

@@ -604,7 +604,7 @@ pub fn max_shards_completed_per_batch(plan: &MergePlan<'_>, shard_of: impl Fn(&s
 /// [`build_merge_geometry`] retaining the unpacked merged records in `distant_statics`.
 ///
 /// Packing discards what the merge tests assert on - f32 vertex positions, exact bounding spheres,
-/// `horizon_footprint_eligible`, component tiling - so they build through this instead.
+/// component tiling - so they build through this instead.
 #[cfg(test)]
 pub(crate) fn build_merge_geometry_unpacked(
     plan: &MergePlan<'_>,
@@ -772,7 +772,6 @@ fn build_merge_batches<E>(
                     let mut merged_static = DistantStatic::default();
                     merged_static.static_type = StaticType::StaticAuto;
                     merged_static.max_scale = 1.0;
-                    merged_static.horizon_footprint_eligible = true;
 
                     for opaque in [true, false] {
                         for reference in &group_references {

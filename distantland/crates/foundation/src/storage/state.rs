@@ -16,7 +16,6 @@ use crate::framed_archive::{self, FrameError};
 use crate::mge_xe::distant_statics::{STATIC_MESHES_MAGIC, STATIC_MESHES_VERSION};
 use crate::mge_xe::distant_terrain::{TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION};
 use crate::mge_xe::lights::{LIGHTS_FILE_NAME, LIGHTS_MAGIC, LIGHTS_VERSION};
-use crate::mge_xe::terrain_occlusion::{TERRAIN_OCCLUSION_MAGIC, TERRAIN_OCCLUSION_VERSION};
 use crate::output::{MGE_DL_VERSION, STATIC_MESH_SHARD_COUNT, static_mesh_shard_relative_path};
 use crate::state_db::{self, GenerationState, LoadedGenerationState};
 
@@ -46,24 +45,22 @@ pub enum ArtifactKind {
     TerrainPayload = 5,
     /// One of the five terrain companion DDS outputs.
     TerrainDds = 6,
-    /// `distantland\terrain_occlusion.bin`.
-    TerrainOcclusion = 7,
     /// `distantland\lights.data`: at most one, none when the distant lights are off. An
-    /// inventory without it is valid, so an output from before this kind stays valid.
+    /// inventory without it is valid. The number 7 was the terrain occlusion file, up to
+    /// `MGE_DL_VERSION` 22.
     Lights = 8,
 }
 
 impl ArtifactKind {
     /// Every kind, in the order of its number. The distant land's format text names each one
     /// (`distantland::output_format`), and a test there compares this list with the enum's source.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Version,
         Self::Usage,
         Self::StaticShard,
         Self::AtlasDds,
         Self::TerrainPayload,
         Self::TerrainDds,
-        Self::TerrainOcclusion,
         Self::Lights,
     ];
 
@@ -76,7 +73,6 @@ impl ArtifactKind {
             Self::AtlasDds => "AtlasDds",
             Self::TerrainPayload => "TerrainPayload",
             Self::TerrainDds => "TerrainDds",
-            Self::TerrainOcclusion => "TerrainOcclusion",
             Self::Lights => "Lights",
         }
     }
@@ -333,7 +329,6 @@ impl CommittedState {
         let mut static_shards = [false; STATIC_MESH_SHARD_COUNT];
         let mut terrain_payload = 0usize;
         let mut terrain_dds = 0usize;
-        let mut terrain_occlusion = 0usize;
         let mut lights = 0usize;
         for entry in &self.artifacts {
             validate_path_grammar(&entry.relative_path)?;
@@ -388,14 +383,6 @@ impl CommittedState {
                         )));
                     }
                 }
-                ArtifactKind::TerrainOcclusion => {
-                    terrain_occlusion += 1;
-                    if entry.relative_path != "terrain_occlusion.bin" {
-                        return Err(StateError::InvalidInventory(
-                            "terrain occlusion path must be \"terrain_occlusion.bin\"".into(),
-                        ));
-                    }
-                }
                 ArtifactKind::Lights => {
                     lights += 1;
                     if entry.relative_path != LIGHTS_FILE_NAME {
@@ -429,12 +416,12 @@ impl CommittedState {
         };
 
         if terrain_enabled {
-            if terrain_payload != 1 || terrain_dds != 5 || terrain_occlusion != 1 {
+            if terrain_payload != 1 || terrain_dds != 5 {
                 return Err(StateError::InvalidInventory(
-                    "terrain-enabled inventory must list terrain.bin, five terrain DDS, and occlusion".into(),
+                    "terrain-enabled inventory must list terrain.bin and five terrain DDS".into(),
                 ));
             }
-        } else if terrain_payload != 0 || terrain_dds != 0 || terrain_occlusion != 0 {
+        } else if terrain_payload != 0 || terrain_dds != 0 {
             return Err(StateError::InvalidInventory(
                 "terrain-disabled inventory must not list terrain artifacts".into(),
             ));
@@ -700,9 +687,6 @@ fn validate_header(file: &mut File, path: &Path, kind: ArtifactKind) -> Result<(
         }
         ArtifactKind::TerrainPayload => {
             validate_magic_version(file, path, &TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION)?;
-        }
-        ArtifactKind::TerrainOcclusion => {
-            validate_magic_version(file, path, &TERRAIN_OCCLUSION_MAGIC, TERRAIN_OCCLUSION_VERSION)?;
         }
         ArtifactKind::Lights => {
             validate_magic_version(file, path, LIGHTS_MAGIC, LIGHTS_VERSION)?;

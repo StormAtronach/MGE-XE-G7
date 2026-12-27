@@ -52,7 +52,6 @@ fn other_files(paths: &OutputPaths) -> Vec<(PathBuf, SystemTime)> {
         paths.version_path.clone(),
         paths.usage_data_path.clone(),
         paths.terrain_path.clone(),
-        paths.terrain_occlusion_path.clone(),
     ]);
     files
         .into_iter()

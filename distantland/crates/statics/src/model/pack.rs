@@ -11,7 +11,7 @@ use crate::mge_xe::distant_statics::{
 };
 use crate::vfs::TextureSym;
 
-use super::{DistantStatic, SubsetTexture, horizon::horizon_footprint_from_vertices};
+use super::{DistantStatic, SubsetTexture};
 
 impl DistantStatic {
     /// Converts the intermediate representation into the final TES3 format.
@@ -28,7 +28,6 @@ impl DistantStatic {
         }
         ds.bounding_box = self.bounding_box;
         ds.subsets.reserve(self.subsets.len());
-        let horizon_footprint_eligible = self.horizon_footprint_eligible;
         // Grass never indexes a palette: `XE Mod Grass.fx` transforms the full `pos` through
         // instancing, and grass never reaches the atlas path. Serializing an identity record for
         // it would be dead bytes, and `position.w` must stay 1.0.
@@ -39,9 +38,6 @@ impl DistantStatic {
             let mut subset = PackedSubset::default();
             subset.bounding_sphere = pack_bounding_sphere(subset32.bounding_sphere);
             subset.bounding_box = subset32.bounding_box;
-            if horizon_footprint_eligible {
-                subset.horizon_footprint = horizon_footprint_from_vertices(&subset32.vertices, subset32.bounding_box);
-            }
             subset.vertices.reserve(subset32.vertices.len());
 
             // The authoritative palette is rebuilt from the vertices themselves in

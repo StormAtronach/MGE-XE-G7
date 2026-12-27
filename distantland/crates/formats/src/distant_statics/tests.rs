@@ -67,12 +67,6 @@ fn subset(texture: &str, seed: u8, with_component: bool) -> PackedSubset {
         has_alpha: 1,
         has_uv_controller: 0,
         water: 0,
-        horizon_footprint: HorizonFootprint {
-            max_z: 6.0,
-            vertex_count: 3,
-            padding: [0; 3],
-            footprint_xy: [[-1.0, -2.0], [4.0, -2.0], [4.0, 5.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        },
         texture: texture.into(),
         water_look: "".into(),
     }
@@ -362,7 +356,7 @@ fn geometry_offsets_counts_and_indices_are_validated() {
 }
 
 #[test]
-fn flags_horizon_and_component_semantics_are_validated() {
+fn flags_and_component_semantics_are_validated() {
     let (_, original) = fixture();
 
     let mut bytes = original.clone();
@@ -386,18 +380,6 @@ fn flags_horizon_and_component_semantics_are_validated() {
     // The sky-only bit of distant water without the water bit.
     let mut bytes = original.clone();
     rewrite_subset(&mut bytes, 0, |record| record.flags = (record.flags & !0b1100) | 0b1000);
-    assert_invalid(&bytes);
-
-    let mut bytes = original.clone();
-    rewrite_subset(&mut bytes, 0, |record| record.horizon_footprint.vertex_count = 7);
-    assert_invalid(&bytes);
-
-    let mut bytes = original.clone();
-    rewrite_subset(&mut bytes, 0, |record| record.horizon_footprint.padding[0] = 1);
-    assert_invalid(&bytes);
-
-    let mut bytes = original.clone();
-    rewrite_subset(&mut bytes, 0, |record| record.horizon_footprint.footprint_xy[5] = [1.0, 2.0]);
     assert_invalid(&bytes);
 
     let mutations: &[fn(&mut ComponentRecord)] = &[

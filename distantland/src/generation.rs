@@ -107,7 +107,7 @@ impl StageContext<'_> {
     /// Whether every domain and unit is dirty by fiat.
     ///
     /// The `force_rebuild` setting is global: there is one switch, and it dirties statics, the
-    /// atlas, terrain, occlusion, and every unit alike. Invalid/absent state is migration instead:
+    /// atlas, terrain, and every unit alike. Invalid/absent state is migration instead:
     /// nothing is carried forward.
     fn force_rebuild(&self) -> bool {
         self.job.settings.force_rebuild
@@ -754,8 +754,6 @@ fn run_generation(
         &terrain_atlas_layout,
         &usage_info,
         &mut current_state,
-        previous_state.state().map(|state| state.terrain_domain_digest),
-        base_inventory,
         &projections,
         &mut metrics,
         &mut warnings,
@@ -1200,7 +1198,6 @@ fn mark_noop_write_decisions(cache: &mut CacheMetadata, terrain_enabled: bool) {
     cache.writes.static_meshes = Some(skipped);
     if terrain_enabled {
         cache.writes.terrain_bin = Some(skipped);
-        cache.writes.terrain_occlusion = Some(skipped);
         terrain_stage::set_dds_write_decisions(cache, skipped);
     }
 }

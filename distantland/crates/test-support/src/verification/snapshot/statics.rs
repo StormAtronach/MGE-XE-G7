@@ -14,12 +14,9 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result, ensure};
 use blake3::{Hash, Hasher};
 use half::f16;
-use itertools::Itertools;
 use serde_json::{Map, Value};
 
-use crate::mge_xe::distant_statics::{
-    HORIZON_FOOTPRINT_MAX_VERTS, PackedDistantStatic, PackedSubset, PackedVertex, StaticType,
-};
+use crate::mge_xe::distant_statics::{PackedDistantStatic, PackedSubset, PackedVertex, StaticType};
 use crate::statics::atlas::{ALPHA_ATLAS_PREFIX, OPAQUE_ATLAS_PREFIX};
 use crate::verification::current::{DecodedDdsFormat, DecodedStaticOutput};
 use crate::verification::logical::{compact_json, f32_bits};
@@ -109,9 +106,8 @@ fn subset_digest<'a>(
 ) -> Result<Digest> {
     let mut triangles = triangle_digests(materials, static_type, subset, context)?;
     let mut components = component_digests(subset, &triangles, context)?;
-    let horizon = horizon_footprint_digest(subset, context)?;
 
-    let mut hasher = domain_hasher(b"static-subset-v2");
+    let mut hasher = domain_hasher(b"static-subset-v3");
     hash_bounding_box(&mut hasher, &subset.bounding_box);
     hash_bounding_sphere(&mut hasher, &subset.bounding_sphere);
     hasher.update(&[u8::from(subset.has_alpha != 0)]);
@@ -121,7 +117,6 @@ fn subset_digest<'a>(
         hasher.update(b"water_look");
         hash_str(&mut hasher, &subset.water_look);
     }
-    hasher.update(&horizon);
     hash_digest_multiset(&mut hasher, &mut triangles);
     hash_digest_multiset(&mut hasher, &mut components);
     Ok(*hasher.finalize().as_bytes())
@@ -279,41 +274,6 @@ fn component_digests(subset: &PackedSubset, triangles: &[Digest], context: &str)
         triangles.len()
     );
     Ok(digests)
-}
-
-/// Canonicalizes the horizon footprint: `null` when empty, otherwise `max_z` bits plus the
-/// closed polygon rotated to its canonical cyclic form (winding preserved).
-fn horizon_footprint_digest(subset: &PackedSubset, context: &str) -> Result<Digest> {
-    let footprint = &subset.horizon_footprint;
-    let count = usize::from(footprint.vertex_count);
-    ensure!(
-        count <= HORIZON_FOOTPRINT_MAX_VERTS,
-        "{context} horizon footprint has {count} vertices, maximum is {HORIZON_FOOTPRINT_MAX_VERTS}"
-    );
-    if count == 0 {
-        return Ok(*domain_hasher(b"empty-horizon-footprint-v2").finalize().as_bytes());
-    }
-    let mut polygon = footprint.footprint_xy[..count]
-        .iter()
-        .map(|&[x, y]| [x.to_bits(), y.to_bits()])
-        .collect_vec();
-    let rotation = (0..count)
-        .min_by(|&left, &right| {
-            (0..count)
-                .map(|offset| polygon[(left + offset) % count])
-                .cmp((0..count).map(|offset| polygon[(right + offset) % count]))
-        })
-        .expect("a non-empty polygon has a rotation");
-    polygon.rotate_left(rotation);
-
-    let mut hasher = domain_hasher(b"horizon-footprint-v2");
-    hash_f32(&mut hasher, footprint.max_z);
-    hasher.update(&(count as u64).to_le_bytes());
-    for [x, y] in polygon {
-        hasher.update(&x.to_le_bytes());
-        hasher.update(&y.to_le_bytes());
-    }
-    Ok(*hasher.finalize().as_bytes())
 }
 
 fn domain_hasher(domain: &[u8]) -> Hasher {

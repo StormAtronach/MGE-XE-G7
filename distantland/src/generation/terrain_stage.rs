@@ -40,40 +40,7 @@ pub(super) enum TerrainPreparation<'a> {
     /// Terrain generation is switched off for this run.
     Disabled,
     /// Terrain inputs are loaded and terrain unit state is populated.
-    Enabled(Box<EnabledTerrainPreparation<'a>>),
-}
-
-/// Prepared inputs for an enabled terrain run.
-pub(super) struct EnabledTerrainPreparation<'a> {
-    inputs: TerrainPackageInputs<'a>,
-    occlusion: OcclusionPlan,
-}
-
-/// How the terrain occlusion artifact is produced, decided once during preparation.
-enum OcclusionPlan {
-    /// The committed grid still describes the current height domain; re-publish it untouched.
-    Carry(RequiredArtifact),
-    /// The grid changed; write these bytes. The digest is kept beside them so the content gate
-    /// never re-hashes a multi-megabyte payload.
-    Write { bytes: Vec<u8>, content_blake3: [u8; 32] },
-}
-
-impl OcclusionPlan {
-    /// Returns the bytes publication must write, or `None` when the committed artifact stands.
-    fn pending_write(&self) -> Option<&[u8]> {
-        match self {
-            OcclusionPlan::Carry(_) => None,
-            OcclusionPlan::Write { bytes, .. } => Some(bytes),
-        }
-    }
-
-    /// Content digest of the occlusion artifact this run publishes, however it was produced.
-    fn content_blake3(&self) -> [u8; 32] {
-        match self {
-            OcclusionPlan::Carry(entry) => entry.content_blake3,
-            OcclusionPlan::Write { content_blake3, .. } => *content_blake3,
-        }
-    }
+    Enabled(Box<TerrainPackageInputs<'a>>),
 }
 
 /// How the terrain mesh payload is produced.
@@ -107,10 +74,7 @@ enum TerrainDdsPlan {
 
 enum TerrainPublishMode<'a> {
     Disabled,
-    Enabled {
-        mesh: TerrainMeshPlan<'a>,
-        occlusion: OcclusionPlan,
-    },
+    Enabled(TerrainMeshPlan<'a>),
 }
 
 /// Complete terrain gate decision and immutable source preparation.
@@ -136,23 +100,13 @@ pub(super) struct TerrainPackageArtifacts {
 impl TerrainStagePlan<'_> {
     /// Returns whether every terrain artifact is unchanged.
     pub(super) fn is_hit(&self) -> bool {
-        match &self.mode {
-            TerrainPublishMode::Disabled => true,
-            TerrainPublishMode::Enabled {
-                mesh: TerrainMeshPlan::CarryPackage { .. },
-                occlusion,
-            } => occlusion.pending_write().is_none(),
-            TerrainPublishMode::Enabled { .. } => false,
-        }
+        !matches!(self.mode, TerrainPublishMode::Enabled(TerrainMeshPlan::Assemble { .. }))
     }
 
     /// Emitted record keys for a whole-package carry, which publication re-commits unchanged.
     pub(super) fn carried_emitted_keys(&self) -> Option<&[TerrainMeshWorkKey]> {
         match &self.mode {
-            TerrainPublishMode::Enabled {
-                mesh: TerrainMeshPlan::CarryPackage { emitted_keys, .. },
-                ..
-            } => Some(emitted_keys),
+            TerrainPublishMode::Enabled(TerrainMeshPlan::CarryPackage { emitted_keys, .. }) => Some(emitted_keys),
             _ => None,
         }
     }
@@ -160,38 +114,26 @@ impl TerrainStagePlan<'_> {
     /// Returns a conservative cumulative-preflight contribution.
     pub(super) fn publication_bytes_estimate(&self, previous_payload_size: u64, previous_inventory_size: u64) -> u64 {
         match &self.mode {
-            TerrainPublishMode::Disabled => 0,
-            TerrainPublishMode::Enabled { mesh, occlusion } => {
-                let occlusion = occlusion.pending_write().map_or(0, |bytes| bytes.len() as u64);
-                let package = match mesh {
-                    TerrainMeshPlan::Assemble { .. } => previous_payload_size
-                        .saturating_add(previous_inventory_size)
-                        .saturating_mul(5)
-                        .div_ceil(4)
-                        .max(1024 * 1024 * 1024),
-                    TerrainMeshPlan::CarryPackage { .. } => 0,
-                };
-                package.saturating_add(occlusion)
-            }
+            TerrainPublishMode::Disabled | TerrainPublishMode::Enabled(TerrainMeshPlan::CarryPackage { .. }) => 0,
+            TerrainPublishMode::Enabled(TerrainMeshPlan::Assemble { .. }) => previous_payload_size
+                .saturating_add(previous_inventory_size)
+                .saturating_mul(5)
+                .div_ceil(4)
+                .max(1024 * 1024 * 1024),
         }
     }
 }
 
-/// Prepares terrain identities, unit state, both domain digests, and the occlusion plan without
-/// writing.
+/// Prepares terrain identities, unit state, and both domain digests without writing.
 ///
-/// Deliberately makes no *package* gate decision: the complete unit diff the planner needs is not
-/// available until this state has been populated. Occlusion is the exception. It depends only on
-/// the terrain domain digest computed here, so `previous_terrain_domain_digest` lets an unchanged
-/// domain skip the whole-domain height scan outright.
+/// Deliberately makes no gate decision: the complete unit diff the planner needs is not available
+/// until this state has been populated.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_terrain_stage<'a>(
     ctx: &StageContext<'a>,
     terrain_atlas_layout: &TerrainAtlasLayout,
     usage_info: &UsageInfo<'a>,
     state: &mut GenerationState,
-    previous_terrain_domain_digest: Option<[u8; 32]>,
-    base_inventory: &[RequiredArtifact],
     projections: &Projections,
     metrics: &mut GenerationMetrics,
     warnings: &mut Vec<GenerationWarning>,
@@ -209,13 +151,7 @@ pub(super) fn prepare_terrain_stage<'a>(
         return Ok(TerrainPreparation::Disabled);
     }
 
-    let prepare_span = info_span!(
-        "terrain.prepare_package_inputs",
-        report = true,
-        occlusion_unchanged = field::Empty,
-        occlusion_hash = field::Empty,
-    );
-    let _prepare_guard = prepare_span.enter();
+    let _prepare_guard = info_span!("terrain.prepare_package_inputs", report = true).entered();
     let inputs = prepare_terrain_package_inputs(
         usage_info,
         vfs,
@@ -257,54 +193,7 @@ pub(super) fn prepare_terrain_stage<'a>(
     metrics.terrain.estimated_control_texture_bytes = inputs.estimated_control_texture_bytes();
     metrics.terrain.estimated_source_atlas_bytes = inputs.estimated_source_atlas_bytes();
 
-    let force_occlusion = ctx.force_rebuild();
-    let previous_occlusion = base_inventory
-        .iter()
-        .find(|entry| entry.kind == ArtifactKind::TerrainOcclusion);
-    // The grid is a pure max-Z reduction over every LAND cell's heights plus the control
-    // region's origin and extent, and `terrain_domain_digest` covers all three: per-cell
-    // `height_hash` through the terrain-cell fingerprint table, and `origin_cell` / `cell_size_xy`
-    // through `terrain_global`. An unchanged digest therefore means an unchanged grid, so the
-    // committed artifact stands without scanning the whole height domain again.
-    // A migration may have decoded the previous state under a different recipe, so it withholds
-    // trust in the recorded digest exactly as the whole-package carry does.
-    let domain_unchanged = !ctx.migration && previous_terrain_domain_digest == Some(state.terrain_domain_digest);
-    let occlusion = match previous_occlusion.filter(|_| !force_occlusion && domain_unchanged) {
-        Some(committed) => OcclusionPlan::Carry(committed.clone()),
-        None => {
-            // The builder is deliberately coarse: it scans the whole height domain and
-            // produces a global max-Z base grid, then falls back on a byte-level content gate.
-            let (origin_cell, cell_size_xy) = inputs.occlusion_region();
-            let occlusion = crate::mge_xe::terrain_occlusion::build_terrain_occlusion(
-                usage_info
-                    .terrain_cells
-                    .iter()
-                    .map(|(&grid, cell)| (grid, cell.heights.as_ref())),
-                origin_cell,
-                cell_size_xy,
-                crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_GRID_SPACING,
-            )?;
-            let bytes = crate::mge_xe::terrain_occlusion::serialize_terrain_occlusion_file(&occlusion)?;
-            metrics.terrain.occlusion_built_coarse = true;
-            let content_blake3 = *blake3::hash(&bytes).as_bytes();
-            match previous_occlusion.filter(|entry| {
-                !force_occlusion && entry.byte_length == bytes.len() as u64 && entry.content_blake3 == content_blake3
-            }) {
-                Some(committed) => OcclusionPlan::Carry(committed.clone()),
-                None => OcclusionPlan::Write { bytes, content_blake3 },
-            }
-        }
-    };
-    prepare_span.record("occlusion_unchanged", occlusion.pending_write().is_none());
-    prepare_span.record(
-        "occlusion_hash",
-        tracing::field::display(blake3::Hash::from(occlusion.content_blake3()).to_hex()),
-    );
-
-    Ok(TerrainPreparation::Enabled(Box::new(EnabledTerrainPreparation {
-        inputs,
-        occlusion,
-    })))
+    Ok(TerrainPreparation::Enabled(Box::new(inputs)))
 }
 
 /// Chooses whole-package carry, partial mesh rebuild, or full rebuild from the complete unit diff.
@@ -321,12 +210,11 @@ pub(super) fn plan_terrain_stage<'a>(
     diff: &GenerationDiff,
     metrics: &mut GenerationMetrics,
 ) -> Result<TerrainStagePlan<'a>> {
-    let TerrainPreparation::Enabled(preparation) = preparation else {
+    let TerrainPreparation::Enabled(inputs) = preparation else {
         return Ok(TerrainStagePlan {
             mode: TerrainPublishMode::Disabled,
         });
     };
-    let EnabledTerrainPreparation { inputs, occlusion } = *preparation;
     let force_rebuild = ctx.force_rebuild();
     let reusable = !ctx.migration && !force_rebuild && diff.comparable;
     let previous = reusable.then_some(previous_state).flatten();
@@ -347,18 +235,15 @@ pub(super) fn plan_terrain_stage<'a>(
         metrics.terrain.reuse_mode = TerrainReuseMode::CarriedPackage;
         metrics.terrain.dds_carried = true;
         return Ok(TerrainStagePlan {
-            mode: TerrainPublishMode::Enabled {
-                mesh: TerrainMeshPlan::CarryPackage {
-                    payload: base_payload.expect("carry requires a payload").clone(),
-                    inventory: dds_inventory,
-                    emitted_keys: previous.terrain_records.clone(),
-                },
-                occlusion,
-            },
+            mode: TerrainPublishMode::Enabled(TerrainMeshPlan::CarryPackage {
+                payload: base_payload.expect("carry requires a payload").clone(),
+                inventory: dds_inventory,
+                emitted_keys: previous.terrain_records.clone(),
+            }),
         });
     }
 
-    let plan = plan_terrain_package(inputs, usage_info)?;
+    let plan = plan_terrain_package(*inputs, usage_info)?;
     let work = enumerate_terrain_mesh_work(terrain_atlas_layout)?;
     metrics.terrain.mesh_work_items = work.len();
 
@@ -397,16 +282,13 @@ pub(super) fn plan_terrain_stage<'a>(
     };
 
     Ok(TerrainStagePlan {
-        mode: TerrainPublishMode::Enabled {
-            mesh: TerrainMeshPlan::Assemble {
-                plan: Box::new(plan),
-                work,
-                reused,
-                dirty_chunks: diff.dirty_terrain_chunks.iter().copied().collect(),
-                dds,
-            },
-            occlusion,
-        },
+        mode: TerrainPublishMode::Enabled(TerrainMeshPlan::Assemble {
+            plan: Box::new(plan),
+            work,
+            reused,
+            dirty_chunks: diff.dirty_terrain_chunks.iter().copied().collect(),
+            dds,
+        }),
     })
 }
 
@@ -470,7 +352,7 @@ fn try_reuse_terrain_records(
     Ok(previous.terrain_records.iter().copied().zip(file.meshes).collect())
 }
 
-/// Publishes occlusion and either carries or rebuilds the terrain package.
+/// Carries or rebuilds the terrain package.
 pub(super) fn publish_terrain_stage<'a>(
     plan: TerrainStagePlan<'a>,
     ctx: &StageContext<'a>,
@@ -480,7 +362,7 @@ pub(super) fn publish_terrain_stage<'a>(
     cache: &mut CacheMetadata,
     reporter: &mut dyn ProgressReporter,
 ) -> Result<TerrainPublishResult> {
-    let TerrainPublishMode::Enabled { mesh, occlusion } = plan.mode else {
+    let TerrainPublishMode::Enabled(mesh) = plan.mode else {
         return Ok(TerrainPublishResult {
             artifacts: Vec::new(),
             writer: None,
@@ -489,23 +371,6 @@ pub(super) fn publish_terrain_stage<'a>(
     };
     let output = ctx.output_paths;
     let mut artifacts = Vec::new();
-    match occlusion {
-        OcclusionPlan::Carry(committed) => {
-            cache.writes.terrain_occlusion = Some(OutputWriteDecision::SkippedUnchanged);
-            artifacts.push(committed);
-        }
-        OcclusionPlan::Write { bytes, .. } => {
-            let written = writes.write_durable(&output.terrain_occlusion_path, &bytes, SyncClass::SmallArtifact)?;
-            cache.writes.terrain_occlusion = Some(OutputWriteDecision::Written);
-            artifacts.push(artifact_from_written(
-                ArtifactKind::TerrainOcclusion,
-                "terrain_occlusion.bin",
-                written.byte_length,
-                written.content_blake3,
-            ));
-        }
-    }
-
     match mesh {
         TerrainMeshPlan::CarryPackage {
             payload,

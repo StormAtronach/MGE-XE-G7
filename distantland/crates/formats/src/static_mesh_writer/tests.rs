@@ -3,8 +3,8 @@ use half::f16;
 
 use super::*;
 use crate::distant_statics::{
-    BoundingBox, BoundingSphere, COMPONENT_RECORD_SIZE, HorizonFootprint, PackedDistantStatic, PackedGrassVertex,
-    PackedSubset, PackedVertex, SUBSET_RECORD_SIZE, StaticType, UvBoundRecord,
+    BoundingBox, BoundingSphere, COMPONENT_RECORD_SIZE, PackedDistantStatic, PackedGrassVertex, PackedSubset, PackedVertex,
+    SUBSET_RECORD_SIZE, StaticType, UvBoundRecord,
 };
 
 fn component(first_triangle: u32, triangle_count: u32) -> ComponentRecord {
@@ -79,7 +79,6 @@ fn make_test_subset(texture: &str, vertex_count: usize, triangle_count: usize) -
         has_alpha: 0,
         has_uv_controller: 1,
         water: 0,
-        horizon_footprint: HorizonFootprint::default(),
         texture: Box::<str>::from(texture),
         water_look: Box::<str>::from(""),
     }
@@ -103,7 +102,6 @@ fn subset_with(texture: &str, vertices: Vec<PackedVertex>, triangles: Vec<[u16; 
         has_alpha: 0,
         has_uv_controller: 0,
         water: 0,
-        horizon_footprint: HorizonFootprint::default(),
         texture: Box::<str>::from(texture),
         water_look: Box::<str>::from(""),
     }
@@ -158,12 +156,12 @@ fn empty_file() {
     let statics: PackedDistantStatics = PackedDistantStatics::default();
     let bytes = serialize_static_meshes(&statics).unwrap();
 
-    assert_eq!(&bytes[..8], b"XESTAT06");
+    assert_eq!(&bytes[..8], b"XESTAT07");
     let header = bytemuck::from_bytes::<StaticMeshesFileHeader>(&bytes[..HEADER_SIZE]);
     assert_eq!(header.version, 6);
     assert_eq!(header.header_size, HEADER_SIZE as u32);
     assert_eq!(HEADER_SIZE, 160);
-    assert_eq!(SUBSET_RECORD_SIZE, 168);
+    assert_eq!(SUBSET_RECORD_SIZE, 112);
     assert_eq!(COMPONENT_RECORD_SIZE, 16);
     assert_eq!(PALETTE_RECORD_SIZE, 16);
     assert_eq!(header.vertex_stride, STATIC_VERTEX_STRIDE as u32);
@@ -444,7 +442,6 @@ fn subset_flags() {
     let sub = subset_record(&bytes, header, 0);
 
     assert_eq!(sub.flags, 3); // bit 0 (alpha) + bit 1 (uv_controller)
-    assert_eq!(sub.horizon_footprint.vertex_count, 0);
 }
 
 #[test]
@@ -566,31 +563,6 @@ fn water_look_limits_are_enforced() {
     let mut not_water = make_test_subset("a.dds", 1, 1);
     not_water.water_look = "flow=0,1".into();
     assert!(serialize(not_water).is_err());
-}
-
-#[test]
-fn subset_record_includes_horizon_footprint_at_offset_80() {
-    let mut subset = make_test_subset("f.dds", 3, 1);
-    subset.horizon_footprint = HorizonFootprint {
-        max_z: 9.0,
-        vertex_count: 3,
-        footprint_xy: [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        ..HorizonFootprint::default()
-    };
-
-    let distant_statics: PackedDistantStatics = [make_test_static("a.nif", vec![subset])].into_iter().collect();
-
-    let bytes = serialize_static_meshes(&distant_statics).unwrap();
-    let header = bytemuck::from_bytes::<StaticMeshesFileHeader>(&bytes[..HEADER_SIZE]);
-    let sub = subset_record(&bytes, header, 0);
-    let footprint_offset = header.subset_table_offset as usize + 80;
-    let footprint = bytemuck::from_bytes::<HorizonFootprint>(&bytes[footprint_offset..footprint_offset + 56]);
-
-    assert_eq!(std::mem::offset_of!(SubsetRecord, horizon_footprint), 80);
-    assert_eq!(sub.horizon_footprint, *footprint);
-    assert_eq!(footprint.max_z, 9.0);
-    assert_eq!(footprint.vertex_count, 3);
-    assert_eq!(footprint.footprint_xy[1], [3.0, 4.0]);
 }
 
 #[test]

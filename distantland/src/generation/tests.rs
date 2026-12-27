@@ -146,10 +146,6 @@ fn output_paths_match_mge_xe_contract() {
         PathBuf::from(r"C:\Test\Data Files\distantland\terrain.bin")
     );
     assert_eq!(
-        paths.terrain_occlusion_path,
-        PathBuf::from(r"C:\Test\Data Files\distantland\terrain_occlusion.bin")
-    );
-    assert_eq!(
         paths.terrain_atlas_path,
         PathBuf::from(r"C:\Test\Data Files\distantland\terrain_atlas.dds")
     );
@@ -248,7 +244,6 @@ fn generation_report_describes_outputs_and_serializes_without_nulls() {
     fs::write(&output_paths.version_path, [MGE_DL_VERSION]).unwrap();
     fs::write(&output_paths.generation_state_path, b"state").unwrap();
     write_test_terrain_file(&output_paths.terrain_path);
-    fs::write(&output_paths.terrain_occlusion_path, b"occlusion").unwrap();
     fs::write(&output_paths.terrain_atlas_path, b"atlas").unwrap();
     fs::write(&output_paths.terrain_material_path, b"material").unwrap();
     fs::write(&output_paths.terrain_material_flags_path, b"flags").unwrap();
@@ -603,7 +598,6 @@ fn second_in_process_cached_generate_writes_nothing() {
         ("usage.data", writes.usage_data),
         ("static_meshes", writes.static_meshes),
         ("terrain.bin", writes.terrain_bin),
-        ("terrain_occlusion.bin", writes.terrain_occlusion),
     ] {
         assert_eq!(
             decision,
@@ -615,7 +609,6 @@ fn second_in_process_cached_generate_writes_nothing() {
         ("usage.data", writes.usage_data),
         ("static_meshes", writes.static_meshes),
         ("terrain.bin", writes.terrain_bin),
-        ("terrain_occlusion.bin", writes.terrain_occlusion),
         ("terrain_atlas.dds", writes.terrain_atlas),
         ("terrain_material.dds", writes.terrain_material),
         ("terrain_material_flags.dds", writes.terrain_material_flags),
@@ -674,9 +667,8 @@ fn reported_gpu_memory_matches_the_published_output_tree() {
     assert_eq!(gpu_memory.terrain_texture_bytes, terrain_textures);
     assert!(gpu_memory.total_bytes() > 0);
     // The four equalities above also pin the exclusions: usage.data, the version byte, and
-    // occlusion exist in this tree but contribute to none of the counted categories.
+    // usage exist in this tree but contribute to none of the counted categories.
     assert!(file_len(&paths.usage_data_path) > 0);
-    assert!(file_len(&paths.terrain_occlusion_path) > 0);
 }
 
 /// Snapshots every published file as `(length, modification time, bytes)`.

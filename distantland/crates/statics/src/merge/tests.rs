@@ -273,7 +273,6 @@ fn merged_statics_remain_auto_even_when_sources_are_buildings() {
         .expect("merged reference");
     let merged_static = distant_statics.get(merged_id.as_str()).expect("merged static");
     assert!(matches!(merged_static.static_type, StaticType::StaticAuto));
-    assert!(merged_static.horizon_footprint_eligible);
 }
 
 #[test]

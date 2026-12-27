@@ -3,7 +3,6 @@
 //! The data model is wire-coupled and stable; meshopt processing lives in `process` and
 //! serialization into the `static_meshes` records lives in `pack`.
 
-mod horizon;
 mod pack;
 mod process;
 
@@ -321,8 +320,6 @@ pub struct DistantStatic {
     /// The static is a lamp's mesh with a glowing part that is under the size limit: the lamp
     /// rule keeps it.
     pub kept_as_lamp: bool,
-    /// Whether generated horizon footprints may be emitted for this synthetic static.
-    pub horizon_footprint_eligible: bool,
     /// Whether the water rules chose the shapes of this static: the mesh is water by its names
     /// or by its mesh override. True also for a water mesh that keeps its own look.
     pub water_rules: bool,

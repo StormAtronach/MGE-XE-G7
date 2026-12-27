@@ -47,9 +47,6 @@ fn write_minimal_tree(root: &Path, terrain: bool) {
             crate::mge_xe::distant_terrain::serialize_terrain_file(&crate::mge_xe::distant_terrain::TerrainFile::default())
                 .unwrap();
         fs::write(&paths.terrain_path, &terrain_bytes).unwrap();
-        let mut occlusion = b"XEOCCL02".to_vec();
-        occlusion.extend_from_slice(&2_u32.to_le_bytes());
-        fs::write(&paths.terrain_occlusion_path, &occlusion).unwrap();
         let mut dds = b"DDS ".to_vec();
         dds.resize(128, 0);
         for (path, name) in [
@@ -72,12 +69,6 @@ fn write_minimal_tree(root: &Path, terrain: bool) {
             "terrain.bin",
             terrain_bytes.len() as u64,
             *blake3::hash(&terrain_bytes).as_bytes(),
-        ));
-        artifacts.push(artifact_from_written(
-            ArtifactKind::TerrainOcclusion,
-            "terrain_occlusion.bin",
-            occlusion.len() as u64,
-            *blake3::hash(&occlusion).as_bytes(),
         ));
     }
     let state = CommittedState::new(state_db::encode(&generation).unwrap(), artifacts).unwrap();

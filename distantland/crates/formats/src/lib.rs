@@ -15,8 +15,6 @@ pub mod distant_statics;
 pub mod distant_terrain;
 /// Binary structures for `distantland\lights.data`.
 pub mod lights;
-/// Binary structures for `distantland\terrain_occlusion.bin`.
-pub mod terrain_occlusion;
 /// Binary structures for `distantland\statics\usage.data`.
 pub mod usage_data;
 /// Fixed Morrowind world-space constants.

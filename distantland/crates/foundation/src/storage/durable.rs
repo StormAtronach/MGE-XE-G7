@@ -13,7 +13,7 @@ pub enum SyncClass {
     /// Bulk payloads (static shards, atlas pages, terrain.bin, terrain DDS).
     /// Durability is established at the pre-state sync barrier.
     Payload,
-    /// Small artifacts (version, usage.data, occlusion). Synced at write time.
+    /// Small artifacts (version, usage.data). Synced at write time.
     SmallArtifact,
     /// `generation_state.bin` and its invalidation. Synced at write time.
     State,

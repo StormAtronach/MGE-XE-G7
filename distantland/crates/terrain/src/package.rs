@@ -81,11 +81,6 @@ impl<'a> TerrainPackageInputs<'a> {
             .map(|(&key, texture)| (key, SourceHash(texture.bytes_hash)))
     }
 
-    /// Covered cell rectangle for the terrain occlusion asset: `(origin_cell, cell_size_xy)`.
-    pub fn occlusion_region(&self) -> ([i32; 2], [u32; 2]) {
-        (self.region.origin_cell, self.region.cell_size_xy)
-    }
-
     /// Total source atlas dimension (width = height).
     pub fn atlas_size(&self) -> u32 {
         self.atlas_spec.atlas_size
