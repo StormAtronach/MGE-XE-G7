@@ -30,6 +30,11 @@ fn main() {
 
     let root = workspace_root();
 
+    if matches!(command, "build" | "dist" | "deploy") && game_runs() {
+        eprintln!("Morrowind.exe is running: a build beside it can use up the memory. Close the game first.");
+        process::exit(1);
+    }
+
     match command {
         "build" => cmd_build(&root, mode),
         // The archive is a release build, as the builds of each day: it packs fast, and it
@@ -46,6 +51,14 @@ fn main() {
         "compdb" => cmd_compdb(&root),
         _ => print_usage(),
     }
+}
+
+/// The game is open. Where `tasklist` does not run, the answer is no.
+fn game_runs() -> bool {
+    Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq Morrowind.exe", "/NH"])
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("Morrowind.exe"))
 }
 
 fn print_usage() {
