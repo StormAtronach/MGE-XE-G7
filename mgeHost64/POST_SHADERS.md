@@ -103,7 +103,7 @@ Numidium on the game side (d3d8.dll) reads these lines with the same parser as t
 
 The last pass of a shader is its picture, which the next shader reads as `lastshader`. The
 renderer draws it into 16-bit floats, clamped to 0 to 1 as an 8-bit store clips, so that a soft
-gradient keeps its fine steps when the next shaders stretch it (W660). The renderer does this by
+gradient keeps its fine steps when the next shaders stretch it. The renderer does this by
 its own entry point around the last pass, so the last pass must have the form of a pass (below)
 and must not be a pass twice; a last pass of another form stays in 8 bits. A last pass with
 `f16` in the header is not clamped. The passes before the last keep their format: they can keep
@@ -160,7 +160,7 @@ The renderer puts a common part before the file. A shader does not declare these
 | `rcpres` | `rcpres()` |
 
 - The helpers `saturate(x)` for a number and `saturate3(x)` for a `vec3f`.
-- The weather of the game, which no variable of Numidium has (W622):
+- The weather of the game, which no variable of Numidium has:
   - `weather_known()`: false without the weather record (an older d3d8.dll or capture); the
     functions below then give weather 0;
   - `weather_now()` and `weather_next()`: the index of the weather now and of the weather it
@@ -174,12 +174,11 @@ The renderer puts a common part before the file. A shader does not declare these
 
   The indices are the game's: 0 Clear, 1 Cloudy, 2 Foggy, 3 Overcast, 4 Rain, 5 Thunder,
   6 Ash, 7 Blight, 8 Snow, 9 Blizzard. A custom weather of MWSE (id 10 to 254) counts as
-  0 Clear in `weather_now()`, `weather_next()` and `weather_mix()` (W814).
+  0 Clear in `weather_now()`, `weather_next()` and `weather_mix()`.
 - The lights of the frame, for a shader that names `frame_lights`: `frame_lights[i]` for `i`
   less than `frame_light_info.count`. `position.w` is the type (1 point, 2 spot,
   3 directional), `cone.z` the radius of the game's light, and `position.xyz +
-  frame_light_info.offset.xyz` the place of the light relative to the eye. The list holds
-  (W788):
+  frame_light_info.offset.xyz` the place of the light relative to the eye. The list holds:
   - the point and spot lights that are on in the active cells (the interior, or the exterior
     cells) whose sphere (the place and the reach of the light) meets the view, the nearest to
     the eye first, at most 64. Only the near plane and the side planes of the view count, not

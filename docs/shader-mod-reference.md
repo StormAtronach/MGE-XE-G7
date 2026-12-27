@@ -539,7 +539,8 @@ points `vs`, `vs_far`, `fs` and `fs_depth`. A mod does not use them, but their n
 
 ### When a water shader fails
 
-The renderer checks a file when a look first names it. If the file is missing or fails, the
+The renderer checks a file when a look first names it. It does not read the file again in the
+same session. If the file is missing or fails, the
 surface gets the standard look. The log has the line
 `water shader <name>: the standard look in its place: <reason>`. A correct file gives
 `water shader <name>: loaded`. The guide says which log it is.
@@ -581,7 +582,6 @@ A mod can give these files in `Data Files/shaders/core-mods`. Each starts with t
 
 The sun colour and the ambient light that the hooks get are the game's: the colours of the
 weather (Morrowind.ini, or `tes3weather` from a mod), in each mode of per-pixel lighting.
-Numidium's per-weather multipliers of them are removed (W814).
 
 ### Shadow
 

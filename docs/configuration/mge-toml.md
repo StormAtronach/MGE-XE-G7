@@ -226,10 +226,10 @@ No part of this Numidium reads `render.indexed_skinning`. The file can still hav
 | (new, no INI key) | `distant_land.native_depth_capture` |
 | (new, no INI key) | `distant_land.native_ppl_packets` |
 | (new, no INI key) | `distant_land.expanded_light_limit` |
-| (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false` since 2026-11-15; `true` from 2026-10-16) |
+| (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false`) |
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
-| (new, no INI key) | `distant_land.wait_on_load` (default `true` since 2026-11-17, the owner's D581; `false` before) |
-| (new, no INI key) | `distant_land.land_blend` (default `false`, W811) |
+| (new, no INI key) | `distant_land.wait_on_load` (default `true`) |
+| (new, no INI key) | `distant_land.land_blend` (default `false`) |
 | (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of Numidium that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
 
 `src/default.toml` describes each of these new keys, and `render.camera_relative` too.
@@ -238,13 +238,13 @@ These keys have no obsolete INI predecessor and no C++ binding: only the wgpu re
 reads them.
 
 The three keys `distant_land.grass.soft_end`, `distant_land.grass.vertex_color_sway` and
-`distant_land.grass.wrap_lighting` are gone (W666): the looks of the grass of Remiros'
+`distant_land.grass.wrap_lighting` are gone: the looks of the grass of Remiros'
 Groundcover are the core mod `XE Mod Grass.wgsl` of the pack
 `ports/Remiros Groundcover - wgpu shaders` (docs/core-mods.md). A file that still has them
 loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 
 - `graphics.sky_map_filter` (default `"area"`): how the wgpu renderer reads the sky's maps
-  that the game gives a bilinear filter with no filter between levels (W632): the maps of the
+  that the game gives a bilinear filter with no filter between levels: the maps of the
   moons, their shadow shapes and the sun's glare. `"engine"` reads level 0, as the engine
   does: sharp, but a large texture drawn small, such as a 2048 moon, changes at each small
   move of the camera. `"area"` gives each pixel the mean of the texels under it, from a level
@@ -317,7 +317,7 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 - `distant_land.land_blend` (default `false`): the wgpu renderer blends 4 land textures for
   each pixel of the distant land: the texture of the pixel's own square of 512 units and of
   the 3 squares toward the pixel, with soft edges (the blend of the prototype
-  grass_expirements, W811), added in linear light. `false` draws the land's own texture and one neighbour, as the
+  grass_expirements), added in linear light. `false` draws the land's own texture and one neighbour, as the
   original engine does. A file without the key reads `false`. Read by numidium.exe when it
   starts. For tests, the environment variable `MGE_XE_LAND_BLEND` (`0` or `1`) overrides it,
   and `MGE_XE_LAND_BLEND_LINEAR=0` adds the values of the scene, not linear light.
@@ -358,7 +358,7 @@ stay on the GPU under that limit:
   mark; a static wanted in the last minute or near the camera stays. A return to a place
   seen before finds its statics there.
 - `"near"`: a merged static goes when the camera is farther than the draw distance, the
-  margin and one more cell (the rule before 2026-10-26, with the margin of one cell then). It
+  margin and one more cell. It
   uses the least memory and loads the most.
 - `"all"`: all merged statics of the world space go to the GPU at the start, when they fit
   under the high mark; else as `"auto"`.
@@ -395,8 +395,7 @@ off costs nothing. A change in the in-game menu takes effect in the next frame.
   the distance of the camera.
 
 Three settings choose what casts sun shadows. They have no obsolete INI predecessor. Each is
-`true` by default. Only the wgpu renderer reads them. The Direct3D 9 renderer ignores them.
-The in-game menu sets them. A change in the in-game menu takes effect
+`true` by default. The in-game menu sets them. A change in the in-game menu takes effect
 in the next frame. When all three are `false`, the renderer makes no sun shadow map, as with
 `distant_land.shadows.enabled = false`.
 
@@ -437,15 +436,18 @@ For each weather name in `clear`, `cloudy`, `foggy`, `overcast`, `rain`,
 | `[Distant Land Weather] <Weather> Wind Ratio` | `distant_land.weather.<weather>.wind` |
 | `[Distant Land Weather] <Weather> Fog Ratio` | `distant_land.weather.<weather>.fog_ratio` |
 | `[Distant Land Weather] <Weather> Fog Offset` | `distant_land.weather.<weather>.fog_offset` |
-| `[Per Pixel Lighting] <Weather> Sun Brightness` | none: removed (W814) |
-| `[Per Pixel Lighting] <Weather> Ambient Brightness` | none: removed (W814) |
+| `[Per Pixel Lighting] <Weather> Sun Brightness` | none: removed |
+| `[Per Pixel Lighting] <Weather> Ambient Brightness` | none: removed |
 
 The `[lighting.weather.<weather>]` tables held the per-pixel sun and ambient multipliers of each
-weather. W814 removed them: the sun and ambient colours of each weather (Morrowind.ini, or
+weather. They are removed: the sun and ambient colours of each weather (Morrowind.ini, or
 `tes3weather` from a mod) set the light. A file that still has the `lighting` table loads with
 the warning "retired, removed at the next save", and the next save writes the file without it.
 
 ### Structured and GUI-owned data
+
+`gui.save_on_exit` (default `false`) has no INI key. With `true`, `MGEXEgui.exe` saves the changes
+when its window closes and asks nothing.
 
 | Obsolete INI representation | TOML representation |
 | --- | --- |

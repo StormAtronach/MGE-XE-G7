@@ -11,7 +11,7 @@ This page describes interface 2 (`mge-xe-core 2`). The source is
 `mgeHost64/src/renderer/core_mods.rs`. Interface 2 has the shadow hooks, the water hooks, the
 clouds hook, the particle hook, the grass hooks, the caustics hooks and the lighting hooks.
 Interface 2 changed
-only the shadow hooks (W874): a file of interface 1 for the other hooks still loads.
+only the shadow hooks: a file of interface 1 for the other hooks still loads.
 [shader-mod-reference.md](shader-mod-reference.md) lists the hooks and what they can call in
 short form.
 
@@ -101,6 +101,8 @@ At its start the renderer writes one line for each event:
 - `core mods: only the folder <folder> (MGE_XE_CORE_MODS_DIR)`, or `core mods:
   MGE_XE_CORE_MODS_DIR=<folder> is not a folder: no core mod is read`: see "Read the core mods
   from one folder";
+- `core mod: <files>: the water volumes failed with it on the device (<error>); they keep the
+  built-in water`: the same fault in the water volumes;
 - `core mod: <file>: the <home> failed with it on the device (<error>); the built-in hooks are
   used`: the file passed the check at the start, but a shader of the home failed in the back end
   or the driver. The file is dropped for the rest of the session: the homes built after it take
@@ -164,13 +166,13 @@ this way.
 - An addition to the library, or a new hook, keeps the interface number. A file that does not define
   a new hook keeps its built-in. The additions so far: the hook `water_vertex`, the struct
   `WaterVertex`, and the water library functions `wave_level_at`, `water_level`,
-  `water_near_fog` and `water_dynamic_waves` (W576); the caustics hooks with the struct
-  `CausticsPixel` and their library (W788); the file `XE Mod Lighting.wgsl` with its three
+  `water_near_fog` and `water_dynamic_waves`; the caustics hooks with the struct
+  `CausticsPixel` and their library; the file `XE Mod Lighting.wgsl` with its three
   hooks, the struct `MaterialPixel` and their library.
 - A change to a hook's signature, a change to an interface struct, or the removal of a library
   function raises the interface number.
 - When the number goes up, a file of the older number stops working where its hooks
-  changed. Its log line says so, and its hooks take the built-ins. Interface 2 (W874) changed
+  changed. Its log line says so, and its hooks take the built-ins. Interface 2 changed
   the shadow hooks and the shadow library: the depth map with a compare replaced the
   exponential shadow map. A Shadow file of interface 1 stops working; the other files of
   interface 1 keep working.
@@ -181,7 +183,7 @@ The homes of the shadow hooks: the draws of the game (the world shader), the gra
 surfaces of the water volumes.
 
 The shadow map is a depth map with four cascades, one array layer for each. Each layer has 16
-bits of depth. A shader reads it through a comparison sampler with a bilinear filter (W874). A
+bits of depth. A shader reads it through a comparison sampler with a bilinear filter. A
 pixel takes the cascade of its distance along the view axis; over the last part `shadow_band()` of a cascade's
 slice it blends with the next cascade, and the last cascade fades out to the draw distance. Each
 home gets this choice from the renderer (the part `cascades` of `shaders/core/XE Mod
@@ -368,8 +370,7 @@ it stands for:
 | `water_is_interior() -> bool` | none | True in a plain interior. False in an exterior and in an interior that behaves as an exterior. |
 
 `water_sun_color()` and `water_ambient_color()` are the game's sun and ambient light of the
-weather, in each mode of per-pixel lighting. (Before W814, Numidium's per-weather light
-multipliers scaled them while per-pixel lighting was on; W814 removed the multipliers.)
+weather, in each mode of per-pixel lighting.
 
 A value that the built-in derives from these values (the sunlight factor, the wind factor) is
 not in the library. Tell an interior by `water_is_interior()`, not by a test of the sun colour

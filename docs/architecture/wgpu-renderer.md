@@ -26,7 +26,7 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
 |     records of each frame  ------------------ring---->  trait Extension, SceneView        |
 | d3d8.dll (MGE XE, Deviceless)            |          |   overlay (F10), capture, errors     |
 |   weather, settings, mge API, vis groups |          |                                      |
-|     extension records 1-13 ------------------------>  DistantLand (impl Extension)        |
+|     extension records 1-16 ------------------------>  DistantLand (impl Extension)        |
 | MWSE.dll + Lua mods: mge.*, nirender.*   |          |   land, statics, grass, shadows,     |
 +------------------------------------------+          |   water, volumes, lights, post       |
                                                       +--------------------------------------+
@@ -60,6 +60,8 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
 | 12 | light settings (`Deviceless::sendLightSettings`): version, the engine's nine `[LightAttenuation]` values, the light limit asked and in force | yes | once, when the game is loaded |
 | 13 | light records (`Deviceless::checkLightRecords`): version, the count, then for each of the game's light records its radius, colour, flags and id; from MWSE's native query 2 | yes | when MWSE's answer differs from its last answer; the check runs at a teleport, a door or the load of a game (MWSE's native event 5; a walk across the border of an exterior cell gives no such event), at the first frame after a load, and one time in each second of real time, in a menu too. Always at the load of a game. No check runs before the game resolved its ids for the first time (MWSE's native event 3: the load or the start of a game), where the first check runs: while the game reads its plugins it has only a part of its light records. So no record 13 goes at the main menu of a normal start |
 | 14 | reload (`Deviceless::requestReload`, `mge.reloadDistantLand`): version, the number of calls since the start. The helper reads the core-mod files again before its next frame; a replay ignores it | no | at Present after a call |
+| 15 | a Lua shape of the debug views (`nirender.debug.line`, `box`, `sphere`, `clear`), from the plugin; the layout is `debug_shapes_format` of nirender's host | no | one for each call |
+| 16 | the weather of the game (`Deviceless::sendWeather`), for the post shaders | no | with each environment record |
 
 A kept record (bit `0x80000000`) stays in the stream, so a capture file holds it. Use kept
 records for state. The next free id is 17. The ids are constants at the top of `renderer.rs`
@@ -189,7 +191,7 @@ flowchart TD
         P4["sorted blends of the table, where the engine flushes its queue in the world scene"]
         P5["after_world: grass; then the copy of the world depth for the post chain"]
         P6["blend pass: distant land under the game's picture"]
-        P7["draw_held: glows and smoke in the blend, sea caustics, far water, water volumes"]
+        P7["draw_world_end: glows and smoke in the blend, sea caustics, far water, water volumes"]
         P8["water scene: class 10 replaced by the MGE water plane (dry-space stencil)"]
         P9["sorted blends of the table, at the end of the scene that flushes the queue"]
         P10["first-person draws"]
@@ -225,7 +227,7 @@ The sorted blends of the table have two places (`Plan` in nirender's `host/src/e
 engine flushes its queue in the world scene, they come before the extension's world end, with the depth of the
 world (P4). When the queue stays open (the water shown, or the shadow manager on), the extension's world end comes
 first, and they wait for the scene that flushes the queue (P9): with the water shown, after the water plane. A held draw in its place
-(`draw_held_in_place`) comes inside the sorted blends, at either place.
+(`draw_held_in_order`) comes inside the sorted blends, at either place.
 
 The shadow map is the extension's frame shadow map (`FrameParameters::shadow_map`) of the game's draws: a
 Depth16Unorm array of 4 layers, one for each cascade, read through a comparison sampler (W874). The grass
@@ -249,10 +251,10 @@ they read the depth, the held draws get the copy of the world depth made for the
 | grass cull | `after_world` | deferred compute | grass on, distant cell |
 | grass | `after_world` | game pass | distant cell |
 | blend | `blend` | own pass, colour only | `before_world` drew |
-| glows and smoke in the blend, caustics, far water, volumes | `draw_held` | game pass | held shapes, far water, or glows or smoke of `before_world` |
-| water plane | `draw_class` (class 10) | game pass | water cell |
+| glows and smoke in the blend, caustics, far water, volumes | `draw_world_end` | game pass | held shapes, far water, or glows or smoke of `before_world` |
+| water plane | `draw_water_plane` (class 10) | game pass | water cell |
 | sorted blends (P9) | none: the host's table | game pass | the queue open: at the end of the scene that flushes it |
-| volumes in place | `draw_held_in_place` | game pass | a surface with its own stencil, inside the sorted blends |
+| volumes in place | `draw_held_in_order` | game pass | a surface with its own stencil, inside the sorted blends |
 | post | `post` | own passes | chain not empty |
 
 The host asks for a new game pass after every copy, target change or extension pass; the pass begins at its first draw, and a pass asked for that did not begin gives its clears to the next one on the same targets (nirender d057471). A pass that begins calls
@@ -445,7 +447,7 @@ main view; group 1: uniform `Glow` (range, point, screen) (VF), glow list (V);
 `draw_indirect`, no vertex buffers, additive, no depth write. The vertex entry chooses the part
 (`GlowPart`): `vs_past` keeps the glows at and past the far plane of the game, drawn in
 `before_world` against the depth of the land; `vs_blend` keeps those before it, in the last
-512 units (the blend), drawn in `draw_held` with the game view and the depth of the game;
+512 units (the blend), drawn in `draw_world_end` with the game view and the depth of the game;
 `vs` keeps all, for a view of its own. A glow fades in over the blend. A glow is the point of light of
 W449 step 6: it shows only where the lamp's glowing part (the glow radius of its record) is
 under 2 pixels across. The glows are steady: the flags of a source give its glow no flicker
