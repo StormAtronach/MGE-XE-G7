@@ -82,22 +82,6 @@ bool MWBridge::CanLoad() {
 
 //-----------------------------------------------------------------------------
 
-DWORD MWBridge::GetShadowToggleAddr() {
-    assert(m_loaded);
-    auto shadowManager = worldController()->shadowManager;
-    return shadowManager ? reinterpret_cast<DWORD>(&shadowManager->field_C) : 0;
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::GetShadowRealAddr() {
-    assert(m_loaded);
-    auto shadowManager = worldController()->shadowManager;
-    return shadowManager ? reinterpret_cast<DWORD>(&shadowManager->maxShadows) : 0;
-}
-
-//-----------------------------------------------------------------------------
-
 DWORD MWBridge::GetCrosshair2() {
     assert(m_loaded);
     // Bit 0 of the cursor node's flags is the app-cull flag.
@@ -148,34 +132,9 @@ bool MWBridge::IsMenu() {
 
 //-----------------------------------------------------------------------------
 
-bool MWBridge::IsCombat() {
-    assert(m_loaded);
-    // Kept as the original bit test rather than a comparison against
-    // MusicSituation::Combat, so no unlisted enum value can change behaviour.
-    return (static_cast<unsigned int>(worldController()->musicSituation) & 1) != 0;
-}
-
-//-----------------------------------------------------------------------------
-
-bool MWBridge::IsCrosshair() {
-    assert(m_loaded);
-    // Read as a byte rather than through the bool: the writers above preserve
-    // bits 1-7, so only bit 0 is the crosshair state.
-    return (*reinterpret_cast<const BYTE*>(&worldController()->cursorOff) & 1) == 0;
-}
-
-//-----------------------------------------------------------------------------
-
 DWORD MWBridge::GetNextTrack() {
     assert(m_loaded);
     return reinterpret_cast<DWORD>(&worldController()->audioController->musicFlags);
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::GetMusicVol() {
-    assert(m_loaded);
-    return reinterpret_cast<DWORD>(&worldController()->audioController->volumeMusic);
 }
 
 //-----------------------------------------------------------------------------
@@ -246,20 +205,8 @@ const RGBVECTOR* MWBridge::getCurrentWeatherFogCol() {
 
 //-----------------------------------------------------------------------------
 
-DWORD MWBridge::getScenegraphFogCol() {
-    return *reinterpret_cast<const DWORD*>(dataHandler()->sgFogProperty->color);
-}
-
-//-----------------------------------------------------------------------------
-
 void MWBridge::setScenegraphFogCol(DWORD c) {
     *reinterpret_cast<DWORD*>(dataHandler()->sgFogProperty->color) = c;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::getScenegraphFogDensity() {
-    return dataHandler()->sgFogProperty->density;
 }
 
 //-----------------------------------------------------------------------------
@@ -289,41 +236,6 @@ DWORD MWBridge::GetWthrStruct(int wthr) {
         return reinterpret_cast<DWORD>(controller->arrayWeathers[wthr]);
     }
     return 0;
-}
-
-//-----------------------------------------------------------------------------
-
-int MWBridge::GetWthrString(int wthr, int offset, char str[]) {
-    assert(m_loaded);
-    DWORD addr = GetWthrStruct(wthr);
-    int i = 0;
-
-    if (addr != 0) {
-        const char* src = reinterpret_cast<const char*>(addr + offset);
-        while ((str[i] = *src) != 0) {
-            ++src;
-            ++i;
-        }
-    }
-    str[i++] = 0;
-    return i;
-}
-
-//-----------------------------------------------------------------------------
-
-void MWBridge::SetWthrString(int wthr, int offset, char str[]) {
-    assert(m_loaded);
-    DWORD addr = GetWthrStruct(wthr);
-    int i = 0;
-
-    if (addr != 0) {
-        char c;
-        char* dst = reinterpret_cast<char*>(addr + offset);
-        do {
-            c = str[i++];
-            *dst++ = c;
-        } while (c != 0);
-    }
 }
 
 //-----------------------------------------------------------------------------
@@ -454,20 +366,6 @@ void MWBridge::SetViewDistance(float dist) {
     wc->worldCamera.cameraData.setFarPlane(dist);
     wc->shadowCamera.cameraData.setFarPlane(dist);
     TES3::Game::get()->renderDistance = dist;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::GetAIDistance() {
-    assert(m_loaded);
-    return worldController()->aiDistanceScale;
-}
-
-//-----------------------------------------------------------------------------
-
-void MWBridge::SetAIDistance(float dist) {
-    assert(m_loaded);
-    worldController()->aiDistanceScale = dist;
 }
 
 //-----------------------------------------------------------------------------
@@ -646,28 +544,6 @@ bool MWBridge::IntLikeExterior(bool whenCellUnknown) {
 
 //-----------------------------------------------------------------------------
 
-bool MWBridge::IntIllegSleep() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return cell->getIsInterior() && cell->getSleepIsIllegal();
-    }
-    return false;
-}
-
-//-----------------------------------------------------------------------------
-
-bool MWBridge::IntHasWater() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return cell->getIsInterior() && cell->getHasWater() && !cell->getBehavesAsExterior();
-    }
-    return false;
-}
-
-//-----------------------------------------------------------------------------
-
 float MWBridge::WaterLevel() {
     assert(m_loaded);
     if (m_inWaterVolume) {
@@ -744,39 +620,6 @@ void MWBridge::HaggleLess(DWORD num) {
 
 //-----------------------------------------------------------------------------
 
-const BYTE* MWBridge::getInteriorAmb() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return reinterpret_cast<const BYTE*>(&cell->variantData.interior.ambientColor);
-    }
-    return nullptr;
-}
-
-//-----------------------------------------------------------------------------
-
-const BYTE* MWBridge::getInteriorSun() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return reinterpret_cast<const BYTE*>(&cell->variantData.interior.sunColor);
-    }
-    return nullptr;
-}
-
-//-----------------------------------------------------------------------------
-
-const BYTE* MWBridge::getInteriorFog() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return reinterpret_cast<const BYTE*>(&cell->variantData.interior.fogColor);
-    }
-    return nullptr;
-}
-
-//-----------------------------------------------------------------------------
-
 float MWBridge::getInteriorFogDens() {
     assert(m_loaded);
     auto cell = getInteriorCell();
@@ -794,36 +637,6 @@ DWORD MWBridge::PlayerPositionPointer() {
         return 0;
     }
     return reinterpret_cast<DWORD>(&player->reference->position);
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionX() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->x;
-    }
-    return 0;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionY() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->y;
-    }
-    return 0;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionZ() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->z;
-    }
-    return 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -915,12 +728,6 @@ TES3::MobilePlayer* MWBridge::getPlayerMobile() {
     }
 
     return processManager->mobilePlayer;
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::getPlayerMACP() {
-    return reinterpret_cast<DWORD>(getPlayerMobile());
 }
 
 //-----------------------------------------------------------------------------
@@ -1029,68 +836,6 @@ void MWBridge::toggleRipples(BOOL enabled) {
 
 //-----------------------------------------------------------------------------
 
-// markWaterNode
-// Edits the water material to set (normally unused) specular power to a recognizable value
-// Returns the value that was there
-float MWBridge::markWaterNode(float k) {
-    // Get water node
-    NI::Node* waterPlane = dataHandler()->waterController->waterPlane;
-
-    // Look for NiMaterialProperty in property list (skipping first property)
-    NI::MaterialProperty* material = nullptr;
-    for (auto link = waterPlane->propertyNode.next; link; link = link->next) {
-        // The list can carry an empty link; the original walk did not check this.
-        if (link->data == nullptr) {
-            continue;
-        }
-        if (reinterpret_cast<uintptr_t>(link->data->vTable) == TES3::Address::vtable_NiMaterialProperty) {
-            material = reinterpret_cast<NI::MaterialProperty*>(link->data);
-            break;
-        }
-    }
-
-    // Write to specular power member
-    float previous = 0.0f;
-    if (material) {
-        previous = material->shininess;
-        material->shininess = k;
-        // The renderer keeps a copy of the material until the revision changes
-        ++material->revisionID;
-    }
-    return previous;
-}
-
-//-----------------------------------------------------------------------------
-
-// markMoonNodes
-// Edits the material for both moons to set (normally unused) specular power to a recognizable value
-// k has the value for Masser and for Secunda. previous, when not null, gets the values that were there
-void MWBridge::markMoonNodes(const float k[2], float previous[2]) {
-    auto wthr = weatherController();
-
-    int index = 0;
-    for (TES3::Moon* moon : { wthr->moonMasser, wthr->moonSecunda }) {
-        NI::TriShape* shadow = moon->sgTriMoonShadow;
-
-        // Look for NiMaterialProperty in first property slot
-        NI::Property* property = shadow->propertyNode.data;
-
-        // Write to specular power member
-        if (property && reinterpret_cast<uintptr_t>(property->vTable) == TES3::Address::vtable_NiMaterialProperty) {
-            auto material = reinterpret_cast<NI::MaterialProperty*>(property);
-            if (previous) {
-                previous[index] = material->shininess;
-            }
-            material->shininess = k[index];
-            // The renderer keeps a copy of the material until the revision changes
-            ++material->revisionID;
-        }
-        ++index;
-    }
-}
-
-//-----------------------------------------------------------------------------
-
 // isIntroDone - Tests if both intro movies are finished, and main menu is about to display
 bool MWBridge::isIntroDone() {
     return globalAt<BYTE>(TES3::Address::isIntroDone) != 0;
@@ -1101,17 +846,6 @@ bool MWBridge::isIntroDone() {
 // isLoadingBar - Tests if a loading bar is shown
 bool MWBridge::isLoadingBar() {
     return globalAt<BYTE>(TES3::Address::ui_MenuLoading_active) != 0;
-}
-
-//-----------------------------------------------------------------------------
-
-// showLoadingBar - Displays the loading progress bar with text and fill amount
-void MWBridge::showLoadingBar(const char* text, float amount) {
-    const auto showLoadingMenu = reinterpret_cast<void(__cdecl*)(const char*, float)>(
-        TES3::Address::ui_showLoadingMenu);
-    showLoadingMenu(text, amount);
-
-    renderLoadingFrame();
 }
 
 //-----------------------------------------------------------------------------
@@ -1169,15 +903,6 @@ void MWBridge::renderLoadingFrame() {
 
 //-----------------------------------------------------------------------------
 
-// destroyLoadingBar - Destroys loading bar menu element
-void MWBridge::destroyLoadingBar() {
-    const auto destroyLoadingMenu = reinterpret_cast<void(__cdecl*)()>(
-        TES3::Address::ui_destroyLoadingMenu);
-    destroyLoadingMenu();
-}
-
-//-----------------------------------------------------------------------------
-
 // getWindowHandle - Gets window handle of windowed mode frame
 HWND MWBridge::getWindowHandle() {
     return static_cast<HWND>(worldController()->Win32_hWndParent);
@@ -1188,21 +913,6 @@ HWND MWBridge::getWindowHandle() {
 // getGameOptionsStruct - Gets TES3Game struct
 void* MWBridge::getGameOptionsStruct() {
     return TES3::Game::get();
-}
-
-//-----------------------------------------------------------------------------
-
-// getUIScale - Get the scaling of Morrowind's UI system.
-//              MWBridge is not required to be loaded for this function.
-float MWBridge::getUIScale() {
-    auto wc = worldController();
-
-    // Read renderer and viewport sizes
-    int w = wc->renderer->currentRenderTarget->width;
-    int vw = wc->viewWidth;
-
-    // Calculate scale factor
-    return float(w) / float(vw);
 }
 
 //-----------------------------------------------------------------------------
@@ -1319,13 +1029,6 @@ float MWBridge::getNightFraction() {
 // getDaysPassed - Returns the value of the script global DaysPassed
 int MWBridge::getDaysPassed() {
     return int(worldController()->gvarDaysPassed->value);
-}
-
-//-----------------------------------------------------------------------------
-
-// getFrameBeginMillis - Returns timer millis measured at start of frame
-int MWBridge::getFrameBeginMillis() {
-    return worldController()->systemTimeMillis;
 }
 
 //-----------------------------------------------------------------------------

@@ -28,18 +28,13 @@ public:
     inline bool IsLoaded();
     bool CanLoad();
 
-    DWORD GetShadowToggleAddr();
-    DWORD GetShadowRealAddr();
     DWORD GetCrosshair2();
     void SetCrosshairEnabled(bool enabled);
     void ToggleCrosshair();
     bool IsExterior();
     bool IsMenu();
-    bool IsCombat();
-    bool IsCrosshair();
 
     DWORD GetNextTrack();
-    DWORD GetMusicVol();
     void SkipToNextTrack();
     void DisableMusic();
 
@@ -48,13 +43,9 @@ public:
     float GetWeatherRatio();
     const RGBVECTOR* getCurrentWeatherSkyCol();
     const RGBVECTOR* getCurrentWeatherFogCol();
-    DWORD getScenegraphFogCol();
     void setScenegraphFogCol(DWORD c);
-    float getScenegraphFogDensity();
     float* GetWindVector();
     DWORD GetWthrStruct(int wthr);
-    int GetWthrString(int wthr, int offset, char str[]);
-    void SetWthrString(int wthr, int offset, char str[]);
     bool CellHasWater();
     bool IsUnderwater(float eyeZ);
     bool EngineLightUnderwater();
@@ -65,8 +56,6 @@ public:
     float* getMouseSensitivityYX();
     float GetViewDistance();
     void SetViewDistance(float dist);
-    float GetAIDistance();
-    void SetAIDistance(float dist);
 
     void SetFOV(float screenFOV);
 
@@ -101,8 +90,6 @@ public:
     // returned when no cell resolves - between cells, or before the environment exists - so
     // render paths can keep their exterior setup on such a frame while interior queries do not.
     bool IntLikeExterior(bool whenCellUnknown = false);
-    bool IntIllegSleep();
-    bool IntHasWater();
     float WaterLevel();
     // The level of the cell's own water, whatever water volume the eye is in: the sea, or
     // the water of an interior.
@@ -127,18 +114,12 @@ public:
     bool CameraDry() const { return m_cameraDry; }
 
     const char* getInteriorName();
-    const BYTE* getInteriorAmb();
-    const BYTE* getInteriorSun();
-    const BYTE* getInteriorFog();
     float getInteriorFogDens();
 
     DWORD PlayerPositionPointer();
-    float PlayerPositionX();
-    float PlayerPositionY();
-    float PlayerPositionZ();
     // Explicitly optional player position for callers that run outside a rendered frame
     // (menu / load-screen Present ticks). Validates the environment, cell and position
-    // pointers, unlike PlayerPositionX/Y/Z which return a valid-looking zero on failure.
+    // pointers, and says when one is missing.
     bool tryGetPlayerPosition(float outPosition[3]);
     // The place of a game load at MWSE's event 3 (the resolve of the game's ids), before the
     // engine moves the player there: the position of the player's reference, and the world
@@ -147,7 +128,6 @@ public:
     bool tryGetGameLoadPlace(float outPosition[3], const TES3::Cell*& outCell);
     float PlayerHeight();
     D3DXVECTOR3* PCam3Offset();
-    DWORD getPlayerMACP();
     bool is3rdPerson();
     DWORD getPlayerTarget();
     bool isPlayerCasting();
@@ -160,11 +140,8 @@ public:
     void HaggleLess(DWORD num);
 
     void toggleRipples(BOOL enabled);
-    float markWaterNode(float k);
-    void markMoonNodes(const float k[2], float previous[2]);
     bool isIntroDone();
     bool isLoadingBar();
-    void showLoadingBar(const char* text, float amount);
     bool getLoadingBarLabel(std::string& out);
     void setLoadingBarLabel(const char* text);
     void updateLoadingScreen(float percent);
@@ -172,8 +149,6 @@ public:
 
     HWND getWindowHandle();
     void* getGameOptionsStruct();
-    void destroyLoadingBar();
-    float getUIScale();
     void setUIScale(float scale);
 
     void* getGMSTPointer(DWORD id);
@@ -184,7 +159,6 @@ public:
     // hour goes through (WeatherController::updateAmbient).
     float getNightFraction();
     int getDaysPassed();
-    int getFrameBeginMillis();
     void* getGlobalVar(const char *id);
     float getGlobalVarValue(const void* globalVar);
     void* getDialogue(const char *id);

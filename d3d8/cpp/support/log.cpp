@@ -3,7 +3,6 @@
 #include "log.h"
 
 #include <cstdarg>
-#include <cctype>
 #include <cstring>
 #include <cstdio>
 
@@ -143,35 +142,6 @@ namespace LOG {
 
         va_end(args);
         return result;
-    }
-
-    std::size_t logbinary(void* addr, std::size_t sz) {
-        char buf[128];
-        BYTE* ptr = (BYTE*)addr;
-
-        for (std::size_t y = 0; y < sz; y += 16, ptr += 16) {
-            std::size_t n = (sz - y < 16) ? (sz - y) : 16;
-            char* s = buf;
-
-            s += std::sprintf(s, "  ");
-            for (std::size_t x = 0; x < n; ++x) {
-                s += std::sprintf(s, "%02X ", (unsigned int)ptr[x]);
-            }
-
-            s += std::sprintf(s, "    ");
-            for (std::size_t x = 0; x < n; ++x) {
-                if (std::isprint(ptr[x])) {
-                    *s++ = (char)ptr[x];
-                } else {
-                    *s++ = '.';
-                }
-            }
-
-            s += std::sprintf(s, "\r\n");
-            write(buf);
-        }
-
-        return sz;
     }
 
     void flush() {

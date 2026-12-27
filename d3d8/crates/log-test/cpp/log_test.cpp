@@ -6,8 +6,7 @@
 #include <thread>
 
 // Writes into the log at `path`: a line of 5000 characters (longer than the log's buffer of
-// 4096 bytes), a short line, and 20 bytes 'A' to 'T' as binary. Returns 0, or 1 when the file
-// does not open.
+// 4096 bytes) and a short line. Returns 0, or 1 when the file does not open.
 extern "C" int mge_log_test_write(const char* path) {
     if (!LOG::open(path)) {
         return 1;
@@ -15,11 +14,6 @@ extern "C" int mge_log_test_write(const char* path) {
     const std::string longText(5000, 'x');
     LOG::logline("%s", longText.c_str());
     LOG::logline("short %d", 7);
-    unsigned char bytes[20];
-    for (int i = 0; i < 20; ++i) {
-        bytes[i] = static_cast<unsigned char>('A' + i);
-    }
-    LOG::logbinary(bytes, sizeof(bytes));
     LOG::close();
     return 0;
 }

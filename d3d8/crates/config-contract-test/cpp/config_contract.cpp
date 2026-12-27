@@ -25,10 +25,6 @@ std::size_t logline(const char* format, ...) {
     return written > 0 ? static_cast<std::size_t>(written) : 0;
 }
 
-std::size_t logbinary(void*, std::size_t) {
-    return 0;
-}
-
 std::size_t winerror(const char*, ...) {
     return 0;
 }

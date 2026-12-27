@@ -1,5 +1,5 @@
 //! The tests of MGE XE's log (`d3d8/cpp/support/log.cpp`): a line longer than the log's buffer,
-//! the binary dump, the log of the run before as `.1`, and the plugin's lines through the export
+//! the log of the run before as `.1`, and the plugin's lines through the export
 //! `MGE_LogLine`. Against the code before the fix the test fails at the long line's
 //! length: its line end went to `buf + 5000`, past the 4096-byte buffer and past MSVC's stack
 //! cookie, so the write corrupted the stack without a crash, and the file got no line end.
@@ -36,22 +36,15 @@ mod tests {
 
     /// One test, since the log is one file of the process. A line longer than the buffer is
     /// cut to 4091 characters and ends with its line end, and the next line follows it whole
-    /// (before the fix the line end went to `buf + 5000`). The binary dump shows each byte of
-    /// a line once, the last line only its own bytes (before the fix every place showed the
-    /// byte after the line, `ptr[n]`).
+    /// (before the fix the line end went to `buf + 5000`).
     #[test]
-    fn a_long_line_stays_inside_the_buffer_and_the_dump_shows_each_byte() {
+    fn a_long_line_stays_inside_the_buffer() {
         let _log = ONE_LOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let text = written();
         let lines: Vec<&str> = text.split("\r\n").collect();
         assert_eq!(lines[0].len(), 4091);
         assert!(lines[0].bytes().all(|byte| byte == b'x'));
         assert_eq!(lines[1], "short 7");
-        assert_eq!(
-            lines[2],
-            "  41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F 50     ABCDEFGHIJKLMNOP"
-        );
-        assert_eq!(lines[3], "  51 52 53 54     QRST");
     }
 
     /// One run of the log at `path`, with `line` in it.
