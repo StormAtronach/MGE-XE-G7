@@ -4235,11 +4235,13 @@ impl Extension for DistantLand {
             loaded: self.loading.is_none() && statics_loaded,
             frames,
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
+            settled_for: Duration::ZERO,
             ready: self.readiness,
         });
-        if let (Some((since, frames)), Some(facts)) = (self.arrival, facts) {
+        if let (Some((since, frames)), Some(mut facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
+            facts.settled_for = self.arrival_times.settled_for(since, now);
             if !facts.loaded {
                 // The wait counts from the end of the load of the data.
                 self.arrival = Some((now, frames));
