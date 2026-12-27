@@ -22,17 +22,17 @@ read [core-mods.md](../core-mods.md).
 flowchart LR
     A[Dynamic waves] --> B[Reflection]
     B --> C[World]
-    C --> D[Sea plane]
-    D --> E[Blended shapes]
-    E --> F[Caustics]
-    F --> G[Far water and volumes]
+    C --> D[Caustics]
+    D --> E[Far water and volumes]
+    E --> F[Sea plane]
+    F --> G[Blended shapes]
 ```
 
 The waves and the reflection run before the world, in command buffers of their own. The sea draws at
 the place where the engine draws its plane, through the hook `draw_water_plane`. The caustics and the
-surfaces come at the end of the world scene, because they change or read the finished picture. One
-exception stays in the game's own order: a surface that itself blends or uses the stencil buffer
-(`draw_held_in_order`).
+surfaces come at the end of the world scene, before the sea plane, because they change or read the
+picture of the world. One exception stays in the game's own order: a surface that itself blends or
+uses the stencil buffer (`draw_held_in_order`).
 
 ## The sea
 

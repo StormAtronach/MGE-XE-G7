@@ -1,5 +1,10 @@
 # Terrain occlusion asset (`terrain_occlusion.bin`)
 
+**No program reads this file any more.** The horizon cull of `mgeHost64` was its only reader, and
+that code is gone (see [horizon-culling.md](horizon-culling.md)). The generator still writes the
+file. The file format below is current; the text about the host and its height field describes the
+old code.
+
 `terrain_occlusion.bin` is the generated terrain horizon-occluder asset consumed by
 `mgeHost64` when terrain horizon culling is enabled. It replaces the expensive startup path that
 derives the base max-height grid by parsing `terrain.bin` and scanning every terrain mesh vertex.

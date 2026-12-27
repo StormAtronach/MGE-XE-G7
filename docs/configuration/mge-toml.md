@@ -411,9 +411,9 @@ while their shadow can be in the view. Less is faster. At 0 they cast no sun sha
 obsolete INI predecessor; only the wgpu renderer reads it, and the in-game menu changes it at once.
 
 `distant_land.grass.distance` (default 3, from 1 to 4) is how far the grass goes, in view ranges of
-the game (7168 units). 1 ends it with the near cells. Past them the grass gets sparser with the
-distance, and it never goes past the draw distance. It has no obsolete INI predecessor, and the
-in-game menu changes it at once.
+the game. The view range is the game's own Render Distance setting, at most 7168 units. 1 ends the
+grass with the near cells. Past them the grass gets sparser with the distance, and it never goes past
+the draw distance. It has no obsolete INI predecessor, and the in-game menu changes it at once.
 
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
