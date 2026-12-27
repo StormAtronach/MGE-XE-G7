@@ -14,32 +14,19 @@ This document is the architecture reference. Subsystem deep-dives live in
 - [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) - the wgpu renderer (the default):
   processes, stream records, device, the frame, every pipeline with its bind groups, and the
   conventions for a change.
-- [`render-pipeline.md`](docs/architecture/render-pipeline.md) — anatomy of a rendered frame:
-  scene detection, render stages, draw-call recording, shaders.
-- [`ipc.md`](docs/architecture/ipc.md) — old code: the 32↔64-bit shared-memory RPC protocol and
-  cross-process vectors. The code went in the simplification audit (C1, 2026-12-21).
-- [`shadows.md`](docs/architecture/shadows.md) — two-cascade ESM sun shadows: atlas layout,
-  cascade fitting, caster/receiver split, and the config surface.
-- [`distantland-data.md`](docs/architecture/distantland-data.md) — generated data files,
+- [`engine-facts.md`](docs/architecture/engine-facts.md) - what Morrowind's engine does that a
+  change must respect: the scenes of a frame, the stencil buffer, lights, cameras, skinned meshes.
+- [`mwbridge.md`](docs/architecture/mwbridge.md) - the engine's memory and the patches.
+- [`mwse-api.md`](docs/architecture/mwse-api.md) - the contract with MWSE.
+- [`distantland-data.md`](docs/architecture/distantland-data.md) - generated data files,
   formats, and the generation pipeline.
-- [`distantland-lifecycle.md`](docs/architecture/distantland-lifecycle.md) — startup upload,
-  host/output overlap, readiness gating, load-path drain, and failure behavior.
-- [`distant-static-residency.md`](docs/architecture/distant-static-residency.md) — merged-static
-  VRAM streaming: cap selection, the two schedules, resource lifetime, and known limits.
-- [`static-lod.md`](docs/architecture/static-lod.md) — component-preserving visibility LOD
-  inside merged distant-static batches.
-- [`horizon-culling.md`](docs/architecture/horizon-culling.md) — old code, removed with the IPC host
-  mode (C1, 2026-12-21): terrain horizon-culling architecture, correctness contract, runtime policy, and tuning rationale.
-- [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) — serialized
-  terrain-occluder format, validation, and runtime fallback contract.
-- [`terrain-bin.md`](docs/architecture/terrain-bin.md) — byte-level terrain
+- [`static-lod.md`](docs/architecture/static-lod.md) - the levels of detail inside merged
+  distant-static batches.
+- [`terrain-bin.md`](docs/architecture/terrain-bin.md) - byte-level terrain
   geometry format.
-- [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) — indexed matrix-palette skinning:
-  the Morrowind engine hooks, vertex packer, capability handshake, and DXVK dependency of the
-  old code. Numidium no longer has this path.
-- [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) — native main-depth
-  extraction, INTZ conversion, MSAA resolve interop, and replay fallback policy of the old
-  code. Numidium no longer has this path.
+
+The pages about the old Direct3D 9 path and its 64-bit IPC host are deleted. The git history has
+them, up to the commit before the one that added `engine-facts.md`.
 
 ---
 
@@ -48,24 +35,23 @@ This document is the architecture reference. Subsystem deep-dives live in
 A configured installation runs up to three processes:
 
 ```
-┌──────────────────────────────────┐      spawn + inherited handles
-│ Morrowind.exe (32-bit)           │ ───────────────────────────────┐
-│                                  │                                ▼
-│  d3d8.dll   (Numidium runtime)   │   shared memory   ┌─────────────────────────┐
-│   ├─ proxydx: D3D8→D3D9 proxy    │ ◄───────────────► │ numidium.exe (64-bit)  │
-│   ├─ DistantLand renderer        │   RPC events      │  ├─ IPC server          │
-│   ├─ MWBridge (memory access)    │                   │  ├─ quadtrees/culling   │
-│   ├─ MGEAPI → MWSE.dll (Lua)     │                   │  └─ startup generation  │
-│   └─ input wrapper, macros       │                   │     (distantland)       │
-│  dinput8.dll (shim → d3d8.dll)   │                   └─────────────────────────┘
-└──────────────────────────────────┘
++--------------------------------------+   starts    +---------------------------------+
+| Morrowind.exe (32-bit)               | ----------> | numidium.exe --live (64-bit)    |
+|  d3d8.dll   (Numidium runtime)       |             |  wgpu renderer: the game's      |
+|   - MWBridge (memory access)         |   shared    |  draws, distant land, water,    |
+|   - MGEAPI -> MWSE.dll (Lua)         |   memory    |  shadows, post shaders          |
+|   - input wrapper, macros            | ----------> |  generation of distant land     |
+|  akulakhan.dll (nirender plugin)     |   records   |  at the start (distantland)     |
+|   - the game's Direct3D 8            | <---------- |                                 |
+|  dinput8.dll (shim -> d3d8.dll)      |   messages  |                                 |
++--------------------------------------+             +---------------------------------+
 
-┌────────────────────────────────────────────┐
-│ MGEXEgui.exe (Rust/egui, 64-bit)           │   The two run independently: the GUI
-│  writes game-root mgeXE.toml, including    │   never spawns the host, and the host
-│  the [generation] job table                │   never draws UI. They meet only on
-│  distant-land generation (distantland)     │   disk, through mgeXE.toml and the
-└────────────────────────────────────────────┘   generated Data Files\distantland\.
++--------------------------------------+
+| MGEXEgui.exe (Rust/egui, 64-bit)     |   Runs apart from the game. It meets the helper
+|  writes game-root mgeXE.toml with    |   only on the disk, through mgeXE.toml and the
+|  the [generation] job table, and     |   generated Data Files\distantland\.
+|  generates distant land              |
++--------------------------------------+
 ```
 
 | Binary | Project | Arch | Role |
@@ -75,11 +61,9 @@ A configured installation runs up to three processes:
 | `numidium.exe` | `mgeHost64` cargo crate (Rust) | x64 | Helper process. With `--live`: the wgpu renderer, drawing into the game's window; it can also run the startup distant-land generation. With `--replay`: draws a capture file into a picture, for tests. Links the `distantland` crate for generation. |
 | `MGEXEgui.exe` | `MGEXEgui` cargo crate (Rust/egui) | x64 | Configuration GUI. Edits game-root `mgeXE.toml`, structured input macros, and the shader chain through `mge-config`; uses targeted native profile calls for selected `Morrowind.ini` preferences; and owns distant-land configuration and generation in-process via `distantland`. |
 
-The first diagram above shows the game and the helper of the old Direct3D 9 path, which W327
-removed. Now `d3d8.dll` makes no Direct3D device (namespace `Deviceless`), the MWSE plugin
-`akulakhan.dll` gives the game its Direct3D 8 and streams each frame through shared memory,
-and `numidium.exe --live` draws the frame with wgpu, with the distant land, water, shadows
-and post shaders of Numidium. There is no IPC host. See
+`d3d8.dll` makes no Direct3D device (namespace `Deviceless`). The MWSE plugin `akulakhan.dll`
+gives the game its Direct3D 8 and streams each frame through shared memory, and
+`numidium.exe --live` draws the frame with wgpu. See
 [`docs/architecture/wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) and, for developers
 and mod authors, [`RENDERER.md`](RENDERER.md). The player's docs are in the nirender plugin:
 <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
@@ -168,149 +152,79 @@ Version constants that must stay in sync are described in [§10](#10-versioning-
 
 ## 4. The d3d8.dll runtime
 
-**Parts of this section describe the old Direct3D 9 path, which W327 removed.** Now `DllMain`
-starts the wgpu path, or the plain game. `FakeDirect3DCreate` gives the game the Direct3D 8 of
-the nirender plugin, or the system's Direct3D 8 in the plain game. `d3d8.dll` makes no
-Direct3D device, so the stages of section 4.6 do not run in it. These names are not in the
-code any more, and the text about them describes the old code: `MWInitPatch::patch()`,
-`StartupGeneration`, `OnlyProxyD3D8To9`, `MGEProxyD3D`, `MGEProxyDevice`, `ProxyD3D`,
-`ProxyDevice`, `ProxyTexture`, `ProxySurface`, `inspectIndexedPrimitive`, `restartRenderer`,
-`hasDeviceResources`, `createCoreEffectWithMods` and `VisibleSet`. The renderer of today is in
-[`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md).
+### 4.1 Startup
 
-### 4.1 Startup and injection
+`DllMain` (`d3d8/cpp/main.cpp`) runs when Morrowind or the Construction Set loads the DLL. For the
+Construction Set it only loads `CSSE.dll`. For `Morrowind.exe`:
 
-`DllMain` (`d3d8/cpp/main.cpp`) runs when Morrowind (or the Construction Set) loads the DLL:
+1. It opens `mgeXE.log`, installs the crash logger and sets the DPI awareness.
+2. `Configuration.LoadSettings()` opens `mgeXE.toml` through the Rust FFI. `mge-config` owns the
+   schema, the defaults and the validation; `inidata.h` only maps the TOML paths into a staging
+   `ConfigurationStruct`. A missing file gives the defaults in memory. An invalid file gives the
+   defaults, with writes disabled.
+3. `startWgpu` tests that the parts are there, loads `MWSE.dll`, tests its native ABI
+   (`MwseNative::init`) and takes the events that the renderer needs. Then
+   `MWInitPatch::patchWgpuStart()` and `patchWgpu()` run, and MWSE gets the `MGEAPI` (section 4.8).
 
-1. Detects the host process. For `TES Construction Set.exe` it only chain-loads `CSSE.dll`
-   and otherwise stays inert. For `Morrowind.exe`:
-2. Opens `mgeXE.log`, installs the crash logger, sets DPI awareness.
-3. `Configuration.LoadSettings()` opens game-root `mgeXE.toml` through the narrow Rust FFI.
-   `mge-config` owns schema/default/validation behavior; `inidata.h` only maps TOML paths
-   into a staging `ConfigurationStruct`. A missing file uses embedded defaults in memory, while
-   an invalid existing file uses defaults with writes disabled. `MGE_DISABLED` still selects the
-   system d3d8 path.
-4. `MWInitPatch::patch()` applies early patches (borderless window/UI scale hook when
-   running proxy-only, skip intro movies, texture-load memory reduction, high-resolution
-   frame timer, particle material fix).
-5. Loads `MWSE.dll` if present/enabled and hands it the `MGEAPI` instance (§4.8).
+When a test fails, or with `runtime.disabled`, the session is the **plain game**
+(`Session::toPlainGame`, `mge/session.h`): the game's own renderer on the system's Direct3D 8, with
+nothing of Numidium in the game's code.
 
-When Morrowind calls `Direct3DCreate8`, the exported `FakeDirect3DCreate`:
+When the game calls `Direct3DCreate8`, the export `FakeDirect3DCreate` loads `akulakhan.dll` and
+returns the Direct3D 8 that the plugin gives (`createStreamedD3D`). The plugin starts
+`numidium.exe`. In the plain game the export returns the system's object.
 
-- launches the persistent 64-bit host early when the existing MGE/startup/distant-land gates pass
-  (`StartupGeneration::launchEarlyHost`; mgeHost64 reads the embedded job and owns missing/invalid
-  job status plus the `automatic_rebuild` decision), and
-- returns `MGEProxyD3D` wrapping a real `IDirect3D9`. In `OnlyProxyD3D8To9` mode a plain
-  `ProxyD3D` is returned instead — pure API translation, no MGE features.
+### 4.2 The frame
 
-`CreateDevice` then yields `MGEProxyDevice`, the central hook object (recreated on Alt-Tab
-device loss; its constructor re-initializes per-device state and re-registers the device with
-`DistantLand`).
+`d3d8.dll` draws nothing. The plugin calls it at fixed points of a frame, and the namespace
+`Deviceless` (`d3d8/cpp/mge/mged3d8device.cpp`) does the work:
 
-### 4.2 proxydx: D3D8→D3D9 translation
+| Export | Function | What it does |
+| --- | --- | --- |
+| `MGE_StreamSceneBegin` | `sceneBegin` | The start of a camera's Click: the field of view (`CameraFov`), the main view, the eye; sends the environment before the first world draw. |
+| `MGE_StreamTransform` | `transform` | Puts the camera effects on the view and the zoom on the projection of the main view. |
+| `MGE_StreamPresent` | `present` | The end of a frame. At the first one with the game's data: `MWBridge::Load`, the light limit, the light attach radius, the UI scale. At each one: the controllers (zoom, shake, crosshair), the menu video, the groups of the distant statics that quests show or hide, and the records that changed. |
+| `MGE_StreamMessage` | `message` | The messages of the helper. |
 
-`d3d8/cpp/proxydx/` contains inert proxy classes (`ProxyD3D`, `ProxyDevice`, `ProxyTexture`,
-`ProxySurface`, `ProxyDirectInput*`) that implement the D3D8 interface surface
-(`d3d8header.h`) on top of D3D9. MGE behaviour is added by subclassing (`MGEProxyD3D`,
-`MGEProxyDevice` in `d3d8/cpp/mge/`, `MGEProxyDirectInput` for input). Keep API translation in
-`proxydx/` and MGE logic in the `MGEProxy*` subclasses.
+The records and the messages are listed in
+[`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md), section 1. A walk through one frame is in
+[`a-frame.md`](docs/guide/a-frame.md).
 
-### 4.3 MGEProxyDevice: the hook points
+### 4.3 Input
 
-`d3d8/cpp/mge/mged3d8device.cpp`. Morrowind renders a frame as multiple scenes
-(BeginScene/EndScene pairs): opaque world → optional stencil-shadow scenes → alpha-sorted →
-1st person/sunglare → UI. The device wrapper tracks `sceneCount` and per-frame flags and
-drives `DistantLand` from these hooks:
-
-| Hook | What MGE does there |
-| --- | --- |
-| `SetTransform` | Detects UI scenes from the view matrix (`detectMenu`); applies camera-effect matrix (zoom/shake/rotation) to the view; rewrites the projection's near/far planes (`DistantLand::setProjection`). Records transforms. |
-| `BeginScene` | Increments `sceneCount` for main-view scenes; first scene applies custom FOV. On the first UI scene runs post-processing (`DistantLand::postProcess`) and draws the MGE user HUD. Initializes HUD/overlay once per device. |
-| `DrawIndexedPrimitive` | The central interception. Fills a `RenderedState` snapshot and calls `DistantLand::inspectIndexedPrimitive`, which records z-writing draws for later passes, captures the sky, redirects fixed-function draws to the FFE shader, and can skip the call. Water-material draws are replaced by MGE's water (`renderStageWater`). Triggers Stage 0 at the first suitable draw. |
-| `EndScene` | Scene 0: ensures Stage 0 ran, then Stage 1 (grass/shadows/depth) and StageBlend. Scenes 1+: Stage 2 and (if needed) StageWater. After the UI: status overlay + post-UI screenshot capture. |
-| `SetRenderState` | Records state; suppresses Morrowind's fog-mode/range states (MGE owns fog); tracks stencil/ambient for scene classification (`isAmbientWhite` marks sky/menu rendering). |
-| `SetLight` / `SetMaterial` / `SetTexture` / `SetStreamSource` / `SetIndices` / `SetTextureStageState` | State recording for the FFE shader and draw-call recording. Light 6 is the sun; material `Power == 99999` marks the water node (planted via `MWBridge::markWaterNode`); emissive alpha `88888` marks moon geometry. Sampler states are overridden to force anisotropic/trilinear filtering. |
-| `Present` | End of frame: connects MWBridge on first opportunity and installs load-time patches; updates crosshair autohide, zoom/shake controllers, main-menu video patch; resets per-frame flags; ticks the distant-land **upload pump** (§4.5) with an 8 ms budget. |
-| `Clear` | Captures the horizon colour. |
-| `Release` (refcount 0) | Releases DistantLand, HUD, overlay resources. |
-
-The full frame walkthrough is in [render-pipeline.md](docs/architecture/render-pipeline.md).
+`d3d8/cpp/proxydx/dinput8.cpp` wraps the game's DirectInput 8 (`FakeDirectInputCreate`), and
+`mgedinput.cpp` has the logic of Numidium. The plain game's input is not wrapped.
 
 ### 4.4 Morrowind memory and executable patches
 
 `d3d8/cpp/mge/mwbridge.h/.cpp` is a singleton that accesses Morrowind's memory at **hardcoded
-addresses** (tied to one specific Morrowind executable layout). It provides:
+addresses** (tied to one specific Morrowind executable layout). It reads the state of the game
+(weather, fog, sun, water level, cell, player, menus, GMSTs, globals, journal, references) and
+writes some of it (field of view, UI scale, crosshair).
 
-- Game-state reads: weather, fog, wind, sun direction/visibility, water level, cell
-  type/name, player position/camera/target, menu/loading state, simulation time, GMSTs,
-  globals, journal indices, object references.
-- Game-state writes: view distance, FOV, fog colour via scenegraph, UI scale, crosshair,
-  haggle amounts.
-- Scenegraph tagging and loading-bar calls that traverse bridge-owned engine state.
+`d3d8/cpp/mge/mwpatches.h/.cpp` has the patches of the executable: the sun glare, the intro movies,
+the menu background, the frame timer and the light attach radius. Where MWSE has a request for a
+change, MWSE makes it.
 
-`d3d8/cpp/mge/mwpatches.h/.cpp` owns fixed-address executable patch implementations,
-including the load callback, save-resolution callback, alpha-accumulation split, screenshot
-suppression, splash-screen correction, and frame-timer redirection. Call sites retain the
-lifecycle decision: DLL attach, device creation, first usable `Present`, or distant-land init.
+`d3d8/cpp/mge/mwtextureloader.h/.cpp` adds BC7 to the game's DDS reader. A BC7 texture loads only
+while the wgpu renderer is in use; without it, the loader refuses the texture with a log line.
 
-`d3d8/cpp/mge/mwtextureloader.h/.cpp` owns the NetImmerse DDS vtable hooks, BC7 extension,
-and staging-to-default-pool upload path. Its hooks install during DLL attach. A BC7 texture
-loads only while the wgpu renderer is in use; without it, the loader refuses the texture with a
-log line (`mwtextureloader.cpp`).
+There is no symbol derivation: the addresses are constants in `d3d8/cpp/tes3/tes3addresses.h`. See
+[`mwbridge.md`](docs/architecture/mwbridge.md) and
+[`engine-facts.md`](docs/architecture/engine-facts.md).
 
-There is no symbol derivation: when Morrowind's layout changes, offsets in `mwbridge.cpp`
-and patch sites in `mwpatches.cpp`/`mwtextureloader.cpp` must be updated by hand.
+### 4.5 Distant land
 
-### 4.5 DistantLand lifecycle
+The helper loads and draws the distant land. `d3d8.dll` reads only the groups of distant statics
+that quests show or hide from `usage.data` (`Deviceless::loadVisGroups`), scans them when the
+player's cell changes, and sends their state. `DistantLand` (`d3d8/cpp/mge/distantland.h`) keeps
+these groups, the scattering colours and the dry spaces of mods. `DistantLandReady` tells Lua when
+the land of the session is loaded.
 
-`DistantLand` (`d3d8/cpp/mge/distantland.h`, `distantinit.cpp`, `distantland.cpp`, `render*.cpp`)
-is an all-static class — effectively a namespace with state — owning every MGE-rendered
-feature. At the first usable `Present`, initialization creates device resources
-and arms a frame-budgeted startup pump. Its phases poll host bootstrap and
-generated-output readiness, allocate shared vectors, overlap host landscape
-construction with resumable client static upload, and overlap host
-static/grass construction with client grass setup.
+### 4.6 Render stages
 
-The render path enables only when both geometry upload and the save/new-game
-world resolution have completed. If world resolution wins the race, the
-resolution callback drains the pump synchronously inside the engine load path
-while displaying an MGE loading bar, so gameplay cannot begin in a partially
-initialized state. An in-world renderer restart drains the same pump the same
-way, because the engine is blocked inside `restartRenderer` and there are no
-frames to spread the work across. Any failure releases partial resources,
-disables distant land for the session, and lets Morrowind continue.
-
-Upload details (what is read from `Data Files\distantland`, what is sent to the host) are in
-[distantland-data.md](docs/architecture/distantland-data.md) and [ipc.md](docs/architecture/ipc.md).
-The complete state machine is in
-[distantland-lifecycle.md](docs/architecture/distantland-lifecycle.md).
-Gate every render-path use on `canRenderDistantLand()`; gate resource cleanup on
-`hasDeviceResources()`.
-
-Per-frame visibility works by **querying the 64-bit host**: the client sends a view frustum
-and flags, the host walks its quadtrees and writes `RenderMesh` records (containing 32-bit
-D3D9 buffer/texture pointers previously registered by the client) into a shared vector that
-the client then draws. Dynamic visibility groups (quest/global/object-gated distant statics)
-are scanned on cell change (`scanDynamicVisGroups`) and pushed to the host.
-
-### 4.6 Render stages (summary)
-
-- **Stage 0** (start of scene 0, after sky): select worldspace, update per-frame shader
-  state and fog; shadow-map early render; distant terrain; distant statics (with alpha
-  dissolve near the Morrowind boundary); atmospheric-scattering sky; water reflection
-  render; ripple simulation; saves the distant-only frame for blending.
-- **Stage 1** (end of scene 0): grass (instanced, wind-animated), shadow overlay on near
-  geometry, depth texture from recorded draws.
-- **Stage 2** (end of scenes 1+, pre-UI): shadow overlay + depth for late scenes
-  (post-stencil redraw, alpha, 1st person).
-- **StageBlend** (after Stage 1): underwater caustics, then distance-blend between
-  Morrowind's scene and MGE's distant land.
-- **StageWater** (replaces Morrowind's water draw): reflective/refractive water plane with
-  dynamic waves, or underwater variant.
-- **postProcess** (first UI scene): the post-shader chain (§4.7), HDR adaptation readback,
-  menu render caching.
-
-See [render-pipeline.md](docs/architecture/render-pipeline.md).
+They are gone with the Direct3D 9 path. The order of a frame is in
+[`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md), section 3.2.
 
 ### 4.7 Shaders
 
@@ -351,8 +265,6 @@ far the engine attaches a light (`lightAttachRadius`).
 - `userhud.cpp` — up to 256 scriptable HUD elements (texture + optional effect).
 - `videobackground.cpp` — Bink-video main-menu background replacement.
 - `support/crashlog.cpp` — vectored exception handler writing crash dumps/logs.
-- `visibleset.cpp` — `VisibleSet`, the draw loop over host-streamed `RenderMesh` records
-  (all culling quadtrees live in the host).
 - `mgeversion.h` — the C++ copy of the distant land version.
   Build its Win32 harness with `cargo build -p dl-contract-test --target i686-pc-windows-msvc
   --release`. Run it with no arguments to check the C++ `MGE_DL_VERSION` against the generator's,
@@ -380,13 +292,8 @@ The native Win32 configuration wizard that used to live here behind `--configure
 along with `src/config_ui/`; `MGEXEgui.exe` hosts those settings and calls `distantland`
 in-process (§8).
 
-As IPC host (old code, removed in C1) it owned the distant-land world state: per-worldspace quadtrees (near/far/very-far
-statics, grass), the landscape quadtree, and dynamic-visibility groups. It answers
-visibility queries by streaming `RenderMesh` records into shared vectors. It re-reads
-`usage.data` and `terrain.bin` itself (64-bit address space) — the 32-bit client only
-uploads D3D resources and registers their pointers. For output matching `MGE_DL_VERSION`, the host validates and pins the
-complete `generation_state.bin` inventory under a retained shared lock. The client opens the fixed
-the terrain and 128 static-shard paths directly.
+The `--live` helper reads the distant land files itself
+([distantland-data.md](docs/architecture/distantland-data.md), section 1).
 
 Generation itself lives in the **`distantland/` subtree** — a set of root-workspace
 member crates, documented by `distantland/ARCHITECTURE.md`: ESM/ESP parsing, terrain
@@ -395,29 +302,12 @@ GUI's Distant land page and the host's startup generation drive.
 
 ---
 
-## 6. IPC between d3d8.dll and mgeHost64
+## 6. The stream between the game and the helper
 
-**`d3d8.dll` no longer has the RPC client (`client.*`), and it starts no IPC host.** W327
-removed them; the rest of both sides (`d3d8/cpp/ipc/` but `dlshare.h`, `mgeHost64/src/ipc`,
-`state` and most of `abi`) went in the simplification audit (C1, 2026-12-21). This section
-describes the old code.
-
-Full protocol description: [docs/architecture/ipc.md](docs/architecture/ipc.md). In short:
-
-- The client (`d3d8/cpp/ipc/client.*`) spawns the host with four inherited handles: a shared
-  `Parameters` block mapping, the client process handle, and two events (`rpcStart`,
-  `rpcComplete`). One RPC at a time: write parameters → signal start → host dispatches on
-  `Command` → host signals complete.
-- Bulk data moves through **shared vectors** (`SharedVec` on the Rust side; `vecbase`/
-  `view`/`vecwrap` on the C++ side): named-mapping-backed, growable, type-tagged arrays
-  addressed by `VecId`, with sliding-window views on the 32-bit side (using
-  `MapViewOfFile3`/`VirtualAlloc2`, hence the Windows 8/10+ requirement).
-- ABI rules: every shared struct is `#pragma pack(4)` / `#[repr(C)]`, uses `ptr32`/`ptr64`
-  wrappers for one-sided pointers, exists in **both** `d3d8/cpp/ipc/bridge.h` and
-  `mgeHost64/src/abi/`, and gets a layout assertion in
-  `mgeHost64/src/abi/layout_tests.rs`. Change both sides together.
-- Distant-land payloads use fixed paths. The Rust host pins and validates the
-  complete-or-absent state inventory; no selected-generation path descriptor crosses IPC.
+The game and the helper share a ring of records in shared memory. The plugin `akulakhan.dll` owns
+it, and `d3d8.dll` puts its own data into it as extension records (`sendToRenderer`). See
+[`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md), section 1. The old RPC protocol between
+`d3d8.dll` and a 64-bit IPC host is gone (W327 and C1, 2026-12-21).
 
 ---
 
@@ -430,19 +320,17 @@ Key contracts:
 - `terrain.bin` (`XELAND02`) + five DDS textures (atlas, material, material flags, patch
   albedo, blend patterns) — terrain geometry and the texture-atlas scheme. Byte-level spec:
   [`terrain-bin.md`](docs/architecture/terrain-bin.md).
-- all 128 fixed `statics\static_meshes_000..127` files (`XESTAT06` v6) — static mesh geometry/subsets plus
-  merged-component provenance used for cumulative static LOD face counts. Loaded by the
-  32-bit client for geometry upload; completed metadata is sent to the host over IPC.
+- all 128 fixed `statics\static_meshes_000..127` files (`XESTAT07` v7) — static mesh geometry/subsets plus
+  merged-component provenance used for the static LOD tiers. The helper reads them.
 - `statics\usage.data` — per-worldspace placements, dynamic-vis groups, and trailing
-  metadata. Loaded by the 32-bit client for dynamic-vis groups and by the 64-bit host for
-  placements/quadtrees.
+  metadata. `d3d8.dll` reads the dynamic-vis groups, and the helper reads the placements.
 - Mod authors influence generation via per-plugin `-metadata.toml` files
   ([guide](docs/mod-metadata-guide.md)) and legacy `.ovr` classifier files.
 - `lights.data` (`XELIGHT1` v3) - the placed lights and the smoke sources by block (the
   exterior, and each interior that behaves like an exterior), for the distant lights of the wgpu
   renderer only. An optional entry of the `generation_state.bin` inventory.
-- With the wgpu renderer, the helper reads `version`, `terrain.bin` and its textures, the
-  shards, `usage.data` and `lights.data` itself, with no IPC client.
+- The helper reads `version`, `terrain.bin` and its textures, the shards, `usage.data` and
+  `lights.data` itself.
 
 Generation runs through `distantland::ensure_generated`, called in-process by
 `MGEXEgui.exe`'s Distant land page or by `numidium.exe`'s startup-generation worker. Output commits
@@ -504,12 +392,11 @@ These constants gate interop and must move together:
 | `XE_VERSION_STRING` / `MGE_*_VERSION` | `d3d8/cpp/mge/mgeversion.h` | `VERSION_NUMBER` / `VERSION_STRING` and package version in `MGEXEgui` |
 | `mge_config::SCHEMA_VERSION` (3) | `mge-config/src/schema.rs` | root `schema_version` in `mgeXE.toml`; mismatches warn, known fields load, and the current version is written on save |
 | `MGE_SAVE_VERSION` (47) | `mgeversion.h` | Legacy constant only; no longer governs persistent configuration |
-| `MGE_DL_VERSION` (22) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
+| `MGE_DL_VERSION` (23) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
 | `terrain.bin` layout | `distantland` writer | its reader in the same crate; no C++ reads it (W840), [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
-| Fixed `static_meshes_000..127` v6 layout/order | `distantland` writer (`distant_statics.rs`) | `mgeHost64/src/renderer/statics.rs` reads the shards itself |
-| UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP` | `uvBoundPalette[128]` in `assets/Data Files/shaders/core/XE Common.fx`. A difference does not fail at load, so the two sites cross-reference each other |
-| Subset flag mask (`0x1F`) | `distantland` `static_mesh_writer.rs` | `KNOWN_SUBSET_FLAGS` in `mgeHost64/src/renderer/statics.rs`; a new bit needs an `MGE_DL_VERSION` bump |
-| `terrain_occlusion.bin` (`XEOCCL02` v2) | `distantland` `terrain_occlusion.rs` | no reader since the IPC host mode went (C1), [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) |
+| Fixed `static_meshes_000..127` v7 layout/order | `distantland` writer (`distant_statics.rs`) | `mgeHost64/src/renderer/statics.rs` reads the shards itself |
+| UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP` | the writer and the reader of the same crate check it; the WGSL shaders read the palettes from a storage buffer without a fixed size |
+| Subset flag mask (`0x1F`) | `distantland` `static_mesh_writer.rs` | the reader of the same crate (`distant_statics.rs`), which the helper uses; a new bit needs an `MGE_DL_VERSION` bump |
 | `lights.data` (`XELIGHT1` v3) | `distantland/crates/formats/src/lights.rs` (`LIGHTS_VERSION`, `Lights::to_bytes`), filled by `distantland/src/generation/lights.rs` | `parse_lights` of the same module, called by `read` in `mgeHost64/src/renderer/distant_lights.rs`: one layout with its writer, its reader and their tests, [`distantland-data.md`](docs/architecture/distantland-data.md) section 4a |
 | Stream extension record ids (1-13) | `Deviceless` in `d3d8/cpp/mge/mged3d8device.cpp` | the `*_ID` constants of `mgeHost64/src/renderer.rs`, [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) |
 
@@ -537,19 +424,10 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | Doc | What it is |
 | --- | --- |
 | [`wgpu-renderer.md`](docs/architecture/wgpu-renderer.md) | The wgpu renderer: processes, stream records, device, frame order, every pipeline and its bind groups, conventions, the open layout review. |
-| [`render-pipeline.md`](docs/architecture/render-pipeline.md) | Mostly old code: the frame on the Direct3D 9 path that W327 removed. Scene detection, render stages, draw-call recording, shaders. |
-| [`ipc.md`](docs/architecture/ipc.md) | Old code, removed in C1 (2026-12-21): the 32↔64-bit shared-memory RPC protocol and cross-process vectors. |
-| [`shadows.md`](docs/architecture/shadows.md) | Two-cascade ESM sun shadows: atlas, cascade fitting, casters vs receivers, config and runtime control. |
+| [`engine-facts.md`](docs/architecture/engine-facts.md) | What Morrowind's engine does that a change must respect: the scenes of a frame, the stencil buffer, lights, cameras, precision, skinned meshes. |
 | [`distantland-data.md`](docs/architecture/distantland-data.md) | Generated data set under `Data Files\distantland`: inventory, producers, consumers, formats. |
-| [`distantland-lifecycle.md`](docs/architecture/distantland-lifecycle.md) | Startup upload, overlap, readiness, drain, restart, and failure contract. |
-| [`distant-static-residency.md`](docs/architecture/distant-static-residency.md) | Merged-static VRAM streaming: cap selection, schedules, resource lifetime, admission/eviction, known limits. |
 | [`static-lod.md`](docs/architecture/static-lod.md) | Implemented cumulative visibility LOD for merged static batches. |
 | [`terrain-bin.md`](docs/architecture/terrain-bin.md) | Byte-level `terrain.bin` contract. |
-| [`horizon-culling.md`](docs/architecture/horizon-culling.md) | Old code, removed with the IPC host mode in C1 (2026-12-21): terrain horizon-culling architecture and operational contract. |
-| [`horizon-occlusion-asset.md`](docs/architecture/horizon-occlusion-asset.md) | Serialized `terrain_occlusion.bin` format, validation, and fallback contract. |
-| [`indexed-skinning.md`](docs/architecture/indexed-skinning.md) | Old code, which W327 removed. Indexed matrix-palette skinning: engine hooks, packer, capability gate, rollback. |
-| [`native-depth-capture.md`](docs/architecture/native-depth-capture.md) | Old code, which W327 removed. Native depth extraction: INTZ conversion, DXVK MSAA resolve, provenance gates, replay fallback. |
-| [`dxvk-ppl-interop.md`](docs/architecture/dxvk-ppl-interop.md) | Old code: Numidium no longer has these interfaces. Cross-repo ABI with our DXVK fork: shared headers, capability negotiation, packet semantics, silent-breakage list. |
 | [`mwse-api.md`](docs/architecture/mwse-api.md) | Cross-binary MWSE contract: versioned vtable, opcode surface, 0.9.4a fallback, silent-breakage list. |
 | [`mwbridge.md`](docs/architecture/mwbridge.md) | Engine memory map and patches: the 20 static anchors verified against Morrowind 1.6.1820, and the two-phase install. |
 

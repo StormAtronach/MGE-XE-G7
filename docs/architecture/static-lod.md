@@ -16,7 +16,7 @@ reduce draw calls. Classifying only that merged static by its large combined
 radius makes every member survive too far, especially small alpha-tested
 objects such as vegetation.
 
-`XESTAT06` v6 therefore stores component provenance for each merged subset.
+`XESTAT07` v7 therefore stores component provenance for each merged subset.
 Every 16-byte `ComponentRecord` identifies one contiguous source triangle range
 and carries the classification inputs that existed before merging:
 
@@ -33,90 +33,63 @@ intentionally does not bake the building multiplier into the file. Components ti
 owning subset's serialized triangle range exactly, without gaps or overlaps.
 [distantland-data.md](distantland-data.md) documents the complete container layout.
 
-## Loader classification and index layout
+## Classification and index layout
 
-The 32-bit loader classifies components with the active
-`FarStaticMinSize`/`VeryFarStaticMinSize` values:
+The helper classifies a component when it reads the shards (`tier_of` in
+`mgeHost64/src/renderer/statics.rs`), with the settings `far_static_min_size` and
+`very_far_static_min_size`:
 
-- forced `STATIC_NEAR`, `STATIC_FAR`, and `STATIC_VERY_FAR` map directly to
-  their named tier;
-- buildings compare twice their stored radius;
-- automatic and tree classifications compare their stored radius;
-- radius at or below the far threshold is Near, at or below the very-far
-  threshold is Far, and anything larger is VeryFar.
+- the types near, far and very far of the generator give their named tier;
+- a building compares two times its stored radius;
+- the other types compare their stored radius;
+- a radius at or below the far threshold is Near, at or below the very-far threshold is Far, and
+  anything larger is VeryFar.
 
-Because classification happens at load time, changing the thresholds takes
-effect after renderer reinitialization without regenerating distant land.
+A change of the thresholds acts at the next load of the distant land, without a new generation.
 
-For a component-bearing subset, the client gather-copies its triangle ranges
-into one GPU index buffer:
-
-```text
-[very-far-capable] [far-only] [near-only]
-```
-
-It records three cumulative face counts:
+For a subset with components, the reader copies the triangle ranges into one index list, the very
+far tier first:
 
 ```text
-veryFarFaces = very-far-capable
-farFaces     = very-far-capable + far-only
-faces        = very-far-capable + far-only + near-only
+[very far] [far] [near]
 ```
 
-Every tier shares the vertex buffer, and the index buffer stores each triangle once.
-Component-less subsets preserve the original index order and set all three
-counts to the full face count.
+It keeps three face counts, one for each level: all, very far + far, and very far only. All
+levels share the vertices, and each triangle is there one time. A subset without components keeps
+its index order, and its three counts are the full count.
 
-## Host selection
+## Selection
 
-`DistantSubset` sends the three counts to the host. Precise static visibility
-queries also send the live near and far band endpoints. Immediately before
-emitting a visible mesh, the host selects:
+For each place in view, the level comes from the distance and the ends of the bands:
 
 ```text
-range² <= (near_end + radius)² -> faces
-range² <= (far_end  + radius)² -> farFaces
-otherwise                     -> veryFarFaces
+range <= near end + radius -> all faces
+range <= far end  + radius -> very far + far
+otherwise                  -> very far only
 ```
 
-A zero selected count suppresses the mesh rather than issuing a zero-primitive
-draw. The host writes the chosen value into the existing `RenderMesh.faces`
-field, so the renderer uses the same draw path and the batch still costs at
-most one draw call per subset.
-
-Whole-static quadtree ownership is unchanged. `InitDistantStatics` receives the
-same min-size thresholds the client uses, so whole-static placement and component
-filtering stay consistent.
+A level with no faces draws nothing. A place is also left out past the end of its own band or of
+the fog.
 
 ## Correctness boundaries
 
 - Near rendering is unchanged and uses the complete subset.
 - Farther tiers are cumulative, so a VeryFar component is also present in Far
   and Near, and a Far component is also present in Near.
-- Bounds and generated horizon footprints describe the complete batch. They
+- Bounds describe the complete batch. They
   remain conservative for reduced tiers.
-- The host chooses one face count for an entire merged subset. A spatially large batch
+- The helper chooses one face count for an entire merged subset. A spatially large batch
   can therefore retain components longer than independently rendered source
   objects would. It never removes them earlier.
 - The generator excludes dynamic-visibility references from merging, and grass uses
   its separate instancing path.
 
-## Format and ABI maintenance
+## Format maintenance
 
-The on-disk component table, loader metadata, and IPC fields form one contract:
+- The layout and its checks: `distantland/crates/formats/src/distant_statics.rs`.
+- The writer: `distantland/crates/formats/src/static_mesh_writer.rs`.
+- The reader and the choice of the level: `mgeHost64/src/renderer/statics.rs` and
+  `mgeHost64/src/renderer/statics/cull.rs`.
 
-- static file declarations and validation:
-  `distantland/crates/formats/src/distant_statics.rs`;
-- client classification and index construction:
-  `d3d8/cpp/mge/distantstatics.cpp`;
-- C++ IPC mirror: `d3d8/cpp/ipc/bridge.h`;
-- Rust IPC mirror and layout assertions:
-  `mgeHost64/src/abi/render.rs`,
-  `mgeHost64/src/abi/protocol.rs`, and
-  `mgeHost64/src/abi/layout_tests.rs`;
-- host tier selection: `mgeHost64/src/state/quadtree.rs`;
-- generator writer: `distantland`.
-
-Changes to component records or cumulative counts require coordinated format,
-loader, host, generator, and layout-test updates. A breaking generated-data
-change also requires an `MGE_DL_VERSION` bump and regeneration.
+A change of the component records changes all of them, and needs a new `MGE_DL_VERSION` and a new
+generation.

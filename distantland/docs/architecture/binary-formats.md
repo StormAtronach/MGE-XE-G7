@@ -28,7 +28,7 @@ no journal, generation index, or epoch-named payload directory. See
 ## `static_meshes` ([distant_statics.rs](../../crates/formats/src/distant_statics.rs))
 
 The packed static-mesh cache is a fixed set of 128 canonical files at
-`distantland\statics\static_meshes_000..127`, each with magic `XESTAT06` and version 6. Empty
+`distantland\statics\static_meshes_000..127`, each with magic `XESTAT07` and version 7. Empty
 shards are valid complete containers. Shard assignment hashes the normalized static key with BLAKE3 over the
 domain `tes3-distantland-static-shard-assignment-v2\0`, shard count `u32_le(128)`, key length
 `u64_le`, and key bytes; the low seven bits of the digest choose the shard. Global runtime order is
@@ -44,13 +44,13 @@ shard id, then key bytes within the shard. Each file has this layout:
   after the v5 component fields.
 - **`StaticRecord`** (52 bytes/entry): whole-static bounding sphere + AABB, `StaticType`
   classification, subset range.
-- **`SubsetRecord`** (168 bytes/entry): per-subset bounds, vertex/index ranges, the flags (bit 0
+- **`SubsetRecord`** (112 bytes/entry): per-subset bounds, vertex/index ranges, the flags (bit 0
   alpha, bit 1 UV controller, bit 2 distant water, bit 3 distant water that reflects the sky
   only, bit 4 a dry space in water, which is never drawn and excludes bits 2 and 3), the
   NUL-terminated texture path (atlas page name or passthrough path),
-  a 56-byte generated `HorizonFootprint` at offset 80, `first_component_index` at offset 136,
-  `component_count` at offset 140, then `first_palette_index` at offset 144 and `palette_count`
-  at offset 148.
+  `first_component_index` at offset 80, `component_count` at offset 84, `first_palette_index` at
+  offset 88, `palette_count` at offset 92, then the look line at offsets 96 to 107 and a
+  `reserved` u32 (must be 0). v7 removed a 56-byte `HorizonFootprint` from offset 80.
 - **`ComponentRecord`** (16 bytes/entry): one merged source-component range in subset
   triangle units: `first_triangle: u32`, `triangle_count: u32`, `radius: f32`
   (source-model radius times placement scale; building doubling is not baked),
@@ -63,9 +63,6 @@ shard id, then key bytes within the shard. Each file has this layout:
   `UV_BOUND_PALETTE_CAP` (128) entries per subset: the writer and the reader check it. The
   shaders (`XE Mod Statics.wgsl`, `XE Shadowmap.wgsl`) read the palettes from a storage buffer
   without a fixed size. Grass carries no palette.
-- **`HorizonFootprint`** (56 bytes, optional): `max_z: f32`, `vertex_count: u8`, three zero
-  padding bytes, and up to six subset-local XY vertices as `[[f32; 2]; 6]`. `vertex_count == 0`
-  means no generated footprint and the host falls back to box-derived horizon bounds.
 - **`PackedVertex`** (20-byte stride, `#[repr(C)]` POD) for regular (non-grass) statics:
 
   | Field | Format | Notes |
@@ -123,14 +120,6 @@ The world-space terrain file (`TerrainFile`), with format magic/version validati
 - **`TerrainVertex`**: world position (`[f32; 3]`), normal packed via
   `pack_ubyte4n_bias_normal` (UBYTE4N biased encoding), color packed via `pack_d3dcolor_vclr`
   (D3DCOLOR byte order).
-
-## `terrain_occlusion.bin` ([terrain_occlusion.rs](../../crates/formats/src/terrain_occlusion.rs))
-
-The terrain max-height occlusion base grid has its own magic/version, world/cell extent, spacing,
-dimensions, and one row-major `f32` max-height payload. `EMPTY_OCCLUSION_HEIGHT` marks uncovered
-samples. The host builds the runtime mip pyramid from this base grid, parsing it with its own
-C++-mirroring reader. There is no Rust deserializer; instead, a hand-built fixture in
-`terrain_occlusion/tests.rs` pins the writer.
 
 ## The `version` file and DDS outputs
 

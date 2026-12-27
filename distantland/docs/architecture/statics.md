@@ -145,17 +145,17 @@ Only `cells` and `terrain_cells` retain their collected data for downstream stat
   simplifier take all four parts of the colour, water statics are not merged, and
   `into_distant_static` packs the alpha into the fourth byte of the vertex colour.
 
-The subset record of `static_meshes` (`SubsetRecord`, 168 bytes) stores the look line in three
-fields after `palette_count`. The fields before them keep their offsets. `MGE_DL_VERSION` 20
+The subset record of `static_meshes` (`SubsetRecord`, 112 bytes) stores the look line in three
+fields after `palette_count`. `MGE_DL_VERSION` 20
 is the first version with these fields. Version 21 adds flag bit 4 of the record, a dry space
 in water. The bit stands alone: with it, the two water bits are zero and the subset has no
 look line. A runtime of version 20 refuses a record with the bit.
 
 | Offset | Field | Type | Meaning |
 | --- | --- | --- | --- |
-| 152 | `look_offset` | `u64` | File-absolute offset of the look line in the texture blob. `0` when there is none. |
-| 160 | `look_length` | `u32` | Length of the look line in bytes, without the trailing NUL. `0` when there is none. |
-| 164 | `reserved` | `u32` | Zero. |
+| 96 | `look_offset` | `u64` | File-absolute offset of the look line in the texture blob. `0` when there is none. |
+| 104 | `look_length` | `u32` | Length of the look line in bytes, without the trailing NUL. `0` when there is none. |
+| 108 | `reserved` | `u32` | Zero. |
 
 The look line is NUL-terminated in the texture blob, with the texture paths. The writer stores
 equal strings once, also when one is a texture path and the other is a look line: each record
@@ -268,7 +268,7 @@ BSA (`d3d8/cpp/mge/morrowindbsa.cpp`). It does not enumerate and preload the atl
 ## 5. Component-level visibility-tier LOD
 
 Exterior merging preserves each source subset as a component range through model processing and
-packing. XESTAT06 v6 stores those ranges as `ComponentRecord` entries: a contiguous triangle range,
+packing. XESTAT07 v7 stores those ranges as `ComponentRecord` entries: a contiguous triangle range,
 the source-model radius multiplied by placement scale, and the source `StaticType`. The building
 size multiplier is deliberately not baked into the radius; MGE-XE applies it while classifying the
 component. Component records must tile their subset exactly, use consumer-valid non-grass
@@ -318,7 +318,7 @@ work (fail-closed full rebuild on any disagreement):
 5. **Dirty-shard decode** ([statics_stage/decode.rs](../../src/generation/statics_stage/decode.rs)).
    Before state invalidation, the stage opens and decodes only dirty prior shards
    concurrently on the global Rayon pool. Each shard keeps the same inventory-length + full-BLAKE3,
-   XESTAT06, and positional-key validation order; after all workers join, the lowest failing shard
+   XESTAT07, and positional-key validation order; after all workers join, the lowest failing shard
    id selects the deterministic fallback reason. Splice remains serial.
 6. **Dirty merge geometry + pack.** Build merged geometry only for dirty cells (LOD identity is
    mesh key, not positional map index). Merged vertices are baked at absolute world positions, so
@@ -343,7 +343,7 @@ work (fail-closed full rebuild on any disagreement):
    source statics are cloned for conversion rather than moved: if splice validation fails, the
    fail-closed full rebuild still needs the original source set.
 8. **Publication plan.** Clean shards keep committed inventory entries unopened; dirty shards
-   serialize as independent XESTAT06 v6 containers. Usage is prepared from the assembly
+   serialize as independent XESTAT07 v7 containers. Usage is prepared from the assembly
    ([crates/usage/src/write.rs](../../crates/usage/src/write.rs)). During publication, usage is written first and
    one background thread serializes/writes dirty shards sequentially while terrain materializes.
 

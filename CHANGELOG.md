@@ -70,6 +70,9 @@
   exterior and of each interior that behaves like an exterior, for the distant lights of the wgpu
   renderer. Distant land must be generated again
   (`MGE_DL_VERSION` 22).
+- The generator no longer writes `distantland\terrain_occlusion.bin`, which nothing read, and the
+  static mesh files are smaller. Distant land must be generated again (`MGE_DL_VERSION` 23). The
+  next generation deletes the old file.
 - A post shader needs a `.wgsl` file: MGE XE does not read its `.fx` file any more.
 
 ### Fixed

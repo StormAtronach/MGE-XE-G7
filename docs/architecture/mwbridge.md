@@ -12,7 +12,7 @@ binary.
 | `d3d8/cpp/tes3/tes3types.h` | `TES3::` engine struct layouts |
 | `d3d8/cpp/tes3/nitypes.h` | `NI::` NetImmerse layouts, including the owning `NI::Pointer<T>` |
 | `d3d8/cpp/tes3/tes3addresses.h` | Every absolute address, grouped by kind |
-| `d3d8/cpp/mge/mwbridge.*` | Engine-state access, node tagging, loading-bar calls |
+| `d3d8/cpp/mge/mwbridge.*` | Engine-state access, loading-bar calls |
 | `d3d8/cpp/mge/mwpatches.*` | Fixed-address executable patches and their callbacks/trampolines |
 | `d3d8/cpp/mge/mwtextureloader.*` | NetImmerse DDS/BC7 hooks |
 
@@ -70,10 +70,12 @@ unreachable, and the work of phase 2 never runs.
 identify the binary. Against a game that has not shipped a patch in twenty years and never will,
 a version gate would guard a condition that cannot occur.
 
-**Scenegraph tagging by magic value.** Water is marked by material `Power == 99999`
-(`MWBridge::markWaterNode`) and moons by emissive alpha `88888` (`MWBridge::markMoonNodes`),
-which the render path recognizes. Sentinel values in float fields, not flags. A mod setting the
-same value would be misclassified.
+**No scenegraph tagging any more.** The Direct3D 9 path marked the water with a material `Power` of
+99999 and the moons with an emissive alpha of 88888. The renderer now knows them by their nodes:
+the plugin compares each shape with the roots that it reads from the engine (`link_client.rs`).
+Values in the specular power still mark the surfaces of water volumes, and mods set those: 99998,
+99997, and 100000 plus the slot of a look (`marked` in
+`mgeHost64/src/renderer/water/volume.rs`).
 
 **Two script opcodes dereference an unchecked target.** `mwseModelBounds` and `mwseTransformVec`
 in `d3d8/cpp/mwse/funcphysics.cpp` use `vmGetTargetRef()` without a null check, where `RayTest`

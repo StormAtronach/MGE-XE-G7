@@ -28,8 +28,8 @@ and statics metadata discovery.
 
 A missing, invalid, or incomplete state means no cache is available. There is no journal,
 A/B index, generation number, or host-to-client path descriptor. The Rust reader validates the
-state and inventory under a shared lock; the C++ client opens the fixed canonical payload paths
-after its own version-byte check and retains existing static/terrain header validators.
+state and inventory under a shared lock; the helper opens the fixed canonical payload paths
+after its own version-byte check and has the static and terrain header checks.
 
 ## Canonical layout
 
@@ -47,7 +47,6 @@ Under the selected output root:
   - `distantland\terrain_material_flags.dds`
   - `distantland\terrain_patch_albedo.dds`
   - `distantland\terrain_blend_patterns.dds`
-  - `distantland\terrain_occlusion.bin`
 - `distantland\.writer.lock`
 
 Optional observability products (not authority, not required for serving):
@@ -81,12 +80,12 @@ Invariants:
 - exactly one version and usage entry plus all 128 canonical static-shard entries exist;
 - atlas entries exactly describe the committed generator-owned atlas pages;
 - terrain enablement in generation state agrees with terrain inventory: all six terrain package
-  outputs plus occlusion when enabled, none otherwise;
+  outputs when enabled, none otherwise;
 - the state file, writer lock, and generation report never inventory themselves;
 - header expectations derive from current `ArtifactKind` constants, not stored per-entry versions.
 
 `ArtifactKind` distinguishes version, usage, static shard, atlas DDS, terrain payload, terrain
-DDS, and terrain occlusion.
+DDS, and lights. The number 7 was the terrain occlusion file, up to `MGE_DL_VERSION` 22.
 
 ## Classification under the writer lock
 
@@ -100,7 +99,7 @@ Do not recover a partially written tree. Invalid state is the recovery decision.
 ## Validation modes
 
 - Routine serving validation checks existence, exact length, and fixed current headers
-  (`version` byte, `XESTAT06`/v6, `XELAND02`/v2, `XEOCCL02`/v2, DDS signature/header). It binds
+  (`version` byte, `XESTAT07`/v7, `XELAND02`/v2, DDS signature/header). It binds
   every static-shard header count to generation state and the checked sum of all 128 counts to the
   leading `usage.data` static count, without hashing shard bodies.
 - Full explicit verification also hashes every listed artifact and compares `content_blake3`.
@@ -132,7 +131,7 @@ One `WriterSession` owns the exclusive lock for `generate` and `ensure_generated
    zeroing and syncing the first eight magic bytes. Missing or already-invalid state needs no
    invalidation marker.
 7. Write every dirty canonical required artifact through `PublicationWrites`. Small artifacts
-   (version, `usage.data`, occlusion) sync at write time; bulk payloads (static shards, atlas
+   (version, `usage.data`) sync at write time; bulk payloads (static shards, atlas
    pages, `terrain.bin`, terrain DDS) use buffered writes. Their flushed handles register in the
    ledger's pending-sync registry. Every authoritative write also records its path, byte length,
    and BLAKE3. Reused artifacts remain untouched and carry their validated length/hash entries.

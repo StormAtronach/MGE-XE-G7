@@ -102,7 +102,7 @@ Stages, in order (enum `GenerationStage` in [src/generation/progress.rs](src/gen
 | `GenerateStatics` | Extract a `DistantStatic` from each unique referenced NIF mesh | [crates/statics/src/extract.rs](crates/statics/src/extract.rs) |
 | *(inline)* | Prune usage: drop references to filtered-out meshes, deep-water statics, and terrain-buried (low-visibility) statics | [crates/usage/src/info/filter.rs](crates/usage/src/info/filter.rs) |
 | `AnalyzeTextureDensity` | Single hoisted read pass over all atlas-eligible source textures: fingerprints, geometry-informed sizing plan, dedupe reconciliation, and bounded aggregate sizing metrics | [crates/statics/src/atlas/sizing/](crates/statics/src/atlas/sizing/) |
-| *(inline decide)* | Prepare terrain inputs, build terrain state plus the terrain-domain and DDS-domain digests, and serialize/hash occlusion without writing; the package gate is decided after the unit diff | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
+| *(inline decide)* | Prepare terrain inputs, build terrain state plus the terrain-domain and DDS-domain digests without writing; the package gate is decided after the unit diff | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
 | `ComputeUnitDiff` | Compare five immutable unit tables and two domain globals with the previous generation state, producing the bounded unit report plus the complete typed dirty-chunk set terrain planning consumes | [crates/foundation/src/state_db.rs](crates/foundation/src/state_db.rs), [src/generation/unit_fingerprint.rs](src/generation/unit_fingerprint.rs) |
 | `CreateTextureAtlas` | Validate v3 shared/family page-slot evidence, exact-carry or reconcile opaque and alpha independently with stable reservations and seeded free space, emit binding deltas, mark pages `Carry` or `Build`, bake final page ids and UV bounds into statics, and retain normalized pixels required by dirty pages; no atlas output is written | [crates/statics/src/atlas/manager.rs](crates/statics/src/atlas/manager.rs), [crates/statics/src/atlas/reconcile.rs](crates/statics/src/atlas/reconcile.rs), [crates/statics/src/atlas/plan.rs](crates/statics/src/atlas/plan.rs) |
 | *(inline decide)* | Feed the atlas-binding digest into the statics-domain gate; on an eligible miss, close typed owner dirt over binding deltas, meshopt only dirty meshes and dirty-cell partners while restoring cached post-optimize bounds for clean meshes, then globally filter/group; otherwise meshopt globally. Validate/decode affected prior shards, build dirty merge geometry, splice the authoritative typed-key assembly, and serialize usage without writing. A full rebuild only packs its ordinary records here and leaves merge geometry, shard states, and usage to publication | [src/generation/statics_stage.rs](src/generation/statics_stage.rs), [src/generation/statics_stage/plan.rs](src/generation/statics_stage/plan.rs), [src/generation/unit_fingerprint.rs](src/generation/unit_fingerprint.rs) |
@@ -110,7 +110,7 @@ Stages, in order (enum `GenerationStage` in [src/generation/progress.rs](src/gen
 | *(dirty)* | Invalidate existing valid state in place; carry clean atlas inventory entries and stream only `Build` pages; write version when required | [crates/foundation/src/storage/authority.rs](crates/foundation/src/storage/authority.rs), [crates/statics/src/atlas/plan.rs](crates/statics/src/atlas/plan.rs) |
 | `WriteVersionFile` | Consume the precomputed byte-equality decision and write the single-byte version marker only when changed | [src/generation.rs](src/generation.rs) |
 | Statics bundle | Carry `usage.data` and all 128 static shards on a coarse hit. Otherwise start the background writer for dirty `statics\static_meshes_000..127` shards, then publish `usage.data`. An incremental run hands the writer its prepared shards. A full rebuild builds merge geometry in shard order here and sends each shard as soon as it is complete | [src/generation/statics_stage.rs](src/generation/statics_stage.rs) |
-| `WriteTerrainPackage` | Publish occlusion only when its prepared bytes changed; carry the whole package on a hit, otherwise rebuild only mesh work items with a dirty chunk dependency, carry the five DDS products when their domain digest is unchanged, and stream canonical `terrain.bin` on a background thread | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
+| `WriteTerrainPackage` | Carry the whole package on a hit, otherwise rebuild only mesh work items with a dirty chunk dependency, carry the five DDS products when their domain digest is unchanged, and stream canonical `terrain.bin` on a background thread | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
 | *(publish)* | Join payload writers, run the sync barrier, check the write ledger against the inventory, publish complete `generation_state.bin`, prune superseded owned files, write the advisory generation report, and Routine-validate under the exclusive lock | [crates/foundation/src/storage/authority.rs](crates/foundation/src/storage/authority.rs) |
 | `WriteGenerationReport` | Assemble trace/metrics observability and write the advisory `generation_report.toml` after state publication; it is absent from the committed inventory | [src/generation/output/manifest.rs](src/generation/output/manifest.rs) |
 
@@ -280,10 +280,9 @@ distantland\terrain_material.dds             RGBA8 control map: base/decal mater
 distantland\terrain_material_flags.dds       RGBA8 control map: blend-pattern id + flags per patch
 distantland\terrain_patch_albedo.dds         BC1+mips averaged per-patch albedo
 distantland\terrain_blend_patterns.dds       RGBA8 atlas of distinct 5×5 blend-alpha patterns
-distantland\terrain_occlusion.bin            horizon occlusion base grid
 distantland\generation_report.toml           optional advisory observability record of the run
 distantland\statics\usage.data               static usage table + dynamic vis groups + interiors
-distantland\statics\static_meshes_000..127   fixed packed static-mesh shards (XESTAT06 v6)
+distantland\statics\static_meshes_000..127   fixed packed static-mesh shards (XESTAT07 v7)
 distantland\statics\textures\_mge_xe_atlas*.dds        opaque atlas pages
 distantland\statics\textures\_mge_xe_atlas_alpha*.dds  alpha atlas pages
 distantland\.writer.lock                     exclusive-writer/shared-reader ownership
@@ -293,9 +292,8 @@ The [storage facade](crates/foundation/src/storage.rs) owns the lock, durable/fa
 grammar, state codec, and lean writer session. The public read-only
 [output-index facade](crates/foundation/src/output_index.rs) (re-exported at `src/lib.rs`) opens a state-backed `OutputSnapshot` under a shared
 pin and validates its inventory; every other version is rejected. Explicit Full validation hashes
-payloads. The host requests Routine header/length validation, retains the pin for its session, and
-loads the fixed canonical payload paths. The C++ client checks the version byte and opens those
-same canonical paths.
+payloads. The helper requests Routine header/length validation at its start, and then loads the
+fixed canonical payload paths after its own check of the version byte.
 
 No legacy `world`, `world.dds`, or `world_n.dds` files are emitted. Geometry-informed texture
 sizing publishes no report of its own: the decisions reach output only through atlas dimensions,

@@ -36,8 +36,7 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
   `IDirect3D8`. The plugin replaces the engine's renderer functions, writes each frame as
   records into the ring, and starts the helper.
 - `Deviceless::present` (`d3d8/cpp/mge/mged3d8device.cpp`) adds MGE XE's own state as extension
-  records. `DistantLand::init` stops early without a device, so the distant land of
-  `d3d8.dll` stays unloaded; the helper reads the data files itself (see
+  records. `d3d8.dll` loads no distant land; the helper reads the data files itself (see
   [distantland-data.md](distantland-data.md)).
 - The helper draws in absolute f32 world space. The game's draws are camera-relative through
   the f64 origin of the scene record.

@@ -69,7 +69,7 @@ current format, and removes their journal/index/epoch evidence only after public
   run prunes recognized absent atlas paths and preserves unknown files.
 - Terrain domain digest gates the whole package; a hit carries `terrain.bin` and all five DDS
   products untouched.
-- On a terrain miss, the run decides mesh records, the DDS bundle, and occlusion independently:
+- On a terrain miss, the run decides mesh records and the DDS bundle independently:
   - Mesh records carry per work item. Each item declares the absolute terrain chunks it
     depends on and rebuilds only when one of them is dirty. Otherwise it carries its committed
     record, or its prior absence. Reuse first validates the committed payload's hash, header facts,
@@ -78,8 +78,6 @@ current format, and removes their journal/index/epoch evidence only after public
   - The five DDS products form one coarse bundle gated by `terrain_dds_domain_digest`, which
     covers exactly their inputs and excludes height/normal/color. A height-only edit carries all
     five as `skipped_unchanged`.
-  - Occlusion stays coarse. Its builder always scans the whole height domain, and its own
-    byte-level content gate decides the write.
 - `force_rebuild` performs no terrain-record, DDS, static-owner/shard, or atlas-page reuse, but publishes
   reusable metadata for the next run.
 - Terrain-disabled states are valid without terrain files and carry no record metadata.

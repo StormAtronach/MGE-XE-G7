@@ -157,7 +157,7 @@ One thread encodes and submits everything. The other threads make data or pipeli
 
 A frame that takes 33 ms or longer gets a line in `nirender-host.log` that starts with "slow frame". `NIRENDER_SLOW_FRAME_MS` sets another limit. The line has the time of each kind of record and of the parts of the frame, and the GPU objects that the frame made.
 
-The number "waiting for the game" in that line is all the time that no part measured. It holds the real wait for the game, and also the work of `begin_frame` and `after_frame`. Look for a "step time" line nearby before you blame the game.
+The line splits the time of the frame into three numbers. "In the measured parts of this program" is the work of the helper, with its waits for the GPU. "Waiting for the game" is the time with no record to read. "Not measured" is the rest: work of the helper that no part measures, or time in which Windows did not run the frame thread. When "not measured" is large, look for a "step time" line nearby.
 
 `MGE_XE_GPU_TIME=1` adds the GPU time of each pass to the report.
 

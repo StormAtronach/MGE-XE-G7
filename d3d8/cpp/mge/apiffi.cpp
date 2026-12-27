@@ -8,7 +8,7 @@
 // MWSE's `mge` Lua bindings live in a separate repository, so new tunables cannot be surfaced
 // there without shipping a new MWSE release. Instead the MGE XE Options menu calls these plain
 // exported C functions directly through LuaJIT's FFI (see assets\Data Files\mwse\mods\MGE XE
-// Options\gui.lua and docs/architecture/horizon-culling.md). Values are owned by Configuration.Horizon (so
+// Options\gui.lua). Values are owned by Configuration.Horizon (so
 // the existing Save button persists them). No C++ code sends them to the 64-bit host.
 //
 // The ranges are those of mge-config's HORIZON_*_RANGE (schema.rs). The names are exported undecorated via
@@ -47,7 +47,7 @@ namespace {
 
 extern "C" {
 
-    // Returns the current value of horizon parameter `id` (see §4 table), or 0 for unknown ids.
+    // Returns the current value of horizon parameter `id` (the cases below), or 0 for unknown ids.
     // Distances are returned in world units; the menu converts to cells for display.
     float MGE_HorizonGetParam(int id) {
         const auto& h = Configuration.Horizon;

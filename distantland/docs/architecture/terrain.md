@@ -6,8 +6,7 @@ five DDS files (`terrain_atlas`, `terrain_material`, `terrain_material_flags`,
 [src/generation/terrain_stage.rs](../../src/generation/terrain_stage.rs) orchestrates it across a
 no-write planning phase and a ledger-recorded publication phase. Preparation runs before
 static-atlas work: `prepare_terrain_package_inputs` captures everything needed for the domain
-digests, gate, and metrics. The stage builds, serializes, hashes, and compares terrain occlusion
-with the existing bytes.
+digests, gate, and metrics.
 Plan selection follows the unit diff, and all of those decisions enter the single `CommitPlan`.
 On a package hit the stage skips the heavy build entirely; on a miss it rebuilds only the work
 the diff selects (see [Terrain publication decisions](#terrain-publication-decisions)).
@@ -181,11 +180,6 @@ When it misses, the stage makes three decisions independently:
   recipe, ordered source texture identities, per-cell material/VTEX data, and rasterizer versions).
   The gate excludes height, normal, and vertex-color data because none of the five builders reads
   them, so a height-only edit carries all five.
-- **`terrain_occlusion.bin`.** It is explicitly coarse. Its builder scans the complete height domain
-  and produces a global max-Z base grid; localizing that would introduce another unit model without
-  serving the mesh result. It keeps its independent byte-level content gate: unchanged bytes are
-  `skipped_unchanged`; the stage rewrites and inventories changed bytes. This is a known
-  limitation, not a claim of occlusion unit incrementality.
 
 `force_rebuild` bypasses record reuse and DDS carry, but still publishes complete current metadata
 so the next ordinary run can reuse it.

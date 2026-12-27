@@ -10,7 +10,7 @@ how no-op versus dirty publication interact with that store.
   publication, pruning, and final Routine validation.
 - Runtime readers take a shared lock, validate `generation_state.bin` and its inventory, and retain
   the pin for the session.
-- Domain gates (statics bundle, atlas, terrain package, occlusion) still decide reuse versus
+- Domain gates (statics bundle, atlas, terrain package) still decide reuse versus
   rebuild from unit fingerprints and the Routine-validated base inventory.
 - `generation_report.toml` is advisory observability only; startup does not parse it and it cannot
   make a valid state invalid.
@@ -51,7 +51,7 @@ sequence below). A no-op is not free even though it writes nothing.
 1. Free-space preflight for the planned dirty set.
 2. In-place state invalidation (zero first eight magic bytes + `sync_all`) when a valid state exists.
 3. Write dirty required artifacts through `PublicationWrites` (version, static shards, usage, atlas
-   pages, terrain package, occlusion as needed). Background threads may stream multi-gigabyte
+   pages, terrain package as needed). Background threads may stream multi-gigabyte
    payloads while hashing. Small artifacts sync at write time. The writer buffers bulk payloads, and
    their flushed handles await the sync barrier. Every write records its path, length, and hash.
 4. Run the sync barrier. Sequentially call `sync_all` on every pending payload handle. Check every
@@ -105,8 +105,7 @@ Complete final bindings continue to feed the coarse statics-domain gate.
 ### Terrain
 
 When `generate_terrain` is false, the state has `terrain_enabled == false` and no terrain inventory
-entries. This is a valid statics-only tree. When enabled, the package gate and occlusion gate may
-diverge. Occlusion damage costs one file rewrite, not a full terrain rebuild. An invalid inventory
+entries. This is a valid statics-only tree. An invalid inventory
 still fails the whole base and forces clean regeneration rather than partial recovery.
 
 ## Startup handoff
@@ -155,7 +154,7 @@ Durability and storage-I/O metrics report:
 
 - `payload`, canonical bulk payload writes (static shards, atlas pages, `terrain.bin`, terrain
   DDS); sync time accrues at the pre-state sync barrier;
-- `small_artifact`, version, usage, occlusion (synced at write time);
+- `small_artifact`, version, usage (synced at write time);
 - `state`, invalidation and final state publication;
 - `prune`, post-publication owned cleanup.
 

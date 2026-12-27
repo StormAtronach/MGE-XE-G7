@@ -154,11 +154,8 @@ struct. MWSE binds most fields as writable properties; `wind`, `fogDistance` and
 are read only when distant land loads and ignore later writes: `farStaticMinSize` and
 `veryFarStaticMinSize` decide which statics the loaded data has.
 
-A write through the raw C++ pointer can do worse. `ShadowResolution` sizes the shadow
-textures once (`DistantLand::initShadow`) and the shader's reciprocal resolution once, but
-the shadow passes (`renderShadowLayer`, `renderShadowLayerGeneric`) read it every frame for
-the viewport. A late write makes the viewport disagree with the texture. See
-[shadows.md](shadows.md).
+A write through the raw C++ pointer has no check at all: `ShadowResolution`, `wind` and the fog
+fields can be written there.
 
 Narrowing the exposed struct would fix the whole class, but it is an ABI change MWSE
 reads by member offset, so it is not a local edit.
@@ -178,8 +175,7 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
   casters), on a change;
 - record 9, the status text, after a new text.
 
-`DistantLand::init` returns false without a device, so `canRenderDistantLand()` is false and
-the distant land of `d3d8.dll` stays unloaded. The helper loads and draws the distant land.
+`d3d8.dll` loads no distant land. The helper loads and draws the distant land.
 
 | Call (Lua `mge.*`) | On the wgpu renderer |
 | --- | --- |
