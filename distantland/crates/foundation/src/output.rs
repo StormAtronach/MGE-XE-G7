@@ -42,7 +42,7 @@ pub fn check_version_byte(bytes: Option<&[u8]>) -> Result<(), VersionProblem> {
 /// Filename prefix shared by every opaque static-atlas page.
 pub const OPAQUE_ATLAS_PREFIX: &str = "_mge_xe_atlas";
 
-/// Fixed number of XESTAT06 static-mesh shards owned by the current output format.
+/// Fixed number of XESTAT07 static-mesh shards owned by the current output format.
 pub const STATIC_MESH_SHARD_COUNT: usize = 128;
 
 /// Fixed numeric width used in sharded static-mesh file names.
