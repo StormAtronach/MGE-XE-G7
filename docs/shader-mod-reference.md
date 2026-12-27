@@ -28,8 +28,8 @@ Read [Names that are taken](#names-that-are-taken) before you name your own func
 
 ## Post shaders
 
-Sources: `mge-config/src/post_header.rs` (the header), `COMMON` and `variables_wgsl` in
-`mgeHost64/src/renderer/post.rs` (the WGSL), and `post_inputs` in `mgeHost64/src/renderer.rs`
+Sources: `mge-config/src/post_header.rs` (the header), `COMMON` in
+`mgeHost64/src/renderer/post.rs` and `variables_wgsl` in `mgeHost64/src/renderer/post/definition.rs` (the WGSL), and `post_inputs` in `mgeHost64/src/renderer.rs`
 (the values). The guide is [POST_SHADERS.md](../mgeHost64/POST_SHADERS.md).
 
 ### Header keys
@@ -118,10 +118,13 @@ at least 0.01 and at most 30 seconds.
 
 ### Lights of the frame
 
-These are the lights of the lit world draws in this frame. The renderer gives them when the
-text of a shader that runs in the frame has `frame_lights`. With no lights, `count` is 0. Read
-only the first `count` lights, because the buffer can be longer. `frame_light_info` has the
-type `FrameLightInfo`.
+These are the point and spot lights that are on in the active cells and whose reach meets the
+view: the nearest first, at most 64. The directional lights of the frame (the sun or the moon)
+are in the list too. A lamp behind a wall is in the list. With an MWSE that does not send light
+events, the list has only the lights of the lit things in view. The renderer gives the lights
+when the text of a shader that is on has `frame_lights`. With no lights, `count` is 0. Read only
+the first `count` lights, because the buffer can be longer. `frame_light_info` has the type
+`FrameLightInfo`.
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -165,7 +168,7 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `weather_ratio() -> f32` | How far the change is, 0 to 1. |
 | `weather_mix(by_weather: array<f32, 10>) -> f32` | Takes one value for each weather. It mixes the values of the weather now and the next one by the ratio. A custom weather takes the value of clear. |
 | `weather_other() -> f32` | How much of the weather is a custom weather, 0 to 1. It is 1 while the weather is one, and the ratio during a change into or out of one. |
-| `sun_shadow(p: vec3f) -> f32` | The sun's light at a point: 1 in the light, 0 in a shadow. `p` is the point minus `u.eyepos.xyz`, and it must be in the view. It gives 1 past the end of the shadow map and in a frame without one. |
+| `sun_shadow(p: vec3f) -> f32` | The sun's light at a point: 1 in the light, 0 in a shadow. `p` is the point minus `u.eyepos.xyz`, and it must be in the view. It gives 1 past the end of the shadow map and in a frame without one. A view that a mod draws itself has no shadow map. |
 | `sun_shadow_end() -> f32` | The end of the shadow map along the view axis, in world units. It is 0 without a shadow map. |
 | `land_height(at: vec2f) -> vec2f` | The land at a place in the world. x: its height, smooth over about 500 units. y: the mean height some 4500 units around. The sea counts as 0. |
 | `land_height_known() -> bool` | False in an interior and without distant land. `land_height` then gives 0. |
@@ -190,11 +193,11 @@ The renderer makes one function for each variable of the header. An array of N i
 | `name type[1]` | `name()`, with no index. Lua still has a list with one item. |
 
 - All the variables of a shader share 256 places. A variable uses one place, and an array
-  uses one for each item. The renderer does not write a value past place 256. What a shader
-  reads there is not known.
-- For some names, the function has `_` at its end, as in `distance_()`. The list of these names
-  is `TAKEN` in `function_name` of `post.rs`. It has many words and functions of WGSL. It also
-  has `u`, `vs`, `modv`, `saturate`, `rcpres`, `mview` and `mproj`. Other shared names, such as
+  uses one for each item. A shader with a variable past place 256 does not compile. An array
+  that crosses the end compiles, but the renderer does not write its last items.
+- For some names, the function has `_` at its end, as in `distance_()`. These are
+  the words and the functions that WGSL reserves or has, such as `distance` and `saturate`, and
+  `u`, `vs`, `modv`, `rcpres`, `mview`, `mproj`, `sample` and `texture`. Other shared names, such as
   `tex1` or `weather_now`, get no `_`. Do not use them for a variable.
 
 ### Lua

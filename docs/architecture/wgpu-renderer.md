@@ -62,7 +62,7 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
 | 14 | reload (`Deviceless::requestReload`, `mge.reloadDistantLand`): version, the number of calls since the start. The helper reads the core-mod files again before its next frame; a replay ignores it | no | at Present after a call |
 
 A kept record (bit `0x80000000`) stays in the stream, so a capture file holds it. Use kept
-records for state. The next free id is 15. The ids are constants at the top of `renderer.rs`
+records for state. The next free id is 17. The ids are constants at the top of `renderer.rs`
 and in `Deviceless`; each side names the other.
 
 The environment flags (record 1): 1 exponential fog, 2 under water, 4 an exterior or an

@@ -517,6 +517,24 @@ fn each_stock_file_is_valid() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Each post shader of the documentation (`docs/examples/*.wgsl`) is valid, so that a reader can
+/// copy it. The water shader of that folder has a test of its own (`water/volume.rs`).
+#[test]
+fn each_example_of_the_docs_is_valid() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/examples");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&folder).expect("the folder docs/examples") {
+        let path = entry.expect("an example").path();
+        let is_shader = path.extension().is_some_and(|extension| extension == "wgsl");
+        if is_shader && path.file_stem().is_some_and(|stem| stem != "water_foam") {
+            files.push((path.file_stem().unwrap().to_string_lossy().into_owned(), path));
+        }
+    }
+    assert!(files.len() >= 7, "{} examples in {}", files.len(), folder.display());
+    let problems = file_problems(&files);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// The hand-written list of the names that got `_`, before naga's lists replaced it (W771).
 const OLD_TAKEN: &[&str] = &[
     "abs",

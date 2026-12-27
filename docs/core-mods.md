@@ -105,7 +105,8 @@ At its start the renderer writes one line for each event:
   used`: the file passed the check at the start, but a shader of the home failed in the back end
   or the driver. The file is dropped for the rest of the session: the homes built after it take
   the built-in hooks, and the world shader takes a new text at the next frame. `<home>` is the
-  world shader, the grass, the water plane, the water volume or the caustics. The particle
+  world shader, the grass, the water plane, the water volume, the caustics, the distant land or the
+  distant statics. The particle
   file's home is the world shader, the grass file's the grass, the caustics file's the caustics. The grass takes the shadow file and the grass
   file: after a fault it builds again without each of the two alone, then without both, and
   only the files of the build that holds are dropped;

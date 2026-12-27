@@ -2019,6 +2019,13 @@ fn water_shader(surface: WaterSurface) -> vec4f {
         );
     }
 
+    /// The water shader of the documentation compiles against the water library.
+    #[test]
+    fn the_water_example_of_the_docs_is_valid() {
+        let file = include_str!("../../../../docs/examples/water_foam.wgsl");
+        assert!(test_water_shader(file).is_ok(), "{:?}", test_water_shader(file).err());
+    }
+
     /// The water shaders of the True Water packs in ports/ compile against the water library.
     #[test]
     fn the_true_water_packs_give_water_shaders() {

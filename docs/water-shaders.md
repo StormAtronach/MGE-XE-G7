@@ -5,7 +5,8 @@ anything. Numidium does not ship such looks. It gives the place to plug them in.
 
 A mod ships one file for each shader, `Data Files\shaders\water\<name>.wgsl`. Numidium does not
 read the `.fx` files that mods made for the old Direct3D 9 renderer. The file name, without
-`.wgsl`, is the name of the shader. It has at most 31 characters.
+`.wgsl`, is the name of the shader. It is not case
+sensitive, and it has at most 31 bytes.
 
 A surface uses the shader when its look names it (`WaterLook::shader`, see
 `MGE_WaterLookSet`). The mod that owns the water volumes sets the look; with True Water it is

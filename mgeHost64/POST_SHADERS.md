@@ -205,6 +205,12 @@ The renderer puts a common part before the file. A shader does not declare these
   - `land_height_known()`: false in an interior and without distant land. `land_height` then
     gives 0.
 
+- `surface_normal(pixel)`: the normal of the model at a pixel, in the world. All parts are 0 where
+  the game has none, such as the sky, the water and the distant land.
+  [The reference](../docs/shader-mod-reference.md#functions-and-structs) has the details.
+- The night and the precipitation, in `u.switches.y` and `u.switches.z`: see
+  [Frame values](../docs/shader-mod-reference.md#frame-values).
+
 Each pass draws the whole of its target. A pass that uses `discard` keeps what the texture
 held at that pixel. The output of the last pass is what the next shader gets, whatever its
 size and format.
@@ -314,7 +320,8 @@ The renderer writes one line for each shader of the chain to its log. A file wit
 header line, a file whose WGSL does not compile, and a pass that is not a function of the
 file are reported with the reason and skipped; the other shaders run. The line numbers of a
 compile error in the log count the common part first: the message says which line of it is
-the first line of the file.
+the first line of the file. A texture that the renderer cannot read is black. The log says so,
+but `mgeXE-shaders.txt` does not.
 
 The renderer also writes the result of each shader into `mgeXE-shaders.txt` in the folder
 of the game, with the line numbers of your file. The Numidium options read it: see the next

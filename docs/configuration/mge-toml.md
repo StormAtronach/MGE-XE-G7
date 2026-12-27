@@ -72,12 +72,17 @@ wgpu renderer needs it, because it draws the picture.
 | `render.pbr_green` | `roughness`, `smoothness` |
 | `distant_land.per_pixel_mode` | `always`, `interiors_only` |
 | `input.macros[].type` | `unused`, `console1`, `console2`, `hammer1`, `hammer2`, `unhammer`, `alternate_hammer1`, `alternate_hammer2`, `alternate_unhammer`, `press1`, `press2`, `unpress`, `begin_timer`, `end_timer`, `graphics` |
+| `graphics.sky_map_filter` | `engine`, `area` |
+| `runtime.renderer_backend` | `auto`, `vulkan`, `dx12` |
+| `distant_land.statics_residency` | `auto`, `near`, `all` |
+| `distant_land.pbr_lights` | `game`, `bright` |
+| `distant_land.water.reflection_resolution` | `full`, `half` |
 
 ## Complete cutover inventory
 
 The following inventory is deliberately expressed as old section/key to new
 TOML path. An explicit name set plus a field pattern covers the repeated
-weather rows, so all 50 generated bindings remain reviewable without copying
+weather rows, so all 30 generated bindings remain reviewable without copying
 the same mapping ten times.
 
 ### Runtime and graphics
@@ -171,19 +176,7 @@ makes the levels of a new area sooner and costs more GPU time in the frames afte
 fixed amount of work in each frame instead of a time. Read by numidium.exe when it starts; a time
 outside the range reads as the default, `0.5`, with a warning. For a test, `MGE_XE_MADE_LEVELS_MS` overrides it.
 
-`render.indexed_skinning` has no obsolete INI predecessor. It enables the
-indexed bone-palette skinning path: Numidium rebuilds Morrowind's skin partitions
-around an eight-entry palette so each skinned mesh draws in fewer partitions.
-It defaults to `false` and is read once at process start, so changing it takes
-effect only after a full game restart. It is never applied to partitions that
-have already been built.
-
-The feature also needs the matching custom DXVK `d3d9.dll`, which supplies the
-eight-entry fixed-function matrix palette. Numidium checks for it at runtime and
-stays on the stock skinning path when it, or any of the engine patches, is
-unavailable. Set `render.indexed_skinning = true` to opt in; leaving it at the
-default `false` is the documented rollback and is safe with the custom DXVK
-still installed.
+No part of this Numidium reads `render.indexed_skinning`. The file can still have it.
 
 ### Distant land
 
@@ -340,8 +333,8 @@ loads, and they are ignored; the GUI's "clear unknown entries" removes them.
   `blur_contact_hardening` is in `water.projection.w` of `XE Mod Water.wgsl`. With an edited
   file that has the fixed level 5.0 in its place, `"half"` reads its last level at most.
 
-The host-only horizon setting with no obsolete C++ binding is
-`distant_land.horizon.rebuild_eye_threshold`.
+No drawing code reads the keys of `distant_land.horizon`. The file can still have them, and the
+old Lua calls still give their values.
 
 `distant_land.statics_fallback_cap_mb` has no obsolete INI predecessor, and only the wgpu
 renderer reads it. The wgpu renderer keeps the merged distant statics on the GPU under a
@@ -481,7 +474,7 @@ registry, or structured Rust model owns them:
 - shader chain and all structured input collections.
 
 `d3d8/crates/config-contract-test` exports the real C++ binding table and verifies all
-138 rows against the Rust schema on the i686 target, including uniqueness,
+rows against the Rust schema on the i686 target, including uniqueness,
 storage widths, buffer capacities, `DONT_SAVE`, and default values.
 
 ## `Morrowind.ini`
