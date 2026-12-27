@@ -122,7 +122,7 @@ does not run: see [from HLSL to WGSL](migration/hlsl-to-wgsl.md).
 
 | Problem | Cause and fix |
 | --- | --- |
-| ``no line `//! interface: mge-xe-wgsl 1` at its start`` | The line must be in the first block of `//!` lines. An invisible byte order mark at the start of the file also gives this message: save the file as UTF-8 without it. |
+| ``no line `//! interface: mge-xe-wgsl 1` at its start`` | The line must be in the first block of `//!` lines. An invisible byte order mark at the start of the file also gives this message in Numidium 0.8.5 and older: save the file as UTF-8 without it. |
 | ``the interface `<text>` is not mge-xe-wgsl 1`` | The file is a water shader or a core mod, or it needs another version of Numidium. |
 | ``no line `//! passes: ...` with the fragment functions`` | Add the line with the name of each pass. |
 | ``the line `<line>` has no `key: value` `` | Each `//!` line needs a colon. Use `//` for a comment. |
@@ -137,6 +137,7 @@ does not run: see [from HLSL to WGSL](migration/hlsl-to-wgsl.md).
 | `the size of the variable <name> is not [N]` | Write the size of an array as a number in square brackets. |
 | ``the value `<text>` of the variable <name> is not a number`` | Correct the default value. |
 | `the variable <name> is named twice`, `the setting <name> is named twice` | Remove one of them. |
+| `the variable <name> is past the 256 places of a shader: <n> come before it` | Use fewer variables or shorter arrays: each variable takes one place, and each item of an array one. |
 | ``the setting <name> is not a variable of the line `variables` `` | A setting must also be in the line `variables`. |
 | `the setting <name> is not a variable of type f32` | A setting is always one `f32`. |
 
@@ -153,8 +154,8 @@ These causes are common:
 
 - A variable has a name that the shader language or Numidium already uses. See
   [names that are taken](shader-mod-reference.md#names-that-are-taken).
-- The variables of the shader take more than 256 places in all. Each item of an array takes one place.
-  The error then says `Accessing index <n> is out of`, about code that you did not write.
+- A variable is past the 256 places of a shader. Each item of an array takes one place. Numidium
+  0.8.5 and older say `Accessing index <n> is out of`, about code that you did not write.
 - A name of the old shader language is still in the code, such as `lerp` or `float4`.
 
 ### The shader runs, but something is wrong
@@ -185,7 +186,7 @@ When a water shader fails, the water gets the standard look and `nirender-host.l
 | Reason | Cause and fix |
 | --- | --- |
 | `no file shaders/water/<name>.wgsl` | The log prints `<name>` as it is here. The real name is at the start of the line. Put the file in `Data Files/shaders/water/`, with the name that the mesh gives. |
-| ``no line `//! interface: mge-xe-water-wgsl 1` at its start`` | Add the line at the start of the file, and save the file without a byte order mark. |
+| ``no line `//! interface: mge-xe-water-wgsl 1` at its start`` | Add the line at the start of the file. For Numidium 0.8.5 and older, save the file without a byte order mark. |
 | ``the interface `<text>` is not mge-xe-water-wgsl 1`` | The file is of another kind. |
 | ``the key `<key>` is not known in this file`` | A water shader has only the key `interface`. |
 | An error with a line and a piece of code | The shader does not compile. [Water shaders](shader-mod-reference.md#water-shaders) lists the function that the file must have and what it can use. |

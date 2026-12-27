@@ -3,7 +3,7 @@
 use super::*;
 
 /// The places of the variables of a shader in the uniform `modv`: 256 vectors of 4 floats.
-pub(super) const MOD_SLOTS: usize = 256;
+pub(super) const MOD_SLOTS: usize = post_header::PLACES;
 
 /// A variable of a shader as this program compiles it.
 #[derive(Clone)]
@@ -104,6 +104,7 @@ impl Definition {
     /// read in the WGSL as `a()`, `b()`, `c(i)`; the settings are variables that d3d8.dll
     /// keeps between game sessions, so the helper uses only the variables.
     pub(super) fn of_file(name: &str, text: &str) -> Result<Definition, String> {
+        let text = mge_config::shader_header::without_mark(text);
         let header = post_header::parse(text)?;
         Ok(Definition {
             name: name.to_string(),

@@ -45,9 +45,16 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Reads the `//!` lines at the start of `text`. An error names the first line that the form does
-/// not accept.
+/// The text of a shader file of a mod without the byte order mark that some editors write at its
+/// start. The WGSL compiler does not accept the mark.
+pub fn without_mark(text: &str) -> &str {
+    text.trim_start_matches('\u{feff}')
+}
+
+/// Reads the `//!` lines at the start of `text`, after a byte order mark if it has one. An error
+/// names the first line that the form does not accept.
 pub fn read<'a>(text: &'a str, form: &Form) -> Result<Lines<'a>, String> {
+    let text = without_mark(text);
     let lines = match form.layout {
         Layout::Block => text.lines().take_while(|line| line.starts_with("//!")).collect(),
         Layout::Spaced => spaced(text)?,
@@ -123,6 +130,13 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_lines() {
+        assert_eq!(read("\u{feff}//! interface: test 1\n", &BLOCK).unwrap().interface, "test 1");
+        assert_eq!(read("\u{feff}//! interface: test 1\n", &SPACED).unwrap().interface, "test 1");
+        assert_eq!(without_mark("\u{feff}fn f() {}"), "fn f() {}");
     }
 
     #[test]

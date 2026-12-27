@@ -393,6 +393,7 @@ const SHADER_FORM: Form = Form {
 /// `//! interface: mge-xe-water-wgsl 1`; the rest is WGSL with the function `water_shader`
 /// (`docs/water-shaders.md`).
 pub fn water_shader_source(name: &str, file: &str, draw_hooks: &str) -> Result<String, String> {
+    let file = shader_header::without_mark(file);
     shader_header::read(file, &SHADER_FORM)?;
     // The hooks of sea mods join the standard look only, so their names do not meet the file's.
     let source = shader_with(file, draw_hooks, &PoolHooks::default());
@@ -516,7 +517,7 @@ pub(super) struct Volumes {
     surfaces: wgpu::Buffer,
     capacity: u64,
     /// The slots that the draws of this frame have used: a frame can draw surfaces more than
-    /// once (`draw_held`, and a surface in its place), and each draw writes its own slots, since
+    /// once (`draw_world_end`, and a surface in its place), and each draw writes its own slots, since
     /// the writes come before the commands of the frame.
     used: u64,
     group: wgpu::BindGroup,
@@ -2009,6 +2010,8 @@ fn water_shader(surface: WaterSurface) -> vec4f {
 }
 ";
         assert!(test_water_shader(file).is_ok(), "{:?}", test_water_shader(file).err());
+        // A byte order mark at the start of the file changes nothing.
+        assert_eq!(test_water_shader(&format!("\u{feff}{file}")), test_water_shader(file));
         assert!(
             test_water_shader("fn water_shader(surface: WaterSurface) -> vec4f { return vec4f(1.0); }")
                 .unwrap_err()

@@ -28,6 +28,9 @@ use crate::shader_header::{self, Form, Layout};
 /// The most textures that a shader file can name.
 pub const TEXTURES: usize = 10;
 
+/// The places for the variables of a shader: a variable takes one, and an array one for each item.
+pub const PLACES: usize = 256;
+
 /// The text of the `interface` line that the renderer reads.
 pub const INTERFACE: &str = "mge-xe-wgsl 1";
 
@@ -219,6 +222,7 @@ pub fn parse(text: &str) -> Result<Header, String> {
     if header.passes.is_empty() {
         return Err("no line `//! passes: ...` with the fragment functions".to_string());
     }
+    check_places(&header)?;
     check_settings(&header)?;
     Ok(header)
 }
@@ -312,6 +316,23 @@ fn parse_variable(item: &str) -> Result<Variable, String> {
     })
 }
 
+/// Each single variable has a place below [`PLACES`]: the WGSL that reads one past them does not
+/// compile, with an error in a line that the author did not write. An array that goes past them
+/// compiles, and its last items are never written.
+fn check_places(header: &Header) -> Result<(), String> {
+    let mut place = 0u64;
+    for variable in &header.variables {
+        if variable.slots == 1 && place >= PLACES as u64 {
+            return Err(format!(
+                "the variable {} is past the {PLACES} places of a shader: {place} come before it",
+                variable.name
+            ));
+        }
+        place += u64::from(variable.slots);
+    }
+    Ok(())
+}
+
 /// Each setting is a variable of one f32, named once: the values file keeps one number for
 /// each name.
 fn check_settings(header: &Header) -> Result<(), String> {
@@ -332,6 +353,19 @@ fn check_settings(header: &Header) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_variable_past_the_places_is_an_error() {
+        let with = |variables: &str| parse(&file(&[&format!("//! variables: {variables}")]));
+        assert!(with("a f32[255], b f32").is_ok());
+        assert_eq!(
+            with("a f32[256], b vec3").unwrap_err(),
+            "the variable b is past the 256 places of a shader: 256 come before it"
+        );
+        // An array that goes past the places compiles, as before.
+        assert!(with("a f32[200], b f32[100]").is_ok());
+        assert!(with("a f32[4294967295], b f32[4294967295], c f32").is_err());
+    }
 
     fn file(lines: &[&str]) -> String {
         let mut text = String::from("//! interface: mge-xe-wgsl 1\n//! passes: main\n");

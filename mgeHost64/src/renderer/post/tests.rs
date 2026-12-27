@@ -700,6 +700,9 @@ fn a_name_without_a_wgsl_file_is_skipped() {
     let definition = Definition::of_chain_name("tint", &with_file).unwrap();
     assert_eq!(definition.name, "tint");
     assert_eq!(definition.passes, vec![("tint".to_string(), 1, false)]);
+    // A byte order mark at the start of the file goes: the WGSL compiler does not accept it.
+    let marked = |_: &str| Some(format!("\u{feff}{text}").into_bytes());
+    assert_eq!(Definition::of_chain_name("tint", &marked).unwrap(), definition);
     let bad = |_: &str| Some(b"//! passes tint\n".to_vec());
     let skip = Definition::of_chain_name("tint", &bad).unwrap_err();
     assert!(

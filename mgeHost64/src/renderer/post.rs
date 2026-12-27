@@ -694,6 +694,8 @@ struct Compiled {
     reads_lights: bool,
     /// The code of the shader calls `surface_normal`: the frame then draws the normals of the game.
     reads_normals: bool,
+    /// The shader reads the adaptation point (`requires_hdr`): the measure runs while it is on.
+    requires_hdr: bool,
     passes: Vec<CompiledPass>,
     variables: Vec<VariableDef>,
     /// The uniform `modv` of the shader, when it has variables.
@@ -928,8 +930,9 @@ pub struct Post {
     /// The shaders of the chain that have a file, and the shaders that a mod loaded, in their
     /// order.
     chain: Vec<Compiled>,
-    /// The names that have no shader here, or one that does not compile: said one time.
-    failed: Vec<String>,
+    /// The names that have no shader here, or one that does not compile: said one time. Each has its
+    /// number in the order that the shaders came in, for the reload that repairs it.
+    failed: Vec<(String, usize)>,
     /// The shaders whose unknown variables were told, one time each.
     told_unknown: Vec<String>,
     /// The result of the last load of each shader, for the file that the game reads.
@@ -980,12 +983,10 @@ pub struct Post {
     pub no_sun_glare: bool,
     /// The number of reloads of each shader that a mod reloaded, as the last state had it.
     reloads: std::collections::HashMap<String, u32>,
-    /// A shader of the chain needs the HDR measure. The measure itself (`Hdr`) is the state of
-    /// the main view's [`PostView`]: the player's eye adapts once, and a view of its own reads the
-    /// main view's point. `hdr_on` is the flag of MGE XE (`mge.render.updateHDR`): off, the
-    /// measure stops and the shaders keep its last point, as `evalAdaptHDR` is skipped on
-    /// Direct3D 9.
-    needs_hdr: bool,
+    /// The flag of MGE XE for the HDR measure (`mge.render.updateHDR`): off, the measure stops and
+    /// the shaders keep its last point, as `evalAdaptHDR` is skipped on Direct3D 9. The measure
+    /// itself (`Hdr`) is the state of the main view's [`PostView`]: the player's eye adapts once, and
+    /// a view of its own reads the main view's point.
     hdr_on: bool,
     pub shaders_run: u64,
     /// The frames that made the depth frame (a shader of the chain read it).
@@ -1268,7 +1269,6 @@ impl Post {
             debug_uniform,
             waves,
             no_sun_glare: false,
-            needs_hdr: false,
             hdr_on: true,
             shaders_run: 0,
             depth_frames: 0,
@@ -1293,7 +1293,7 @@ impl Post {
         if self.chain.iter().any(|c| c.name == name) {
             return true;
         }
-        if self.failed.iter().any(|failed| failed == name) {
+        if self.has_failed(name) {
             return false;
         }
         let _long = nirender_wgpu::LongStep::begin();
@@ -1305,6 +1305,7 @@ impl Post {
     /// returns false.
     fn put(&mut self, scene: &SceneView, name: &str, made: Result<Made, String>) -> bool {
         let device = scene.device;
+        let sequence = self.chain.len() + self.failed.len();
         let Made {
             shader,
             passes,
@@ -1313,12 +1314,11 @@ impl Post {
             Ok(made) => made,
             Err(note) => {
                 self.status.note(name, Some(note));
-                self.failed.push(name.to_string());
+                self.failed.push((name.to_string(), sequence));
                 return false;
             }
         };
         self.status.note(name, None);
-        self.needs_hdr |= shader.requires_hdr;
         // The textures of the shader. One that is not found reads as black, as on Direct3D 9.
         let textures: Vec<wgpu::TextureView> = textures
             .iter()
@@ -1366,12 +1366,13 @@ impl Post {
             disable_flags: shader.disable_flags,
             priority: shader.priority,
             own_priority: shader.priority,
-            sequence: self.chain.len() + self.failed.len(),
+            sequence,
             enabled: true,
             no_sun_glare: shader.no_sun_glare,
             reads_depth: shader.source.contains("depthframe") || shader.source.contains(NORMAL_FUNCTION),
             reads_lights: shader.source.contains("frame_lights"),
             reads_normals: shader.source.contains(NORMAL_FUNCTION),
+            requires_hdr: shader.requires_hdr,
             passes,
             variables: shader.variables,
             values,
@@ -1418,9 +1419,8 @@ impl Post {
         while let Some(Done { name, reloads, made }) = self.background.as_mut().and_then(Background::next) {
             self.reloads.insert(name.clone(), reloads);
             let place = self.take_out(&name);
-            if self.put(scene, &name, made) {
-                self.keep_place(&name, place);
-            }
+            self.put(scene, &name, made);
+            self.keep_place(&name, place);
             self.order();
             names.push(name);
         }
@@ -1428,17 +1428,31 @@ impl Post {
     }
 
     /// Takes a shader out of the chain and forgets that it failed, before a new try. Gives its
-    /// place among the shaders that came in.
+    /// place among the shaders that came in, also for one that failed.
     fn take_out(&mut self, name: &str) -> Option<usize> {
-        self.failed.retain(|failed| failed != name);
+        if let Some(at) = self.failed.iter().position(|(failed, _)| failed == name) {
+            return Some(self.failed.remove(at).1);
+        }
         let at = self.chain.iter().position(|c| c.name == name)?;
         Some(self.chain.remove(at).sequence)
     }
 
+    /// Gives a shader the place that [`Post::take_out`] gave. One that failed keeps it too, for the
+    /// next try.
     fn keep_place(&mut self, name: &str, place: Option<usize>) {
-        if let (Some(sequence), Some(shader)) = (place, self.chain.iter_mut().find(|c| c.name == name)) {
-            shader.sequence = sequence;
+        let Some(place) = place else {
+            return;
+        };
+        if let Some(shader) = self.chain.iter_mut().find(|c| c.name == name) {
+            shader.sequence = place;
+        } else if let Some((_, sequence)) = self.failed.iter_mut().find(|(failed, _)| failed == name) {
+            *sequence = place;
         }
+    }
+
+    /// The shader has no file, or does not compile.
+    fn has_failed(&self, name: &str) -> bool {
+        self.failed.iter().any(|(failed, _)| failed == name)
     }
 
     /// Takes the state of a shader that a mod loaded: the shader comes into the chain when
@@ -1451,8 +1465,9 @@ impl Post {
         // try. The shader keeps its place among the shaders that came in.
         let reloaded = self.reloads.get(&state.name).copied().unwrap_or(0) != state.reloads;
         let mut known = self.chain.iter().any(|c| c.name == state.name);
+        let failed = self.has_failed(&state.name);
         if let Some(background) = self.background.as_mut() {
-            if reloaded || !(known || self.failed.contains(&state.name)) {
+            if reloaded || !(known || failed) {
                 background.ask(&state.name, state.reloads);
             }
             // The old shader of a reload runs until the new one is there.
@@ -1464,10 +1479,11 @@ impl Post {
                 known = false;
                 println!("post: {}: reloaded by a mod", state.name);
             }
-            if !known && !self.load(scene, &state.name, read) {
+            let there = known || self.load(scene, &state.name, read);
+            self.keep_place(&state.name, place);
+            if !there {
                 return;
             }
-            self.keep_place(&state.name, place);
         }
         let Some(shader) = self.chain.iter_mut().find(|c| c.name == state.name) else {
             return;
@@ -1535,6 +1551,17 @@ impl Post {
     /// No shader is on.
     pub fn is_empty(&self) -> bool {
         !self.chain.iter().any(|c| c.enabled)
+    }
+
+    /// The names of the shaders of the chain, in the order that they run.
+    #[cfg(test)]
+    pub fn names(&self) -> Vec<&str> {
+        self.chain.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    /// A shader that is on reads the adaptation point: the frame measures the picture.
+    pub fn needs_hdr(&self) -> bool {
+        self.chain.iter().any(|c| c.enabled && c.requires_hdr)
     }
 
     /// A shader that is on reads the lights of the frame: the frame asks the renderer for them.
@@ -1624,10 +1651,10 @@ impl Post {
         // measures it, a view of its own reads the main view's.
         let mut variables = *variables;
         if !view.owns_hdr {
-            if self.needs_hdr {
+            if self.needs_hdr() {
                 variables.hdr = main_point;
             }
-        } else if self.needs_hdr {
+        } else if self.needs_hdr() {
             let hdr = view.hdr.get_or_insert_with(|| Hdr::new(device, &self.blit_layout));
             hdr.reaction = self.hdr_reaction.clamp(0.01, 30.0);
             variables.hdr = if self.hdr_on {
@@ -1894,7 +1921,8 @@ impl Post {
             let source = if self.debug == 2.0 {
                 depth_view
             } else {
-                &view.pool[last.unwrap_or(0)].view
+                // With no shader that ran in this frame, the picture before the chain.
+                last.map_or(picture, |at| &view.pool[at].view)
             };
             let group = nirender_wgpu::gpu::frame_group(
                 device,

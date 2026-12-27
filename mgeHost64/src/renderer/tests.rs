@@ -3482,6 +3482,77 @@ mod frame_value_tests {
         assert!(!post.is_empty(), "a repaired shader runs again");
     }
 
+    /// A shader that failed keeps its place among the shaders that came in: when its file is right
+    /// again, the chain has the order of a new start. A reload that fails keeps the place too.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_repaired_shader_comes_back_to_its_place() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = gpu.scene();
+        let waves = water::flat_wave_texture(&scene);
+        let file = |colour: &str| {
+            format!(
+                "//! interface: mge-xe-wgsl 1\n//! passes: main_ps\n@fragment fn main_ps(in: Quad) -> @location(0) vec4f {{\n    return {colour};\n}}\n"
+            )
+            .into_bytes()
+        };
+        let good = |_: &str| Some(file("vec4f(1.0)"));
+        let bad = |_: &str| Some(file("no_such_name"));
+        let first_is_bad = |path: &str| if path.ends_with("/a.wgsl") { bad(path) } else { good(path) };
+        let chain = ["a", "b", "c"].map(str::to_string);
+        let mut post = Post::new(&scene, &chain, waves, &first_is_bad, 1.0, None);
+        assert_eq!(post.names(), ["b", "c"]);
+        let reload = |name: &str, reloads| post::ShaderState {
+            name: name.to_string(),
+            enabled: true,
+            priority: None,
+            reloads,
+            values: Vec::new(),
+        };
+        post.set_state(&scene, &reload("a", 1), &bad);
+        assert_eq!(post.names(), ["b", "c"]);
+        post.set_state(&scene, &reload("a", 2), &good);
+        assert_eq!(post.names(), ["a", "b", "c"]);
+        post.set_state(&scene, &reload("b", 1), &bad);
+        assert_eq!(post.names(), ["a", "c"]);
+        post.set_state(&scene, &reload("b", 2), &good);
+        assert_eq!(post.names(), ["a", "b", "c"]);
+    }
+
+    /// The picture is measured only while a shader with `requires_hdr` is on.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_measure_ends_with_its_shader() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let scene = gpu.scene();
+        let waves = water::flat_wave_texture(&scene);
+        let read = |path: &str| {
+            let hdr = path.ends_with("/hdr.wgsl");
+            Some(
+                format!(
+                    "//! interface: mge-xe-wgsl 1\n//! passes: main_ps\n//! requires_hdr: {hdr}\n@fragment fn main_ps(in: Quad) -> @location(0) vec4f {{\n    return vec4f(1.0);\n}}\n"
+                )
+                .into_bytes(),
+            )
+        };
+        let chain = ["hdr", "plain"].map(str::to_string);
+        let mut post = Post::new(&scene, &chain, waves, &read, 1.0, None);
+        assert!(post.needs_hdr());
+        let state = |enabled| post::ShaderState {
+            name: "hdr".to_string(),
+            enabled,
+            priority: None,
+            reloads: 0,
+            values: Vec::new(),
+        };
+        post.set_state(&scene, &state(false), &read);
+        assert!(!post.needs_hdr() && !post.is_empty());
+        post.set_state(&scene, &state(true), &read);
+        assert!(post.needs_hdr());
+    }
+
     /// The renderer draws the normals of the game only for a shader that runs in the frame and calls
     /// `surface_normal`: not for one without the call, not for one that is off, and not in a frame
     /// whose flags turn the shader off.
