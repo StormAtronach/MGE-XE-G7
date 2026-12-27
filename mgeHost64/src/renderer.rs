@@ -1459,6 +1459,8 @@ pub struct DistantLand {
     shadow_day: f32,
     /// The loads complete before a frame: a capture file, where each frame must be the same.
     synchronous: bool,
+    /// Each part that the settings want at the start is made ([`DistantLand::make_early`]).
+    early_made: bool,
     blend: Option<blend::Blend>,
     /// The caustics under the water; [`None`] before the first frame with them.
     caustics: Option<caustics::Caustics>,
@@ -2406,6 +2408,7 @@ impl DistantLand {
             ripples_enabled: false,
             wave_height: 0.0,
             ripples: None,
+            early_made: false,
             blur_reflections: false,
             blur_contact: settings.water.blur_contact_hardening,
             reflection_resolution: settings.water.reflection_resolution,
@@ -2979,6 +2982,36 @@ fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
     let done = work();
     println!("step time: {what} in {:.3} s", started.elapsed().as_secs_f64());
     done
+}
+
+fn make_ripples(scene: &SceneView) -> ripples::Ripples {
+    timed("the dynamic waves' pipelines", || ripples::Ripples::new(scene))
+}
+
+fn make_blend(scene: &SceneView) -> blend::Blend {
+    timed("the blend's pipeline", || blend::Blend::new(scene))
+}
+
+fn make_shadow_history(scene: &SceneView) -> shadow_temporal::ShadowTemporal {
+    timed("the shadow history's pipelines", || {
+        shadow_temporal::ShadowTemporal::new(scene.device)
+    })
+}
+
+fn make_caustics(
+    scene: &SceneView,
+    intensity: f32,
+    session: &core_mods::Shared,
+    view_layout: &wgpu::BindGroupLayout,
+) -> caustics::Caustics {
+    timed("the caustics' pipeline", || {
+        session.first_build(
+            scene.device,
+            core_mods::CAUSTICS_HOME,
+            core_mods::ModFile::Caustics,
+            |hooks| caustics::Caustics::new(scene, intensity, Water::dry_cut(), view_layout, hooks),
+        )
+    })
 }
 
 /// A terrain vertex of `terrain.bin` has 20 bytes: the position, the normal and the colour.
@@ -3782,20 +3815,7 @@ impl Extension for DistantLand {
         // colour (`reflection`).
         let water_cell = self.water_on && self.environment.is_some_and(|e| e.has_water != 0);
         if (water_cell || (self.water_on && self.volumes_wanted)) && self.water_enabled && self.water.is_none() {
-            // The wave file at the first need: a missing file leaves the engine's own plane.
-            let root = &self.root;
-            if let Some(waves) = self.waves.get(|| wave_file(root)) {
-                let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
-                match timed("the water's pipelines", || {
-                    Water::new(scene, waves, &views.layout, &self.core_mods, self.reflection_resolution)
-                }) {
-                    Ok(water) => self.water = Some(water),
-                    Err(problem) => {
-                        println!("water: {problem}; no water");
-                        self.water_enabled = false;
-                    }
-                }
-            }
+            self.make_water(scene);
         }
         let water = water_cell && self.water.is_some();
         if let Some(water) = self.water.as_mut() {
@@ -3830,9 +3850,7 @@ impl Extension for DistantLand {
             pass_report::note_skipped(part::DYNAMIC_WAVES, "the dynamic waves are off");
         } else {
             if let Some(e) = self.environment {
-                let ripples = self
-                    .ripples
-                    .get_or_insert_with(|| timed("the dynamic waves' pipelines", || ripples::Ripples::new(scene)));
+                let ripples = self.ripples.get_or_insert_with(|| make_ripples(scene));
                 ripples.simulate(
                     scene,
                     &ripples::Inputs {
@@ -3854,32 +3872,7 @@ impl Extension for DistantLand {
         // shaders get a flat wave texture: a shader that reads it is wrong, but the chain still
         // runs.
         if self.post_enabled && self.post.is_none() {
-            let root = &self.root;
-            let waves = match self.water.as_ref() {
-                Some(water) => water.waves(),
-                None => match self.waves.get(|| wave_file(root)) {
-                    Some(bytes) => water::wave_texture(scene, bytes).unwrap_or_else(|problem| {
-                        println!("post: {problem}; the shaders get a flat wave texture");
-                        water::flat_wave_texture(scene)
-                    }),
-                    None => water::flat_wave_texture(scene),
-                },
-            };
-            let root = self.root.clone();
-            self.post = Some(timed("the post chain's pipelines", || {
-                Post::new(
-                    scene,
-                    &self.post_chain,
-                    waves,
-                    &|name| data_file(&root, name),
-                    self.hdr_reaction,
-                    self.end_tone(),
-                )
-            }));
-            if let Some(post) = self.post.as_mut().filter(|_| !self.synchronous) {
-                let root = self.root.clone();
-                post.compile_in_background(Box::new(move |name| data_file(&root, name)));
-            }
+            self.make_post(scene);
         }
         // The shaders that a mod loaded or changed since the last frame, and those that the
         // thread of the post shaders made.
@@ -3933,9 +3926,7 @@ impl Extension for DistantLand {
             Self::note_shadow_skipped(reason);
         } else {
             if self.shadow.is_none() {
-                let mut shadow = timed("the shadow map's pipelines", || Shadow::new(scene, self.shadow_resolution));
-                shadow.set_debug(scene, &self.debug_view);
-                self.shadow = Some(shadow);
+                self.make_shadow(scene);
             }
             let light_vec = shadow::light_vector(scene.sun_direction);
             let snap = shadow::Snap::of_tunable(self.tunables.get(tunables::SHADOW_SNAP));
@@ -4288,6 +4279,7 @@ impl Extension for DistantLand {
         if std::mem::take(&mut self.test_panic) {
             panic!("test: a panic at the end of frame {} for the test of a crash", scene.frame);
         }
+        self.make_early(scene);
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
             self.finish_load(scene);
@@ -5508,7 +5500,7 @@ impl Extension for DistantLand {
         }
         let near_view_range = self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range);
         self.blend
-            .get_or_insert_with(|| timed("the blend's pipeline", || blend::Blend::new(scene)))
+            .get_or_insert_with(|| make_blend(scene))
             .draw(scene, pass, before, depth, near_view_range);
     }
 
@@ -5626,11 +5618,7 @@ impl DistantLand {
             pass_report::note_skipped(part::SHADOW_HISTORY, "no copy of the world's depth");
             return;
         };
-        let temporal = self.shadow_temporal.get_or_insert_with(|| {
-            timed("the shadow history's pipelines", || {
-                shadow_temporal::ShadowTemporal::new(scene.device)
-            })
-        });
+        let temporal = self.shadow_temporal.get_or_insert_with(|| make_shadow_history(scene));
         let stamps = scene.commands.stamps();
         let at = stamps.begin(encoder, part::SHADOW_HISTORY, StampKind::Part);
         encoder.push_debug_group(part::SHADOW_HISTORY);
@@ -5694,6 +5682,97 @@ impl DistantLand {
             .first_build(scene.device, core_mods::LAND_HOME, ModFile::Lighting, |hooks| {
                 land_pipelines(scene, layout, hooks)
             });
+    }
+
+    /// Makes one part of the world's draws that the settings want and that is not there yet, for
+    /// each call, until all are made. The calls start with the first frame of a session, in the
+    /// main menu, so that no frame of play stops for them: a save in an interior made four of
+    /// them at its first door (0.17 s). A part that is wanted later (a setting changed in play)
+    /// is made at its first use, as is each part of a replay.
+    fn make_early(&mut self, scene: &SceneView) {
+        if self.synchronous || self.early_made {
+            return;
+        }
+        let caustics = self.caustics_intensity > 0.0 || self.core_mods.uses(ModFile::Caustics);
+        if self.water_on && self.water_enabled && self.water.is_none() {
+            self.make_water(scene);
+        } else if self.water_on && self.ripples_enabled && self.ripples.is_none() {
+            self.ripples = Some(make_ripples(scene));
+        } else if self.post_enabled && self.post.is_none() {
+            self.make_post(scene);
+        } else if self.enabled && self.shadows_enabled && self.shadow.is_none() {
+            self.make_shadow(scene);
+        } else if self.enabled && self.shadows_enabled && self.shadow_temporal.is_none() {
+            self.shadow_temporal = Some(make_shadow_history(scene));
+        } else if self.enabled && self.blend.is_none() {
+            self.blend = Some(make_blend(scene));
+        } else if caustics && self.water.is_some() && self.caustics.is_none() {
+            let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
+            self.caustics = Some(make_caustics(
+                scene,
+                self.caustics_intensity,
+                &self.core_mods,
+                &views.layout,
+            ));
+        } else {
+            self.early_made = true;
+        }
+    }
+
+    /// Makes the water. A missing wave file leaves the engine's own plane.
+    fn make_water(&mut self, scene: &SceneView) {
+        let root = &self.root;
+        let Some(waves) = self.waves.get(|| wave_file(root)) else {
+            self.water_enabled = false;
+            return;
+        };
+        let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
+        match timed("the water's pipelines", || {
+            Water::new(scene, waves, &views.layout, &self.core_mods, self.reflection_resolution)
+        }) {
+            Ok(water) => self.water = Some(water),
+            Err(problem) => {
+                println!("water: {problem}; no water");
+                self.water_enabled = false;
+            }
+        }
+    }
+
+    fn make_shadow(&mut self, scene: &SceneView) {
+        let mut shadow = timed("the shadow map's pipelines", || Shadow::new(scene, self.shadow_resolution));
+        shadow.set_debug(scene, &self.debug_view);
+        self.shadow = Some(shadow);
+    }
+
+    /// Makes the chain of post shaders of the settings, and starts the thread that compiles the
+    /// shaders of mods.
+    fn make_post(&mut self, scene: &SceneView) {
+        let root = &self.root;
+        let waves = match self.water.as_ref() {
+            Some(water) => water.waves(),
+            None => match self.waves.get(|| wave_file(root)) {
+                Some(bytes) => water::wave_texture(scene, bytes).unwrap_or_else(|problem| {
+                    println!("post: {problem}; the shaders get a flat wave texture");
+                    water::flat_wave_texture(scene)
+                }),
+                None => water::flat_wave_texture(scene),
+            },
+        };
+        let root = self.root.clone();
+        self.post = Some(timed("the post chain's pipelines", || {
+            Post::new(
+                scene,
+                &self.post_chain,
+                waves,
+                &|name| data_file(&root, name),
+                self.hdr_reaction,
+                self.end_tone(),
+            )
+        }));
+        if let Some(post) = self.post.as_mut().filter(|_| !self.synchronous) {
+            let root = self.root.clone();
+            post.compile_in_background(Box::new(move |name| data_file(&root, name)));
+        }
     }
 
     /// Drops the water, so that the next frame that needs it makes it with the hooks of the
@@ -6284,16 +6363,9 @@ impl DistantLand {
         if let (Some(water), Some(caustics_frame), Some(views)) = (self.water.as_mut(), caustics_frame, views) {
             let intensity = self.caustics_intensity;
             let session = &self.core_mods;
-            let caustics = self.caustics.get_or_insert_with(|| {
-                timed("the caustics' pipeline", || {
-                    session.first_build(
-                        scene.device,
-                        core_mods::CAUSTICS_HOME,
-                        core_mods::ModFile::Caustics,
-                        |hooks| caustics::Caustics::new(scene, intensity, Water::dry_cut(), &views.layout, hooks),
-                    )
-                })
-            });
+            let caustics = self
+                .caustics
+                .get_or_insert_with(|| make_caustics(scene, intensity, session, &views.layout));
             caustics.intensity = intensity;
             match views.group(view::GAME) {
                 Some(game_view) => {
