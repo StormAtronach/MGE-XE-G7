@@ -158,7 +158,7 @@ fn empty_file() {
 
     assert_eq!(&bytes[..8], b"XESTAT07");
     let header = bytemuck::from_bytes::<StaticMeshesFileHeader>(&bytes[..HEADER_SIZE]);
-    assert_eq!(header.version, 6);
+    assert_eq!(header.version, 7);
     assert_eq!(header.header_size, HEADER_SIZE as u32);
     assert_eq!(HEADER_SIZE, 160);
     assert_eq!(SUBSET_RECORD_SIZE, 112);
