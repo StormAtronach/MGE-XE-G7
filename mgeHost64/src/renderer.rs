@@ -4172,6 +4172,16 @@ impl Extension for DistantLand {
         self.core_mods.world_held(&[], error);
     }
 
+    /// The shadow map's pass, when the table casts into it.
+    fn table_cast_state(&self, device: &wgpu::Device) -> Option<nirender_wgpu::TableCastState> {
+        let casts = self.enabled && self.shadows_enabled && table_cast_classes(self.shadow_casters) != 0;
+        casts.then(|| nirender_wgpu::TableCastState {
+            depth_format: shadow::MAP_FORMAT,
+            depth_bias: shadow::CASTER_BIAS,
+            unclipped_depth: shadow::unclipped_depth(device),
+        })
+    }
+
     /// The text of `attempt` holds: the units its entry of the list dropped leave the session
     /// (the homes not yet built take the built-ins), and the marker of the world goes.
     fn world_shader_held(&mut self, attempt: u32) {
