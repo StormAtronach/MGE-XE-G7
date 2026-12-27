@@ -8,7 +8,7 @@
 use rust_i18n::t;
 
 use crate::{
-    setting_facts::{self, Renderer},
+    setting_facts,
     ui::{Pane, Section, Spot},
 };
 
@@ -255,8 +255,7 @@ pub(crate) fn label_of(path: &str) -> String {
 }
 
 /// The settings that "Find a setting" lists for `text`: each row with a place here or in the
-/// game's menu whose label or key holds the text, case ignored. A control that only the
-/// Direct3D 9 renderer read is hidden on its page (Q4), so Find skips it too.
+/// game's menu whose label or key holds the text, case ignored.
 pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
     let text = text.trim().to_lowercase();
     if text.is_empty() {
@@ -267,7 +266,6 @@ pub(crate) fn find(text: &str) -> Vec<&'static SettingLabel> {
         .filter(|row| {
             row.spot.is_some() || setting_facts::of(row.key).is_some_and(|fact| fact.place == setting_facts::Place::GameMenu)
         })
-        .filter(|row| setting_facts::of(row.key).is_none_or(|fact| fact.renderer != Renderer::Direct3D9))
         .filter(|row| row.text().to_lowercase().contains(&text) || row.key.to_lowercase().contains(&text))
         .collect()
 }

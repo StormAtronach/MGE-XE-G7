@@ -1,18 +1,8 @@
-// LuaJIT-FFI entry points for live terrain horizon-culling tuning.
+// Plain exported C functions for LuaJIT's FFI: water volumes, distant land and the settings menu.
 //
-// These values feed nothing: the horizon cull lived in the IPC host mode of mgeHost64, which went
-// in the simplification audit (C1, 2026-12-21), and the wgpu renderer has none. The exports, the
-// INI keys and Configuration.Horizon stay so that mods and settings files that name them still
-// load; a value set here is kept and saved, and nothing reads it.
-//
-// MWSE's `mge` Lua bindings live in a separate repository, so new tunables cannot be surfaced
-// there without shipping a new MWSE release. Instead the MGE XE Options menu calls these plain
-// exported C functions directly through LuaJIT's FFI (see assets\Data Files\mwse\mods\MGE XE
-// Options\gui.lua). Values are owned by Configuration.Horizon (so
-// the existing Save button persists them). No C++ code sends them to the 64-bit host.
-//
-// The ranges are those of mge-config's HORIZON_*_RANGE (schema.rs). The names are exported undecorated via
-// cpp\exports.def so ffi.load("d3d8") can resolve them.
+// MWSE's `mge` Lua bindings live in a separate repository, so a new function cannot be surfaced
+// there without a new MWSE release. The names are exported undecorated via cpp\exports.def, so
+// that ffi.load("d3d8") can resolve them.
 
 #include "mged3d8device.h"
 #include "configuration.h"
@@ -22,67 +12,9 @@
 #include "waterlook.h"
 #include "../mge_config_ffi.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 
-namespace {
-    // Clamp an incoming value to the valid range for its parameter id, as mge-config's
-    // HORIZON_*_RANGE; this keeps Configuration.Horizon sane locally.
-    float clampHorizonParam(int id, float value) {
-        switch (id) {
-        case 0: return value != 0.0f ? 1.0f : 0.0f;                    // enable (0/1)
-        case 1: return std::clamp(value, 0.0f, 32768.0f);              // height bias
-        case 2: return std::clamp(value, 0.0f, 32768.0f);              // object bias
-        case 3: return std::clamp(value, 0.0f, 65536.0f);              // near exclude
-        case 4: return std::clamp(value, 1.0f, 65536.0f);              // ring step
-        case 5: return std::clamp(value, 1.0f, 1048576.0f);            // max range
-        case 6: return std::clamp(std::round(value), 64.0f, 4096.0f);  // azimuth bins
-        case 7: return std::clamp(value, 1.0f, 8192.0f);               // sample spacing
-        case 8: return value != 0.0f ? 1.0f : 0.0f;                    // adaptive gate (0/1)
-        default: return value;
-        }
-    }
-}
-
 extern "C" {
-
-    // Returns the current value of horizon parameter `id` (the cases below), or 0 for unknown ids.
-    // Distances are returned in world units; the menu converts to cells for display.
-    float MGE_HorizonGetParam(int id) {
-        const auto& h = Configuration.Horizon;
-        switch (id) {
-        case 0: return h.Culling ? 1.0f : 0.0f;
-        case 1: return h.BiasZ;
-        case 2: return h.ObjectBiasZ;
-        case 3: return h.NearUnits;
-        case 4: return h.RingStep;
-        case 5: return h.MaxRange;
-        case 6: return static_cast<float>(h.Bins);
-        case 7: return h.SampleSpacing;
-        case 8: return h.AdaptiveGate ? 1.0f : 0.0f;
-        case 9: return h.HierarchicalMarch ? 1.0f : 0.0f;
-        default: return 0.0f;
-        }
-    }
-
-    // Clamps and writes horizon parameter `id`. Unknown ids are ignored.
-    void MGE_HorizonSetParam(int id, float value) {
-        auto& h = Configuration.Horizon;
-        const float clamped = clampHorizonParam(id, value);
-        switch (id) {
-        case 0: h.Culling = clamped != 0.0f; break;
-        case 1: h.BiasZ = clamped; break;
-        case 2: h.ObjectBiasZ = clamped; break;
-        case 3: h.NearUnits = clamped; break;
-        case 4: h.RingStep = clamped; break;
-        case 5: h.MaxRange = clamped; break;
-        case 6: h.Bins = static_cast<DWORD>(clamped); break;
-        case 7: h.SampleSpacing = clamped; break;
-        case 8: h.AdaptiveGate = clamped != 0.0f; break;
-        default: return;
-        }
-    }
 
     // Replaces the set of water volumes. `volumes` is `count` boxes of six floats each:
     // min x, y, z then max x, y, z. Called on the main thread by the mod that owns the volumes.

@@ -5,8 +5,6 @@ use crate::schema::{
     DRAW_DISTANCE_RANGE, DistantLandSettings, FAR_STATIC_END_RANGE, FOG_ABOVE_END_RANGE, FOG_ABOVE_START_RANGE,
     FOG_BELOW_END_RANGE, FOG_BELOW_START_RANGE, FOG_INTERIOR_END_RANGE, FOG_INTERIOR_START_RANGE, FOV_RANGE,
     FRAME_LATENCY_RANGE, FULL_TIER_MAX_RANGE, GRAPHICS_FUNCTION_COUNT, GRASS_DISTANCE_RANGE, GRASS_INTERIOR_WIND_RANGE,
-    HORIZON_BIAS_Z_RANGE, HORIZON_BINS_RANGE, HORIZON_MAX_RANGE_RANGE, HORIZON_NEAR_UNITS_RANGE,
-    HORIZON_OBJECT_BIAS_Z_RANGE, HORIZON_REBUILD_EYE_THRESHOLD_RANGE, HORIZON_RING_STEP_RANGE, HORIZON_SAMPLE_SPACING_RANGE,
     INPUT_COUNT, MacroKind, NEAR_STATIC_END_RANGE, PER_PIXEL_LIGHT_FADE_RADIUS_RANGE, SCHEMA_VERSION, STATIC_MIN_SIZE_RANGE,
     Settings, TRIGGER_COUNT, VERY_FAR_STATIC_END_RANGE, WEATHER_NAMES,
 };
@@ -234,13 +232,6 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
     }
 
     let mut warnings = Vec::new();
-    clamp_u8(
-        &mut settings.graphics.refresh_rate,
-        0,
-        240,
-        "graphics.refresh_rate",
-        &mut warnings,
-    );
     clamp_f32(
         &mut settings.render.fov,
         FOV_RANGE.0,
@@ -478,64 +469,6 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         PER_PIXEL_LIGHT_FADE_RADIUS_RANGE.0,
         PER_PIXEL_LIGHT_FADE_RADIUS_RANGE.1,
         "distant_land.per_pixel_light_fade_radius",
-        &mut warnings,
-    )?;
-
-    let horizon = &mut distant.horizon;
-    clamp_f32(
-        &mut horizon.height_bias,
-        HORIZON_BIAS_Z_RANGE.0,
-        HORIZON_BIAS_Z_RANGE.1,
-        "distant_land.horizon.height_bias",
-        &mut warnings,
-    )?;
-    clamp_f32(
-        &mut horizon.object_bias,
-        HORIZON_OBJECT_BIAS_Z_RANGE.0,
-        HORIZON_OBJECT_BIAS_Z_RANGE.1,
-        "distant_land.horizon.object_bias",
-        &mut warnings,
-    )?;
-    clamp_f32(
-        &mut horizon.near_exclude,
-        HORIZON_NEAR_UNITS_RANGE.0,
-        HORIZON_NEAR_UNITS_RANGE.1,
-        "distant_land.horizon.near_exclude",
-        &mut warnings,
-    )?;
-    clamp_f32(
-        &mut horizon.ring_step,
-        HORIZON_RING_STEP_RANGE.0,
-        HORIZON_RING_STEP_RANGE.1,
-        "distant_land.horizon.ring_step",
-        &mut warnings,
-    )?;
-    clamp_f32(
-        &mut horizon.max_range,
-        HORIZON_MAX_RANGE_RANGE.0,
-        HORIZON_MAX_RANGE_RANGE.1,
-        "distant_land.horizon.max_range",
-        &mut warnings,
-    )?;
-    clamp_u32(
-        &mut horizon.azimuth_bins,
-        HORIZON_BINS_RANGE.0,
-        HORIZON_BINS_RANGE.1,
-        "distant_land.horizon.azimuth_bins",
-        &mut warnings,
-    );
-    clamp_f32(
-        &mut horizon.sample_spacing,
-        HORIZON_SAMPLE_SPACING_RANGE.0,
-        HORIZON_SAMPLE_SPACING_RANGE.1,
-        "distant_land.horizon.sample_spacing",
-        &mut warnings,
-    )?;
-    clamp_f32(
-        &mut horizon.rebuild_eye_threshold,
-        HORIZON_REBUILD_EYE_THRESHOLD_RANGE.0,
-        HORIZON_REBUILD_EYE_THRESHOLD_RANGE.1,
-        "distant_land.horizon.rebuild_eye_threshold",
         &mut warnings,
     )?;
 

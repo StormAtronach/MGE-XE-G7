@@ -7,12 +7,8 @@ schema_version = 3
 [graphics]
 # Multisample antialiasing level. Accepts none, x2, x4, or x8.
 anti_aliasing = "none"
-# Depth and stencil buffer format requested from Direct3D.
-z_buffer_format = "d24s8"
 # Vertical sync interval. Accepts immediate, one, two, three, or four.
 vsync = "immediate"
-# Fullscreen refresh rate in Hz, from 0 to 240. Set 0 to let Direct3D choose.
-refresh_rate = 0
 # Remove the window border and title bar in windowed mode.
 borderless = true
 # Anisotropic texture filtering. Accepts off, x2, x4, x8, or x16.
@@ -26,18 +22,9 @@ transparency_antialiasing = true
 [render]
 # Horizontal field of view in degrees, from 5 to 150.
 fov = 75.0
-# Morrowind fog calculation. Accepts depth_pixel, depth_vertex, or range_vertex.
-fog_mode = "range_vertex"
 # Apply the configured post-processing shader chain (on in a new configuration, with the
 # chain of the tests of the wgpu renderer in the shaders table).
 enable_shaders = true
-# No code of this build reads this key. It rebuilt skinned meshes with an
-# indexed bone palette on the Direct3D 9 path, with the custom DXVK d3d9.dll;
-# that path is gone.
-indexed_skinning = false
-# Render the near scene relative to the camera to prevent distant jitter.
-# Enabling this option requires a full game restart.
-camera_relative = true
 # HDR exposure adaptation time in seconds, from 0.01 to 30.
 hdr_reaction_time = 2.0
 # Draw Numidium's FPS counter.
@@ -128,11 +115,6 @@ automatic_rebuild = true
 # A move in play (a door, a travel) does not wait. On for a new file since 2026-11-17 (the
 # owner's D581); a file that has the key keeps its value.
 wait_on_load = true
-# Read the real depth buffer instead of redrawing geometry when supported.
-native_depth_capture = true
-# No code of this build reads this key. It sent per-pixel-lighting draws to the
-# custom DXVK of the Direct3D 9 path; that path is gone.
-native_ppl_packets = true
 # Ask MWSE to raise the engine's limit of a node's own lights from 7 to 48:
 # fewer light seams between neighbouring meshes. If MWSE refuses, the engine's
 # limit stays.
@@ -266,20 +248,6 @@ cast_terrain = true
 # units, from 0 to 8192. Out of the view they stay animated there while their shadow can be
 # in it. Less is faster; at 0 they cast no sun shadow.
 actor_distance = 4000.0
-
-# Terrain horizon culling. Distances in this section are in game units.
-[distant_land.horizon]
-culling = true
-height_bias = 512.0
-object_bias = 256.0
-near_exclude = 2048.0
-ring_step = 4096.0
-max_range = 49152.0
-azimuth_bins = 512
-sample_spacing = 512.0
-adaptive_gate = true
-rebuild_eye_threshold = 16.0
-hierarchical_march = true
 
 # Wind factor, fog multiplier, and fog offset percent for each weather.
 [distant_land.weather.clear]

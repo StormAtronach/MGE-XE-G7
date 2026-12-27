@@ -4,9 +4,7 @@ use mge_config::{ConfigDocument, FILE_NAME};
 
 use crate::abi::USE_DISTANT_LAND;
 
-/// The setting of `mgeXE.toml` that the startup generation of the distant land takes. The
-/// `distant_land.horizon` settings fed the horizon cull of the IPC host mode, which is gone: no
-/// field here reads them.
+/// The setting of `mgeXE.toml` that the startup generation of the distant land takes.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Configuration {
     pub mge_flags: u32,

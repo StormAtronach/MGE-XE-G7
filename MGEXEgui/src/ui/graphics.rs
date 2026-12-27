@@ -505,7 +505,6 @@ impl GuiApp {
             self.registry.width = state.draft.width;
             self.registry.height = state.draft.height;
             self.registry.refresh = state.draft.refresh;
-            self.settings.mge.graphics.refresh_rate = state.draft.refresh.min(240) as u8;
             config::refresh_auto_fov(&mut self.settings.mge, state.draft.width, state.draft.height);
             self.set_success(t!("messages.display_mode_applied"));
         } else if !cancelled {

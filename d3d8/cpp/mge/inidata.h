@@ -83,26 +83,6 @@ const iniSetting iniSettings[] = {
         t_float,
         "distant_land.very_far_static_min_size",
         0),
-    // The horizon settings feed nothing since the IPC host mode went (Configuration.Horizon);
-    // they stay so that a settings file that names them still loads and saves them.
-    NUM(Configuration.Horizon.Culling, t_bool, "distant_land.horizon.culling", 0),
-    NUM(Configuration.Horizon.BiasZ, t_float, "distant_land.horizon.height_bias", 0),
-    NUM(Configuration.Horizon.ObjectBiasZ, t_float, "distant_land.horizon.object_bias", 0),
-    NUM(Configuration.Horizon.NearUnits, t_float, "distant_land.horizon.near_exclude", 0),
-    NUM(Configuration.Horizon.RingStep, t_float, "distant_land.horizon.ring_step", 0),
-    NUM(Configuration.Horizon.MaxRange, t_float, "distant_land.horizon.max_range", 0),
-    NUM(Configuration.Horizon.Bins, t_uint32, "distant_land.horizon.azimuth_bins", 0),
-    NUM(
-        Configuration.Horizon.SampleSpacing,
-        t_float,
-        "distant_land.horizon.sample_spacing",
-        0),
-    NUM(Configuration.Horizon.AdaptiveGate, t_bool, "distant_land.horizon.adaptive_gate", 0),
-    NUM(
-        Configuration.Horizon.HierarchicalMarch,
-        t_bool,
-        "distant_land.horizon.hierarchical_march",
-        0),
     NUM(
         Configuration.DL.AboveWaterFogStart,
         t_float,

@@ -1,16 +1,10 @@
-//! The facts of each setting: which renderer reads it and where the player sets it (its place,
-//! D1195 to D1197).
+//! The facts of each setting: where the player sets it (its place, D1195 to D1197).
 //!
 //! Each key of mge-config's default.toml has exactly one row (a test checks it), so a new key
 //! cannot merge without a place. A row with `*` in its key covers one name in that part of
 //! the path, for example each weather.
 //!
-//! A row is `Direct3D9` only when no part of a wgpu session reads the setting:
-//! Morrowind.exe, d3d8.dll (its wgpu start and its input side), MWSE and its
-//! Lua mods, akulakhan.dll, numidium.exe and the distant land generator. Each
-//! Morrowind.ini key is `Both`, because the game reads it. A setting whose
-//! reader is not clear stays `Both`. The comment of a row names the reader on
-//! the wgpu path (files of render-link unless marked).
+//! The comment of a row names the code that reads the setting.
 //!
 //! No setting of the tabs is read by the generator alone (it reads only the
 //! `[generation]` table), so every option acts at the next start of the game.
@@ -19,16 +13,6 @@ use eframe::egui::Ui;
 use rust_i18n::t;
 
 use crate::style;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Renderer {
-    /// Read in a wgpu session and on the Direct3D 9 path, or by the game.
-    Both,
-    /// Read only in a wgpu session.
-    Wgpu,
-    /// No part of a wgpu session reads it.
-    Direct3D9,
-}
 
 /// Where the player sets a setting (the owner's D1195).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,227 +25,207 @@ pub enum Place {
     GameMenu,
     /// Only in mgeXE.toml: the default fits almost every player (D1196).
     TomlOnly,
-    /// No place: only the Direct3D 9 renderer read it. Its control is hidden (Q4).
-    Direct3D9Only,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Fact {
     /// The mgeXE.toml path, or `Morrowind.ini [Section] Key`.
     pub key: &'static str,
-    pub renderer: Renderer,
     pub place: Place,
 }
 
-const fn setting(key: &'static str, renderer: Renderer, place: Place) -> Fact {
-    Fact { key, renderer, place }
+const fn setting(key: &'static str, place: Place) -> Fact {
+    Fact { key, place }
 }
 
-use Place::{Direct3D9Only, GameMenu, Gui, GuiAndGameMenu, TomlOnly};
-use Renderer::{Both, Direct3D9, Wgpu};
+use Place::{GameMenu, Gui, GuiAndGameMenu, TomlOnly};
 
 pub const FACTS: &[Fact] = &[
     // Graphics tab.
     // The resolution dialog: Morrowind.exe, through MWSE's [Application] read.
-    setting(
-        "Morrowind.ini [Application] Screen Width, Screen Height, Refresh Rate",
-        Both,
-        Gui,
-    ),
-    setting("Morrowind.ini [Application] Screen Width", Both, Gui),
-    setting("Morrowind.ini [Application] Screen Height", Both, Gui),
+    setting("Morrowind.ini [Application] Screen Width, Screen Height, Refresh Rate", Gui),
+    setting("Morrowind.ini [Application] Screen Width", Gui),
+    setting("Morrowind.ini [Application] Screen Height", Gui),
     // mgeHost64 renderer.rs:2106 (samples).
-    setting("graphics.anti_aliasing", Both, Gui),
+    setting("graphics.anti_aliasing", Gui),
     // mgeHost64 renderer/statics.rs:2077; d3d8 inidata.h:58.
-    setting("graphics.transparency_antialiasing", Both, Gui),
+    setting("graphics.transparency_antialiasing", Gui),
     // mgeHost64 renderer.rs:2223 (read when numidium.exe starts).
-    setting("runtime.renderer_frame_latency", Wgpu, Gui),
+    setting("runtime.renderer_frame_latency", Gui),
     // mgeHost64 renderer.rs:2101 (anisotropy).
-    setting("graphics.anisotropy", Both, Gui),
+    setting("graphics.anisotropy", Gui),
     // mgeHost64 renderer.rs:2113 (vsync).
-    setting("graphics.vsync", Both, Gui),
-    setting("Morrowind.ini [Application] Fullscreen", Both, Gui),
+    setting("graphics.vsync", Gui),
+    setting("Morrowind.ini [Application] Fullscreen", Gui),
     // d3d8 mwinitpatch.cpp:18-24 (setupBorderlessWindow, from patchWgpu).
-    setting("graphics.borderless", Both, Gui),
+    setting("graphics.borderless", Gui),
     // d3d8 mwinitpatch.cpp:19-20, with a borderless window.
-    setting("render.window_align_x", Both, Gui),
-    setting("render.window_align_y", Both, Gui),
+    setting("render.window_align_x", Gui),
+    setting("render.window_align_y", Gui),
     // Morrowind.exe, through MWSE's [Application] read (MWSE TES3Game.cpp:76); the plugin's
     // CreateDevice takes it (nirender-plugin src/own_device.rs, the adapter's monitor).
-    setting("Morrowind.ini [Application] Adapter", Both, Gui),
+    setting("Morrowind.ini [Application] Adapter", Gui),
     // mgeHost64 renderer.rs:2119 (USE_HW_SHADER, renderer.rs:6565).
-    setting("render.enable_shaders", Both, GuiAndGameMenu),
+    setting("render.enable_shaders", GuiAndGameMenu),
     // mgeHost64 renderer.rs:2120-2121 (the post chain).
-    setting("shaders.chain", Both, GuiAndGameMenu),
+    setting("shaders.chain", GuiAndGameMenu),
     // mgeHost64 renderer.rs:3715 (FPS_COUNTER, abi/constants.rs:50-53), only with render.messages.
-    setting("render.fps_counter", Both, GuiAndGameMenu),
+    setting("render.fps_counter", GuiAndGameMenu),
     // d3d8 mged3d8device.cpp:2266-2267 (Deviceless::present), camerafov.cpp:190-195.
-    setting("render.fov", Both, GuiAndGameMenu),
+    setting("render.fov", GuiAndGameMenu),
     // Not clear: no part of the game reads it; the GUI derives render.fov from it.
-    setting("gui.match_fov_to_aspect_ratio", Both, Gui),
-    setting("Morrowind.ini [General] Max FPS", Both, Gui),
+    setting("gui.match_fov_to_aspect_ratio", Gui),
+    setting("Morrowind.ini [General] Max FPS", Gui),
     // d3d8 mwinitpatch.cpp:84 (requestUIScale), mged3d8device.cpp:2250-2251.
-    setting("render.ui_scale", Both, GuiAndGameMenu),
+    setting("render.ui_scale", GuiAndGameMenu),
     // d3d8 macrofunctions.cpp:38-45, 108-170 (the screenshot path of the wgpu branch).
-    setting("render.screenshot_name", Both, Gui),
-    setting("render.screenshot_format", Both, Gui),
-    setting("render.screenshot_suffix", Both, Gui),
-    setting("render.screenshot_directory", Both, Gui),
+    setting("render.screenshot_name", Gui),
+    setting("render.screenshot_format", Gui),
+    setting("render.screenshot_suffix", Gui),
+    setting("render.screenshot_directory", Gui),
     // Distant Land tab.
     // mgeHost64 renderer.rs:2007, statics.rs:2080.
-    setting("distant_land.draw_distance", Both, GuiAndGameMenu),
+    setting("distant_land.draw_distance", GuiAndGameMenu),
     // mgeHost64 renderer.rs:2127-2132 (the water flags, renderer.rs:6570-6574).
-    setting("distant_land.water.reflect_sky", Both, GameMenu),
-    setting("distant_land.water.reflect_land", Both, GameMenu),
-    setting("distant_land.water.blur_reflections", Both, GameMenu),
+    setting("distant_land.water.reflect_sky", GameMenu),
+    setting("distant_land.water.reflect_land", GameMenu),
+    setting("distant_land.water.blur_reflections", GameMenu),
     // mgeHost64 renderer.rs:2128; not in d3d8's inidata.h.
-    setting("distant_land.water.blur_contact_hardening", Wgpu, GameMenu),
+    setting("distant_land.water.blur_contact_hardening", GameMenu),
     // mgeHost64 renderer.rs (DistantLand::start); not in d3d8's inidata.h.
-    setting("distant_land.water.reflection_resolution", Wgpu, Gui),
-    setting("distant_land.water.reflect_near_statics", Both, GameMenu),
-    setting("distant_land.water.reflect_interiors", Both, GameMenu),
+    setting("distant_land.water.reflection_resolution", Gui),
+    setting("distant_land.water.reflect_near_statics", GameMenu),
+    setting("distant_land.water.reflect_interiors", GameMenu),
     // mgeHost64 renderer.rs:2124; d3d8 mged3d8device.cpp:1695-1700.
-    setting("distant_land.water.dynamic_ripples", Both, GameMenu),
+    setting("distant_land.water.dynamic_ripples", GameMenu),
     // mgeHost64 renderer.rs:2125.
-    setting("distant_land.water.wave_height", Both, GameMenu),
+    setting("distant_land.water.wave_height", GameMenu),
     // mgeHost64 renderer.rs:2048.
-    setting("distant_land.water.caustics_intensity", Both, GameMenu),
+    setting("distant_land.water.caustics_intensity", GameMenu),
     // mgeHost64 renderer.rs:2151-2161.
-    setting("distant_land.water.volume_reflection_cells", Both, GameMenu),
-    setting("distant_land.water.volume_shadows", Both, GameMenu),
-    setting("distant_land.water.volume_point_lights", Both, GameMenu),
-    setting("distant_land.water.volume_caustics", Both, GameMenu),
+    setting("distant_land.water.volume_reflection_cells", GameMenu),
+    setting("distant_land.water.volume_shadows", GameMenu),
+    setting("distant_land.water.volume_point_lights", GameMenu),
+    setting("distant_land.water.volume_caustics", GameMenu),
     // mgeHost64 renderer.rs:2063 and 6640 (USE_SHADOWS), 2065 (the map size).
-    setting("distant_land.shadows.enabled", Both, GuiAndGameMenu),
-    setting("distant_land.shadows.map_resolution", Both, Gui),
+    setting("distant_land.shadows.enabled", GuiAndGameMenu),
+    setting("distant_land.shadows.map_resolution", Gui),
     // mgeHost64 renderer.rs:2064 and 6641 (the cast mask of the settings record, d3d8
     // mged3d8device.cpp sendSettings); the game menu sets them through d3d8 apiffi.cpp. The
     // Direct3D 9 path does not read them.
-    setting("distant_land.shadows.cast_characters", Wgpu, GameMenu),
-    setting("distant_land.shadows.cast_objects", Wgpu, GameMenu),
-    setting("distant_land.shadows.cast_terrain", Wgpu, GameMenu),
+    setting("distant_land.shadows.cast_characters", GameMenu),
+    setting("distant_land.shadows.cast_objects", GameMenu),
+    setting("distant_land.shadows.cast_terrain", GameMenu),
     // The settings record too (version 4).
-    setting("distant_land.shadows.actor_distance", Wgpu, GameMenu),
+    setting("distant_land.shadows.actor_distance", GameMenu),
     // mgeHost64 renderer.rs:2017-2020; d3d8 mged3d8device.cpp:2245-2246, ffeshader.cpp:400-431.
-    setting("distant_land.per_pixel_lighting", Both, GuiAndGameMenu),
-    setting("distant_land.per_pixel_mode", Both, GuiAndGameMenu),
-    setting("distant_land.per_pixel_light_fade", Both, GameMenu),
-    setting("distant_land.per_pixel_light_fade_radius", Both, GameMenu),
+    setting("distant_land.per_pixel_lighting", GuiAndGameMenu),
+    setting("distant_land.per_pixel_mode", GuiAndGameMenu),
+    setting("distant_land.per_pixel_light_fade", GameMenu),
+    setting("distant_land.per_pixel_light_fade_radius", GameMenu),
     // Not clear: no part of the game reads them; the GUI derives the distances from them.
-    setting("gui.auto_distances", Both, Gui),
-    setting("gui.auto_distance_mode", Both, Gui),
+    setting("gui.auto_distances", Gui),
+    setting("gui.auto_distance_mode", Gui),
     // mgeHost64 renderer.rs:2215, statics.rs:2071-2079.
-    setting("distant_land.statics", Both, GuiAndGameMenu),
-    setting("distant_land.near_static_end", Both, GameMenu),
-    setting("distant_land.far_static_min_size", Both, Gui),
-    setting("distant_land.far_static_end", Both, GameMenu),
-    setting("distant_land.very_far_static_min_size", Both, Gui),
-    setting("distant_land.very_far_static_end", Both, GameMenu),
+    setting("distant_land.statics", GuiAndGameMenu),
+    setting("distant_land.near_static_end", GameMenu),
+    setting("distant_land.far_static_min_size", Gui),
+    setting("distant_land.far_static_end", GameMenu),
+    setting("distant_land.very_far_static_min_size", Gui),
+    setting("distant_land.very_far_static_end", GameMenu),
     // d3d8 sendEnvironment, mged3d8device.cpp:1349-1362.
-    setting("distant_land.fog.above_water_start", Both, GameMenu),
-    setting("distant_land.fog.above_water_end", Both, GameMenu),
-    setting("distant_land.fog.below_water_start", Both, GameMenu),
-    setting("distant_land.fog.below_water_end", Both, GameMenu),
-    setting("distant_land.fog.interior_start", Both, GameMenu),
-    setting("distant_land.fog.interior_end", Both, GameMenu),
+    setting("distant_land.fog.above_water_start", GameMenu),
+    setting("distant_land.fog.above_water_end", GameMenu),
+    setting("distant_land.fog.below_water_start", GameMenu),
+    setting("distant_land.fog.below_water_end", GameMenu),
+    setting("distant_land.fog.interior_start", GameMenu),
+    setting("distant_land.fog.interior_end", GameMenu),
     // d3d8 mged3d8device.cpp:1316, 1416 (the environment flags).
-    setting("distant_land.fog.exponential", Both, GameMenu),
-    setting("distant_land.fog.atmosphere_scattering", Both, GameMenu),
+    setting("distant_land.fog.exponential", GameMenu),
+    setting("distant_land.fog.atmosphere_scattering", GameMenu),
     // mgeHost64 renderer.rs:2004, config.rs:85.
-    setting("distant_land.enabled", Both, GuiAndGameMenu),
+    setting("distant_land.enabled", GuiAndGameMenu),
     // mgeHost64 renderer.rs:2117 (`water_on`); d3d8 inidata.h:34.
-    setting("distant_land.water_without_land", Both, Gui),
+    setting("distant_land.water_without_land", Gui),
     // mgeHost64 renderer.rs:2328, 6953; d3d8 inidata.h:43.
-    setting("distant_land.render_grass", Both, GuiAndGameMenu),
+    setting("distant_land.render_grass", GuiAndGameMenu),
     // mgeHost64 renderer.rs:2207, config.rs:86.
-    setting("distant_land.automatic_rebuild", Both, Gui),
+    setting("distant_land.automatic_rebuild", Gui),
     // d3d8 mged3d8device.cpp:2026, 2074 (namespace Deviceless).
-    setting("distant_land.wait_on_load", Wgpu, Gui),
+    setting("distant_land.wait_on_load", Gui),
     // mgeHost64 renderer.rs (`tone_curve`, written into TONE_CURVE_SLOT of each frame).
-    setting("render.tone_curve", Wgpu, GameMenu),
+    setting("render.tone_curve", GameMenu),
     // The weather dialog: d3d8 mged3d8device.cpp:1330-1340, 1498-1499.
-    setting("distant_land.grass.interior_wind", Both, GameMenu),
+    setting("distant_land.grass.interior_wind", GameMenu),
     // The settings record (version 6).
-    setting("distant_land.grass.distance", Wgpu, GameMenu),
-    setting("distant_land.weather.*.wind", Both, GameMenu),
-    setting("distant_land.weather.*.fog_ratio", Both, GameMenu),
-    setting("distant_land.weather.*.fog_offset", Both, GameMenu),
+    setting("distant_land.grass.distance", GameMenu),
+    setting("distant_land.weather.*.wind", GameMenu),
+    setting("distant_land.weather.*.fog_ratio", GameMenu),
+    setting("distant_land.weather.*.fog_offset", GameMenu),
     // In-game tab.
     // d3d8 main.cpp:161 (DllMain).
-    setting("runtime.disabled", Both, Gui),
+    setting("runtime.disabled", Gui),
     // d3d8 main.cpp:33, 81 (loadMwse, startWgpu).
-    setting("runtime.mwse_disabled", Both, Gui),
+    setting("runtime.mwse_disabled", Gui),
     // d3d8 mwinitpatch.cpp:68 (patchWgpu).
-    setting("runtime.skip_intro", Both, Gui),
+    setting("runtime.skip_intro", Gui),
     // mgeHost64 renderer.rs:3815 (USE_MENU_CACHING).
-    setting("runtime.menu_caching", Both, GuiAndGameMenu),
+    setting("runtime.menu_caching", GuiAndGameMenu),
     // d3d8 mged3d8device.cpp:239 (updateFrameLogic, from Deviceless::present).
-    setting("runtime.crosshair_autohide", Both, GuiAndGameMenu),
+    setting("runtime.crosshair_autohide", GuiAndGameMenu),
     // mgeHost64 renderer.rs:3705 (DISPLAY_MESSAGES).
-    setting("render.messages", Both, Gui),
+    setting("render.messages", Gui),
     // d3d8 statusoverlay.cpp:81-116 (sent to the helper).
-    setting("render.message_timeout_ms", Both, Gui),
-    setting("Morrowind.ini [General] AllowYesToAll", Both, Gui),
-    setting("Morrowind.ini [General] DontThreadLoad", Both, Gui),
-    setting("Morrowind.ini [General] Subtitles", Both, Gui),
-    setting("Morrowind.ini [General] Screen Shot Enable", Both, Gui),
-    setting("Morrowind.ini [General] High Detail Shadows", Both, Gui),
-    setting("Morrowind.ini [General] Disable Audio", Both, Gui),
-    setting("Morrowind.ini [General] ShowHitFader", Both, Gui),
+    setting("render.message_timeout_ms", Gui),
+    setting("Morrowind.ini [General] AllowYesToAll", Gui),
+    setting("Morrowind.ini [General] DontThreadLoad", Gui),
+    setting("Morrowind.ini [General] Subtitles", Gui),
+    setting("Morrowind.ini [General] Screen Shot Enable", Gui),
+    setting("Morrowind.ini [General] High Detail Shadows", Gui),
+    setting("Morrowind.ini [General] Disable Audio", Gui),
+    setting("Morrowind.ini [General] ShowHitFader", Gui),
     // d3d8 mged3d8device.cpp:229-235 (updateFrameLogic, the Deviceless arm).
-    setting("runtime.custom_camera", Both, GuiAndGameMenu),
-    setting("runtime.camera_x", Both, GuiAndGameMenu),
-    setting("runtime.camera_y", Both, GuiAndGameMenu),
-    setting("runtime.camera_z", Both, GuiAndGameMenu),
+    setting("runtime.custom_camera", GuiAndGameMenu),
+    setting("runtime.camera_x", GuiAndGameMenu),
+    setting("runtime.camera_y", GuiAndGameMenu),
+    setting("runtime.camera_z", GuiAndGameMenu),
     // The game, and d3d8 sendLightSettings mged3d8device.cpp:1807-1840.
-    setting("Morrowind.ini [LightAttenuation] ConstantValue", Both, Gui),
-    setting("Morrowind.ini [LightAttenuation] LinearValue", Both, Gui),
-    setting("Morrowind.ini [LightAttenuation] QuadraticValue", Both, Gui),
+    setting("Morrowind.ini [LightAttenuation] ConstantValue", Gui),
+    setting("Morrowind.ini [LightAttenuation] LinearValue", Gui),
+    setting("Morrowind.ini [LightAttenuation] QuadraticValue", Gui),
     // d3d8 mgedinput.cpp:444-560 (the input wrapper of the wgpu start, main.cpp:385-389).
-    setting("input.macros, input.triggers", Both, Gui),
-    setting("input.remap", Both, Gui),
+    setting("input.macros, input.triggers", Gui),
+    setting("input.remap", Gui),
     // The settings with no control in a tab. The places are the Q60 table's (D1195 to D1197).
     // The control is in ui/config.rs.
-    setting("gui.language", Both, Gui),
+    setting("gui.language", Gui),
     // The control is in ui/config.rs and in the close question of ui/save_bar.rs.
-    setting("gui.save_on_exit", Both, Gui),
+    setting("gui.save_on_exit", Gui),
     // The control is in ui/shaders.rs.
-    setting("render.hdr_reaction_time", Both, GuiAndGameMenu),
+    setting("render.hdr_reaction_time", GuiAndGameMenu),
     // Only in mgeXE.toml (D1196).
-    setting("schema_version", Both, TomlOnly),
+    setting("schema_version", TomlOnly),
     // mgeHost64 renderer.rs:2000. Its control went with D1196.
-    setting("views.full_tier_max", Wgpu, TomlOnly),
-    setting("render.mip_budget_ms", Both, TomlOnly),
-    setting("runtime.renderer_backend", Both, TomlOnly),
-    setting("runtime.renderer_texture_slots", Both, TomlOnly),
-    setting("distant_land.statics_fallback_cap_mb", Both, TomlOnly),
-    setting("distant_land.statics_residency", Both, TomlOnly),
-    setting("distant_land.statics_resident_mb", Both, TomlOnly),
-    setting("distant_land.expanded_light_limit", Both, TomlOnly),
-    setting("distant_land.clustered_lights", Both, TomlOnly),
+    setting("views.full_tier_max", TomlOnly),
+    setting("render.mip_budget_ms", TomlOnly),
+    setting("runtime.renderer_backend", TomlOnly),
+    setting("runtime.renderer_texture_slots", TomlOnly),
+    setting("distant_land.statics_fallback_cap_mb", TomlOnly),
+    setting("distant_land.statics_residency", TomlOnly),
+    setting("distant_land.statics_resident_mb", TomlOnly),
+    setting("distant_land.expanded_light_limit", TomlOnly),
+    setting("distant_land.clustered_lights", TomlOnly),
     // mgeHost64 renderer.rs, LandBlend::of (W811).
-    setting("distant_land.land_blend", Wgpu, TomlOnly),
-    setting("distant_land.pbr_lights", Both, TomlOnly),
-    setting("render.table_order", Both, TomlOnly),
+    setting("distant_land.land_blend", TomlOnly),
+    setting("distant_land.pbr_lights", TomlOnly),
+    setting("render.table_order", TomlOnly),
     // d3d8 MGE_PbrMaterials for the plugin, and mgeHost64 renderer.rs (W755).
-    setting("render.pbr_materials", Wgpu, Gui),
-    setting("render.pbr_green", Wgpu, Gui),
-    setting("distant_land.per_pixel_original_lights", Both, TomlOnly),
-    setting("graphics.sky_map_filter", Both, TomlOnly),
-    setting("distant_land.per_pixel_particles", Both, TomlOnly),
-    setting("gui.exponential_distance_multiplier", Both, TomlOnly),
-    // Read only by the Direct3D 9 renderer (Q60 section 6, the Architect's facts).
-    setting("distant_land.horizon.*", Direct3D9, Direct3D9Only),
-    setting("graphics.z_buffer_format", Direct3D9, Direct3D9Only),
-    setting("graphics.refresh_rate", Direct3D9, Direct3D9Only),
-    setting("render.indexed_skinning", Direct3D9, Direct3D9Only),
-    setting("render.camera_relative", Direct3D9, Direct3D9Only),
-    setting("distant_land.native_depth_capture", Direct3D9, Direct3D9Only),
-    setting("distant_land.native_ppl_packets", Direct3D9, Direct3D9Only),
-    // d3d8 still loads it with its settings (inidata.h), and no other code of d3d8 uses it. The
-    // host's own fog_mode is the game's draw state (nirender host/src/material.rs:182), not this
-    // setting.
-    setting("render.fog_mode", Direct3D9, Direct3D9Only),
+    setting("render.pbr_materials", Gui),
+    setting("render.pbr_green", Gui),
+    setting("distant_land.per_pixel_original_lights", TomlOnly),
+    setting("graphics.sky_map_filter", TomlOnly),
+    setting("distant_land.per_pixel_particles", TomlOnly),
+    setting("gui.exponential_distance_multiplier", TomlOnly),
 ];
 
 /// The facts of a setting; `None` for a key with no row.
@@ -344,20 +308,6 @@ mod tests {
                 keys.iter().any(|key| covers(fact.key, key)),
                 "the row {} names no key of default.toml",
                 fact.key
-            );
-        }
-    }
-
-    #[test]
-    fn only_the_direct3d9_rows_have_no_place() {
-        for fact in FACTS {
-            assert_eq!(
-                fact.renderer == Direct3D9,
-                fact.place == Direct3D9Only,
-                "the row {} is {:?} and {:?}",
-                fact.key,
-                fact.renderer,
-                fact.place
             );
         }
     }

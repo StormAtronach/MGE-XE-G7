@@ -290,15 +290,12 @@ mod tests {
 
         // A changed key goes into the inline table and into the dotted keys, where they are.
         let mut document = ConfigDocument::open(&path);
-        document.set_number("render.camera_relative", 0.0).unwrap();
+        document.set_number("render.fps_counter", 1.0).unwrap();
         document.set_number("runtime.menu_caching", 1.0).unwrap();
         document.save().unwrap();
         let written = fs::read_to_string(&path).unwrap();
         assert!(!written.contains("[render]"), "{written}");
-        assert!(
-            written.contains("render = { fov = 80.0, camera_relative = false }"),
-            "{written}"
-        );
+        assert!(written.contains("render = { fov = 80.0, fps_counter = true }"), "{written}");
         assert!(written.contains("# keep my rendering note"), "{written}");
         assert!(written.contains("runtime.skip_intro = true"), "{written}");
         assert!(written.contains("runtime.menu_caching = true"), "{written}");
@@ -307,7 +304,7 @@ mod tests {
 
         let reopened = ConfigDocument::open(&path);
         assert_eq!(reopened.settings().render.fov, 80.0);
-        assert!(!reopened.settings().render.camera_relative);
+        assert!(reopened.settings().render.fps_counter);
         assert!(reopened.settings().runtime.skip_intro);
         assert!(reopened.settings().runtime.menu_caching);
         assert_eq!(reopened.settings().distant_land.fog.above_water_start, 3.0);
@@ -376,7 +373,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(
             &path,
-            "schema_version = 1\n\ngraphics = { anti_aliasing = \"x4\", z_buffer_format = \"d24s8\", vsync = \"one\", refresh_rate = 0, borderless = false, anisotropy = \"x2\", sky_map_filter = \"area\", transparency_antialiasing = false }\n\n[gui]\nlanguage = \"auto\"\n",
+            "schema_version = 1\n\ngraphics = { anti_aliasing = \"x4\", vsync = \"one\", borderless = false, anisotropy = \"x2\", sky_map_filter = \"area\", transparency_antialiasing = false }\n\n[gui]\nlanguage = \"auto\"\n",
         )
         .unwrap();
 
@@ -390,43 +387,6 @@ mod tests {
             ConfigDocument::open(&path).settings().graphics.anti_aliasing,
             AntiAliasing::X4
         );
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn native_ppl_packets_round_trips_through_toml_and_bindings() {
-        let root = test_root("native-ppl-packets");
-        let path = root.join(FILE_NAME);
-        fs::create_dir_all(&root).unwrap();
-        fs::write(&path, DEFAULT_DOCUMENT).unwrap();
-
-        let mut document = ConfigDocument::open(&path);
-        assert!(document.settings().distant_land.native_ppl_packets);
-        assert_eq!(document.get_number("distant_land.native_ppl_packets"), Some(1.0));
-
-        document.set_number("distant_land.native_ppl_packets", 0.0).unwrap();
-        document.save().unwrap();
-        assert!(!ConfigDocument::open(&path).settings().distant_land.native_ppl_packets);
-
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn camera_relative_round_trips_through_toml_and_bindings() {
-        let root = test_root("camera-relative");
-        let path = root.join(FILE_NAME);
-        fs::create_dir_all(&root).unwrap();
-        fs::write(&path, DEFAULT_DOCUMENT).unwrap();
-
-        let mut document = ConfigDocument::open(&path);
-        assert!(document.settings().render.camera_relative);
-        assert_eq!(document.get_number("render.camera_relative"), Some(1.0));
-
-        document.set_number("render.camera_relative", 0.0).unwrap();
-        document.save().unwrap();
-        let reloaded = ConfigDocument::open(&path);
-        assert!(!reloaded.settings().render.camera_relative);
-
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1192,6 +1152,57 @@ function = 3
             assert!(written.contains("# The graphics API of the wgpu renderer: auto"), "{written}");
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    /// The keys that no code read are gone. An old file with them loads, also with a value that was
+    /// bad, each entry gives a warning, the other settings stay, and a save removes only them.
+    #[test]
+    fn an_old_file_with_the_keys_that_nothing_read_keeps_its_other_settings() {
+        let root = test_root("old-unread-keys");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "schema_version = {SCHEMA_VERSION}\n\n[graphics]\nz_buffer_format = \"d24s8\"\nrefresh_rate = 999\nvsync = \"one\"\n\n[render]\nfog_mode = \"range_vertex\"\nindexed_skinning = false\ncamera_relative = true\nfov = 80.0\n\n[distant_land]\nnative_depth_capture = true\nnative_ppl_packets = true\ndraw_distance = 9.0\n\n[distant_land.horizon]\nculling = true\nazimuth_bins = 512\n"
+            ),
+        )
+        .unwrap();
+
+        let mut document = ConfigDocument::open(&path);
+        assert_eq!(document.state(), OpenState::Valid);
+        let mut expected = Settings::default();
+        expected.graphics.vsync = VSync::One;
+        expected.render.fov = 80.0;
+        expected.distant_land.draw_distance = 9.0;
+        assert_eq!(document.settings(), &expected);
+        let gone = [
+            "z_buffer_format",
+            "refresh_rate",
+            "fog_mode",
+            "indexed_skinning",
+            "camera_relative",
+            "native_depth_capture",
+            "native_ppl_packets",
+            "horizon",
+        ];
+        for key in gone {
+            assert!(
+                document.warnings().iter().any(|warning| warning.path.contains(key)),
+                "{key}: {:?}",
+                document.warnings()
+            );
+        }
+
+        document.set_number("render.fov", 90.0).unwrap();
+        document.save().unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        for key in gone {
+            assert!(!written.contains(key), "{key}:\n{written}");
+        }
+        expected.render.fov = 90.0;
+        assert_eq!(ConfigDocument::open(&path).settings(), &expected);
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// The two keys of the Direct3D 9 path are gone (W327, D391). An old file with them loads, each

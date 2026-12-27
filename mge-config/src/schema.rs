@@ -18,14 +18,6 @@ pub const WEATHER_NAMES: [&str; 10] = [
 pub const INPUT_COUNT: usize = 266;
 pub const TRIGGER_COUNT: usize = 4;
 pub const GRAPHICS_FUNCTION_COUNT: u8 = 54;
-pub const HORIZON_BIAS_Z_RANGE: (f32, f32) = (0.0, 32768.0);
-pub const HORIZON_OBJECT_BIAS_Z_RANGE: (f32, f32) = (0.0, 32768.0);
-pub const HORIZON_NEAR_UNITS_RANGE: (f32, f32) = (0.0, 65536.0);
-pub const HORIZON_RING_STEP_RANGE: (f32, f32) = (1.0, 65536.0);
-pub const HORIZON_MAX_RANGE_RANGE: (f32, f32) = (1.0, 1_048_576.0);
-pub const HORIZON_BINS_RANGE: (u32, u32) = (64, 4096);
-pub const HORIZON_SAMPLE_SPACING_RANGE: (f32, f32) = (1.0, 8192.0);
-pub const HORIZON_REBUILD_EYE_THRESHOLD_RANGE: (f32, f32) = (0.0, 8192.0);
 pub const FULL_TIER_MAX_RANGE: (u8, u8) = (0, 8);
 pub const FRAME_LATENCY_RANGE: (u32, u32) = (1, 3);
 
@@ -117,55 +109,6 @@ impl AntiAliasing {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ZBufferFormat {
-    #[default]
-    D24s8,
-    D24x8,
-    D32,
-    D16,
-    D16l,
-    D32fl,
-    Intz,
-    Rawz,
-    Df16,
-    Df24,
-}
-
-impl ZBufferFormat {
-    pub fn runtime_value(self) -> u8 {
-        match self {
-            Self::D24s8 => 75,
-            Self::D24x8 => 77,
-            Self::D32 => 71,
-            Self::D16 => 80,
-            Self::D16l => 70,
-            Self::D32fl => 82,
-            Self::Intz => 1,
-            Self::Rawz => 2,
-            Self::Df16 => 3,
-            Self::Df24 => 4,
-        }
-    }
-
-    pub fn from_runtime(value: u8) -> Option<Self> {
-        Some(match value {
-            75 => Self::D24s8,
-            77 => Self::D24x8,
-            71 => Self::D32,
-            80 => Self::D16,
-            70 => Self::D16l,
-            82 => Self::D32fl,
-            1 => Self::Intz,
-            2 => Self::Rawz,
-            3 => Self::Df16,
-            4 => Self::Df24,
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum VSync {
     #[default]
     Immediate,
@@ -234,30 +177,6 @@ impl Anisotropy {
             4 => Self::X4,
             8 => Self::X8,
             16 => Self::X16,
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FogMode {
-    DepthPixel,
-    DepthVertex,
-    #[default]
-    RangeVertex,
-}
-
-impl FogMode {
-    pub fn runtime_value(self) -> u8 {
-        self as u8
-    }
-
-    pub fn from_runtime(value: u8) -> Option<Self> {
-        Some(match value {
-            0 => Self::DepthPixel,
-            1 => Self::DepthVertex,
-            2 => Self::RangeVertex,
             _ => return None,
         })
     }
@@ -416,9 +335,7 @@ pub enum ReflectionResolution {
 #[serde(default)]
 pub struct GraphicsSettings {
     pub anti_aliasing: AntiAliasing,
-    pub z_buffer_format: ZBufferFormat,
     pub vsync: VSync,
-    pub refresh_rate: u8,
     pub borderless: bool,
     pub anisotropy: Anisotropy,
     /// How the wgpu renderer reads the sky's bilinear maps: the moons, the glare (W632).
@@ -430,9 +347,7 @@ impl Default for GraphicsSettings {
     fn default() -> Self {
         Self {
             anti_aliasing: AntiAliasing::None,
-            z_buffer_format: ZBufferFormat::D24s8,
             vsync: VSync::Immediate,
-            refresh_rate: 0,
             borderless: true,
             anisotropy: Anisotropy::X8,
             sky_map_filter: SkyMapFilter::Area,
@@ -445,10 +360,7 @@ impl Default for GraphicsSettings {
 #[serde(default)]
 pub struct RenderSettings {
     pub fov: f32,
-    pub fog_mode: FogMode,
     pub enable_shaders: bool,
-    pub indexed_skinning: bool,
-    pub camera_relative: bool,
     pub hdr_reaction_time: f32,
     pub fps_counter: bool,
     pub messages: bool,
@@ -547,11 +459,8 @@ impl Default for RenderSettings {
     fn default() -> Self {
         Self {
             fov: 75.0,
-            fog_mode: FogMode::RangeVertex,
             // On in a new file, with the chain of `ShaderSettings::default` (2026-10-18).
             enable_shaders: true,
-            indexed_skinning: false,
-            camera_relative: true,
             hdr_reaction_time: 2.0,
             fps_counter: false,
             messages: true,
@@ -644,8 +553,6 @@ pub struct DistantLandSettings {
     /// until the distant statics around the player are there, or 5 s. A move in play does not
     /// wait.
     pub wait_on_load: bool,
-    pub native_depth_capture: bool,
-    pub native_ppl_packets: bool,
     pub expanded_light_limit: bool,
     pub statics: bool,
     pub water_without_land: bool,
@@ -693,7 +600,6 @@ pub struct DistantLandSettings {
     /// engine's base texture and one decal. Off by default until the owner accepts the look.
     /// Read by numidium.exe when it starts.
     pub land_blend: bool,
-    pub horizon: HorizonSettings,
     pub weather: WeatherSet,
 }
 
@@ -705,8 +611,6 @@ impl Default for DistantLandSettings {
             enabled: true,
             automatic_rebuild: true,
             wait_on_load: true,
-            native_depth_capture: true,
-            native_ppl_packets: true,
             expanded_light_limit: true,
             statics: true,
             water_without_land: true,
@@ -733,7 +637,6 @@ impl Default for DistantLandSettings {
             per_pixel_particles: false,
             clustered_lights: false,
             land_blend: false,
-            horizon: HorizonSettings::default(),
             weather: WeatherSet::default(),
         }
     }
@@ -861,44 +764,6 @@ impl Default for ShadowSettings {
             cast_objects: true,
             cast_terrain: true,
             actor_distance: 4000.0,
-        }
-    }
-}
-
-/// `distant_land.horizon`: the settings of the horizon cull of mgeHost64's IPC host mode. They
-/// feed nothing since that mode went (simplification audit C1, 2026-12-21; the wgpu renderer has
-/// no horizon cull). They stay so that a settings file and the FFI of d3d8 that name them still
-/// work.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HorizonSettings {
-    pub culling: bool,
-    pub height_bias: f32,
-    pub object_bias: f32,
-    pub near_exclude: f32,
-    pub ring_step: f32,
-    pub max_range: f32,
-    pub azimuth_bins: u32,
-    pub sample_spacing: f32,
-    pub adaptive_gate: bool,
-    pub rebuild_eye_threshold: f32,
-    pub hierarchical_march: bool,
-}
-
-impl Default for HorizonSettings {
-    fn default() -> Self {
-        Self {
-            culling: true,
-            height_bias: 512.0,
-            object_bias: 256.0,
-            near_exclude: 2048.0,
-            ring_step: 4096.0,
-            max_range: 49152.0,
-            azimuth_bins: 512,
-            sample_spacing: 512.0,
-            adaptive_gate: true,
-            rebuild_eye_threshold: 16.0,
-            hierarchical_march: true,
         }
     }
 }

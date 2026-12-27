@@ -60,10 +60,8 @@ wgpu renderer needs it, because it draws the picture.
 | Path | Accepted values |
 | --- | --- |
 | `graphics.anti_aliasing` | `none`, `x2`, `x4`, `x8` |
-| `graphics.z_buffer_format` | `d24s8`, `d24x8`, `d32`, `d16`, `d16l`, `d32fl`, `intz`, `rawz`, `df16`, `df24` |
 | `graphics.vsync` | `immediate`, `one`, `two`, `three`, `four` |
 | `graphics.anisotropy` | `off`, `x2`, `x4`, `x8`, `x16` |
-| `render.fog_mode` | `depth_pixel`, `depth_vertex`, `range_vertex` |
 | `render.screenshot_format` | `bmp`, `jpeg`, `dds`, `png`, `tga` |
 | `render.screenshot_suffix` | `timestamp`, `ordinal`, `character_ordinal`, `character_game_time_ordinal` |
 | `render.window_align_x`, `render.window_align_y` | `left`, `center`, `right` |
@@ -103,14 +101,11 @@ the same mapping ten times.
 | `[Misc] Initial 3rd Person Camera Z` | `runtime.camera_z` |
 | `[Misc] Crosshair Autohide` | `runtime.crosshair_autohide` |
 | `[Global Graphics] Antialiasing Level` | `graphics.anti_aliasing` |
-| `[Global Graphics] Z-Buffer Format` | `graphics.z_buffer_format` |
 | `[Global Graphics] VWait` | `graphics.vsync` |
-| `[Global Graphics] Refresh Rate` | `graphics.refresh_rate` |
 | `[Global Graphics] Borderless Window` | `graphics.borderless` |
 | `[Render State] Anisotropic Filtering Level` | `graphics.anisotropy` |
 | `[Render State] Transparency Antialiasing` | `graphics.transparency_antialiasing` |
 | `[Render State] Horizontal Screen FOV` | `render.fov` |
-| `[Render State] Fog Mode` | `render.fog_mode` |
 | `[Render State] Hardware Shader` | `render.enable_shaders` |
 | `[Render State] HDR Reaction Time` | `render.hdr_reaction_time` |
 | `[Render State] MGE FPS Counter` | `render.fps_counter` |
@@ -123,7 +118,6 @@ the same mapping ten times.
 | `[Render State] UI Scaling` | `render.ui_scale` |
 | `[Render State] Window Align X` | `render.window_align_x` |
 | `[Render State] Window Align Y` | `render.window_align_y` |
-| (new, no INI key) | `render.camera_relative` |
 | (new, no INI key) | `render.table_order` |
 | (new, no INI key) | `render.tone_curve` |
 | (new, no INI key) | `render.mip_budget_ms` |
@@ -176,8 +170,6 @@ makes the levels of a new area sooner and costs more GPU time in the frames afte
 fixed amount of work in each frame instead of a time. Read by numidium.exe when it starts; a time
 outside the range reads as the default, `0.5`, with a warning. For a test, `MGE_XE_MADE_LEVELS_MS` overrides it.
 
-No part of this Numidium reads `render.indexed_skinning`. The file can still have it.
-
 ### Distant land
 
 | Obsolete `[Distant Land]` key | TOML path |
@@ -213,18 +205,6 @@ No part of this Numidium reads `render.indexed_skinning`. The file can still hav
 | `Sun Shadow Map Resolution` | `distant_land.shadows.map_resolution` |
 | `Per Pixel Shader` | `distant_land.per_pixel_lighting` |
 | `Per Pixel Shader Flags` | `distant_land.per_pixel_mode` |
-| `Terrain Horizon Culling` | `distant_land.horizon.culling` |
-| `Horizon Height Bias` | `distant_land.horizon.height_bias` |
-| `Horizon Object Bias` | `distant_land.horizon.object_bias` |
-| `Horizon Near Exclude` | `distant_land.horizon.near_exclude` |
-| `Horizon Ring Step` | `distant_land.horizon.ring_step` |
-| `Horizon Max Range` | `distant_land.horizon.max_range` |
-| `Horizon Azimuth Bins` | `distant_land.horizon.azimuth_bins` |
-| `Horizon Sample Spacing` | `distant_land.horizon.sample_spacing` |
-| `Horizon Adaptive Gate` | `distant_land.horizon.adaptive_gate` |
-| `Horizon Hierarchical March` | `distant_land.horizon.hierarchical_march` |
-| (new, no INI key) | `distant_land.native_depth_capture` |
-| (new, no INI key) | `distant_land.native_ppl_packets` |
 | (new, no INI key) | `distant_land.expanded_light_limit` |
 | (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false`) |
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
@@ -232,7 +212,7 @@ No part of this Numidium reads `render.indexed_skinning`. The file can still hav
 | (new, no INI key) | `distant_land.land_blend` (default `false`) |
 | (new, no INI key) | `views.full_tier_max` (default `1`, range 0 to 8: how many views of a frame get the parts of Numidium that a mod asks for with `mge.camera.setViewOptions`; 0 refuses every request; only the wgpu renderer reads it) |
 
-`src/default.toml` describes each of these new keys, and `render.camera_relative` too.
+`src/default.toml` describes each of these new keys.
 
 These keys have no obsolete INI predecessor and no C++ binding: only the wgpu renderer
 reads them.

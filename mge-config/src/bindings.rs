@@ -1,6 +1,6 @@
 use crate::schema::{
-    Alignment, Anisotropy, AntiAliasing, FogMode, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve,
-    VSync, WEATHER_NAMES, ZBufferFormat,
+    Alignment, Anisotropy, AntiAliasing, PerPixelMode, ScreenshotFormat, ScreenshotSuffix, Settings, ToneCurve, VSync,
+    WEATHER_NAMES,
 };
 
 #[cfg(feature = "contract-test")]
@@ -118,18 +118,13 @@ impl Settings {
     fn runtime_number(&self, path: &str) -> Option<RuntimeNumber> {
         let value = match path {
             "graphics.anti_aliasing" => self.graphics.anti_aliasing.runtime_value().into(),
-            "graphics.z_buffer_format" => self.graphics.z_buffer_format.runtime_value().into(),
             "graphics.vsync" => self.graphics.vsync.runtime_value().into(),
-            "graphics.refresh_rate" => self.graphics.refresh_rate.into(),
             "graphics.borderless" => bool_number(self.graphics.borderless),
             "graphics.anisotropy" => self.graphics.anisotropy.runtime_value().into(),
             "graphics.transparency_antialiasing" => bool_number(self.graphics.transparency_antialiasing),
             "render.fov" => self.render.fov.into(),
-            "render.fog_mode" => self.render.fog_mode.runtime_value().into(),
             "render.tone_curve" => self.render.tone_curve.runtime_value().into(),
             "render.enable_shaders" => bool_number(self.render.enable_shaders),
-            "render.indexed_skinning" => bool_number(self.render.indexed_skinning),
-            "render.camera_relative" => bool_number(self.render.camera_relative),
             "render.hdr_reaction_time" => self.render.hdr_reaction_time.into(),
             "render.fps_counter" => bool_number(self.render.fps_counter),
             "render.messages" => bool_number(self.render.messages),
@@ -151,8 +146,6 @@ impl Settings {
             "distant_land.enabled" => bool_number(self.distant_land.enabled),
             "distant_land.automatic_rebuild" => bool_number(self.distant_land.automatic_rebuild),
             "distant_land.wait_on_load" => bool_number(self.distant_land.wait_on_load),
-            "distant_land.native_depth_capture" => bool_number(self.distant_land.native_depth_capture),
-            "distant_land.native_ppl_packets" => bool_number(self.distant_land.native_ppl_packets),
             "distant_land.expanded_light_limit" => bool_number(self.distant_land.expanded_light_limit),
             "distant_land.statics" => bool_number(self.distant_land.statics),
             "distant_land.water_without_land" => bool_number(self.distant_land.water_without_land),
@@ -196,16 +189,6 @@ impl Settings {
             "distant_land.per_pixel_mode" => self.distant_land.per_pixel_mode.runtime_value().into(),
             "distant_land.per_pixel_light_fade" => bool_number(self.distant_land.per_pixel_light_fade),
             "distant_land.per_pixel_light_fade_radius" => self.distant_land.per_pixel_light_fade_radius.into(),
-            "distant_land.horizon.culling" => bool_number(self.distant_land.horizon.culling),
-            "distant_land.horizon.height_bias" => self.distant_land.horizon.height_bias.into(),
-            "distant_land.horizon.object_bias" => self.distant_land.horizon.object_bias.into(),
-            "distant_land.horizon.near_exclude" => self.distant_land.horizon.near_exclude.into(),
-            "distant_land.horizon.ring_step" => self.distant_land.horizon.ring_step.into(),
-            "distant_land.horizon.max_range" => self.distant_land.horizon.max_range.into(),
-            "distant_land.horizon.azimuth_bins" => self.distant_land.horizon.azimuth_bins.into(),
-            "distant_land.horizon.sample_spacing" => self.distant_land.horizon.sample_spacing.into(),
-            "distant_land.horizon.adaptive_gate" => bool_number(self.distant_land.horizon.adaptive_gate),
-            "distant_land.horizon.hierarchical_march" => bool_number(self.distant_land.horizon.hierarchical_march),
             _ => return self.weather_number(path),
         };
         Some(value)
@@ -236,15 +219,10 @@ impl Settings {
                 self.graphics.anti_aliasing = AntiAliasing::from_runtime(integer::<u8>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
-            "graphics.z_buffer_format" => {
-                self.graphics.z_buffer_format = ZBufferFormat::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
             "graphics.vsync" => {
                 self.graphics.vsync = VSync::from_runtime(integer::<u8>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
-            "graphics.refresh_rate" => self.graphics.refresh_rate = integer::<u8>(value, path)?,
             "graphics.borderless" => self.graphics.borderless = number_bool(value, path)?,
             "graphics.anisotropy" => {
                 self.graphics.anisotropy = Anisotropy::from_runtime(integer::<u8>(value, path)?)
@@ -252,17 +230,11 @@ impl Settings {
             }
             "graphics.transparency_antialiasing" => self.graphics.transparency_antialiasing = number_bool(value, path)?,
             "render.fov" => self.render.fov = finite_f32(value, path)?,
-            "render.fog_mode" => {
-                self.render.fog_mode = FogMode::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
             "render.tone_curve" => {
                 self.render.tone_curve = ToneCurve::from_runtime(integer::<u32>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
             "render.enable_shaders" => self.render.enable_shaders = number_bool(value, path)?,
-            "render.indexed_skinning" => self.render.indexed_skinning = number_bool(value, path)?,
-            "render.camera_relative" => self.render.camera_relative = number_bool(value, path)?,
             "render.hdr_reaction_time" => self.render.hdr_reaction_time = finite_f32(value, path)?,
             "render.fps_counter" => self.render.fps_counter = number_bool(value, path)?,
             "render.messages" => self.render.messages = number_bool(value, path)?,
@@ -296,8 +268,6 @@ impl Settings {
             "distant_land.enabled" => self.distant_land.enabled = number_bool(value, path)?,
             "distant_land.automatic_rebuild" => self.distant_land.automatic_rebuild = number_bool(value, path)?,
             "distant_land.wait_on_load" => self.distant_land.wait_on_load = number_bool(value, path)?,
-            "distant_land.native_depth_capture" => self.distant_land.native_depth_capture = number_bool(value, path)?,
-            "distant_land.native_ppl_packets" => self.distant_land.native_ppl_packets = number_bool(value, path)?,
             "distant_land.expanded_light_limit" => self.distant_land.expanded_light_limit = number_bool(value, path)?,
             "distant_land.statics" => self.distant_land.statics = number_bool(value, path)?,
             "distant_land.water_without_land" => self.distant_land.water_without_land = number_bool(value, path)?,
@@ -357,18 +327,6 @@ impl Settings {
             "distant_land.per_pixel_light_fade" => self.distant_land.per_pixel_light_fade = number_bool(value, path)?,
             "distant_land.per_pixel_light_fade_radius" => {
                 self.distant_land.per_pixel_light_fade_radius = finite_f32(value, path)?
-            }
-            "distant_land.horizon.culling" => self.distant_land.horizon.culling = number_bool(value, path)?,
-            "distant_land.horizon.height_bias" => self.distant_land.horizon.height_bias = finite_f32(value, path)?,
-            "distant_land.horizon.object_bias" => self.distant_land.horizon.object_bias = finite_f32(value, path)?,
-            "distant_land.horizon.near_exclude" => self.distant_land.horizon.near_exclude = finite_f32(value, path)?,
-            "distant_land.horizon.ring_step" => self.distant_land.horizon.ring_step = finite_f32(value, path)?,
-            "distant_land.horizon.max_range" => self.distant_land.horizon.max_range = finite_f32(value, path)?,
-            "distant_land.horizon.azimuth_bins" => self.distant_land.horizon.azimuth_bins = integer::<u32>(value, path)?,
-            "distant_land.horizon.sample_spacing" => self.distant_land.horizon.sample_spacing = finite_f32(value, path)?,
-            "distant_land.horizon.adaptive_gate" => self.distant_land.horizon.adaptive_gate = number_bool(value, path)?,
-            "distant_land.horizon.hierarchical_march" => {
-                self.distant_land.horizon.hierarchical_march = number_bool(value, path)?
             }
             _ => return self.set_weather_number(path, value),
         }

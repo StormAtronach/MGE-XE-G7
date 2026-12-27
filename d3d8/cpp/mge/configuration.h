@@ -140,25 +140,8 @@ struct ConfigurationStruct {
         float FgOD[10];
     } DL;
 
-    // Terrain horizon culling. It feeds nothing since the IPC host mode of mgeHost64 went (audit C1,
-    // 2026-12-21): it is read from the settings and kept for the FFI of apiffi.cpp only. Kept outside DL because DL is reinterpret_cast to the MWSE-shared
-    // DistantLandRenderConfig (api.h) and must stay layout-identical to it. The INI keys still
-    // live in the "Distant Land" section (see inidata.h).
-    struct {
-        bool Culling;
-        float BiasZ;
-        float ObjectBiasZ;
-        float NearUnits;
-        float RingStep;
-        float MaxRange;
-        DWORD Bins;
-        float SampleSpacing;
-        bool AdaptiveGate;
-        bool HierarchicalMarch;
-    } Horizon;
-
-    // Grass settings with no weather to key off. Kept outside DL for the same layout reason as
-    // Horizon: DL must stay identical to the MWSE-shared DistantLandRenderConfig.
+    // Grass settings with no weather to key off. Kept outside DL: DL is reinterpret_cast to the
+    // MWSE-shared DistantLandRenderConfig (api.h) and must stay layout-identical to it.
     struct {
         // Constant wind vector magnitude applied to grass in interiors, which have no weather to
         // drive the per-weather wind factors. Same units as the smoothed exterior wind vector.
@@ -168,7 +151,7 @@ struct ConfigurationStruct {
     } Grass;
 
     // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the
-    // same layout reason as Horizon. Only the wgpu helper reads them, through the settings
+    // same layout reason as Grass. Only the wgpu helper reads them, through the settings
     // record (Deviceless::sendSettings). When all three are off, the helper makes no shadow map.
     struct {
         // The characters and the loose objects: class 0 of the table.
@@ -184,7 +167,7 @@ struct ConfigurationStruct {
     } ShadowCasters;
 
     // The look of the wgpu renderer that only its helper draws, sent with the settings record
-    // (Deviceless::sendSettings). Kept outside DL for the same layout reason as Horizon.
+    // (Deviceless::sendSettings). Kept outside DL for the same layout reason as Grass.
     struct {
         // render.tone_curve, the numbers of mge-config's ToneCurve: 0 the curve of MGE XE.
         unsigned int ToneCurve;
