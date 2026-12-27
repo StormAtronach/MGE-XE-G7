@@ -6,7 +6,7 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
-mimalloc = { version = "0.1", features = ["v3"] }
+mimalloc = "3.7"
 tracing = { version = "0.1", features = ["release_max_level_info"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 bytemuck = { version = "1.24", features = ["derive"] }

@@ -30,8 +30,8 @@ serde.workspace = true
 toml = "1.1"
 tracing.workspace = true
 uncased = "0.9"
-mimalloc = { version = "0.1", features = ["v3"] }
-libmimalloc-sys = "0.1"
+mimalloc = "3.7"
+libmimalloc-sys = "3.7"
 memmap2.workspace = true
 meshopt.workspace = true
 blake3.workspace = true

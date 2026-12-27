@@ -8,7 +8,7 @@ build = "build.rs"
 anyhow = "1"
 eframe = { version = "0.35.0", default-features = false, features = ["default_fonts", "glow"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-mimalloc = { version = "0.1", features = ["v3"] }
+mimalloc = "3.7"
 mge-config = { path = "../mge-config" }
 rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 rust-i18n = "4"
