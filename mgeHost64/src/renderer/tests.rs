@@ -1490,6 +1490,12 @@ mod settings_tests {
         assert_eq!(land.chain_skip(), Some(debug_view::FOG_VIEW_OUT));
         assert_eq!(land.sea_caustics_skip(), Some(debug_view::FOG_VIEW_OUT));
         assert!(land.overlay_lines().iter().any(|line| line == debug_view::FOG_VIEW_LINE));
+        // The view `glow` leaves out the same two, and keeps the glows of the distant lights.
+        land.debug_view.tune("view glow");
+        assert_eq!(land.chain_skip(), Some(debug_view::GLOW_VIEW_OUT));
+        assert_eq!(land.sea_caustics_skip(), Some(debug_view::GLOW_VIEW_OUT));
+        assert_ne!(land.sprite_skip(Kind::Points), Some(debug_view::FOG_VIEW_OUT));
+        assert!(land.overlay_lines().iter().any(|line| line == debug_view::GLOW_VIEW_LINE));
         land.debug_view.tune("view off");
         assert_ne!(land.chain_skip(), Some(debug_view::FOG_VIEW_OUT));
         std::fs::remove_dir_all(&root).unwrap();

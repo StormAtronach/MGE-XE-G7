@@ -293,7 +293,7 @@ A debug view shows one value of the renderer in the picture, for a developer's t
 one shader view is on at a time. The line sources are a set beside it: each source that is on
 adds lines to one line pass, which draws them on the picture.
 
-The views `lights`, `shadow-layers`, `fog` and `water` add no work to normal play. Their code is only
+The views `lights`, `shadow-layers`, `fog`, `glow` and `water` add no work to normal play. Their code is only
 in the pipelines that the view makes when it goes on, and the view drops them when it goes
 off. So the frame in which a view goes on makes its first pipelines and takes longer. While
 the `water` view is on, each frame draws the reflection, also with the plane out of
@@ -307,6 +307,7 @@ view.
 | `water <term>` | one term of the built-in water shader, 1 to 10: the table and the rule for a core mod's `water_color` are in `docs/core-mods.md`, "The water debug views" |
 | `post <term>` | 1 tints the result of the post chain, 2 shows its linear depth over 10000 units as grey |
 | `fog` | each draw writes the part of the fog that it applied, as grey: black no fog, white all fog. It is the draw's own fog: that of the game's scene or of the shape's own fog property for a draw of the game, none for a material without fog, the curve of the distant land for the land, the statics and the grass, and that of the water for the water, from above or below. Each draw of the sky (the dome, the clouds, the stars, the sun, the moons) is blue; a draw that adds to the picture writes black, the sun glare too. The dark overlay of the actors' stencil shadows writes nothing, so the fog under a shadow shows. The glows of the distant lights, the caustics of the sea, the blend and the post chain are left out while it is on (they add to the grey or change it), and the overlay names them |
+| `glow` | the light that each draw gives of itself: the emissive colour of its material with its texture, its glow map, or the whole draw when it adds to the picture (flames, magic, the glare of the sun). All else is black, and it covers what glows behind it: the land, the water, the grass, the sky dome, the clouds, the rain, the snow, steam and smoke. The glows of the distant lights stay. The caustics of the sea, the blend and the post chain are left out, and the overlay names them |
 
 The line sources: `lights`, `shadow-boxes`, `bounds`, `lua`.
 
@@ -406,7 +407,7 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   distant statics; `smoke` leaves out the distant smoke. While the game runs, `nirender.tune("skip water,grass")` changes the set,
   and `nirender.tune("skip none")` leaves nothing out. A change comes in at the end of the
   frame. Nothing is saved, and the debug overlay (F10) shows a set that differs from its start.
-- `nirender.tune("far blends on")` and `"far blends off"` (the start value), while the game runs:
+- `nirender.tune("far blends on")` (the start value) and `"far blends off"`, while the game runs. With it on,
   the blended draws of the game, such as a mod's high clouds, go past the game's view range of
   7168 units, and the distant land hides them.
 - `MGE_XE_LAND_BLEND=0` or `1`: the 4-texture ground blend of W811 off or on, over the setting

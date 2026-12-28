@@ -41,6 +41,7 @@ makes the renderer refuse the file. The guide has more under "The file" and "Set
 | Key | Value | Description |
 | --- | --- | --- |
 | `interface` | `mge-xe-wgsl 1` | Needed. |
+| `title` | text | The name that the setup program and the options in the game show. Without the key, they show the file name. A Numidium older than this key refuses a file that has it. |
 | `passes` | names with commas | Needed. The fragment functions in their order. After a name, `/N` makes the target N times smaller on each side (N is 1 or more), and `f16` gives it 16-bit floats. They can be in any order. |
 | `category` | `scene`, `atmosphere`, `lens`, `sensor`, `tone`, `none` or `final` | The place in the chain. It gives a priority: 1000000, 2000000, 3000000, 4000000, 5000000, 6000000 or 9000000 in this order. Without the key, it is `none`. |
 | `priority_adjust` | whole number | It is added to the priority. Without the key, it is 0. A shader with exactly 6000000 stays where the chain has it: it takes the priority of the last shader before it that has another number. With none before it, it takes the first such number in the chain. So `none` with a number other than 0 here is sorted by its own priority. |
@@ -385,7 +386,7 @@ From `XE Mod Water.wgsl`:
 | `sun_glint(eye_vec: vec3f, normal: vec3f, fog_a: f32) -> vec3f` | The sunlight that the water mirrors to the camera. `fog_a` is the a of the fog. |
 | `underwater(uv: vec2f, w: f32, texcoords: vec4f, world_xy: vec2f, eye_vec: vec3f, dist: f32) -> vec4f` | The built-in look of the water from below. Uniform flow. |
 | `underwater_clear(dist: f32) -> f32` | How much of the picture behind the water is left from below: `exp(-dist / 500)`. |
-| `water_fog_view(eye_vec: vec3f, dist: f32) -> vec4f` | The fog as grey, for the debug view `fog`. |
+| `water_fog_view(eye_vec: vec3f, dist: f32) -> vec4f` | The fog as grey, for the debug view `fog`, or black for `glow`. |
 | `water_normal(texcoords: vec4f, distance: f32, world_xy: vec2f) -> vec3f` | The built-in normal of the waves. A core mod changes it only for the standard look. Uniform flow. |
 | `caustic_light(under: vec3f, sun: vec3f, time: f32, distance: f32, strength: f32) -> f32` | What the caustics add to 1 for a point under the water. `under` has the point's x and y, and its height above the surface as z (below 0 under the water). `sun` is the direction in which the sunlight goes. `time` is the time of the water, and `distance` is the distance from the camera. Uniform flow. |
 
@@ -420,7 +421,8 @@ nirender:
 | `shadow_of_cascades_temporal(z: f32, p: vec4f, n: vec4f) -> f32` | The same with the temporal history of the frame before, where the home has it (`shadow_history`). |
 | `shadow_history_place(clip: vec4f) -> vec3f` | The place in the history of a point at the clip place `clip` on the screen of the history's frame: xy its uv (0 to 1, y down), z its distance along the view axis then; all 0 behind that camera or outside its picture. |
 | `shadow_history_take(h: vec2f, distance: f32, own: f32, temporal: vec4f) -> f32` | The shadow of a point from the history `h` at its place (r the shadow, g the distance of that pixel): `own` where the pixel is at another distance (another surface), else the history within `temporal.y` of `own`. |
-| `fog_view_on() -> bool` | True while the debug view `fog` is on. |
+| `fog_view_on() -> bool` | True while the debug view `fog` or `glow` is on. |
+| `fog_view_color(amount: f32) -> vec3f` | The colour to give then: grey by the part `amount` that the fog took, or black in the view `glow`. |
 | `air_scattering(direction: vec3f, depth: f32, sun: vec3f, sky: vec3f, outscatter: vec3f, inscatter: vec3f, altitude: vec3f) -> vec3f` | The light that the air adds in a direction. `depth` is the depth of the air, 0 to 1, with 1 for the sky. Test first that the scattering is on (`u.sky.w > 0.5`). |
 | `clip_with(relative: mat4x4f, world: vec3f) -> vec4f` | The clip position of a place in the world. The matrix must be relative to the camera. |
 | `clip_of(world: vec3f) -> vec4f` | The same with `u.relative`. |
@@ -455,7 +457,7 @@ A water shader can also read these values, but they can change.
 | `sky` | `vec4f` | rgb is the sky colour with the far scatter colour. w is 1 while the scattering is on. All of it is 0 while it is off. |
 | `outscatter`, `inscatter` | `vec4f` | The two scatter colours, or 0 while the scattering is off. |
 | `sun_altitude` | `vec4f` | xyz has the three values of the sun's height for the scattering, or 0 while the scattering is off. |
-| `debug` | `vec4f` | x is 1 while the debug view `fog` is on. |
+| `debug` | `vec4f` | x is 1 while the debug view `fog` or `glow` is on. y is 1 with `glow`. |
 
 In the fields from `sun_direction` to `sun_altitude`, a `w` that has no description is 0.
 

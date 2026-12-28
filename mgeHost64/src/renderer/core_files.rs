@@ -683,7 +683,7 @@ mod tests {
         // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
         // `point_light_falloff` (audit D1, part 2).
         // W878: the grass past the view range of the game has the fog of the distant land.
-        assert_eq!(fnv(GRASS.text()), 0xfaa9_0efa_c5af_fab2);
+        assert_eq!(fnv(GRASS.text()), 0xc04f_8235_3f70_9cd5);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
         // W299: the last level of the reflection is `water.projection.w`, not 5.0.
         // W341 C4: the water, the sky and the fog call the one formula of the scattering.
-        assert_eq!(fnv(WATER.part("common")), 0x1a85_bebd_fd53_cd11);
+        assert_eq!(fnv(WATER.part("common")), 0x1e0e_ee15_2ebf_18fb);
         assert_eq!(fnv(WATER.part("caustics")), 0x7c9f_798d_fb1b_82ac);
         assert_eq!(fnv(WATER.part("water_normal")), 0xc7fa_1ed7_c273_59f8);
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
@@ -734,9 +734,9 @@ mod tests {
         assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
         assert_eq!(fnv(WORLD.part("shade")), 0xa338_b6d7_712d_323b);
         // The z axis of the camera of each view (`camera_z`, audit C7).
-        assert_eq!(fnv(COMMON.part("view")), 0xc243_fb0c_1460_f0b8);
+        assert_eq!(fnv(COMMON.part("view")), 0x0288_9bd5_d8f5_f3fa);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);
-        assert_eq!(fnv(COMMON.part("fog")), 0x2ce2_782a_44d4_8d9f);
+        assert_eq!(fnv(COMMON.part("fog")), 0x7522_f966_3db1_99ae);
     }
 
     #[test]

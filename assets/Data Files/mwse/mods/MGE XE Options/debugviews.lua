@@ -21,7 +21,7 @@ local hotreload = require("MGE XE Options.hotreload")
 local nirender = include("akulakhan")
 
 -- The views of the helper (debug_view.rs, View::NAMES), with "off" first.
-this.views = { "off", "lights", "shadow-layers", "shadow-map", "water", "post", "fog" }
+this.views = { "off", "lights", "shadow-layers", "shadow-map", "water", "post", "fog", "glow" }
 
 -- The views that take a term, with their largest term: the water 1 to 10 (docs/core-mods.md,
 -- "The water debug views"), the post chain 1 to 2.

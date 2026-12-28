@@ -367,9 +367,9 @@ fn underwater_clear(dist: f32) -> f32 {
 // Above the water it is the fog of `fog_water`, from below that of `underwater`.
 fn water_fog_view(eye_vec: vec3f, dist: f32) -> vec4f {
     if water.modes.y > 0.5 {
-        return vec4f(vec3f(1.0 - underwater_clear(dist)), 1.0);
+        return vec4f(fog_view_color(1.0 - underwater_clear(dist)), 1.0);
     }
-    return vec4f(vec3f(1.0 - fog_water(eye_vec, dist).a), 1.0);
+    return vec4f(fog_view_color(1.0 - fog_water(eye_vec, dist).a), 1.0);
 }
 //! part: caustics
 

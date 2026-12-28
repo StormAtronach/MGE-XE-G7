@@ -22,8 +22,15 @@ struct View {
 @group(0) @binding(0) var<uniform> u: View;
 
 // The debug view `fog` (`View::debug` x): a draw writes the part of the fog that it applied.
+// It is on with the view `glow` too, where these draws give no light of their own.
 fn fog_view_on() -> bool {
     return u.debug.x > 0.5;
+}
+
+// The colour of a draw in the debug view `fog`, whose fog took `amount` (0 to 1): grey. Black in
+// the view `glow` (`View::debug` y).
+fn fog_view_color(amount: f32) -> vec3f {
+    return vec3f(select(amount, 0.0, u.debug.y > 0.5));
 }
 
 // The clip position of a position in the space of the world, by a matrix that is relative to
@@ -73,7 +80,7 @@ fn fog_with(lit: vec3f, world: vec3f, scatter: bool, lamp_air: vec3f) -> vec3f {
     let exponential = clamp(exp(-fog_distance), 0.0, 1.0);
     let fog = select(linear, exponential, u.flags.x > 0.5 && distance > fog_range());
     if fog_view_on() {
-        return vec3f(1.0 - fog);
+        return fog_view_color(1.0 - fog);
     }
     // fogColourScatter: the light that the air adds, in good weather and over the water.
     var added = u.fog_color.rgb * (1.0 - fog);

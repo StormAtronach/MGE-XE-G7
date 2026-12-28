@@ -33,6 +33,10 @@ pub enum View {
     /// fog); the sky and the clouds are blue. The passes that would add to the grey or change
     /// it are left out while it is on ([`FOG_VIEW_OUT`]).
     Fog,
+    /// Each draw writes only the light that it gives of itself: its emissive colour, its glow map,
+    /// or all of it for a draw that adds to the picture. The rest is black and still covers what is
+    /// behind it. It is what a bloom of the scene's own lights would start from.
+    Glow,
 }
 
 /// Why a pass is left out with the view `fog`: the glows of the distant lights and the caustics
@@ -40,12 +44,19 @@ pub enum View {
 /// colour, and the post chain changes the picture.
 pub const FOG_VIEW_OUT: &str = "left out by the debug view fog";
 
+/// Why a pass is left out with the view `glow`: as with `fog`, but the glows of the distant lights
+/// stay, because they are light.
+pub const GLOW_VIEW_OUT: &str = "left out by the debug view glow";
+
+/// The overlay line of the view `glow`: the passes that it leaves out.
+pub const GLOW_VIEW_LINE: &str = "debug view glow: sea caustics, blend and post chain left out";
+
 /// The overlay line of the view `fog`: the passes that it leaves out.
 pub const FOG_VIEW_LINE: &str = "debug view fog: glows, sea caustics, blend and post chain left out";
 
 impl View {
-    /// The names of the views, in the order of their ids (1 to 6).
-    const NAMES: [&'static str; 6] = ["lights", "shadow-layers", "shadow-map", "water", "post", "fog"];
+    /// The names of the views, in the order of their ids (1 to 7).
+    const NAMES: [&'static str; 7] = ["lights", "shadow-layers", "shadow-map", "water", "post", "fog", "glow"];
 
     /// The view of a name and its term. The water and the post chain take a term above 0;
     /// the other views take none.
@@ -63,8 +74,9 @@ impl View {
             ("water", Some(term)) => View::Water(term?),
             ("post", Some(term)) => View::Post(term?),
             ("fog", None) => View::Fog,
+            ("glow", None) => View::Glow,
             ("water" | "post", None) => return Err(format!("the view {name} takes a term")),
-            ("lights" | "shadow-layers" | "shadow-map" | "fog", Some(_)) => {
+            ("lights" | "shadow-layers" | "shadow-map" | "fog" | "glow", Some(_)) => {
                 return Err(format!("the view {name} takes no term"));
             }
             _ => return Err(format!("no view is named {name:?} (the views: {})", View::NAMES.join(", "))),
@@ -72,7 +84,7 @@ impl View {
         Ok(view)
     }
 
-    /// The id of the view ([`view_id`]): 0 none, then 1 to 6 in the order of [`View::NAMES`].
+    /// The id of the view ([`view_id`]): 0 none, then 1 to 7 in the order of [`View::NAMES`].
     pub fn id(self) -> u32 {
         match self {
             View::None => view_id::NONE,
@@ -82,6 +94,7 @@ impl View {
             View::Water(_) => view_id::WATER,
             View::Post(_) => view_id::POST,
             View::Fog => view_id::FOG,
+            View::Glow => view_id::GLOW,
         }
     }
 
@@ -147,6 +160,29 @@ impl DebugView {
     /// passes left out ([`FOG_VIEW_OUT`]).
     pub fn fog(&self) -> bool {
         self.view == View::Fog
+    }
+
+    pub fn glow(&self) -> bool {
+        self.view == View::Glow
+    }
+
+    /// Why the frame leaves out the passes that would change the picture of the view `fog` or
+    /// `glow`, or nothing with another view.
+    pub fn leaves_out(&self) -> Option<&'static str> {
+        match self.view {
+            View::Fog => Some(FOG_VIEW_OUT),
+            View::Glow => Some(GLOW_VIEW_OUT),
+            _ => None,
+        }
+    }
+
+    /// The overlay line of the view `fog` or `glow`.
+    pub fn left_out_line(&self) -> Option<&'static str> {
+        match self.view {
+            View::Fog => Some(FOG_VIEW_LINE),
+            View::Glow => Some(GLOW_VIEW_LINE),
+            _ => None,
+        }
     }
 
     /// The id of the frame's view for the crate (`FrameParameters::debug_view`). The view of
@@ -300,6 +336,8 @@ mod tests {
         assert_eq!(View::parse("fog", None), Ok(View::Fog));
         assert!(View::parse("fog", Some("1")).is_err());
         assert_eq!(View::Fog.describe(), "fog");
+        assert_eq!(View::parse("glow", None), Ok(View::Glow));
+        assert!(View::parse("glow", Some("1")).is_err());
         for (id, name) in View::NAMES.iter().enumerate() {
             let term = matches!(*name, "water" | "post").then_some("1");
             assert_eq!(View::parse(name, term).unwrap().id(), id as u32 + 1);
@@ -412,16 +450,20 @@ mod tests {
     fn the_fog_view_is_a_world_variant_and_the_only_lane() {
         let mut debug = DebugView::default();
         assert!(!debug.fog());
-        assert_eq!(crate::renderer::view::fog_view_lane(debug.fog()), [0.0; 4]);
+        assert_eq!(crate::renderer::view::fog_view_lane(debug.fog(), debug.glow()), [0.0; 4]);
         debug.tune("view fog");
         assert!(debug.fog());
         assert_eq!(debug.frame_id(false), view_id::FOG);
         assert_eq!(nirender_wgpu::debug_lines::world_variant(debug.frame_id(false)), view_id::FOG);
-        assert_eq!(crate::renderer::view::fog_view_lane(debug.fog())[0], 1.0);
+        assert_eq!(crate::renderer::view::fog_view_lane(debug.fog(), debug.glow())[0], 1.0);
         for other in ["view lights", "view shadow-map", "view water 5", "view post 2", "view off"] {
             debug.tune(other);
             assert!(!debug.fog(), "{other}");
-            assert_eq!(crate::renderer::view::fog_view_lane(debug.fog()), [0.0; 4], "{other}");
+            assert_eq!(
+                crate::renderer::view::fog_view_lane(debug.fog(), debug.glow()),
+                [0.0; 4],
+                "{other}"
+            );
         }
     }
 }

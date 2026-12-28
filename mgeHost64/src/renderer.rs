@@ -3709,7 +3709,7 @@ impl Extension for DistantLand {
             .chain(self.core_mods.problems())
             .chain(self.tunables.lines())
             .chain(self.live_parts.lines())
-            .chain(self.debug_view.fog().then(|| debug_view::FOG_VIEW_LINE.to_owned()))
+            .chain(self.debug_view.left_out_line().map(str::to_owned))
             .chain(debug_view::shadow_boxes_line(self.debug_view.lines, self.shadow_in_frame))
             .chain(
                 self.debug_view
@@ -5551,8 +5551,9 @@ impl Extension for DistantLand {
         before: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        // The view `fog` leaves the blend out: it mixes the near scene into the distant land's colour.
-        if skipped("blend") || self.debug_view.fog() {
+        // The views `fog` and `glow` leave the blend out: it mixes the near scene into the distant
+        // land's colour.
+        if skipped("blend") || self.debug_view.leaves_out().is_some() {
             return;
         }
         let near_view_range = self.environment.map_or(DEFAULT_NEAR_VIEW_RANGE, |e| e.near_view_range);
@@ -6069,8 +6070,8 @@ impl DistantLand {
 
     /// Why the frame has no chain of post shaders, or nothing when it has one.
     fn chain_skip(&self) -> Option<Skip> {
-        if self.debug_view.fog() {
-            return Some(debug_view::FOG_VIEW_OUT);
+        if let Some(reason) = self.debug_view.leaves_out() {
+            return Some(reason);
         }
         if !self.post_enabled {
             return Some("the post shaders are off");
@@ -6364,8 +6365,8 @@ impl DistantLand {
     /// water, and the setting above 0 or a caustics hook of a core mod. The held stage draws
     /// them, where the count of the dry spaces is.
     fn sea_caustics_skip(&self) -> Option<Skip> {
-        if self.debug_view.fog() {
-            return Some(debug_view::FOG_VIEW_OUT);
+        if let Some(reason) = self.debug_view.leaves_out() {
+            return Some(reason);
         }
         if self.interior {
             return Some("an interior");
@@ -6679,7 +6680,7 @@ impl DistantLand {
             inscatter: scattering[3],
             sun_altitude: scattering[4],
             relative,
-            debug: view::fog_view_lane(self.debug_view.fog()),
+            debug: view::fog_view_lane(self.debug_view.fog(), self.debug_view.glow()),
             camera_z: [scene.view[2], scene.view[6], scene.view[10], 0.0],
         }
     }

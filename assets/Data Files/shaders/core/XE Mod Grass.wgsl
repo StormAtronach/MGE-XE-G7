@@ -217,7 +217,7 @@ override ALPHA_TO_COVERAGE: bool = false;
     }
     // The pipeline writes no alpha: the alpha is only the coverage.
     if fog_view_on() {
-        return vec4f(vec3f(1.0 - in.fog), coverage);
+        return vec4f(fog_view_color(1.0 - in.fog), coverage);
     }
     return vec4f(mix(g.fog_color.rgb, color, in.fog), coverage);
 }

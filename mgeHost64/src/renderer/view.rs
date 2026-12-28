@@ -104,9 +104,11 @@ pub struct View {
     pub camera_z: [f32; 4],
 }
 
-/// The debug lane of a view ([`View::debug`]): x is 1 with the debug view `fog`.
-pub fn fog_view_lane(fog_view: bool) -> [f32; 4] {
-    [if fog_view { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]
+/// The debug lane of a view ([`View::debug`]): x is 1 with the debug views `fog` and `glow`, and y
+/// is 1 with `glow`.
+pub fn fog_view_lane(fog_view: bool, glow_view: bool) -> [f32; 4] {
+    let lane = |on: bool| if on { 1.0 } else { 0.0 };
+    [lane(fog_view || glow_view), lane(glow_view), 0.0, 0.0]
 }
 
 /// `relative` of a view: `view` and `projection` with the layout of Direct3D, `eye` the
