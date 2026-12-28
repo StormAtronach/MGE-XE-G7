@@ -21,21 +21,23 @@
 		about = "..."           # what it is: a tooltip of the name
 		start = 0.5             # the value of the button "Reset"; the first value without it
 		step = 0.05             # the step of the buttons - and +
-		least = 0.0             # the range (only for a part of the renderer)
+		least = 0.0             # the range
 		most = 2.0
+		switch = true           # in place of a range, for a value that is 0 or 1
 
 	An entry of a vector is for each of its parts. Each number has an input box and the
-	buttons - and +. The box takes any value of a post shader; the renderer keeps
-	its own parameters to their range and to whole steps.
+	buttons - and +. A value stays in its range; the renderer keeps its own parameters to
+	whole steps too.
 
-	Saved are the values that the player changed in this window, and no others: mods set
-	variables too, some in each frame. Keep of the menu writes them into the config file
-	"Numidium shader values" of MWSE, and this.applySaved sets them again after each load of a
-	game. Reset takes a value out of the file.
+	The settings of a post shader (the line `//! settings:` of its WGSL file) are saved in one
+	place: `<shader>.values.toml` beside the shader, which d3d8.dll writes about 1 s after a
+	change and reads at the start (shadervalues.cpp, mge-config post_values.rs, W576 part 4).
+	MGEXEgui edits the same file. Reset gives a setting the value of the line `//! variables:`.
 
-	The settings of a shader (the line `//! settings:` of its WGSL file) have a second place,
-	for mods that set them: d3d8.dll keeps them in `<shader>.values.toml` beside the shader
-	(shadervalues.cpp, mge-config post_values.rs, W576 part 4).
+	The other values that the player changed in this window are saved by Keep of the menu, in the
+	config file "Numidium shader values" of MWSE, and this.applySaved sets them again after each
+	load of a game. Reset takes a value out of the file. What mods set is not saved: some set
+	a variable in each frame.
 ]=]--
 
 local this = {}
@@ -58,23 +60,37 @@ local driven = {
 	pointlightcount = true, pointlightpos = true, pointlightcol = true, mgeflags = true,
 }
 
--- The name of a shader for the player: the line `//! title: ...` of its file, else its file name.
-local titles = {}
-function this.title(shader)
-	local name = shader.name
-	if not titles[name] then
-		titles[name] = name
-		local file = io.open(shaderFolder .. name .. ".wgsl", "r")
-		if file then
-			for line in file:lines() do
-				if line:sub(1, 3) ~= "//!" then break end
-				local title = line:match("^//!%s*title:%s*(.-)%s*$")
-				if title and title ~= "" then titles[name] = title end
+-- What the `//!` lines of a shader file say: its `title` (else the file name), and in `settings`
+-- the start value of each setting by its name.
+local function readHeader(name)
+	local header = { title = name, settings = {} }
+	local file = io.open(shaderFolder .. name .. ".wgsl", "r")
+	if not file then return header end
+	local starts, settings = {}, ""
+	for line in file:lines() do
+		if line:sub(1, 3) ~= "//!" then break end
+		local key, value = line:match("^//!%s*(%w+):%s*(.-)%s*$")
+		if key == "title" and value ~= "" then
+			header.title = value
+		elseif key == "settings" then
+			settings = value
+		elseif key == "variables" then
+			for variable in value:gmatch("[^,]+") do
+				local variableName, start = variable:match("^%s*([%w_]+)%s+f32%s*=?%s*(%S*)")
+				if variableName then starts[variableName] = tonumber(start) or 0 end
 			end
-			file:close()
 		end
 	end
-	return titles[name]
+	file:close()
+	for setting in settings:gmatch("[%w_]+") do header.settings[setting] = starts[setting] end
+	return header
+end
+
+-- The name of a shader for the player.
+local titles = {}
+function this.title(shader)
+	titles[shader.name] = titles[shader.name] or readHeader(shader.name).title
+	return titles[shader.name]
 end
 
 -- The values that the player changed: a table for each shader, by the key of the entry, and
@@ -94,8 +110,10 @@ local function same(a, b)
 	return a == b
 end
 
--- Notes the value of an entry in `saved`; its start value needs no note.
+-- Notes the value of an entry in `saved`; its start value needs no note, and neither does a
+-- setting, which d3d8.dll saves.
 local function note(entry, value)
+	if entry.setting then return end
 	local values = saved.renderer
 	if entry.shader then
 		saved.shaders[entry.shader] = saved.shaders[entry.shader] or {}
@@ -184,17 +202,21 @@ local parts = { "x", "y", "z", "w" }
 
 local function entriesOfShader(shader)
 	local described = readList(shaderFolder .. shader.name .. ".toml")
+	local settings = readHeader(shader.name).settings
 	local byName = {}
 	for index, p in ipairs(described) do
 		byName[p.name] = p
 		p.order = index
 	end
-	-- The variables that the file names come first, in its order; then the others by name.
+	-- The variables that the file names come first, in its order; then the others by name. The
+	-- variables that are no settings come last: mods set them.
 	local names = {}
 	for name in pairs(shader.variables) do
 		if not driven[name] then table.insert(names, name) end
 	end
 	table.sort(names, function(a, b)
+		local sa, sb = settings[a] ~= nil, settings[b] ~= nil
+		if sa ~= sb then return sa end
 		local pa, pb = byName[a], byName[b]
 		if pa and pb then return pa.order < pb.order end
 		if pa or pb then return pa ~= nil end
@@ -210,16 +232,28 @@ local function entriesOfShader(shader)
 		entry.shader = shader.name
 		entry.label = entry.label or key
 		entry.about = entry.about or p.about
-		entry.start = type(p.start) == entry.kind and p.start or first[key]
+		entry.setting = settings[key] ~= nil
+		entry.start = settings[key]
+		if entry.start == nil then entry.start = type(p.start) == entry.kind and p.start or first[key] end
 		if entry.kind == "number" and type(p.step) == "number" and p.step > 0 then
 			entry.step = p.step
+		end
+		if entry.kind == "number" and type(p.least) == "number" and type(p.most) == "number" and p.most > p.least then
+			entry.least, entry.most = p.least, p.most
 		end
 		table.insert(entries, entry)
 	end
 	for _, name in ipairs(names) do
 		local kind = shader.variables[name]
 		local p = byName[name] or {}
-		if kind == "f" or kind == "i" then
+		if kind == "f" and p.switch and settings[name] then
+			settings[name] = settings[name] > 0.5
+			add(name, {
+				kind = "boolean", label = p.label, toggle = true,
+				get = function() return shader[name] > 0.5 end,
+				set = function(value) shader[name] = value and 1 or 0 end,
+			}, p)
+		elseif kind == "f" or kind == "i" then
 			add(name, {
 				kind = "number", label = p.label, integer = kind == "i",
 				get = function() return shader[name] end,
@@ -256,12 +290,17 @@ end
 
 -- Sets the saved values again: for each loaded shader, and for the renderer. The entries note
 -- the first values of a shader, for Reset, before a saved value goes in. A mod that sets a
--- variable while the game runs still wins.
+-- variable while the game runs still wins. A saved value of a setting is from an older version:
+-- its values file has it too, so it goes out here and cannot replace a newer value of that file.
 function this.applySaved()
 	local function apply(entries, values)
 		for _, entry in ipairs(entries) do
 			local value = values[entry.key]
-			if value ~= nil and entry.set and type(value) == type(entry.start) then entry.set(value) end
+			if entry.setting then
+				values[entry.key] = nil
+			elseif value ~= nil and entry.set and type(value) == type(entry.start) then
+				entry.set(value)
+			end
 		end
 	end
 	for _, shader in pairs(mge.shaders.list) do
@@ -342,7 +381,9 @@ local function createRow(parent, entry, menu)
 		if entry.integer then value = math.floor(value + 0.5) end
 		if entry.least then
 			value = math.max(entry.least, math.min(entry.most, value))
-			value = entry.least + math.floor((value - entry.least) / entry.step + 0.5) * entry.step
+			if not entry.shader then
+				value = entry.least + math.floor((value - entry.least) / entry.step + 0.5) * entry.step
+			end
 		end
 		-- Undo of the menu calls the same function, so the note follows it.
 		local function setAndNote(new)
@@ -385,7 +426,8 @@ local function createRow(parent, entry, menu)
 		end)
 		local function nudge(by)
 			tes3ui.acquireTextInput(nil)
-			apply(entry.get() + by)
+			-- Six digits: many small steps in 32-bit floats do not add up to 0.7499996.
+			apply(tonumber(string.format("%.6g", entry.get() + by)))
 		end
 		valueText:register("keyEnter", function(e) nudge(0) end)
 		local decr = createThinButton(right, "-", 25)
