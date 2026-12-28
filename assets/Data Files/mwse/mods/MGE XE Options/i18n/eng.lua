@@ -145,6 +145,9 @@ return {
 	["ShaderList"] = "Effects",
 	["ShadersOfMods"] = "Controlled by mods",
 	["ShadersOfModsHelp"] = "The mod can change these again at any time.",
+	["ShadersOfModsCount"] = "Shaders: %{count}",
+	["Show"] = "Show",
+	["Hide"] = "Hide",
 
 	["drawDistance"] = "Draw distance",
 	["drawDistanceHelp"] = "In cells. Shorter is faster.",

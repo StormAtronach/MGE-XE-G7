@@ -48,6 +48,9 @@ return {
 	["ShaderList"] = "Efekty",
 	["ShadersOfMods"] = "Sterowane przez mody",
 	["ShadersOfModsHelp"] = "Mod może je w każdej chwili ponownie zmienić.",
+	["ShadersOfModsCount"] = "Shadery: %{count}",
+	["Show"] = "Pokaż",
+	["Hide"] = "Ukryj",
 
 	["drawDistance"] = "Zasięg rysowania",
 	["nearStaticEnd"] = "Bliskie obiekty",

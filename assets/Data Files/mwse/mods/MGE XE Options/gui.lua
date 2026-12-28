@@ -49,6 +49,10 @@ local template = nil
 -- that show it (a setting of the page Common has two).
 local settings = {}
 
+-- True while the list of the shaders that mods control is open. It is closed at the start of the
+-- game: the player can change little there, and it can be long.
+local modShadersShown = false
+
 -- The rows of the distances, by their field of mge.distantLandRenderConfig.
 local distanceRows = {}
 
@@ -397,11 +401,41 @@ local function addShaderRow(parent, shader)
 	params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
 end
 
+-- The rows of the shaders that mods control, behind a line with their number and a button that
+-- opens and closes the list.
+local function addModShaders(parent, shaders)
+	local row = createRow(parent)
+	row:createLabel{ text = i18n("ShadersOfModsCount", { count = #shaders }) }.widthProportional = 1.0
+	local button = createThinButton(row, "")
+	button.borderRight = 10
+
+	local list = parent:createBlock{}
+	list.flowDirection = tes3.flowDirection.topToBottom
+	list.widthProportional = 1.0
+	list.autoHeight = true
+	list.borderTop = 6
+	local help = list:createLabel{ text = i18n("ShadersOfModsHelp") }
+	help.wrapText = true
+	help.borderBottom = 6
+	for _, shader in ipairs(shaders) do addShaderRow(list, shader) end
+
+	local function show()
+		button.text = modShadersShown and i18n("Hide") or i18n("Show")
+		list.visible = modShadersShown
+	end
+	show()
+	button:register(tes3.uiEvent.mouseClick, function()
+		modShadersShown = not modShadersShown
+		show()
+		parent:getTopLevelMenu():updateLayout()
+	end)
+end
+
 -- The shaders in two lists: the player's own chain, then the shaders that mods load for their own
 -- effects and turn on and off themselves.
 -- mwse.mcm has no list with a button for each row, so the lists are made by hand.
 local function addShaderList(page)
-	local function addList(label, help, own)
+	local function addList(label, own, addRows)
 		page:createCategory{
 			label = i18n(label),
 			postCreate = function(self)
@@ -414,17 +448,14 @@ local function addShaderList(page)
 					self.elements.outerContainer.visible = false
 					return
 				end
-				if help then
-					local line = parent:createLabel{ text = i18n(help) }
-					line.wrapText = true
-					line.borderBottom = 6
-				end
-				for _, shader in ipairs(rows) do addShaderRow(parent, shader) end
+				addRows(parent, rows)
 			end,
 		}
 	end
-	addList("ShaderList", nil, true)
-	addList("ShadersOfMods", "ShadersOfModsHelp", false)
+	addList("ShaderList", true, function(parent, shaders)
+		for _, shader in ipairs(shaders) do addShaderRow(parent, shader) end
+	end)
+	addList("ShadersOfMods", false, addModShaders)
 end
 
 -- For the author of a shader: the parameters of the renderer itself, and the switch that loads

@@ -104,6 +104,8 @@ This section gives the checks behind them.
   in `<name>.values.toml` beside the shader. Each part of the wgpu renderer that has parameters
   (its water, its lights, its distant statics, its shadow and its grass) has a row of its own in
   the game, for example "water (Numidium)".
+- The shaders that mods control are in a list of their own on the page Effects, below the player's
+  chain. The list is closed at the start of the game: the button Show opens it.
 - Reload of a shader when its file changes (an option of the Numidium options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in

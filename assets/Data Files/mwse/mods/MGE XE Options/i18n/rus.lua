@@ -48,6 +48,9 @@ return {
 	["ShaderList"] = "Эффекты",
 	["ShadersOfMods"] = "Управляются модами",
 	["ShadersOfModsHelp"] = "Мод может снова изменить их в любой момент.",
+	["ShadersOfModsCount"] = "Шейдеры: %{count}",
+	["Show"] = "Показать",
+	["Hide"] = "Скрыть",
 
 	["drawDistance"] = "Дистанция обзора",
 	["nearStaticEnd"] = "Близкие объекты",
