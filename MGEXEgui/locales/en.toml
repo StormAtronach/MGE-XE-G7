@@ -379,6 +379,9 @@ move_blocked = "The game puts the %{first} shaders before the %{second} shaders,
 move_blocked_adjust = "The game puts %{first} before %{second} by their categories and priority_adjust values, so these two cannot change places."
 preset_question_title = "Replace the shader chain?"
 preset_question = "The preset replaces your own shader chain. Cancel keeps it."
+parameters = "Parameters"
+parameters_of = "Parameters: %{name}"
+parameters_reset = "Default values"
 
 [shaders.effects]
 hdr = "HDR"
@@ -659,7 +662,7 @@ title = "Reset"
 clear_unknown = "Also remove unknown/obsolete mgeXE.toml entries"
 clear_unknown_tip = "Leaves distant land generator settings untouched."
 restore = "Restore defaults"
-hint = "Does not reset Morrowind.ini or distant land generator settings."
+hint = "Does not reset Morrowind.ini, the options of the shaders or distant land generator settings."
 
 [instructions.getting_started]
 title = "Getting started"

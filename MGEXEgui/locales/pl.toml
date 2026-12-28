@@ -376,6 +376,9 @@ active = "Aktywne shadery"
 double_click_hint = "Kliknij podwójnie aby dodać lub usunąć shader z aktywnej listy."
 move_blocked = "Gra umieszcza shadery %{first} przed shaderami %{second}, więc te dwa nie mogą zamienić się miejscami."
 move_blocked_adjust = "Gra umieszcza %{first} przed %{second} według ich kategorii i wartości priority_adjust, więc te dwa nie mogą zamienić się miejscami."
+parameters = "Parametry"
+parameters_of = "Parametry: %{name}"
+parameters_reset = "Wartości domyślne"
 
 quality_preset_tip = "Zastępuje aktywny łańcuch wybranym ustawieniem. Ręczne zmiany są pokazywane jako Własne."
 exposure_time_tip = "Ustawia, ile sekund HDR dostosowuje ekspozycję kamery po zmianie jasności sceny."
@@ -648,7 +651,7 @@ export = "Eksportuj mgeXE.toml…"
 title = "Resetowanie"
 clear_unknown = "Usuń także nieznane/przestarzałe wpisy mgeXE.toml"
 restore = "Przywróć ustawienia domyślne"
-hint = "Nie resetuje Morrowind.ini ani ustawień generatora odległego terenu."
+hint = "Nie resetuje Morrowind.ini, opcji shaderów ani ustawień generatora odległego terenu."
 
 clear_unknown_tip = "Pozostawia ustawienia generatora odległego terenu bez zmian."
 

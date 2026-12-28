@@ -155,6 +155,7 @@ variable goes into the entry of the game side, and the next record carries it.
 
 A variable that the header lists under `settings` belongs to the player. The game side keeps it in
 `<name>.values.toml` next to the shader, and writes the file about a second after the last change.
+MGEXEgui edits the same file. Both take the labels and the ranges from `<name>.toml`.
 
 `reload()` raises a counter in the record, and the renderer compiles the file again. The result comes
 back in the text file `mgeXE-shaders.txt`, with the error lines. `hotreload.lua` reads it and can

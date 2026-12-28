@@ -376,6 +376,9 @@ active = "Shaders actifs"
 double_click_hint = "Double-cliquez pour ajouter ou retirer un shader de la liste active. Respectez l'ordre des shaders : le premier shader en haut de la liste sera chargé en premier, et le dernier, à la fin de la liste, sera chargé en dernier, mais il agira sur tous les shaders précédemment chargés."
 move_blocked = "Le jeu place les shaders %{first} avant les shaders %{second}, donc ces deux-là ne peuvent pas échanger leur place."
 move_blocked_adjust = "Le jeu place %{first} avant %{second} selon leurs catégories et leurs valeurs priority_adjust, donc ces deux-là ne peuvent pas échanger leur place."
+parameters = "Paramètres"
+parameters_of = "Paramètres : %{name}"
+parameters_reset = "Valeurs par défaut"
 
 quality_preset_tip = "Remplace la chaîne active par le préréglage choisi. Les modifications manuelles apparaissent comme Personnalisé."
 exposure_time_tip = "Définit combien de secondes le HDR met à ajuster l'exposition après un changement de luminosité."
@@ -648,7 +651,7 @@ export = "Exporter mgeXE.toml…"
 title = "Réinitialiser"
 clear_unknown = "Supprimez également les entrées mgeXE.toml inconnues/obsolètes"
 restore = "Restaurer les valeurs par défaut"
-hint = "Ne réinitialise pas Morrowind.ini ni les paramètres du générateur de paysages distants."
+hint = "Ne réinitialise pas Morrowind.ini, les options des shaders ni les paramètres du générateur de paysages distants."
 
 clear_unknown_tip = "Laisse les paramètres du générateur de paysages distants intacts."
 

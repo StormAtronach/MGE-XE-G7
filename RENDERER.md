@@ -98,11 +98,12 @@ This section gives the checks behind them.
 - The size of the reflection in the water (`reflection_resolution`): full (the default, as on
   Direct3D 9) or half. A change acts at the next start of the game.
 - Parameters of a shader: the shader list of the Numidium options has a Parameters button on
-  each row. It opens an editor for each number of that shader, a slider where a mod gives
-  the range in `Data Files/shaders/XEshaders/<name>.toml` (see
-  `MGE XE Post Shaders Readme.md`). Each part of the wgpu renderer that has parameters (its
-  water, its lights, its distant statics, its shadow and its grass) has a row of its own, for
-  example "water (Numidium)". A change lasts until the game ends.
+  each row, and so have the lists on the Shaders page of MGEXEgui. It opens an editor for the
+  numbers of that shader. The file `Data Files/shaders/XEshaders/<name>.toml` gives the labels and
+  the ranges (see mgeHost64/POST_SHADERS.md, "Settings"). The values stay between game sessions,
+  in `<name>.values.toml` beside the shader. Each part of the wgpu renderer that has parameters
+  (its water, its lights, its distant statics, its shadow and its grass) has a row of its own in
+  the game, for example "water (Numidium)".
 - Reload of a shader when its file changes (an option of the Numidium options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in

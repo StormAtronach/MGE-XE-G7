@@ -11,6 +11,7 @@ use crate::{
     distant::DistantLandStatus,
     input::InputSettings,
     morrowind_profile::{IniSettings, MorrowindProfile},
+    shader_values::ShaderValues,
 };
 
 pub const VERSION_NUMBER: &str = env!("CARGO_PKG_VERSION");
@@ -20,15 +21,16 @@ pub const CONFIG_SCHEMA_VERSION: u32 = mge_config::SCHEMA_VERSION;
 /// The GUI's live edit state.
 ///
 /// `mge` is the `mgeXE.toml` schema itself, edited in place by the widgets.
-/// There is no second copy of it and nothing to translate. The other two fields
-/// are here because they are genuinely not that: `ini` is a different file, and
-/// `input` is the dense per-key form the keyboard widgets index, folded back
+/// There is no second copy of it and nothing to translate. The other fields
+/// are here because they are genuinely not that: `ini` and `shader_values` are different
+/// files, and `input` is the dense per-key form the keyboard widgets index, folded back
 /// into `mge.input` by [`AppSettings::persistable`].
 #[derive(Clone, Debug, Default)]
 pub struct AppSettings {
     pub mge: Settings,
     pub ini: IniSettings,
     pub input: InputSettings,
+    pub shader_values: ShaderValues,
 }
 
 impl AppSettings {
@@ -37,6 +39,7 @@ impl AppSettings {
             mge: mge.clone(),
             ini: IniSettings::default(),
             input: InputSettings::from_config(&mge.input),
+            shader_values: ShaderValues::default(),
         }
     }
 
@@ -49,7 +52,7 @@ impl AppSettings {
     }
 
     /// The settings that are not the same as in `saved`: the mgeXE.toml paths, then the
-    /// Morrowind.ini keys. The save bar shows them.
+    /// Morrowind.ini keys and the options of the post shaders. The save bar shows them.
     pub fn changed_paths(&self, saved: &Self) -> Vec<String> {
         let current = self.persistable();
         let baseline = saved.persistable();
@@ -64,6 +67,7 @@ impl AppSettings {
             }
         };
         paths.extend(self.ini.changed_keys(&saved.ini).into_iter().map(str::to_owned));
+        paths.extend(self.shader_values.changed(&saved.shader_values));
         paths
     }
 }
@@ -153,6 +157,7 @@ pub struct SettingsStore {
 pub(crate) struct SaveResults {
     pub(crate) toml: Result<()>,
     pub(crate) morrowind_ini: Result<()>,
+    pub(crate) shader_values: Result<()>,
 }
 
 impl SettingsStore {
@@ -160,9 +165,17 @@ impl SettingsStore {
         let root = root.into();
         let mge = ConfigDocument::open(root.join(mge_config::FILE_NAME));
         let morrowind = MorrowindProfile::open(&root)?;
+        let store = Self { root, mge, morrowind };
+        let settings = store.settings_with(&store.mge)?;
+        Ok((store, settings))
+    }
+
+    /// The settings of `mge` with those of the other files as they are now.
+    fn settings_with(&self, mge: &ConfigDocument) -> Result<AppSettings> {
         let mut settings = AppSettings::new(mge.settings());
-        morrowind.load(&mut settings.ini)?;
-        Ok((Self { root, mge, morrowind }, settings))
+        self.morrowind.load(&mut settings.ini)?;
+        settings.shader_values = ShaderValues::load(&self.root);
+        Ok(settings)
     }
 
     pub fn root(&self) -> &Path {
@@ -183,15 +196,20 @@ impl SettingsStore {
 
     pub fn reload(&mut self) -> Result<AppSettings> {
         self.mge.reload()?;
-        let mut settings = AppSettings::new(self.mge.settings());
-        self.morrowind.load(&mut settings.ini)?;
-        Ok(settings)
+        self.settings_with(&self.mge)
     }
 
-    pub fn save(&mut self, settings: &AppSettings) -> SaveResults {
+    /// Saves `settings`. `saved` has the values that the files of the post shaders have now: only a
+    /// file with a change is written.
+    pub fn save(&mut self, settings: &AppSettings, saved: &AppSettings) -> SaveResults {
         let toml = self.save_mge(settings);
         let morrowind_ini = self.morrowind.save(&settings.ini);
-        SaveResults { toml, morrowind_ini }
+        let shader_values = settings.shader_values.save(&self.root, &saved.shader_values);
+        SaveResults {
+            toml,
+            morrowind_ini,
+            shader_values,
+        }
     }
 
     /// Saves one change to mgeXE.toml and nothing else: `change` edits the settings as the file
@@ -231,8 +249,7 @@ impl SettingsStore {
     pub fn reset(&mut self, clear: bool) -> Result<AppSettings> {
         let mut candidate = self.mge.clone();
         candidate.reset_to_defaults(clear);
-        let mut settings = AppSettings::new(candidate.settings());
-        self.morrowind.load(&mut settings.ini)?;
+        let settings = self.settings_with(&candidate)?;
         candidate.save().context("restore mgeXE.toml defaults")?;
         self.mge = candidate;
         Ok(settings)
@@ -256,8 +273,7 @@ impl SettingsStore {
         }
         let mut candidate = self.mge.clone();
         candidate.replace_settings(imported.settings().clone())?;
-        let mut settings = AppSettings::new(candidate.settings());
-        self.morrowind.load(&mut settings.ini)?;
+        let settings = self.settings_with(&candidate)?;
         candidate.save().context("import mgeXE.toml settings")?;
         self.mge = candidate;
         Ok(settings)
@@ -613,9 +629,10 @@ mod tests {
         let root = PathBuf::from(root);
         std::env::set_current_dir(&root).unwrap();
         let (mut store, mut settings) = SettingsStore::load(&root).unwrap();
+        let saved = settings.clone();
         settings.ini.screenshots = true;
 
-        let results = store.save(&settings);
+        let results = store.save(&settings, &saved);
 
         assert!(results.toml.is_err());
         assert!(results.morrowind_ini.is_ok());

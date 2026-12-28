@@ -1,9 +1,12 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
-use mge_config::post_header::{self, Header, NO_CATEGORY};
+use mge_config::{
+    post_header::{self, Header, NO_CATEGORY},
+    post_options::{self, PostOption},
+};
 
 /// The folder of the post shaders, in the game folder.
-const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
+pub(crate) const SHADER_FOLDER: &str = "Data Files/shaders/XEshaders";
 
 /// Category shown for a shader whose header has no category.
 pub const UNCATEGORIZED: &str = "custom";
@@ -32,6 +35,8 @@ pub struct ShaderInfo {
     pub priority_adjust: i64,
     /// A shader with a problem is listed, but it cannot be added to the chain.
     pub problem: Option<ShaderProblem>,
+    /// What a player can adjust in the shader: its settings.
+    pub options: Vec<PostOption>,
 }
 
 /// Why Move up or Move down cannot swap two entries ([`ShaderCatalog::swap_blocker`]).
@@ -62,7 +67,21 @@ impl ShaderInfo {
             priority: header.priority(),
             priority_adjust: header.priority_adjust,
             problem,
+            options: Vec::new(),
             name,
+        }
+    }
+
+    /// Reads the shader `name` with its options from its files.
+    pub(crate) fn read(root: &Path, name: &str) -> Self {
+        let header = read_header(root, name);
+        let options = header.as_ref().map_or_else(
+            |_| Vec::new(),
+            |header| post_options::read_options(&root.join(SHADER_FOLDER), name, header),
+        );
+        Self {
+            options,
+            ..Self::new(name.to_owned(), header)
         }
     }
 
@@ -101,8 +120,8 @@ pub fn chain_shaders(root: &Path, chain: &[String]) -> BTreeMap<String, ShaderIn
     chain
         .iter()
         .filter_map(|name| {
-            let header = read_header(root, name).ok()?;
-            Some((name.clone(), ShaderInfo::new(name.clone(), Ok(header))))
+            let shader = ShaderInfo::read(root, name);
+            shader.problem.is_none().then(|| (name.clone(), shader))
         })
         .collect()
 }
@@ -135,7 +154,7 @@ impl ShaderCatalog {
                     continue;
                 };
                 if has_extension("wgsl") {
-                    shaders.push(ShaderInfo::new(name.to_owned(), read_header(root, name)));
+                    shaders.push(ShaderInfo::read(root, name));
                 } else if has_extension("fx") {
                     fx_files.push(name.to_owned());
                 }
@@ -215,7 +234,7 @@ impl ShaderCatalog {
 
     /// The shader of the chain entry `name`: from the catalog, else from `others`
     /// ([`chain_shaders`]).
-    fn chain_shader<'a>(&'a self, name: &str, others: &'a BTreeMap<String, ShaderInfo>) -> Option<&'a ShaderInfo> {
+    pub fn chain_shader<'a>(&'a self, name: &str, others: &'a BTreeMap<String, ShaderInfo>) -> Option<&'a ShaderInfo> {
         self.get(name).or_else(|| others.get(name))
     }
 

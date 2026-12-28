@@ -287,6 +287,43 @@ fn the_pages_of_the_main_window() {
     results.unwrap();
 }
 
+/// The parameters of a shader, in the window that the button of its row opens.
+#[test]
+fn the_parameters_of_a_shader() {
+    let fixture = Fixture::new("shader-parameters");
+    let mut harness = Harness::builder()
+        .with_size(MAIN_WINDOW_SIZE)
+        .build_eframe(|creation| fixture.app(&creation.egui_ctx));
+    let mut results = SnapshotResults::new();
+    wait_for_grass_scan(&mut harness);
+
+    harness.state_mut().ui.selected_pane = Pane::Shaders;
+    harness.run();
+    // The last button is the one of the last row of the active list: Bloom.
+    let parameters = t!("shaders.setup.parameters");
+    harness.get_all_by_label(&parameters).last().unwrap().click();
+    harness.run();
+    let app = harness.state_mut();
+    let editor = app.ui.shaders.editor.as_ref().unwrap();
+    assert_eq!(editor.parameters_of.as_deref(), Some("Bloom"));
+    app.settings.shader_values.set("Bloom", "intensity", 0.2);
+    harness.run();
+    snapshot(&mut harness, &mut results, "shader_parameters");
+    assert_eq!(harness.state().unsaved_changes(), ["Bloom: intensity"]);
+    harness.get_by_label(&t!("shaders.setup.parameters_reset")).click();
+    harness.run();
+    let bloom = harness.state().ui.shaders.catalog.get("Bloom").unwrap().options[0].clone();
+    assert_eq!((bloom.name.as_str(), bloom.default), ("intensity", 0.12));
+    assert_eq!(harness.state().settings.shader_values.get("Bloom", &bloom), bloom.default);
+    harness.get_by_label(&t!("common.actions.close")).click();
+    harness.run();
+    assert!(harness.state().ui.shaders.editor.as_ref().unwrap().parameters_of.is_none());
+    harness.state_mut().undo_changes();
+    assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new());
+
+    results.unwrap();
+}
+
 /// The first frames of the window, up to the end of the scan for grass. The scan runs in a
 /// thread, and the page shows a spinner meanwhile: `run` waits for a page that is still.
 fn wait_for_grass_scan(harness: &mut Harness<'_, GuiApp>) {

@@ -2,7 +2,8 @@
 //!
 //! The seven feature dropdowns are *derived* from the chain rather than stored beside it.
 //! Changing one changes only the shaders of its own effect. A change goes into the settings at
-//! once; the save bar saves it or takes it back.
+//! once; the save bar saves it or takes it back. A shader with options has a button
+//! in its row that opens them; which options there are, the files of the shader say.
 
 use std::collections::BTreeMap;
 
@@ -10,12 +11,13 @@ use eframe::egui::{
     Align, Button, Context, DragValue, Frame, Id, Label, Layout, Margin, Modal, Response, RichText, ScrollArea, Ui,
     WidgetText, vec2,
 };
-use mge_config::{RenderSettings, Settings};
+use mge_config::{RenderSettings, Settings, post_options::PostOption};
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
     last_start::LastStart,
+    shader_values::ShaderValues,
     shaders::{
         CUSTOM_PRESET, EFFECT_OPTIONS, ShaderCatalog, ShaderInfo, ShaderProblem, SwapBlock, chain_problems, chain_shaders,
         effect_selections, matching_preset, preset_labels,
@@ -23,7 +25,9 @@ use crate::{
     style,
 };
 
-use super::widgets::{combo_index_localized_sized, labeled_row, preview_job, selectable_label, spinner_width, tooltip};
+use super::widgets::{
+    combo_index_localized_sized, labeled_row, preview_job, selectable_label, spin_row, spinner_width, tooltip,
+};
 
 /// Left pane width, sized for translated effect names beside the fixed-width
 /// combos.
@@ -38,6 +42,8 @@ const BTN_W: f32 = 86.0;
 /// both fit without scrolling.
 const AVAIL_H: f32 = 168.0;
 const ACTIVE_H: f32 = 156.0;
+/// The space at the right of a row's button, for the scroll bar of the list.
+const PARAMETERS_MARGIN: f32 = 12.0;
 /// Name-column width of the active-chain rows (legacy `lvActive` column 0) and
 /// of the rows with a warning.
 const NAME_COL_W: f32 = 180.0;
@@ -85,6 +91,8 @@ pub(crate) struct ChainEditor {
     others: BTreeMap<String, ShaderInfo>,
     selected_available: Option<usize>,
     selected_active: Option<usize>,
+    /// The shader whose parameters are open.
+    pub(crate) parameters_of: Option<String>,
     /// The preset that waits for the player's answer: it replaces a chain of the player's own.
     pending_preset: Option<usize>,
 }
@@ -103,6 +111,7 @@ impl ChainEditor {
             others,
             selected_available: None,
             selected_active: None,
+            parameters_of: None,
             pending_preset: None,
         };
         state.sort_active(catalog);
@@ -162,6 +171,7 @@ impl GuiApp {
         };
         let catalog = &self.ui.shaders.catalog;
         let last_start = self.last_start.as_ref();
+        let values = &mut self.settings.shader_values;
         state.edit(&mut self.settings.mge, |state, mge| {
             ui.horizontal_top(|ui| {
                 // The page scrolls, so each pane takes the height of its content.
@@ -181,6 +191,7 @@ impl GuiApp {
                     modding_pane(ui, catalog, state);
                 });
             });
+            show_parameters(ui.ctx(), catalog, state, values);
             if let Some(preset) = state.pending_preset
                 && let Some(replace) = preset_question(ui.ctx())
             {
@@ -319,6 +330,9 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
                     Some(problem) => warning_row(ui, selected, &shader.name, problem),
                     None => shader_row(ui, selected, &shader.title, &shader.name, &shader.category),
                 };
+                if parameters_button(ui, &response, &shader.options) {
+                    state.parameters_of = Some(shader.name.clone());
+                }
                 if response.clicked() {
                     state.selected_available = Some(index);
                 }
@@ -336,7 +350,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
     style::card(ui, t!("shaders.setup.active"), |ui| {
         ui.horizontal_top(|ui| {
             let list_w = ui.available_width() - BTN_W - ui.spacing().item_spacing.x * 2.0;
-            let mut remove = None;
+            let (mut remove, mut opened) = (None, None);
             list_box(ui, "active_shaders", list_w, ACTIVE_H, |ui| {
                 for (index, name) in state.active.iter().enumerate() {
                     // Two columns: name, then category or warning. The legacy
@@ -350,6 +364,10 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
                             shader_row(ui, selected, title, name, catalog.category_of(name))
                         }
                     };
+                    let options = catalog.chain_shader(name, &state.others).map(|shader| &shader.options);
+                    if options.is_some_and(|options| parameters_button(ui, &response, options)) {
+                        opened = Some(name.clone());
+                    }
                     if response.clicked() {
                         state.selected_active = Some(index);
                     }
@@ -358,6 +376,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
                     }
                 }
             });
+            state.parameters_of = opened.or(state.parameters_of.take());
             if let Some(index) = remove {
                 state.active.remove(index);
                 state.selected_active = None;
@@ -402,6 +421,88 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
             ui.label(RichText::new(t!("shader_mods.post.fx_only", count = catalog.fx_only.len())).color(style::WARN)),
             catalog.fx_only.join("\n"),
         );
+    }
+}
+
+/// The small button at the right end of the row of a shader that has options. True when it was
+/// clicked.
+fn parameters_button(ui: &mut Ui, row: &Response, options: &[PostOption]) -> bool {
+    if options.is_empty() {
+        return false;
+    }
+    let mut place = row.rect.shrink2(vec2(0.0, 2.0));
+    place.set_right(place.right() - PARAMETERS_MARGIN);
+    place.set_left(place.right() - BTN_W);
+    ui.put(
+        place,
+        Button::new(RichText::new(t!("shaders.setup.parameters")).small()).small(),
+    )
+    .clicked()
+}
+
+/// The parameters of a shader in a window over the page. The menu in the game has the same ones,
+/// with the texts of the same file.
+fn show_parameters(ctx: &Context, catalog: &ShaderCatalog, state: &mut ChainEditor, values: &mut ShaderValues) {
+    let Some(name) = state.parameters_of.as_deref() else {
+        return;
+    };
+    let options = catalog
+        .chain_shader(name, &state.others)
+        .map_or(&[][..], |shader| &shader.options);
+    let mut close = false;
+    let response = Modal::new(Id::new("shader_parameters")).show(ctx, |ui| {
+        ui.set_width(QUESTION_W);
+        let title = t!("shaders.setup.parameters_of", name = catalog.title_of(name, &state.others));
+        ui.label(RichText::new(title).strong());
+        ui.add_space(6.0);
+        for option in options {
+            option_row(ui, name, option, values);
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let changed = options.iter().any(|option| values.get(name, option) != option.default);
+            let reset = Button::new(t!("shaders.setup.parameters_reset"));
+            if ui.add_enabled(changed, reset).clicked() {
+                for option in options {
+                    if values.get(name, option) != option.default {
+                        values.set(name, &option.name, option.default);
+                    }
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let size = [BTN_W, ui.spacing().interact_size.y];
+                close = ui.add_sized(size, Button::new(t!("common.actions.close"))).clicked();
+            });
+        });
+    });
+    if close || response.should_close() {
+        state.parameters_of = None;
+    }
+}
+
+fn option_row(ui: &mut Ui, shader: &str, option: &PostOption, values: &mut ShaderValues) {
+    let before = values.get(shader, option);
+    let mut value = before;
+    let response = if option.switch {
+        let mut on = value > 0.5;
+        let response = ui.checkbox(&mut on, &option.label);
+        if response.changed() {
+            value = f32::from(u8::from(on));
+        }
+        response
+    } else {
+        let step = option.step.unwrap_or(0.01);
+        let mut spinner = DragValue::new(&mut value).speed(step * 0.2).max_decimals(4);
+        if let Some((least, most)) = option.range {
+            spinner = spinner.range(least..=most);
+        }
+        spin_row(ui, &option.label, true, spinner)
+    };
+    if !option.about.is_empty() {
+        tooltip(response, &option.about);
+    }
+    if value != before {
+        values.set(shader, &option.name, value);
     }
 }
 

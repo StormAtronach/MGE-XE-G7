@@ -19,6 +19,7 @@ mod plugins;
 mod precheck;
 mod setting_facts;
 mod setting_labels;
+mod shader_values;
 mod shaders;
 #[cfg(test)]
 mod snapshots;

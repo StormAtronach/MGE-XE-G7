@@ -269,7 +269,7 @@ impl GuiApp {
         if !self.allow_persistence() {
             return false;
         }
-        let file_results = self.store.save(&self.settings);
+        let file_results = self.store.save(&self.settings, &self.saved.settings);
         let disable_mge = self.settings.mge.runtime.disabled;
         let registry_result = self
             .registry
@@ -285,6 +285,9 @@ impl GuiApp {
         if file_results.morrowind_ini.is_ok() {
             self.saved.settings.ini = self.settings.ini.clone();
         }
+        if file_results.shader_values.is_ok() {
+            self.saved.settings.shader_values = self.settings.shader_values.clone();
+        }
         if registry_result.is_ok() {
             self.saved.registry = self.registry;
         }
@@ -295,6 +298,9 @@ impl GuiApp {
         }
         if let Err(error) = file_results.morrowind_ini {
             errors.push(format!("Morrowind.ini: {error:#}"));
+        }
+        if let Err(error) = file_results.shader_values {
+            errors.push(format!("{error:#}"));
         }
         if let Err(error) = self.save_changed_generator() {
             errors.push(format!("{}: {error:#}", t!("setting.generation")));
@@ -619,6 +625,7 @@ mod tests {
             return;
         };
         let (mut store, mut settings, shader_catalog) = load_settings(&root).unwrap();
+        let saved = settings.clone();
         let chain = &mut settings.mge.shaders.chain;
         assert_eq!(*chain, ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom"]);
         assert!(shader_catalog.get("Only Wgsl").is_some());
@@ -626,7 +633,7 @@ mod tests {
         assert!(shader_catalog.get("No File").is_none());
 
         shader_catalog.insert_sorted(chain, "Depth of Field");
-        store.save(&settings).toml.unwrap();
+        store.save(&settings, &saved).toml.unwrap();
     }
 
     #[test]
