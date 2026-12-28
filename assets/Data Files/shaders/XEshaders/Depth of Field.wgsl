@@ -3,21 +3,21 @@
 //! passes: dof, smartblur
 //! category: lens
 //! texture: MGE/noise64.dds
+//! variables: strength f32 = 0.273, max_radius f32 = 6
+//! settings: strength, max_radius
 
 const fr: f32 = 60.0; // file
 const fp: f32 = 60.0; // file
 const fpa: f32 = 10.0; // file
 const pupil: f32 = 0.006; // file
-const blur_radius: f32 = 0.273; // file
 const blur_falloff: f32 = 2.0; // file
-const R: f32 = 6.0; // file
 const k: f32 = 0.00001; // file
 const unit2m: f32 = 0.0142;
 const M: i32 = 12;
 
 // The blur radius for the width of the picture, the same at each resolution.
 fn rfixed() -> f32 {
-    return R / (1280.0 * rcpres().x);
+    return max_radius() / (1280.0 * rcpres().x);
 }
 
 fn depth_at(t: vec2f) -> f32 {
@@ -35,7 +35,7 @@ fn depth_at(t: vec2f) -> f32 {
     let z = z_corr * unit2m * depth_at(tex);
     let savemyhands = smoothstep(0.568, 0.781, z);
     let fpf = clamp(1.0 / s + fr, fp, fp + fpa);
-    var c = pupil * (fr - fpf + 1.0 / z) / fr / k * blur_radius;
+    var c = pupil * (fr - fpf + 1.0 / z) / fr / k * strength();
     let fog = fogoffset * saturate(z / (4.0 * fogrange * unit2m));
     c = min(abs(c / rfixed()) + fog, 1.0) * savemyhands;
     return vec4f(textureSampleLevel(lastshader, point_clamp, tex, 0.0).rgb, c);

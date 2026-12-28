@@ -3,6 +3,7 @@ mod bindings;
 mod document;
 pub mod ffi;
 pub mod post_header;
+pub mod post_options;
 pub mod post_values;
 mod schema;
 pub mod shader_header;

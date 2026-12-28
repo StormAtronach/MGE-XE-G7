@@ -3,14 +3,12 @@
 //! passes: tone
 //! category: tone
 //! requires_hdr: true
-
-const neutral_point: f32 = 0.335; // file
-const sensitivity: f32 = 0.11; // file
-const max_exposure: f32 = 3.2; // file
+//! variables: neutral_point f32 = 0.335, sensitivity f32 = 0.11, max_exposure f32 = 3.2
+//! settings: neutral_point, sensitivity, max_exposure
 
 @fragment fn tone(in: Quad) -> @location(0) vec4f {
-    let exposure = clamp(mix(1.0, neutral_point / u.hdr.x, sensitivity), 0.5, max_exposure) * sqrt(u.hdr.y / u.hdr.x);
-    let scotopic = 0.5 * saturate(exposure / max_exposure - 0.66666);
+    let exposure = clamp(mix(1.0, neutral_point() / u.hdr.x, sensitivity()), 0.5, max_exposure()) * sqrt(u.hdr.y / u.hdr.x);
+    let scotopic = 0.5 * saturate(exposure / max_exposure() - 0.66666);
     let c = textureSampleLevel(lastshader, point_wrap, in.tex, 0.0).rgb;
     // More dynamic range in low light.
     var g = exposure * c + (1.0 - exposure) * (c * c * c * c);

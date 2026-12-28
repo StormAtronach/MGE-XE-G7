@@ -3,6 +3,8 @@
 //! passes: rays f16
 //! category: scene
 //! mgeflags: 17
+//! variables: intensity f32 = 1, distortion f32 = 1
+//! settings: intensity, distortion
 
 fn to_world(tex: vec2f) -> vec3f {
     var v = vec3f(mview(0, 2), mview(1, 2), mview(2, 2));
@@ -22,7 +24,7 @@ fn wobbled(tex: vec2f) -> vec2f {
     let x8 = x4 * x4;
     let x16 = x8 * x8;
     wobble *= vec2f(1.0) - x16 * x16;
-    return tex + wobble;
+    return tex + wobble * distortion();
 }
 
 const lightcolour: vec4f = vec4f(0.6, 0.91, 1.0, 0.0);
@@ -63,5 +65,5 @@ fn fetch(tex: vec3f, uw: f32) -> f32 {
 
     // The pass draws into 16-bit floats, so that the soft edge of the rays has no steps. The
     // 8-bit target of the effect file kept 0 to 1: the clamp keeps that range.
-    return clamp(c + rayz * lf * lightcolour, vec4f(0.0), vec4f(1.0));
+    return clamp(c + rayz * lf * intensity() * lightcolour, vec4f(0.0), vec4f(1.0));
 }

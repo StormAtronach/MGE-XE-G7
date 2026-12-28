@@ -51,7 +51,7 @@ makes the renderer refuse the file. The guide has more under "The file" and "Set
 | `before_blends` | `true` or `false` | `true` is for a shader that only darkens or tints the solid world, such as ambient occlusion. It then runs before the water, the steam and the flames, and they cover its result. It must give `lastshader` times a factor from 0 to 1. It has no effect with `requires_hdr`, `hdrframe`, `glowframe` or `surface_normal`. |
 | `texture` | paths with commas | At most 10 files under `Data Files/textures`, for `tex1` to `tex10`. |
 | `variables` | `name type = numbers`, with commas | The values that Lua can set. The types are `f32`, `vec2`, `vec3` and `vec4`, and an array is `type[N]`. Numbers that you leave out are 0. A name can be used once. See [Variables in WGSL](#variables-in-wgsl). |
-| `settings` | names with commas | The variables that Numidium saves between sessions. Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |
+| `settings` | names with commas | The variables that a player adjusts, in the game and in MGEXEgui. Numidium saves them between sessions. A file `<name>.toml` beside the shader can give them labels and ranges (mgeHost64/POST_SHADERS.md, "Settings"). Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |
 
 The bits of `mgeflags`:
 

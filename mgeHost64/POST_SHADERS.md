@@ -300,8 +300,9 @@ water and the draws that blend go over its result.
 
 ## Settings
 
-The line `settings` names the variables that a player adjusts, for example from a line of
-Lua or a menu of a mod:
+The line `settings` names the variables that a player adjusts. A shader with this line gets a
+button "Parameters" in the Numidium options in the game and on the Shaders page of MGEXEgui. No
+other change is needed. A line of Lua or a menu of a mod can set them too:
 
 ```wgsl
 //! variables: radius f32 = 0.3, strength f32 = 0.5, flicker f32 = 0
@@ -320,6 +321,9 @@ file that is not valid is skipped, with a line in mgeXE.log.
   Another name drops the file, with its reason in the log.
 - A variable that is not a setting is not kept: a mod that sets a variable in each frame
   makes no write of the file.
+- MGEXEgui shows the settings only, not the other variables. It writes the same values file.
+- The file `<name>.toml` beside the shader gives the settings a label, a tooltip and a range: see
+  "Edit a shader while the game runs".
 
 ## From HLSL to WGSL
 
@@ -360,21 +364,26 @@ shaders on the page Effects.
 - **Parameters.** The button "Parameters" of a row opens a window with an editor for each
   variable of the shader that a mod can set (the variables of its header; not
   the variables that Numidium sets itself, such as `time` or `eyepos`). A change is in the
-  picture at once. The button "Keep" of the menu saves the values that you changed, in the
-  MWSE config file "Numidium shader values". The button "Reload" of the window loads the
-  shader again by hand.
+  picture at once. The settings are saved in the values file. The button "Keep" of the menu
+  saves the other variables that you changed, in the MWSE config file "Numidium shader values".
+  The button "Reload" of the window loads the shader again by hand.
 
-Each number has an input box, which takes any value, and the buttons - and +. A file
-`<name>.toml` beside the shader (`XEshaders/<name>.toml`) describes the parameters:
+Each number has an input box and the buttons - and +. A file `<name>.toml` beside the shader
+(`XEshaders/<name>.toml`) describes the parameters, for the game and for MGEXEgui:
 
 ```toml
 [[parameter]]
 name = "strength"       # the name of the variable in the header
 label = "Strength"      # the text of its row; the name without it
 about = "How much of the tint is in the picture."  # shows when the mouse is on the name
-start = 0.5             # the value of the button "Reset"; the first value without it
+least = 0.0             # the range; without it, any value
+most = 2.0
 step = 0.05             # the step of the buttons - and +
 ```
+
+"Reset" gives a setting the value of the line `variables`. For a variable that is not a setting,
+`start = 0.5` gives the value of "Reset"; without it, that is the first value. A setting that is 0
+or 1 has `switch = true` in place of the range, and shows as a switch.
 
 The rows of the parameters that the file names come first, in its order. An entry of a
 vector (`float3`) is for each of its parts. An array, a matrix and a text are listed, but

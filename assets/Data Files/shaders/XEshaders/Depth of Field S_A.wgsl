@@ -2,15 +2,15 @@
 //! title: Depth of field (lens)
 //! passes: coc /2 f16, gather /2 f16, postfilter /2 f16, combine
 //! category: lens
+//! variables: aperture f32 = 1.76, max_radius f32 = 8
+//! settings: aperture, max_radius
 
-// The lens, in units of the game (1 unit is 1.42 cm): the focal length of a 50 mm lens, the
-// diameter of its aperture at f/2, and the width of a full-frame sensor. The largest circle
-// in pixels of the half-size target; the taps of the disk; and the depth below which
-// nothing blurs (the hands of the player).
+// The lens, in units of the game (1 unit is 1.42 cm): `aperture` is its diameter (1.76 is f/2),
+// `focal` the focal length of a 50 mm lens, and `sensor` the width of a full-frame sensor.
+// `max_radius` is the largest circle in pixels of the half-size target. Then the taps of the disk,
+// and the depth below which nothing blurs (the hands of the player).
 const focal: f32 = 3.5;
-const aperture: f32 = 1.76;
 const sensor: f32 = 2.53;
-const max_radius: f32 = 8.0;
 const TAPS: i32 = 48;
 const hands_near: f32 = 40.0;
 const hands_far: f32 = 55.0;
@@ -43,8 +43,8 @@ fn noise(pixel: vec2f) -> f32 {
 fn circle(z: f32) -> f32 {
     let focus = depth_at(vec2f(0.5, 0.5));
     let pixels_per_unit = target_size().x / sensor;
-    let scale = pixels_per_unit * aperture * focal / max(focus - focal, 1.0);
-    let c = clamp(scale * (z - focus) / max(z, 1e-3) / max_radius, -1.0, 1.0);
+    let scale = pixels_per_unit * aperture() * focal / max(focus - focal, 1.0);
+    let c = clamp(scale * (z - focus) / max(z, 1e-3) / max_radius(), -1.0, 1.0);
     return c * smoothstep(hands_near, hands_far, z);
 }
 
@@ -60,7 +60,7 @@ fn circle(z: f32) -> f32 {
 @fragment fn gather(in: Quad) -> @location(0) vec4f {
     let rcp = target_rcpres();
     let centre = textureSampleLevel(lastpass, point_clamp, in.tex, 0.0);
-    let centre_circle = centre.a * max_radius;
+    let centre_circle = centre.a * max_radius();
     let turn = noise(in.position.xy) * 6.2831853;
     var far_sum = vec3f(0.0);
     var far_weight = 0.0;
@@ -68,11 +68,11 @@ fn circle(z: f32) -> f32 {
     var near_weight = 0.0;
     for (var i = 0; i < TAPS; i++) {
         // A Vogel disk: the taps spread evenly, turned by the noise of the pixel.
-        let r = sqrt((f32(i) + 0.5) / f32(TAPS)) * max_radius;
+        let r = sqrt((f32(i) + 0.5) / f32(TAPS)) * max_radius();
         let theta = f32(i) * 2.39996323 + turn;
         let offset = vec2f(cos(theta), sin(theta)) * r;
         let s = textureSampleLevel(lastpass, linear_clamp, in.tex + offset * rcp, 0.0);
-        let s_circle = s.a * max_radius;
+        let s_circle = s.a * max_radius();
         let far_reach = max(min(s_circle, centre_circle), 0.0);
         let far_w = saturate((far_reach - r + 2.0) / 2.0);
         let near_w = saturate((-s_circle - r + 2.0) / 2.0);
@@ -102,7 +102,7 @@ fn circle(z: f32) -> f32 {
 @fragment fn combine(in: Quad) -> @location(0) vec4f {
     let scene = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0);
     let blurred = textureSampleLevel(lastpass, linear_clamp, in.tex, 0.0);
-    let far_circle = max(circle(depth_at(in.tex)), 0.0) * max_radius;
+    let far_circle = max(circle(depth_at(in.tex)), 0.0) * max_radius();
     let far_w = smoothstep(0.0, 2.0, far_circle);
     let near_w = blurred.a;
     let w = far_w + near_w - far_w * near_w;

@@ -1,0 +1,18 @@
+# The options of this shader for the in-game menu and MGEXEgui: see "Settings" in mgeHost64's
+# POST_SHADERS.md. The default of each option is in the shader file.
+
+[[parameter]]
+name = "strength"
+label = "Strength"
+about = "How fast things blur away from the point that you look at."
+least = 0.0
+most = 1.0
+step = 0.01
+
+[[parameter]]
+name = "max_radius"
+label = "Largest blur"
+about = "The largest blur of a point."
+least = 1.0
+most = 16.0
+step = 0.5

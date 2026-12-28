@@ -5,11 +5,10 @@
 //! priority_adjust: -10000
 //! mgeflags: 8
 //! before_blends: true
+//! variables: strength f32 = 1.4, radius f32 = 48
+//! settings: strength, radius
 
-// The radius in units of the game, the strength, the slices and the steps of each side: 24 samples
-// for a pixel. With 64 (4 slices, 8 steps) the picture is nearly the same, for twice the GPU time.
-const R: f32 = 48.0;
-const strength: f32 = 1.4;
+// `radius` is in units of the game. The slices and the steps of each side: 24 samples for a pixel. With 64 (4 slices, 8 steps) the picture is nearly the same, for twice the GPU time.
 const SLICES: i32 = 2;
 const STEPS: i32 = 6;
 const PI: f32 = 3.14159265;
@@ -61,7 +60,8 @@ fn noise(pixel: vec2f, seed: f32) -> f32 {
         normal = -normal;
     }
     // The radius in the picture: in the units of the texture coordinates, by axis.
-    let radius = R / (pos.z * invproj());
+    let reach = radius();
+    let extent = reach / (pos.z * invproj());
     let pixel = in.position.xy;
     let turn = noise(pixel, 0.0);
     let jitter = noise(pixel, 1.0);
@@ -83,16 +83,16 @@ fn noise(pixel: vec2f, seed: f32) -> f32 {
         // least: a sample on the texel of the pixel itself has no direction.
         var horizon0 = cos(n + 0.5 * PI);
         var horizon1 = cos(n - 0.5 * PI);
-        let texel = min(target_rcpres().x / radius.x, target_rcpres().y / radius.y);
+        let texel = min(target_rcpres().x / extent.x, target_rcpres().y / extent.y);
         for (var i = 0; i < STEPS; i++) {
             let t = (f32(i) + jitter) / f32(STEPS);
-            let offset = slice * radius * max(t * t, texel);
+            let offset = slice * extent * max(t * t, texel);
             let p0 = to_view(tex + offset) - pos;
             let p1 = to_view(tex - offset) - pos;
             let d0 = length(p0);
             let d1 = length(p1);
-            let w0 = select(saturate(2.0 - 2.0 * d0 / R), 0.0, d0 < 1e-3);
-            let w1 = select(saturate(2.0 - 2.0 * d1 / R), 0.0, d1 < 1e-3);
+            let w0 = select(saturate(2.0 - 2.0 * d0 / reach), 0.0, d0 < 1e-3);
+            let w1 = select(saturate(2.0 - 2.0 * d1 / reach), 0.0, d1 < 1e-3);
             horizon0 = max(horizon0, mix(cos(n + 0.5 * PI), dot(p0, view_dir) / max(d0, 1e-5), w0));
             horizon1 = max(horizon1, mix(cos(n - 0.5 * PI), dot(p1, view_dir) / max(d1, 1e-5), w1));
         }
@@ -105,7 +105,7 @@ fn noise(pixel: vec2f, seed: f32) -> f32 {
         visibility += projected_length * (arc0 + arc1);
     }
     visibility = saturate(visibility / f32(SLICES));
-    return vec4f(pow(visibility, strength), pos.z / depth_scale, 0.0, 1.0);
+    return vec4f(pow(visibility, strength()), pos.z / depth_scale, 0.0, 1.0);
 }
 
 // A blur along one axis that keeps the edges: a tap counts less the more its depth differs.
