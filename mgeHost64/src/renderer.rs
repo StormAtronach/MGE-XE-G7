@@ -1729,6 +1729,10 @@ pub struct DistantLand {
     /// the full tier (without it). A place's state lives as long as the view that holds the place
     /// (`note_place_holder`).
     post_main: Option<post::PostView>,
+    /// The state of the shaders of the chain that run before the blends of the main view.
+    post_world: Option<post::PostView>,
+    /// They ran in this picture, so the chain at its end leaves them out.
+    world_shaders_drawn: bool,
     /// By the number of the set: the places, then the spares of the later calls of a place in a
     /// frame (D82 section 3.4f, R2); a spare that no call used for [`view::SPARE_IDLE_FRAMES`]
     /// frames loses all its sets ([`view::TierViews::idle_spares`], [`DistantLand::free_sets`]).
@@ -2448,6 +2452,8 @@ impl DistantLand {
             meshes_drawn: 0,
             tier_views: view::TierViews::new(full_tier_max),
             post_main: None,
+            post_world: None,
+            world_shaders_drawn: false,
             post_places: Vec::new(),
             views_budget_sample: None,
             post_spares_freed: 0,
@@ -2725,7 +2731,12 @@ impl Drop for DistantLand {
         let (own, spares) = self.post_places.split_at(places);
         println!(
             "post state: main view {:.2} MB; places in use: {} ({:.2} MB); spares in use: {} ({:.2} MB), {} spares freed after {} idle frames",
-            self.post_main.as_ref().map_or(0, post::PostView::bytes) as f64 / 1e6,
+            [&self.post_main, &self.post_world]
+                .into_iter()
+                .flatten()
+                .map(post::PostView::bytes)
+                .sum::<u64>() as f64
+                / 1e6,
             own.iter().flatten().count(),
             own.iter().flatten().map(post::PostView::bytes).sum::<u64>() as f64 / 1e6,
             spares.iter().flatten().count(),
@@ -3663,6 +3674,16 @@ impl WorldEnd {
     }
 }
 
+/// What the chain of the main view can read of the world around it: the sun's shadow map when the
+/// frame has it (`shadow`), and the height map of the land in an exterior.
+fn main_around<'a>(scene: &SceneView, shadow: Option<&'a Shadow>, gpu: Option<&'a Gpu>) -> post::Around<'a> {
+    let axis = [scene.view[2], scene.view[6], scene.view[10]];
+    post::Around {
+        shadow: shadow.map(|shadow| (&*shadow.map_view, shadow.receiver(scene.eye, axis))),
+        land: gpu.filter(|_| !scene.interior).map(|gpu| &gpu.land_height),
+    }
+}
+
 /// The flags of the environment for the post chain, as `postProcess` of the Direct3D 9 path sets them:
 /// 1 an interior that is not like an exterior, 2 an exterior, 4 an interior that behaves as an
 /// exterior, 8 under water, 16 above, 32 the sun visible, 64 not. The key `mgeflags` of a shader
@@ -3905,11 +3926,15 @@ impl Extension for DistantLand {
         }
         let chain = self.chain_skip();
         let post = chain.is_none();
-        let normals = post
-            && self
-                .environment
-                .zip(self.post.as_ref())
-                .is_some_and(|(environment, chain)| chain.reads_normals(post_flags(scene, &FrameFacts::of(&environment))));
+        let (normals, before_blends) = self
+            .environment
+            .zip(self.post.as_ref())
+            .filter(|_| post)
+            .map(|(environment, chain)| {
+                let flags = post_flags(scene, &FrameFacts::of(&environment));
+                (chain.reads_normals(flags), chain.runs_before_blends(flags))
+            })
+            .unwrap_or_default();
         // The glare of the sun of the game (class 8) goes when a shader draws its own sun.
         // This is apart from the engine's own glare (the jump at 0x4404FB): d3d8.dll asks MWSE
         // to turn it off when its chain at the start has such a shader
@@ -4007,6 +4032,7 @@ impl Extension for DistantLand {
             clouds: sky.is_some() && self.core_mods.uses(ModFile::Sky),
             particles: self.core_mods.uses(ModFile::Particles),
             soft_particles: self.tunables.get(tunables::SOFT_PARTICLES),
+            before_blends,
             blend: distant,
             hide_sun_glare: no_glare,
             values,
@@ -5293,6 +5319,7 @@ impl Extension for DistantLand {
     /// The draws of the game near the end of their view range go into the distant land.
     /// The shader chain on the picture of the frame.
     fn post(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        let world_done = std::mem::take(&mut self.world_shaders_drawn);
         // Under a menu: the kept picture, until a click; the frame after it draws again.
         if self.answers == FrameAnswers::UnderMenu {
             pass_report::note_skipped(part::POST, part::UNDER_MENU);
@@ -5318,7 +5345,7 @@ impl Extension for DistantLand {
             };
             // Without the chain, a global mode tones the kept picture once (W766 commit 6); the
             // frames under the menu show it as it is.
-            if !(chain && self.run_post(scene, encoder, &kept))
+            if !(chain && self.run_post(scene, encoder, &kept, world_done))
                 && let Some(picture) = scene.picture
             {
                 match self.end_tone() {
@@ -5341,8 +5368,22 @@ impl Extension for DistantLand {
         }
         // A chain that did not run (no inputs, or no post state) wrote nothing: a global mode
         // still tones the picture once (the Reviewer's C3, verdict 1154).
-        if !self.run_post(scene, encoder, target) {
+        if !self.run_post(scene, encoder, target, world_done) {
             self.tone_without_chain(scene, encoder, target);
+        }
+    }
+
+    /// The shaders of the chain that darken the solid world (`before_blends` in their files), so
+    /// that steam, flames and water draw over what they did.
+    fn make_before_blends(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder) -> bool {
+        self.world_shaders_drawn = self.run_before_blends(scene, encoder);
+        self.world_shaders_drawn
+    }
+
+    fn draw_before_blends(&mut self, _scene: &SceneView, pass: &mut wgpu::RenderPass<'static>, replay: &mut dyn Replay) {
+        if let Some(post) = self.post.as_ref() {
+            replay.scene_blend(pass, post::FACTOR_BLEND, None);
+            post.draw_factor(pass);
         }
     }
 
@@ -6077,7 +6118,14 @@ impl DistantLand {
 
     /// The chain of post shaders into `target`, with the values of the frame. False when the
     /// chain did not run: then it wrote nothing into `target`.
-    fn run_post(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> bool {
+    /// `world_done`: the shaders before the blends ran in this picture.
+    fn run_post(
+        &mut self,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        world_done: bool,
+    ) -> bool {
         let (variables, flags, distant) = match self.post_inputs(scene) {
             Ok(inputs) => inputs,
             Err(reason) => {
@@ -6089,17 +6137,13 @@ impl DistantLand {
             pass_report::note_skipped(part::POST, NO_POST);
             return false;
         };
-        let axis = [scene.view[2], scene.view[6], scene.view[10]];
-        let around = post::Around {
-            shadow: self
-                .shadow
-                .as_ref()
-                .filter(|_| self.shadow_in_frame)
-                .map(|shadow| (&*shadow.map_view, shadow.receiver(scene.eye, axis))),
-            land: self.gpu.as_ref().filter(|_| !scene.interior).map(|gpu| &gpu.land_height),
-        };
+        let shadow = self.shadow.as_ref().filter(|_| self.shadow_in_frame);
+        let around = main_around(scene, shadow, self.gpu.as_ref());
         let main = self.post_main.get_or_insert_with(|| post::PostView::main(scene.device));
-        let ran = post.run(main, scene, encoder, target, &variables, flags, distant, [1.0; 4], around);
+        let main_point = [1.0; 4];
+        let ran = post.run(
+            main, scene, encoder, target, &variables, flags, distant, main_point, around, world_done,
+        );
         // A chain that gave an error wrote nothing (`Post::run` returns its errors before its first
         // pass): the callers tone or copy the picture in its place (W766 commit 6).
         if pass_report::note_result(part::POST, ran).is_none() {
@@ -6116,6 +6160,19 @@ impl DistantLand {
             );
         }
         true
+    }
+
+    /// Makes the factor of the shaders that run before the blends of the main view. False: nothing
+    /// to draw, and they run in the chain at the end.
+    fn run_before_blends(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder) -> bool {
+        let Ok((variables, flags, distant)) = self.post_inputs(scene) else {
+            return false;
+        };
+        let Some(post) = self.post.as_mut() else { return false };
+        let shadow = self.shadow.as_ref().filter(|_| self.shadow_in_frame);
+        let around = main_around(scene, shadow, self.gpu.as_ref());
+        let view = self.post_world.get_or_insert_with(|| post::PostView::place(scene.device));
+        post.run_before_blends(view, scene, encoder, &variables, flags, distant, around)
     }
 
     /// The chain of post shaders on the picture of a place of the full tier, with the values of
@@ -6160,7 +6217,9 @@ impl DistantLand {
         let view = self.post_places[place].get_or_insert_with(|| post::PostView::place(scene.device));
         let ran = if wanted > 0 {
             let ran = view::within_scope(&mut view::DeviceScope::new(scene.device), || {
-                post.run(view, scene, encoder, target, &variables, flags, distant, main_point, around)
+                post.run(
+                    view, scene, encoder, target, &variables, flags, distant, main_point, around, false,
+                )
             });
             self.views_budget_sample = None;
             let Some(ran) = ran else {
@@ -6175,7 +6234,9 @@ impl DistantLand {
             };
             ran
         } else {
-            post.run(view, scene, encoder, target, &variables, flags, distant, main_point, around)
+            post.run(
+                view, scene, encoder, target, &variables, flags, distant, main_point, around, false,
+            )
         };
         pass_report::note_result(part::POST, ran);
         if made && self.post_view_lines < 12 {
@@ -6192,14 +6253,16 @@ impl DistantLand {
     /// The bytes that a run of the post chain of the set `place` makes for a picture of `size`:
     /// 0 when its state has the textures of that size already. Else the bytes of the main view's
     /// state at that size (the same chain, so the same pool), or a bound by the size alone when
-    /// the main view has no state yet, less what the state holds now.
+    /// the main view has no state yet, less what the state holds now. A picture runs the shaders of
+    /// [`DistantLand::post_world`] in its chain, so their textures count too.
     fn post_bytes_needed(&self, place: usize, size: (u32, u32)) -> u64 {
         let current = self.post_places.get(place).and_then(Option::as_ref);
         let fit = current.is_some_and(|state| state.has_textures_of(size));
         let estimate = self
             .post_main
             .as_ref()
-            .map_or_else(|| post::PostView::bytes_bound(size), |main| main.bytes_at(size));
+            .map_or_else(|| post::PostView::bytes_bound(size), |main| main.bytes_at(size))
+            + self.post_world.as_ref().map_or(0, |world| world.bytes_at(size));
         view::bytes_needed(fit, estimate, current.map_or(0, post::PostView::bytes))
     }
 

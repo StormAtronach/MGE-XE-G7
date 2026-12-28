@@ -15,6 +15,8 @@
 //! - `mgeflags: N` (0): the environment flags that stop the shader
 //! - `requires_hdr: true | false` (false)
 //! - `disable_sunglare: true | false` (false)
+//! - `before_blends: true | false` (false): the shader only darkens or tints the solid world, and
+//!   the renderer puts it under the draws that blend over it (mgeHost64's POST_SHADERS.md)
 //! - `texture: path, path` (none): at most [`TEXTURES`] files under `Data Files/textures`
 //! - `variables: a f32 = 1, b vec3, c f32[8]` (none): the variables that a mod sets from Lua,
 //!   with their values before that
@@ -44,6 +46,7 @@ const FORM: Form = Form {
         "mgeflags",
         "requires_hdr",
         "disable_sunglare",
+        "before_blends",
         "texture",
         "variables",
         "settings",
@@ -112,6 +115,7 @@ pub struct Header {
     pub mgeflags: Option<u32>,
     pub requires_hdr: bool,
     pub disable_sunglare: bool,
+    pub before_blends: bool,
     pub textures: Vec<String>,
     pub variables: Vec<Variable>,
     /// The names of the settings, in the order of the line; each is a variable of one f32.
@@ -199,6 +203,7 @@ pub fn parse(text: &str) -> Result<Header, String> {
             }
             "requires_hdr" => header.requires_hdr = flag(value)?,
             "disable_sunglare" => header.disable_sunglare = flag(value)?,
+            "before_blends" => header.before_blends = flag(value)?,
             "texture" => {
                 header.textures = items(value).map(str::to_string).collect();
                 if header.textures.len() > TEXTURES {
@@ -407,6 +412,7 @@ mod tests {
             "//! mgeflags: 40",
             "//! requires_hdr: true",
             "//! disable_sunglare: true",
+            "//! before_blends: true",
             "//! texture: a.dds, b/c.tga",
             "//! variables: radius f32 = 0.5, tint vec3 = 1 0.5, points vec4[3], one f32[1] = 2",
             "//! settings: radius",
@@ -424,7 +430,7 @@ mod tests {
         assert_eq!(header.category, "lens");
         assert_eq!(header.priority(), 3_000_000 - 25);
         assert_eq!(header.mgeflags, Some(40));
-        assert!(header.requires_hdr && header.disable_sunglare);
+        assert!(header.requires_hdr && header.disable_sunglare && header.before_blends);
         assert_eq!(header.textures, ["a.dds", "b/c.tga"]);
         let variable = |name: &str, slots, per, default: &[f32], array| Variable {
             name: name.to_string(),
@@ -453,7 +459,7 @@ mod tests {
         assert_eq!(header.category, "");
         assert_eq!(header.priority(), 6_000_000);
         assert_eq!(header.mgeflags, None);
-        assert!(!header.requires_hdr && !header.disable_sunglare);
+        assert!(!header.requires_hdr && !header.disable_sunglare && !header.before_blends);
         assert!(header.textures.is_empty() && header.variables.is_empty() && header.settings.is_empty());
         let none = parse(&file(&["//! category: none"])).unwrap();
         assert_eq!((none.category.as_str(), none.priority()), ("", 6_000_000));

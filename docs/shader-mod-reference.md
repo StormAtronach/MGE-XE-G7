@@ -47,6 +47,7 @@ makes the renderer refuse the file. The guide has more under "The file" and "Set
 | `mgeflags` | whole number, 0 or more | The shader does not run in a frame that has one of these bits. See the next table. Without the key, it is 0. |
 | `requires_hdr` | `true` or `false` | `true` turns on the measure that `u.hdr` shows. |
 | `disable_sunglare` | `true` or `false` | `true` turns off the game's sun glare. It counts only for a shader that is in the chain at the start. |
+| `before_blends` | `true` or `false` | `true` is for a shader that only darkens or tints the solid world, such as ambient occlusion. It then runs before the water, the steam and the flames, and they cover its result. It must give `lastshader` times a factor from 0 to 1. It has no effect with `requires_hdr`, `hdrframe` or `surface_normal`. |
 | `texture` | paths with commas | At most 10 files under `Data Files/textures`, for `tex1` to `tex10`. |
 | `variables` | `name type = numbers`, with commas | The values that Lua can set. The types are `f32`, `vec2`, `vec3` and `vec4`, and an array is `type[N]`. Numbers that you leave out are 0. A name can be used once. See [Variables in WGSL](#variables-in-wgsl). |
 | `settings` | names with commas | The variables that Numidium saves between sessions. Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |

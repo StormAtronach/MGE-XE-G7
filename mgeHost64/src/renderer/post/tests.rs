@@ -515,6 +515,10 @@ fn each_stock_file_is_valid() {
     }
     let problems = file_problems(&files);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+    // The ambient occlusion of the default chain goes under the steam and the flames.
+    let (name, path) = files.iter().find(|(file, _)| file == "SSAO S_A").expect("SSAO S_A");
+    let definition = Definition::of_file(name, &std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(definition.before_blends);
 }
 
 /// Each post shader of the documentation (`docs/examples/*.wgsl`) is valid, so that a reader can

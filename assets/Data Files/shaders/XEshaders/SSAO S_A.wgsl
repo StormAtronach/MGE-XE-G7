@@ -3,6 +3,7 @@
 //! category: scene
 //! priority_adjust: -10000
 //! mgeflags: 8
+//! before_blends: true
 
 // The radius in units of the game, the strength, the slices and the steps of each side.
 const R: f32 = 48.0;
@@ -131,7 +132,8 @@ fn blur(tex: vec2f, step: vec2f) -> vec4f {
     return blur(in.tex, vec2f(0.0, target_rcpres().y));
 }
 
-// The picture darkened by the occlusion; the fog of the near cells takes it away with the
+// The picture darkened by the occlusion: with `before_blends` it is the solid world, so steam and
+// flames draw over the darkening. The fog of the near cells takes it away with the
 // distance, as the fog takes the light away.
 @fragment fn combine(in: Quad) -> @location(0) vec4f {
     let dist = length(to_view(in.tex));

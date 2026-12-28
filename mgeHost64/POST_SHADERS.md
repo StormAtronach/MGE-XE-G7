@@ -94,6 +94,7 @@ has in its annotations. The rest of the file is WGSL.
 | `mgeflags` | no | the shader does not run in a frame that has one of these bits: 1 interior, 2 exterior, 4 interior that behaves as an exterior, 8 under the water, 16 above the water, 32 the sun is visible, 64 the sun is not visible |
 | `requires_hdr` | no | `true` turns the HDR measure on; the shader reads it as `u.hdr` |
 | `disable_sunglare` | no | `true` takes the sun glare of the game out of the frame, when the shader is in the chain at the start of the game (as MGE XE on Direct3D 9: a shader that a mod loads later does not change the sun glare) |
+| `before_blends` | no | `true` for a shader that only darkens or tints the solid world, such as ambient occlusion. In the main view it runs before the water, the steam and the flames are drawn, so they cover its result. See "A shader under the blended draws" |
 | `texture` | no | up to ten files under `Data Files/textures`, with commas, bound as `tex1` to `tex10` in their order: DDS files, or TGA files (true colour, 24 or 32 bits). A file that is not found reads black |
 | `variables` | no | the variables that a mod sets from Lua: see "A shader that a mod drives from Lua" |
 | `settings` | no | the variables that a player adjusts and that Numidium keeps between game sessions, with commas: see "Settings" |
@@ -278,6 +279,23 @@ is read with `_` after its name: `distance_()`.
   3 numbers, set from Lua as one list) is `name vec3[N]`.
 - A shader has room for 256 values or vectors in all. A variable that the WGSL side does
   not name is not read; the log says so one time.
+
+## A shader under the blended draws
+
+Ambient occlusion comes from the depth of the solid surfaces. Steam, smoke, flames and glass
+write no depth, so on the finished picture it darkens them by what is behind them. With
+`before_blends: true`, a shader runs in the main view when only the solid world is drawn. The
+water and the draws that blend go over its result.
+
+- The shader must give `lastshader` times a factor from 0 to 1. `lastshader` is white there, so
+  the output of the last pass is the factor, and the renderer multiplies the picture by it.
+- `depthframe` has the solid world, without the first person's arms. The arms are drawn later and
+  take nothing from the shader.
+- The priority orders it among the other shaders with the key. All of them come before the rest
+  of the chain.
+- The key has no effect with `requires_hdr`, `hdrframe` or `surface_normal`: these need the
+  finished frame. In a mirror or another picture of its own, the shader runs in the chain.
+- An older Numidium refuses a file with this key, as it does with each key that it does not know.
 
 ## Settings
 

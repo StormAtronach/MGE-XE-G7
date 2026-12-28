@@ -3622,7 +3622,161 @@ mod frame_value_tests {
         });
         let view = target.counted_view(&Default::default());
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        assert!(!land.run_post(&scene, &mut encoder, &view), "a chain that gave an error ran");
+        assert!(
+            !land.run_post(&scene, &mut encoder, &view, false),
+            "a chain that gave an error ran"
+        );
+        drop(land);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A shader with `before_blends` runs before the draws that blend: the solid world takes its
+    /// factor, its alpha stays, and what draws after it is not darkened. The chain at the end then
+    /// leaves the shader out. The null: a picture whose world did not take the factor takes it in
+    /// the chain, over everything.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_shader_before_the_blends_darkens_the_solid_world_only() {
+        const FILE: &str = "//! interface: mge-xe-wgsl 1
+//! passes: main
+//! before_blends: true
+
+@fragment fn main(in: Quad) -> @location(0) vec4f {
+    return textureSampleLevel(lastshader, point_clamp, in.tex, 0.0) * vec4f(0.5, 1.0, 0.25, 1.0);
+}
+";
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let side = 64u32;
+        let texture = |format, usage| {
+            gpu.device.counted_texture(&wgpu::TextureDescriptor {
+                label: Some("before blends test"),
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let mut scene = gpu.scene();
+        let depth = texture(
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        let pass_depth = texture(scene.depth_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::TEXTURE_BINDING;
+        let (target, after) = (texture(scene.target_format, usage), texture(scene.target_format, usage));
+        let views = [&depth, &pass_depth, &target, &after].map(|t| t.counted_view(&Default::default()));
+        let [depth_view, pass_depth_view, target_view, after_view] = &views;
+        scene.projection = GAME_PROJECTION;
+        scene.depth = Some(depth_view);
+        let (mut land, root) = super::set_free_tests::land_with_no_data("before-blends");
+        feed(&mut land, &day_record());
+        post_values(&land, &scene);
+        let waves = water::flat_wave_texture(&scene);
+        let read = |path: &str| (path == "shaders/XEshaders/shade.wgsl").then(|| FILE.as_bytes().to_vec());
+        land.post = Some(Post::new(&scene, &["shade".to_string()], waves, &read, 1.0, None));
+
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        assert!(land.run_before_blends(&scene, &mut encoder), "the shader ran");
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("before blends test"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.8,
+                                g: 0.8,
+                                b: 0.8,
+                                a: 0.4,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: pass_depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: scene.depth_format.has_stencil_aspect().then_some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            land.post.as_ref().unwrap().draw_factor(&mut pass);
+        }
+        gpu.queue.submit([encoder.finish()]);
+        // Bgra8Unorm: blue, green, red, alpha.
+        let pixel = |texture: &wgpu::Texture| {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
+                label: Some("before blends test read"),
+                size: u64::from(side * side * 4),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(side * 4),
+                        rows_per_image: Some(side),
+                    },
+                },
+                texture.size(),
+            );
+            gpu.queue.submit([encoder.finish()]);
+            readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |result| result.expect("the readback maps"));
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the device waits");
+            let bytes = readback.slice(..).get_mapped_range().expect("the readback").to_vec();
+            let pixels = bytes.as_chunks::<4>().0;
+            assert!(pixels.iter().all(|p| *p == pixels[0]), "one colour");
+            pixels[0]
+        };
+        assert_eq!(scene.target_format, wgpu::TextureFormat::Bgra8Unorm);
+        assert_eq!(pixel(&target), [51, 204, 102, 102], "0.8 by the factor, the alpha as it was");
+
+        // The chain at the end, on the picture that has the factor.
+        let picture = target_view.clone();
+        scene.picture = Some(&picture);
+        for (world_done, wanted) in [(true, [51, 204, 102]), (false, [13, 204, 51])] {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_texture(target.as_image_copy(), after.as_image_copy(), target.size());
+            assert!(land.run_post(&scene, &mut encoder, after_view, world_done));
+            gpu.queue.submit([encoder.finish()]);
+            let got = pixel(&after);
+            let near = got
+                .iter()
+                .zip(&wanted)
+                .all(|(got, wanted): (&u8, &u8)| got.abs_diff(*wanted) <= 1);
+            assert!(near, "world_done {world_done}: {got:?}, not {wanted:?}");
+        }
         drop(land);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -3708,7 +3862,7 @@ mod frame_value_tests {
         let chain = |tone| Post::new(&scene, &["w766 hdrframe".to_string()], waves.clone(), &read, 1.0, tone);
         let run = |land: &mut DistantLand| {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            assert!(land.run_post(&scene, &mut encoder, &target_view), "the chain ran");
+            assert!(land.run_post(&scene, &mut encoder, &target_view, false), "the chain ran");
             let readback = gpu.device.counted_buffer(&wgpu::BufferDescriptor {
                 label: Some("hdrframe test read"),
                 size: u64::from(width * height * 4),

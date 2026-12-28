@@ -19,11 +19,14 @@ use nirender_wgpu::{SceneView, wgpu};
 
 use super::shadow::Receiver;
 
+mod before_blends;
 mod compile;
 mod definition;
 mod hdr;
 mod status;
 
+pub use before_blends::FACTOR_BLEND;
+use before_blends::FactorDraw;
 pub use compile::Reader;
 use compile::{Background, Compiler, Done, Made};
 use definition::*;
@@ -675,6 +678,35 @@ struct CompiledPass {
     half_float: bool,
 }
 
+/// The shaders of the chain that a run draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ChainPart {
+    /// Those that run before the draws that blend over the solid world ([`before_blends`]).
+    BeforeBlends,
+    /// Those of a finished picture: all, or with `world_done` all but [`ChainPart::BeforeBlends`].
+    Picture { world_done: bool },
+}
+
+impl ChainPart {
+    fn has(self, shader: &Compiled) -> bool {
+        self.takes(shader.before_blends)
+    }
+
+    fn takes(self, before_blends: bool) -> bool {
+        match self {
+            ChainPart::BeforeBlends => before_blends,
+            ChainPart::Picture { world_done } => !(world_done && before_blends),
+        }
+    }
+}
+
+impl Compiled {
+    /// The shader is on and the environment does not leave it out.
+    fn runs_in(&self, environment_flags: u32) -> bool {
+        self.enabled && self.disable_flags & environment_flags == 0
+    }
+}
+
 struct Compiled {
     name: String,
     disable_flags: u32,
@@ -694,6 +726,8 @@ struct Compiled {
     reads_lights: bool,
     /// The code of the shader calls `surface_normal`: the frame then draws the normals of the game.
     reads_normals: bool,
+    /// The shader runs before the draws that blend over the solid world ([`before_blends`]).
+    before_blends: bool,
     /// The shader reads the adaptation point (`requires_hdr`): the measure runs while it is on.
     requires_hdr: bool,
     passes: Vec<CompiledPass>,
@@ -773,6 +807,7 @@ impl PostView {
     pub fn place_with_textures(device: &wgpu::Device, size: (u32, u32)) -> PostView {
         let mut view = PostView::new(device, false);
         view.size_textures(device, size);
+        view.sized_lastshader(device);
         view
     }
 
@@ -869,7 +904,18 @@ impl PostView {
         self.size == size && self.depth.is_some()
     }
 
-    /// The depth texture and `lastshader` for the size of the picture; the pool starts again at a
+    /// `lastshader` for the size that [`PostView::size_textures`] took: a run on a picture has it.
+    fn sized_lastshader(&mut self, device: &wgpu::Device) -> wgpu::TextureView {
+        let size = self.size;
+        let (_, view) = self.lastshader.get_or_insert_with(|| {
+            let texture = make_texture(device, size, LASTSHADER_FORMAT);
+            let view = texture.counted_view(&Default::default());
+            (texture, view)
+        });
+        view.clone()
+    }
+
+    /// The depth texture for the size of the picture; the pool and `lastshader` start again at a
     /// new size.
     fn size_textures(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         if self.size == size && self.depth.is_some() {
@@ -885,9 +931,7 @@ impl PostView {
         let depth = make_texture(device, size, wgpu::TextureFormat::R32Float);
         let view = depth.counted_view(&Default::default());
         self.depth = Some((depth, view));
-        let lastshader = make_texture(device, size, LASTSHADER_FORMAT);
-        let view = lastshader.counted_view(&Default::default());
-        self.lastshader = Some((lastshader, view));
+        self.lastshader = None;
     }
 
     /// The pool texture for a pass: one of its class that is not in use, or a new one.
@@ -989,6 +1033,8 @@ pub struct Post {
     /// a view of its own reads the main view's point.
     hdr_on: bool,
     pub shaders_run: u64,
+    /// The draw of the factor of the shaders that run before the blends.
+    factor_draw: Option<FactorDraw>,
     /// The frames that made the depth frame (a shader of the chain read it).
     pub depth_frames: u64,
 }
@@ -1271,6 +1317,7 @@ impl Post {
             no_sun_glare: false,
             hdr_on: true,
             shaders_run: 0,
+            factor_draw: None,
             depth_frames: 0,
         };
         for name in chain {
@@ -1372,6 +1419,10 @@ impl Post {
             reads_depth: shader.source.contains("depthframe") || shader.source.contains(NORMAL_FUNCTION),
             reads_lights: shader.source.contains("frame_lights"),
             reads_normals: shader.source.contains(NORMAL_FUNCTION),
+            before_blends: shader.before_blends
+                && !shader.requires_hdr
+                && !shader.source.contains(NORMAL_FUNCTION)
+                && !shader.source.contains("hdrframe"),
             requires_hdr: shader.requires_hdr,
             passes,
             variables: shader.variables,
@@ -1572,9 +1623,7 @@ impl Post {
     /// A shader that runs in a frame with these flags calls `surface_normal`: the frame asks the
     /// renderer for the normals of the game.
     pub fn reads_normals(&self, environment_flags: u32) -> bool {
-        self.chain
-            .iter()
-            .any(|c| c.enabled && c.disable_flags & environment_flags == 0 && c.reads_normals)
+        self.chain.iter().any(|c| c.runs_in(environment_flags) && c.reads_normals)
     }
 
     /// Runs the chain on the picture and writes the result into `target`. `view` is the state of
@@ -1583,7 +1632,8 @@ impl Post {
     /// rule). `main_point` is the adaptation point of the main view, which a view without a
     /// measure of its own reads. `distant` has the depth terms of the projection of the distant
     /// stage (`nirender_wgpu::depth::terms`), when its depth is a part of the depth frame. `around`
-    /// is the world around this view.
+    /// is the world around this view. With `world_done`, the shaders of [`Post::run_before_blends`]
+    /// ran in this picture and stay out.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -1596,7 +1646,9 @@ impl Post {
         distant: Option<[f32; 2]>,
         main_point: [f32; 4],
         around: Around,
+        world_done: bool,
     ) -> Result<(), nirender_wgpu::pass_report::Skip> {
+        let part = ChainPart::Picture { world_done };
         let picture = scene.picture.ok_or("no copy of the picture")?;
         let depth = scene.depth.ok_or("no copy of the depth")?;
         if self.is_empty() {
@@ -1608,7 +1660,7 @@ impl Post {
         // in a global mode the main view's picture toned by the tone step at the end (commit 6;
         // a place keeps the clamp, `lastshader_tone`). The measure and the first shader read it, as
         // they read the 8-bit picture before.
-        let lastshader = view.lastshader.as_ref().expect("size_textures makes it").1.clone();
+        let lastshader = view.sized_lastshader(device);
         {
             let stamps = scene.commands.stamps();
             let at = stamps.begin(
@@ -1671,7 +1723,100 @@ impl Post {
                 hdr.point
             };
         }
-        let variables = &variables;
+        let last = self.draw_chain(
+            view,
+            scene,
+            encoder,
+            (picture, hdrframe, depth),
+            &variables,
+            environment_flags,
+            distant,
+            around,
+            part,
+        );
+        let depth_view = &view.depth.as_ref().unwrap().1.clone();
+        // A look at a term, for a test.
+        if self.debug > 0.0 {
+            let source = if self.debug == 2.0 {
+                depth_view
+            } else {
+                // With no shader that ran in this frame, the picture before the chain.
+                last.map_or(picture, |at| &view.pool[at].view)
+            };
+            let group = nirender_wgpu::gpu::frame_group(
+                device,
+                &wgpu::BindGroupDescriptor {
+                    label: Some("post debug"),
+                    layout: &self.debug_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(source),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.samplers[0]),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.debug_uniform.as_entire_binding(),
+                        },
+                    ],
+                },
+            );
+            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
+            pass.set_pipeline(&self.debug_pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+            return Ok(());
+        }
+        // The result into the picture of the frame. With no shader that ran, the picture is as it
+        // was, but the main view of a global mode still needs the tone step that `lastshader` has.
+        let toned = lastshader_tone(view.main, self.tone).is_some();
+        if let Some(result) = last.map(|index| &view.pool[index].view).or(toned.then_some(picture)) {
+            let group = view.blit_group.get(
+                device,
+                &wgpu::BindGroupDescriptor {
+                    label: Some("post blit"),
+                    layout: &self.blit_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(result),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.samplers[0]),
+                        },
+                    ],
+                },
+            );
+            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
+            pass.set_pipeline(&self.blit_pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        Ok(())
+    }
+
+    /// The shaders of `part` of the chain, on `picture`: the uniforms of the view, the depth frame
+    /// when one of them reads it, and their passes. The place in the pool of the last one's
+    /// output, or [`None`] when no shader ran. `reads`: the picture, `hdrframe` and the depth.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_chain(
+        &mut self,
+        view: &mut PostView,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        reads: (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
+        variables: &Variables,
+        environment_flags: u32,
+        distant: Option<[f32; 2]>,
+        around: Around,
+        part: ChainPart,
+    ) -> Option<usize> {
+        let device = scene.device;
+        let (picture, hdrframe, depth) = reads;
         scene.queue.write_buffer(&view.uniforms, 0, bytemuck::bytes_of(variables));
         let eye = [variables.eyepos[0], variables.eyepos[1], variables.eyepos[2]];
         let light_info = FrameLightInfo::of(scene.lights.as_ref(), eye);
@@ -1703,7 +1848,7 @@ impl Post {
             || self
                 .chain
                 .iter()
-                .any(|c| c.enabled && c.disable_flags & environment_flags == 0 && c.reads_depth);
+                .any(|c| c.runs_in(environment_flags) && part.has(c) && c.reads_depth);
         if reads_depth {
             self.depth_frames += 1;
             let stamps = scene.commands.stamps();
@@ -1820,7 +1965,7 @@ impl Post {
             },
         );
         let chain = std::mem::take(&mut self.chain);
-        for compiled in &chain {
+        for compiled in chain.iter().filter(|compiled| part.has(compiled)) {
             // The GPU time of each shader, with `MGE_XE_GPU_TIME=1`, its passes in the census, and
             // its note in the pass report: one name for each. A shader is noted in a frame whose
             // chain runs, so a frame without the chain shows no shader as unknown.
@@ -1916,66 +2061,7 @@ impl Post {
             last = targets.last().copied();
         }
         self.chain = chain;
-        // A look at a term, for a test.
-        if self.debug > 0.0 {
-            let source = if self.debug == 2.0 {
-                depth_view
-            } else {
-                // With no shader that ran in this frame, the picture before the chain.
-                last.map_or(picture, |at| &view.pool[at].view)
-            };
-            let group = nirender_wgpu::gpu::frame_group(
-                device,
-                &wgpu::BindGroupDescriptor {
-                    label: Some("post debug"),
-                    layout: &self.debug_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(source),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.samplers[0]),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: self.debug_uniform.as_entire_binding(),
-                        },
-                    ],
-                },
-            );
-            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
-            pass.set_pipeline(&self.debug_pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-            return Ok(());
-        }
-        // The result into the picture of the frame.
-        if let Some(index) = last {
-            let group = view.blit_group.get(
-                device,
-                &wgpu::BindGroupDescriptor {
-                    label: Some("post blit"),
-                    layout: &self.blit_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&view.pool[index].view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.samplers[0]),
-                        },
-                    ],
-                },
-            );
-            let mut pass = full_screen_pass(encoder, target, wgpu::LoadOp::Load);
-            pass.set_pipeline(&self.blit_pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        Ok(())
+        last
     }
 }
 
