@@ -26,6 +26,8 @@ extern "C" MgeConfigStatus __cdecl mge_config_get_str(
     const MgeConfigDoc* document, const char* path, char* output, std::size_t capacity);
 extern "C" MgeConfigStatus __cdecl mge_config_set_str(
     MgeConfigDoc* document, const char* path, const char* value);
+extern "C" MgeConfigStatus __cdecl mge_config_set_shader_in_chain(
+    MgeConfigDoc* document, const char* name, std::uint32_t wanted);
 extern "C" MgeConfigStatus __cdecl mge_config_get_lines(
     const MgeConfigDoc* document, const char* path, char* output, std::size_t capacity);
 extern "C" unsigned int __cdecl mge_config_pbr_materials(const MgeConfigDoc* document);

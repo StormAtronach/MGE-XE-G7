@@ -216,6 +216,8 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 These FFI exports are outside the vtable: `MGE_WaterVolumesSet`,
 `MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet` and `MGE_DistantLandReadyNext`
 (`mge/apiffi.cpp` and `exports.def`). The water ones reach the helper as records 6 and 7.
+`MGE_ShaderChainSet` (`mge/apiffi.cpp`) puts a post shader into `[shaders] chain` or takes it out;
+the game menu calls it before `mge.saveConfig`, which writes the file.
 `MGE_AutoDistances` (`d3d8/src/lib.rs`, the Rust name `mge_config_auto_distances`) returns the
 automatic distances of mge-config's rule (`mge-config/src/auto_distances.rs`) and sets nothing;
 MGEXEgui applies the same rule. `MGE_AutoDistanceState` (`mge/apiffi.cpp`) gives the setup

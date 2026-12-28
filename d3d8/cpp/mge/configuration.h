@@ -197,6 +197,8 @@ struct ConfigurationStruct {
     bool EnsureSettingsFile();
     // The setup program's switch of the automatic distances and its mode, as the loaded
     // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
+    // Puts a post shader into `[shaders] chain` or takes it out; SaveSettings writes it.
+    bool SetShaderInChain(const char* name, bool wanted);
     unsigned int ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const;
     bool PbrMaterials() const;
 

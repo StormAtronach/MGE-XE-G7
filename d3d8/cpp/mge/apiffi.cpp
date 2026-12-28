@@ -59,6 +59,14 @@ extern "C" {
         return Configuration.ReadAutoDistanceState(enabled, mode);
     }
 
+    // Puts a post shader into the player's chain (`[shaders] chain` of mgeXE.toml) or takes it
+    // out. The game menu calls it for each shader that the player turned on or off, before it
+    // saves the settings with mge.saveConfig. The renderer reads the chain at the start of the
+    // game. Returns 1, or 0 when the chain cannot take the name; the log then has the reason.
+    int MGE_ShaderChainSet(const char* name, int wanted) {
+        return Configuration.SetShaderInChain(name, wanted != 0) ? 1 : 0;
+    }
+
     // The settings of the game menu that MWSE's mge API does not have. The ids are mge-config's
     // MENU_SETTING_* (ffi.rs): 0 runtime.custom_camera (0 or 1), 1
     // distant_land.grass.interior_wind, 2 to 4 distant_land.shadows.cast_characters,

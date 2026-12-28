@@ -233,6 +233,32 @@ pub unsafe fn set_string(document: *mut FfiDocument, path: *const c_char, value:
     }
 }
 
+/// Puts a post shader into the player's chain or takes it out ([`ConfigDocument::set_shader_in_chain`]).
+/// The next save writes it.
+///
+/// # Safety
+/// `document` must be null or an open document, and `name` null or a NUL-terminated string.
+pub unsafe fn set_shader_in_chain(document: *mut FfiDocument, name: *const c_char, wanted: bool) -> FfiStatus {
+    if document.is_null() {
+        return FfiStatus::InvalidArgument;
+    }
+    // SAFETY: Forwarding the documented pointer contracts.
+    let name = match unsafe { string_from_ptr(name) } {
+        Ok(name) if !name.is_empty() => name,
+        Ok(_) => return FfiStatus::InvalidArgument,
+        Err(status) => return status,
+    };
+    // SAFETY: The caller owns the mutable document handle on one thread.
+    let document = unsafe { &mut *document };
+    match document.config.set_shader_in_chain(&name, wanted) {
+        Ok(_) => FfiStatus::Ok,
+        Err(error) => {
+            document.set_error(error);
+            FfiStatus::InvalidArgument
+        }
+    }
+}
+
 /// Renders a legacy double-NUL-terminated line buffer without truncation.
 ///
 /// # Safety

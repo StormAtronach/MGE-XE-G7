@@ -505,6 +505,26 @@ impl ConfigDocument {
         Ok(())
     }
 
+    /// Puts a post shader into the player's chain, at its end, or takes it out. The names are
+    /// file names, so upper and lower case are the same. True when the chain changed.
+    pub fn set_shader_in_chain(&mut self, name: &str, wanted: bool) -> Result<bool, ConfigError> {
+        let mut settings = self.settings.clone();
+        let chain = &mut settings.shaders.chain;
+        let there = chain.iter().any(|entry| entry.eq_ignore_ascii_case(name));
+        if there == wanted {
+            return Ok(false);
+        }
+        if wanted {
+            chain.push(name.to_owned());
+        } else {
+            chain.retain(|entry| !entry.eq_ignore_ascii_case(name));
+        }
+        self.warnings = validate_bounds(&mut settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
+        self.settings = settings;
+        self.forced_paths.push("shaders.chain".into());
+        Ok(true)
+    }
+
     pub fn get_lines(&self, path: &str) -> Option<Vec<String>> {
         match path {
             "shaders.chain" => Some(self.settings.shaders.chain.clone()),

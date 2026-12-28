@@ -155,6 +155,21 @@ pub unsafe extern "C" fn mge_config_set_str(document: *mut FfiDocument, path: *c
     unsafe { mge_config::ffi::set_string(document, path, value) as u32 }
 }
 
+/// Puts a post shader into the player's chain (`wanted` is not 0) or takes it out. The next save
+/// writes it. The game menu calls it through `MGE_ShaderChainSet` (apiffi.cpp).
+///
+/// # Safety
+/// - `document` must be null or a valid pointer to an open [`FfiDocument`].
+/// - `name` must be null or a valid, NUL-terminated C string pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mge_config_set_shader_in_chain(
+    document: *mut FfiDocument,
+    name: *const c_char,
+    wanted: u32,
+) -> u32 {
+    unsafe { mge_config::ffi::set_shader_in_chain(document, name, wanted != 0) as u32 }
+}
+
 /// Retrieves a list of lines/strings at key `path` as newline-separated content.
 ///
 /// # Safety

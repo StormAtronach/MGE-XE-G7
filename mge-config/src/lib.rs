@@ -832,6 +832,33 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The game menu puts a shader into the chain and takes one out; the rest of the file stays.
+    #[test]
+    fn a_shader_goes_into_the_chain_and_out_of_it() {
+        let root = test_root("shader-chain");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            &path,
+            "schema_version = 1\n# my own words\n[shaders]\nchain = [\"SSAO S_A\", \"Bloom\"]\n",
+        )
+        .unwrap();
+        let mut document = ConfigDocument::open(&path);
+        assert!(document.set_shader_in_chain("CRT", true).unwrap());
+        assert!(!document.set_shader_in_chain("crt", true).unwrap(), "it is there already");
+        assert!(document.set_shader_in_chain("ssao s_a", false).unwrap());
+        assert!(!document.set_shader_in_chain("Sunshafts", false).unwrap());
+        document.save().unwrap();
+
+        assert_eq!(ConfigDocument::open(&path).settings().shaders.chain, ["Bloom", "CRT"]);
+        assert!(fs::read_to_string(&path).unwrap().contains("# my own words"));
+
+        // A chain that d3d8.dll cannot hold is refused, and the chain stays.
+        assert!(document.set_shader_in_chain(&"x".repeat(600), true).is_err());
+        assert_eq!(document.settings().shaders.chain, ["Bloom", "CRT"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn typed_gui_save_removes_unknown_owned_keys() {
         let root = test_root("preserve-gui-tooltip-speed");

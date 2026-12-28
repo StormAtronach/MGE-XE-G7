@@ -242,6 +242,17 @@ bool ConfigurationStruct::SaveSettings() {
     return true;
 }
 
+bool ConfigurationStruct::SetShaderInChain(const char* name, bool wanted) {
+    if (!configDocument) {
+        return false;
+    }
+    if (mge_config_set_shader_in_chain(configDocument, name, wanted ? 1 : 0) != MgeConfigStatus::Ok) {
+        logConfigDiagnostic("stage save", "shaders.chain");
+        return false;
+    }
+    return true;
+}
+
 unsigned int ConfigurationStruct::ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const {
     if (!configDocument) {
         return static_cast<unsigned int>(MgeConfigStatus::InvalidArgument);
