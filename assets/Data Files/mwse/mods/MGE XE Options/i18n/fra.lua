@@ -43,7 +43,9 @@ return {
 	["ThirdPersonCameraY"] = "Caméra 3e personne déplac. via Y",
 	["ThirdPersonCameraZ"] = "Caméra 3e personne déplac. via Z",
 	["HDRReactionSpeed"] = "Temps d'adaptation de l'œil",
-	["ShaderList"] = "Liste des shaders :",
+	["ShaderList"] = "Effets",
+	["ShadersOfMods"] = "Gérés par des mods",
+	["ShadersOfModsHelp"] = "Le mod peut les modifier à nouveau à tout moment.",
 
 	["drawDistance"] = "Distance d'affichage",
 	["nearStaticEnd"] = "Statiques proches",

@@ -353,33 +353,78 @@ local function createParametersRow(parent)
 	return nameBlock, params
 end
 
--- The shader list: a click on a name turns the shader on or off; Parameters opens its values.
--- mwse.mcm has no list with a button for each row, so the list is made by hand.
+-- The names of the player's own chain, `[shaders] chain` of mgeXE.toml, in lower case.
+local function chainNames()
+	local names = {}
+	local settings = toml.loadFile("mgeXE.toml")
+	for _, name in ipairs(settings and settings.shaders and settings.shaders.chain or {}) do
+		names[name:lower()] = true
+	end
+	return names
+end
+
+-- The row of a shader: On or Off, the title, and Parameters, which opens its values. The tooltip
+-- of the title has the file.
+local function addShaderRow(parent, shader)
+	local nameBlock, params = createParametersRow(parent)
+	nameBlock.childAlignY = 0.5
+	local button = createThinButton(nameBlock, "")
+	-- One width for On and Off, so that the titles stand in line.
+	button.minWidth = 44
+	button.borderRight = 10
+	local text = nameBlock:createTextSelect{ text = shaderparams.title(shader) }
+	local function showState()
+		button.text = shader.enabled and i18n("On") or i18n("Off")
+		text.widget.state = shader.enabled and tes3.uiState.normal or tes3.uiState.disabled
+	end
+	showState()
+	text:register(tes3.uiEvent.help, function()
+		local tooltip = tes3ui.createTooltipMenu()
+		tooltip:createLabel{ text = shader.name .. ".wgsl" }
+	end)
+	local name = "shaders.chain:" .. shader.name
+	local function toggle()
+		local old = shader.enabled
+		changes.record(name, old, function(value) shader.enabled = value end)
+		shader.enabled = not old
+		showState()
+		parent:getTopLevelMenu():updateLayout()
+		changes.changed()
+	end
+	button:register(tes3.uiEvent.mouseClick, toggle)
+	text:register(tes3.uiEvent.mouseClick, toggle)
+	settings[name] = settings[name] or { get = function() return shader.enabled end, components = {} }
+	params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
+end
+
+-- The shaders in two lists: the player's own chain, then the shaders that mods load for their own
+-- effects and turn on and off themselves.
+-- mwse.mcm has no list with a button for each row, so the lists are made by hand.
 local function addShaderList(page)
-	page:createCategory{
-		label = i18n("ShaderList"),
-		postCreate = function(self)
-			local parent = self.elements.subcomponentsContainer
-			for _, shader in pairs(mge.shaders.list) do
-				local nameBlock, params = createParametersRow(parent)
-				local text = nameBlock:createTextSelect{ text = shader.name }
-				local function showState()
-					text.widget.state = shader.enabled and tes3.uiState.normal or tes3.uiState.disabled
+	local function addList(label, help, own)
+		page:createCategory{
+			label = i18n(label),
+			postCreate = function(self)
+				local parent = self.elements.subcomponentsContainer
+				local chain, rows = chainNames(), {}
+				for _, shader in pairs(mge.shaders.list) do
+					if (chain[shader.name:lower()] or false) == own then table.insert(rows, shader) end
 				end
-				showState()
-				local name = "shaders.chain:" .. shader.name
-				text:register(tes3.uiEvent.mouseClick, function()
-					local old = shader.enabled
-					changes.record(name, old, function(value) shader.enabled = value end)
-					shader.enabled = not old
-					showState()
-					changes.changed()
-				end)
-				settings[name] = settings[name] or { get = function() return shader.enabled end, components = {} }
-				params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
-			end
-		end,
-	}
+				if #rows == 0 then
+					self.elements.outerContainer.visible = false
+					return
+				end
+				if help then
+					local line = parent:createLabel{ text = i18n(help) }
+					line.wrapText = true
+					line.borderBottom = 6
+				end
+				for _, shader in ipairs(rows) do addShaderRow(parent, shader) end
+			end,
+		}
+	end
+	addList("ShaderList", nil, true)
+	addList("ShadersOfMods", "ShadersOfModsHelp", false)
 end
 
 -- For the author of a shader: the parameters of the renderer itself, and the switch that loads

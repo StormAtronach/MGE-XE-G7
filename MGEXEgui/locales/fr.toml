@@ -382,7 +382,7 @@ preset_question = "Le préréglage remplace votre propre chaîne de shaders. Ann
 
 [shaders.effects]
 hdr = "HDR"
-ssao = "SSAO"
+ssao = "Occlusion ambiante"
 bloom = "Bloom"
 sunshafts = "Rayons de soleil"
 depth_of_field = "Profondeur de champ"
@@ -390,28 +390,26 @@ underwater_sunshafts = "Rayons de soleil sous l’eau"
 interior_caustics = "Caustiques intérieures"
 
 hdr_tip = "Adapte l'exposition de la caméra pour simuler l'ajustement de l'œil entre les environnements clairs et sombres."
-ssao_tip = "Ajoute une occlusion ambiante en espace écran pour assombrir les recoins et points de contact entre objets."
-bloom_tip = "Ajoute un halo autour des parties très lumineuses. Fin, Doux et Bloom S_A sélectionnent différents shaders."
+ssao_tip = "Assombrit les coins, les recoins et les points de contact entre objets."
+bloom_tip = "Ajoute un halo autour des parties très lumineuses. Fin, Tamisé et Large sont trois halos différents."
 sunshafts_tip = "Ajoute des rayons visibles autour du soleil."
-depth_of_field_tip = "Ajoute un effet de mise au point qui floute les zones devant ou derrière ce que vous regardez."
+depth_of_field_tip = "Floute ce qui est devant ou derrière le point que vous regardez. Objectif imite un objectif d'appareil photo."
 underwater_sunshafts_tip = "Ajoute des rayons solaires réfractés sous l'eau."
 interior_caustics_tip = "Ajoute des caustiques d'eau aux surfaces immergées dans les intérieurs."
 
 [shaders.quality]
 fine = "Fin"
-medium = "Moyen"
-high = "Élevé"
 soft = "Tamisé"
-ssao_s_a = "SSAO S_A"
-bloom_s_a = "Bloom S_A"
-depth_of_field_s_a = "Depth of Field S_A"
+wide = "Large"
+classic = "Classique"
+lens = "Objectif"
 
 [shaders.presets]
+recommended = "Recommandée"
 lowest = "Très faible"
 low = "Faible"
 medium = "Moyenne"
 high = "Haute"
-very_high = "Très haute"
 custom = "Personnalisée"
 
 [shaders.warnings]

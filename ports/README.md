@@ -180,7 +180,7 @@ The `.fx` copies that each exported pack was made from. All copies of a pack gav
   - `ColorMood.wgsl`: md5 e19e7adafcb743c1a091be6293b9a6e5, also in our `mods/Shader port tests`
     in Morrowind75testing.
 
-  `Eye Adaptation (HDR)`, `SSAO HQ` and `Sunshafts` have the names of stock shaders, so the gate's
+  `Eye Adaptation (HDR)` and `Sunshafts` have the names of stock shaders (`SSAO HQ` had one until 2026-12-28), so the gate's
   game folder does not take them (D640 piece 2, addendum 2): a change of these files is not under
   the gate, and replays check it.
 - `Morrowind Graphics Guide Shaders - wgpu shaders/shaders/XEshaders/`, 5 files, from

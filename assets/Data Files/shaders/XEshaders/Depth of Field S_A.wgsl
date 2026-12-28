@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Depth of field (lens)
 //! passes: coc /2 f16, gather /2 f16, postfilter /2 f16, combine
 //! category: lens
 

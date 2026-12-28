@@ -381,14 +381,14 @@ preset_question = "The preset replaces your own shader chain. Cancel keeps it."
 [shaders.effects]
 hdr = "HDR"
 hdr_tip = "Adapts camera exposure to simulate the eye adjusting between bright and dark environments."
-ssao = "SSAO"
-ssao_tip = "Adds screen-space ambient occlusion to darken crevices and contact points between objects."
+ssao = "Ambient occlusion"
+ssao_tip = "Darkens corners, crevices and the places where objects touch."
 bloom = "Bloom"
-bloom_tip = "Adds a glow around very bright parts of the image. Fine, Soft and Bloom S_A select different bloom shaders."
+bloom_tip = "Adds a glow around very bright parts of the image. Fine, Soft and Wide are three different glows."
 sunshafts = "Sunshafts"
 sunshafts_tip = "Adds visible rays around the sun."
 depth_of_field = "Depth of field"
-depth_of_field_tip = "Adds a focus effect that blurs areas in front of or behind what you look at."
+depth_of_field_tip = "Blurs what is in front of or behind the point you look at. Lens copies a camera lens."
 underwater_sunshafts = "Underwater sunshafts"
 underwater_sunshafts_tip = "Adds refracted sunbeams while underwater."
 interior_caustics = "Interior caustics"
@@ -396,19 +396,17 @@ interior_caustics_tip = "Adds water caustics to underwater surfaces in interiors
 
 [shaders.quality]
 fine = "Fine"
-medium = "Medium"
-high = "High"
 soft = "Soft"
-ssao_s_a = "SSAO S_A"
-bloom_s_a = "Bloom S_A"
-depth_of_field_s_a = "Depth of Field S_A"
+wide = "Wide"
+classic = "Classic"
+lens = "Lens"
 
 [shaders.presets]
+recommended = "Recommended"
 lowest = "Lowest"
 low = "Low"
 medium = "Medium"
 high = "High"
-very_high = "Very High"
 custom = "Custom"
 
 [shaders.warnings]

@@ -310,10 +310,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
                 let selected = state.selected_available == Some(index);
                 let response = match &shader.problem {
                     Some(problem) => warning_row(ui, selected, &shader.name, problem),
-                    None => {
-                        let job = preview_job(ui, &shader.name, shader.category.as_str(), NAME_COL_W);
-                        selectable_label(ui, selected, job)
-                    }
+                    None => shader_row(ui, selected, &shader.title, &shader.name, &shader.category),
                 };
                 if response.clicked() {
                     state.selected_available = Some(index);
@@ -342,8 +339,8 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
                     let response = match state.problems.get(name) {
                         Some(problem) => warning_row(ui, selected, name, problem),
                         None => {
-                            let job = preview_job(ui, name, catalog.category_of(name), NAME_COL_W);
-                            selectable_label(ui, selected, job)
+                            let title = catalog.title_of(name, &state.others);
+                            shader_row(ui, selected, title, name, catalog.category_of(name))
                         }
                     };
                     if response.clicked() {
@@ -428,12 +425,19 @@ fn move_button(
         SwapBlock::Categories(first, second) => t!("shaders.setup.move_blocked", first = first, second = second),
         SwapBlock::Adjust => t!(
             "shaders.setup.move_blocked_adjust",
-            first = state.active[upper],
-            second = state.active[upper + 1]
+            first = catalog.title_of(&state.active[upper], &state.others),
+            second = catalog.title_of(&state.active[upper + 1], &state.others)
         ),
     };
     response.on_disabled_hover_text(reason);
     false
+}
+
+/// A row with the title of a shader and its category. The tooltip gives the file, which is the
+/// name in `mgeXE.toml` and in the log.
+fn shader_row(ui: &mut Ui, selected: bool, title: &str, name: &str, category: &str) -> Response {
+    let job = preview_job(ui, title, category, NAME_COL_W);
+    tooltip(selectable_label(ui, selected, job), format!("{name}.wgsl"))
 }
 
 /// A row with the name of a shader and a warning beside it. The tooltip gives
@@ -538,26 +542,24 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
         let catalog = ShaderCatalog::scan(&root);
         let mut settings = Settings::default();
-        settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom Fine", "SSAO Fast"]
-            .map(str::to_owned)
-            .to_vec();
+        settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom Fine", "SSAO S_A"].map(str::to_owned).to_vec();
         settings.render.enable_shaders = false;
         let saved = settings.clone();
 
         let chain = &settings.shaders.chain;
         let mut state = ChainEditor::new(&catalog, chain, chain_problems(&root, chain), chain_shaders(&root, chain));
-        assert_eq!(state.active, ["SSAO Fast", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        assert_eq!(state.active, ["SSAO S_A", "Bloom Fine", "Eye Adaptation (HDR)"]);
         state.edit(&mut settings, |_, _| {});
         assert_eq!(settings, saved);
 
         state.edit(&mut settings, |state, _| drop(state.active.remove(1)));
-        assert_eq!(settings.shaders.chain, ["SSAO Fast", "Eye Adaptation (HDR)"]);
+        assert_eq!(settings.shaders.chain, ["SSAO S_A", "Eye Adaptation (HDR)"]);
         assert_eq!(state.source, settings.shaders.chain);
         // The switch is the player's; only the first shader of an empty chain turns it on.
         assert!(!settings.render.enable_shaders);
         state.edit(&mut settings, |state, _| state.active.clear());
         assert!(!settings.render.enable_shaders);
-        state.edit(&mut settings, |state, _| state.active.push("SSAO Fast".to_owned()));
+        state.edit(&mut settings, |state, _| state.active.push("SSAO S_A".to_owned()));
         assert!(settings.render.enable_shaders);
     }
 }

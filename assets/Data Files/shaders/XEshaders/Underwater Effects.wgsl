@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Underwater sunshafts
 //! passes: rays f16
 //! category: scene
 //! mgeflags: 17

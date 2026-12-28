@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Eye adaptation (HDR)
 //! passes: tone
 //! category: tone
 //! requires_hdr: true

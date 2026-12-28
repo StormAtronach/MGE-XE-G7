@@ -58,6 +58,25 @@ local driven = {
 	pointlightcount = true, pointlightpos = true, pointlightcol = true, mgeflags = true,
 }
 
+-- The name of a shader for the player: the line `//! title: ...` of its file, else its file name.
+local titles = {}
+function this.title(shader)
+	local name = shader.name
+	if not titles[name] then
+		titles[name] = name
+		local file = io.open(shaderFolder .. name .. ".wgsl", "r")
+		if file then
+			for line in file:lines() do
+				if line:sub(1, 3) ~= "//!" then break end
+				local title = line:match("^//!%s*title:%s*(.-)%s*$")
+				if title and title ~= "" then titles[name] = title end
+			end
+			file:close()
+		end
+	end
+	return titles[name]
+end
+
 -- The values that the player changed: a table for each shader, by the key of the entry, and
 -- one for the parameters of the renderer. A change is here at once and in the file after Keep.
 local savedName = "Numidium shader values"
@@ -391,7 +410,7 @@ function this.open(target)
 	if menu then menu:destroy() end
 
 	local shader = target.shader
-	local title = shader and shader.name or (target.group .. " " .. i18n("BuiltinSuffix"))
+	local title = shader and this.title(shader) or (target.group .. " " .. i18n("BuiltinSuffix"))
 	local entries = shader and entriesOfShader(shader) or entriesOfGroup(target.group)
 
 	-- The place and the size are not kept from the session before: a saved state can hide

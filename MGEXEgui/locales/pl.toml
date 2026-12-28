@@ -382,7 +382,7 @@ preset_question = "Ustawienie wstępne zastępuje Twój własny łańcuch shader
 
 [shaders.effects]
 hdr = "HDR"
-ssao = "SSAO"
+ssao = "Okluzja otoczenia"
 bloom = "Blask"
 sunshafts = "Promienie słoneczne"
 depth_of_field = "Głębia ostrości"
@@ -390,28 +390,26 @@ underwater_sunshafts = "Podwodne promienie słoneczne"
 interior_caustics = "Kaustyka we wnętrzach"
 
 hdr_tip = "Dostosowuje ekspozycję kamery, symulując adaptację oka między jasnym i ciemnym otoczeniem."
-ssao_tip = "Dodaje ekranową okluzję otoczenia, przyciemniając szczeliny i miejsca styku obiektów."
-bloom_tip = "Dodaje poświatę wokół bardzo jasnych części obrazu. Fine, Soft i Bloom S_A wybierają różne shadery."
+ssao_tip = "Przyciemnia rogi, szczeliny i miejsca styku obiektów."
+bloom_tip = "Dodaje poświatę wokół bardzo jasnych części obrazu. Delikatny, Miękki i Szeroki to trzy różne poświaty."
 sunshafts_tip = "Dodaje widoczne promienie wokół słońca."
-depth_of_field_tip = "Dodaje efekt ostrości rozmywający obszary przed i za punktem, na który patrzysz."
+depth_of_field_tip = "Rozmywa to, co jest przed i za punktem, na który patrzysz. Obiektyw naśladuje obiektyw aparatu."
 underwater_sunshafts_tip = "Dodaje załamane promienie słońca pod wodą."
 interior_caustics_tip = "Dodaje wodną kaustykę na podwodnych powierzchniach we wnętrzach."
 
 [shaders.quality]
 fine = "Delikatny"
-medium = "Średni"
-high = "Wysoki"
 soft = "Miękki"
-ssao_s_a = "SSAO S_A"
-bloom_s_a = "Bloom S_A"
-depth_of_field_s_a = "Depth of Field S_A"
+wide = "Szeroki"
+classic = "Klasyczny"
+lens = "Obiektyw"
 
 [shaders.presets]
+recommended = "Zalecane"
 lowest = "Najniższe"
 low = "Niskie"
 medium = "Średnie"
 high = "Wysokie"
-very_high = "Bardzo wysokie"
 custom = "Własne"
 
 [shaders.warnings]

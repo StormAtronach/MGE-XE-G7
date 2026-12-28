@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Depth of field (classic)
 //! passes: dof, smartblur
 //! category: lens
 //! texture: MGE/noise64.dds

@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Bloom (wide)
 //! passes: prefilter /2 f16, down /4 f16, down /8 f16, down /16 f16, down /32 f16, down /64 f16, up4 /32 f16, up3 /16 f16, up2 /8 f16, up1 /4 f16, up0 /2 f16, combine
 //! category: sensor
 

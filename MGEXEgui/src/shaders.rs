@@ -21,7 +21,10 @@ pub enum ShaderProblem {
 
 #[derive(Clone, Debug)]
 pub struct ShaderInfo {
+    /// The file name, which the chain has.
     pub name: String,
+    /// The name for the player: the `title` of the header, else the file name.
+    pub title: String,
     pub category: String,
     /// The place in the order of the chain, as the game computes it ([`Header::priority`]).
     pub priority: i64,
@@ -52,12 +55,14 @@ impl ShaderInfo {
         } else {
             &header.category
         };
+        let title = if header.title.is_empty() { &name } else { &header.title };
         Self {
-            name,
+            title: title.clone(),
             category: category.to_owned(),
             priority: header.priority(),
             priority_adjust: header.priority_adjust,
             problem,
+            name,
         }
     }
 
@@ -136,7 +141,8 @@ impl ShaderCatalog {
                 }
             }
         }
-        shaders.sort_by(|left, right| left.name.cmp(&right.name));
+        // In the order of the names that the page shows.
+        shaders.sort_by_cached_key(|shader| (shader.title.to_lowercase(), shader.name.clone()));
         // Windows compares file names without case, so `Tone.fx` has its `TONE.wgsl`.
         let mut fx_only: Vec<String> = fx_files
             .into_iter()
@@ -156,6 +162,11 @@ impl ShaderCatalog {
     /// Category shown beside a chain entry; empty when the shader is not in the catalog.
     pub fn category_of(&self, name: &str) -> &str {
         self.get(name).map_or("", |shader| shader.category.as_str())
+    }
+
+    /// The name to show for the chain entry `name`: its title, else the entry itself.
+    pub fn title_of<'a>(&'a self, name: &'a str, others: &'a BTreeMap<String, ShaderInfo>) -> &'a str {
+        self.chain_shader(name, others).map_or(name, |shader| shader.title.as_str())
     }
 
     /// Add `name` to `active` at its sorted position.
@@ -355,13 +366,8 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
     },
     EffectOption {
         label: "shaders.effects.ssao",
-        options: &[
-            "common.choices.off",
-            "shaders.quality.medium",
-            "shaders.quality.high",
-            "shaders.quality.ssao_s_a",
-        ],
-        shaders: &["SSAO Fast", "SSAO HQ", "SSAO S_A"],
+        options: &["common.choices.off", "common.choices.on"],
+        shaders: &["SSAO S_A"],
     },
     EffectOption {
         label: "shaders.effects.bloom",
@@ -369,7 +375,7 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
             "common.choices.off",
             "shaders.quality.fine",
             "shaders.quality.soft",
-            "shaders.quality.bloom_s_a",
+            "shaders.quality.wide",
         ],
         shaders: &["Bloom Fine", "Bloom Soft", "Bloom S_A"],
     },
@@ -380,11 +386,7 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
     },
     EffectOption {
         label: "shaders.effects.depth_of_field",
-        options: &[
-            "common.choices.off",
-            "common.choices.on",
-            "shaders.quality.depth_of_field_s_a",
-        ],
+        options: &["common.choices.off", "shaders.quality.classic", "shaders.quality.lens"],
         shaders: &["Depth of Field", "Depth of Field S_A"],
     },
     EffectOption {
@@ -445,28 +447,19 @@ pub fn preset_labels() -> Vec<&'static str> {
         .collect()
 }
 
+/// The first one is the chain of a new `mgeXE.toml`.
 pub const PRESETS: &[(&str, &[&str])] = &[
+    ("shaders.presets.recommended", &["SSAO S_A", "Sunshafts", "Bloom S_A"]),
     ("shaders.presets.lowest", &["Bloom Fine"]),
     ("shaders.presets.low", &["Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]),
     (
         "shaders.presets.medium",
-        &["SSAO Fast", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"],
+        &["SSAO S_A", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"],
     ),
     (
         "shaders.presets.high",
         &[
-            "SSAO Fast",
-            "Underwater Interior Effects",
-            "Underwater Effects",
-            "Sunshafts",
-            "Bloom Soft",
-            "Eye Adaptation (HDR)",
-        ],
-    ),
-    (
-        "shaders.presets.very_high",
-        &[
-            "SSAO HQ",
+            "SSAO S_A",
             "Underwater Interior Effects",
             "Underwater Effects",
             "Sunshafts",
@@ -616,7 +609,7 @@ mod tests {
     }
 
     /// W700: MGE XE ships a `.wgsl` file for each name of the presets, the effect choices and
-    /// the default chain. The catalog has all 12 files that it ships.
+    /// the default chain. The catalog has all 10 files that it ships.
     #[test]
     fn the_shipped_files_have_each_name_of_the_presets_and_choices() {
         let catalog = stock_catalog();
@@ -624,18 +617,16 @@ mod tests {
         assert_eq!(
             names,
             [
+                "SSAO S_A",
                 "Bloom Fine",
-                "Bloom S_A",
                 "Bloom Soft",
+                "Bloom S_A",
                 "Depth of Field",
                 "Depth of Field S_A",
                 "Eye Adaptation (HDR)",
-                "SSAO Fast",
-                "SSAO HQ",
-                "SSAO S_A",
+                "Underwater Interior Effects",
                 "Sunshafts",
                 "Underwater Effects",
-                "Underwater Interior Effects",
             ]
         );
 
@@ -679,10 +670,10 @@ mod tests {
     fn sorted_insert_orders_by_category() {
         let catalog = stock_catalog();
         let mut active = Vec::new();
-        for name in ["Eye Adaptation (HDR)", "Bloom Soft", "Sunshafts", "SSAO Fast"] {
+        for name in ["Eye Adaptation (HDR)", "Bloom Soft", "Sunshafts", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
-        assert_eq!(active, vec!["SSAO Fast", "Sunshafts", "Bloom Soft", "Eye Adaptation (HDR)"]);
+        assert_eq!(active, vec!["SSAO S_A", "Sunshafts", "Bloom Soft", "Eye Adaptation (HDR)"]);
     }
 
     #[test]
@@ -702,14 +693,14 @@ mod tests {
         let mut active = ["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]
             .map(str::to_owned)
             .to_vec();
-        for name in ["Bloom Fine", "SSAO Fast"] {
+        for name in ["Bloom Fine", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
         assert_eq!(
             active,
             [
                 "First",
-                "SSAO Fast",
+                "SSAO S_A",
                 "Sunshafts",
                 "Middle",
                 "Bloom Fine",
@@ -728,7 +719,7 @@ mod tests {
     #[test]
     fn an_unlisted_name_reads_as_custom_and_keeps_the_effect_choices() {
         let catalog = stock_catalog();
-        let preset = catalog.preset_chain(1);
+        let preset = catalog.preset_chain(2);
         let mut active = preset.clone();
         active.insert(1, "Unlisted".to_owned());
 
@@ -770,24 +761,24 @@ mod tests {
         };
 
         // This is not the order of the game.
-        let chain = ["Eye Adaptation (HDR)", "Unlisted", "SSAO Fast", "Pack Glow", "Sunshafts"];
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "Bloom Fine", "Pack Glow", "Sunshafts"];
         // Another shader of the effect takes the place of the old one.
         assert_eq!(
-            choose(&catalog, &chain, "SSAO HQ"),
-            ["Eye Adaptation (HDR)", "Unlisted", "SSAO HQ", "Pack Glow", "Sunshafts"]
+            choose(&catalog, &chain, "Bloom Soft"),
+            ["Eye Adaptation (HDR)", "Unlisted", "Bloom Soft", "Pack Glow", "Sunshafts"]
         );
         assert_eq!(
-            turn_off(&catalog, &chain, "SSAO HQ"),
+            turn_off(&catalog, &chain, "Bloom Soft"),
             ["Eye Adaptation (HDR)", "Unlisted", "Pack Glow", "Sunshafts"]
         );
         // A new effect goes directly before the next active shader of the choices.
         assert_eq!(
             choose(&catalog, &chain, "Depth of Field"),
             [
-                "Depth of Field",
                 "Eye Adaptation (HDR)",
                 "Unlisted",
-                "SSAO Fast",
+                "Depth of Field",
+                "Bloom Fine",
                 "Pack Glow",
                 "Sunshafts",
             ]
@@ -804,21 +795,24 @@ mod tests {
         );
 
         // With two shaders of one effect, only a choice of that effect changes them.
-        let two = ["SSAO HQ", "Unlisted", "SSAO Fast", "Other"];
-        assert_eq!(choose(&catalog, &two, "SSAO Fast"), ["SSAO Fast", "Unlisted", "Other"]);
-        assert_eq!(turn_off(&catalog, &two, "SSAO Fast"), ["Unlisted", "Other"]);
+        let two = ["Bloom Soft", "Unlisted", "Bloom Fine", "Other"];
+        assert_eq!(choose(&catalog, &two, "Bloom Fine"), ["Bloom Fine", "Unlisted", "Other"]);
+        assert_eq!(turn_off(&catalog, &two, "Bloom Fine"), ["Unlisted", "Other"]);
         assert_eq!(
             choose(&catalog, &two, "Sunshafts"),
-            ["SSAO HQ", "Sunshafts", "Unlisted", "SSAO Fast", "Other"]
+            ["Sunshafts", "Bloom Soft", "Unlisted", "Bloom Fine", "Other"]
         );
 
         // A shader without a file cannot be chosen, but it can be turned off.
-        let mut without_hq = catalog.clone();
-        without_hq.shaders.retain(|listed| listed.name != "SSAO HQ");
-        for chain in [&["SSAO Fast", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
-            assert_eq!(choose(&without_hq, chain, "SSAO HQ"), chain);
+        let mut without_soft = catalog.clone();
+        without_soft.shaders.retain(|listed| listed.name != "Bloom Soft");
+        for chain in [&["Bloom Fine", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
+            assert_eq!(choose(&without_soft, chain, "Bloom Soft"), chain);
         }
-        assert_eq!(turn_off(&without_hq, &["SSAO HQ", "Unlisted"], "SSAO HQ"), ["Unlisted"]);
+        assert_eq!(
+            turn_off(&without_soft, &["Bloom Soft", "Unlisted"], "Bloom Soft"),
+            ["Unlisted"]
+        );
     }
 
     /// Q73: the S_A shaders are choices of their effects. The default chain shows them, and
@@ -836,7 +830,7 @@ mod tests {
         assert_eq!(selections[bloom], bloom_s_a);
         assert_eq!(selections[depth_of_field], 0);
 
-        let mut active: Vec<String> = ["SSAO Fast", "Sunshafts", "Bloom Fine"].map(String::from).to_vec();
+        let mut active: Vec<String> = ["Sunshafts", "Bloom Fine"].map(String::from).to_vec();
         catalog.set_effect(&mut active, ssao, ssao_s_a);
         catalog.set_effect(&mut active, bloom, bloom_s_a);
         assert_eq!(active, default_chain);
@@ -851,14 +845,14 @@ mod tests {
     }
 
     /// W700: with only the shaders of the choices in the chain, each change of one choice gives
-    /// the chain that a rebuild from all seven choices gives. This is so from each of the 768
+    /// the chain that a rebuild from all seven choices gives. This is so from each of the 384
     /// combinations, so it is also so for many changes in any order. It is shown for the files
     /// that ship with MGE XE, and for four shaders of mod packs that have no category.
     #[test]
     fn one_effect_choice_at_a_time_gives_the_chain_of_all_the_choices() {
         let stock = stock_catalog();
         let mut packs = stock_catalog();
-        for name in ["Sunshafts", "SSAO HQ", "Eye Adaptation (HDR)", "Underwater Effects"] {
+        for name in ["Sunshafts", "SSAO S_A", "Eye Adaptation (HDR)", "Underwater Effects"] {
             let listed = packs.shaders.iter_mut().find(|listed| listed.name == name).unwrap();
             *listed = shader(name, "");
         }
@@ -870,7 +864,7 @@ mod tests {
                 .flat_map(|start| (0..effect.options.len()).map(move |option| [start.as_slice(), &[option]].concat()))
                 .collect();
         }
-        assert_eq!(combinations.len(), 768);
+        assert_eq!(combinations.len(), 384);
 
         for (files, catalog) in [("stock", stock), ("packs", packs)] {
             for selections in &combinations {
@@ -893,6 +887,37 @@ mod tests {
         }
     }
 
+    /// The chain of a new `mgeXE.toml` is the first preset, so a new install does not show "Custom".
+    #[test]
+    fn a_new_install_shows_the_recommended_preset() {
+        assert_eq!(PRESETS[0].0, "shaders.presets.recommended");
+        assert_eq!(matching_preset(&mge_config::Settings::default().shaders.chain), 0);
+    }
+
+    /// No two presets have the same chain: the page could show only the first one of them.
+    #[test]
+    fn each_preset_has_its_own_chain() {
+        for (index, (name, chain)) in PRESETS.iter().enumerate() {
+            assert!(PRESETS[..index].iter().all(|(_, other)| other != chain), "{name}");
+        }
+    }
+
+    /// Each shader of the package has a title, and no two are equal. A file without the key, and
+    /// an entry with no file, show their names.
+    #[test]
+    fn the_titles_are_the_names_for_the_player() {
+        let catalog = stock_catalog();
+        let none = BTreeMap::new();
+        let titles: std::collections::BTreeSet<&str> = catalog.shaders.iter().map(|shader| shader.title.as_str()).collect();
+        assert_eq!(titles.len(), catalog.shaders.len());
+        assert_eq!(catalog.title_of("SSAO S_A", &none), "Ambient occlusion");
+        assert!(titles.iter().all(|title| !title.contains("S_A")));
+        assert_eq!(shader("Plain", "").title, "Plain");
+        assert_eq!(catalog.title_of("No File", &none), "No File");
+        let others = BTreeMap::from([("sub/Lens".to_owned(), shader("sub/Lens", "//! title: Lens blur\n"))]);
+        assert_eq!(catalog.title_of("sub/Lens", &others), "Lens blur");
+    }
+
     #[test]
     fn presets_survive_the_sorted_insert_unchanged() {
         let catalog = stock_catalog();
@@ -912,13 +937,13 @@ mod tests {
         let catalog = stock_catalog();
         let none = BTreeMap::new();
 
-        let mut active = names(&["Eye Adaptation (HDR)", "Bloom Fine", "Sunshafts", "SSAO Fast"]);
+        let mut active = names(&["Eye Adaptation (HDR)", "Bloom Fine", "Sunshafts", "SSAO S_A"]);
         catalog.sort_chain(&mut active, &none);
-        assert_eq!(active, ["SSAO Fast", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        assert_eq!(active, ["SSAO S_A", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]);
 
         // The helper's side: a stable sort of the chain by chain_priorities over the priorities
         // of the files, as Post::order does.
-        let chain = names(&["Bloom Fine", "Depth of Field", "Sunshafts", "SSAO Fast", "Underwater Effects"]);
+        let chain = names(&["Bloom Fine", "Depth of Field", "Sunshafts", "SSAO S_A", "Underwater Effects"]);
         let own: Vec<i64> = chain.iter().map(|name| catalog.get(name).unwrap().priority).collect();
         let priorities = post_header::chain_priorities(&own);
         let mut helper: Vec<(i64, &String)> = priorities.into_iter().zip(&chain).collect();
@@ -952,7 +977,7 @@ mod tests {
         assert_eq!(active, ["Sunshafts", "sub/Lens", "Eye Adaptation (HDR)"]);
 
         let mut active = names(&["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]);
-        for name in ["Bloom Fine", "SSAO Fast"] {
+        for name in ["Bloom Fine", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
         let inserted = active.clone();

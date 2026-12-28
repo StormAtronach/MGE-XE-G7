@@ -9,9 +9,8 @@ no file <name>.wgsl." The renderer has no copy of a shader of its own.
 
 Numidium's package has these files in `Data Files/shaders/XEshaders`. It has no `.fx` files
 there:
-- the nine stock shaders: `Bloom Fine.wgsl`, `Bloom Soft.wgsl`, `Depth of Field.wgsl`,
-  `Eye Adaptation (HDR).wgsl`, `SSAO Fast.wgsl`, `SSAO HQ.wgsl`, `Sunshafts.wgsl`,
-  `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
+- the seven stock shaders: `Bloom Fine.wgsl`, `Bloom Soft.wgsl`, `Depth of Field.wgsl`,
+  `Eye Adaptation (HDR).wgsl`, `Sunshafts.wgsl`, `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
   the numbers of the `.fx` that older packages had (for example the quality 3 of Bloom Soft);
 - three shaders of the renderer, with methods that the pass model of Direct3D 9 did not
   allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014), `SSAO S_A.wgsl`
@@ -25,7 +24,7 @@ The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu sh
 `MGE XE docs/ports` in the archive), installed after
 the mod. A mod without its pack runs no shader on wgpu: the log names each one that is skipped.
 A mod's file with the name of a stock shader (the Sunshafts of the STEP Shaders Compilation and
-of Watch the Skies, the Eye Adaptation (HDR) and SSAO HQ of STEP, Krokantor's Underwater
+of Watch the Skies, the Eye Adaptation (HDR) of STEP, Krokantor's Underwater
 Effects) has a `.wgsl` file of that name in the mod's pack: the pack must be after Numidium in the
 mod order, as the mod's `.fx` is, so that its file wins. Without the pack, the stock shader of
 our package runs.
@@ -94,6 +93,7 @@ has in its annotations. The rest of the file is WGSL.
 | `mgeflags` | no | the shader does not run in a frame that has one of these bits: 1 interior, 2 exterior, 4 interior that behaves as an exterior, 8 under the water, 16 above the water, 32 the sun is visible, 64 the sun is not visible |
 | `requires_hdr` | no | `true` turns the HDR measure on; the shader reads it as `u.hdr` |
 | `disable_sunglare` | no | `true` takes the sun glare of the game out of the frame, when the shader is in the chain at the start of the game (as MGE XE on Direct3D 9: a shader that a mod loads later does not change the sun glare) |
+| `title` | no | The name that MGEXEgui and the options in the game show in place of the file name, for example `Ambient occlusion`. `mgeXE.toml`, Lua and the log use the file name. A Numidium older than this key refuses a file that has it |
 | `before_blends` | no | `true` for a shader that only darkens or tints the solid world, such as ambient occlusion. In the main view it runs before the water, the steam and the flames are drawn, so they cover its result. See "A shader under the blended draws" |
 | `texture` | no | up to ten files under `Data Files/textures`, with commas, bound as `tex1` to `tex10` in their order: DDS files, or TGA files (true colour, 24 or 32 bits). A file that is not found reads black |
 | `variables` | no | the variables that a mod sets from Lua: see "A shader that a mod drives from Lua" |

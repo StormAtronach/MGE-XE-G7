@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Bloom (fine)
 //! passes: energy_levels, blur_vert, blur_horz_combine
 //! category: sensor
 

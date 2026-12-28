@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Sunshafts
 //! passes: stretch, blur_r_half, rays, blur_t, combine
 //! category: atmosphere
 //! mgeflags: 9

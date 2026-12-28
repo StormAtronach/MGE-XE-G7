@@ -115,7 +115,7 @@ impl Machine for RunningGame {
 }
 
 /// A Morrowind folder in temp: the default mgeXE.toml with the English locale, an empty
-/// Morrowind.ini, an empty `Data Files`, and no distant land. Removed at the end of the test.
+/// Morrowind.ini, a `Data Files` with only the shaders of the package, and no distant land. Removed at the end of the test.
 pub(crate) struct Fixture {
     pub(crate) root: PathBuf,
 }
@@ -132,7 +132,16 @@ impl Fixture {
             .unwrap()
             .as_nanos();
         let root = std::env::temp_dir().join(format!("mge-gui-snapshot-{name}-{nonce}"));
-        std::fs::create_dir_all(root.join("Data Files")).unwrap();
+        // The shaders of the package, for the lists of the Shaders page.
+        let folder = "Data Files/shaders/XEshaders";
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets")
+            .join(folder);
+        for file in std::fs::read_dir(package).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), root.join(folder).join(file.file_name())).unwrap();
+        }
 
         let auto_locale = "language = \"auto\"";
         assert!(DEFAULT_DOCUMENT.contains(auto_locale));

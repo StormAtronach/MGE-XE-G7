@@ -1,15 +1,17 @@
 //! interface: mge-xe-wgsl 1
+//! title: Ambient occlusion
 //! passes: ao /2 f16, blur_x /2 f16, blur_y /2 f16, combine
 //! category: scene
 //! priority_adjust: -10000
 //! mgeflags: 8
 //! before_blends: true
 
-// The radius in units of the game, the strength, the slices and the steps of each side.
+// The radius in units of the game, the strength, the slices and the steps of each side: 24 samples
+// for a pixel. With 64 (4 slices, 8 steps) the picture is nearly the same, for twice the GPU time.
 const R: f32 = 48.0;
 const strength: f32 = 1.4;
-const SLICES: i32 = 4;
-const STEPS: i32 = 8;
+const SLICES: i32 = 2;
+const STEPS: i32 = 6;
 const PI: f32 = 3.14159265;
 const depth_scale: f32 = 10000.0;
 const sky: f32 = 1e6;

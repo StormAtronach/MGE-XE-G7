@@ -43,7 +43,9 @@ return {
 	["ThirdPersonCameraY"] = "Настройка вида от третьего лица Y",
 	["ThirdPersonCameraZ"] = "Настройка вида от третьего лица Z",
 	["HDRReactionSpeed"] = "Время адаптации глаза",
-	["ShaderList"] = "Шейдеры:",
+	["ShaderList"] = "Эффекты",
+	["ShadersOfMods"] = "Управляются модами",
+	["ShadersOfModsHelp"] = "Мод может снова изменить их в любой момент.",
 
 	["drawDistance"] = "Дистанция обзора",
 	["nearStaticEnd"] = "Близкие объекты",

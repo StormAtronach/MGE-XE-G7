@@ -468,9 +468,9 @@ fn file_problems(files: &[(String, std::path::PathBuf)]) -> Vec<String> {
 /// folders of `XEshaders`). A walk that finds fewer has lost files.
 const PACK_FILES_AT_LEAST: usize = 55;
 
-/// The number of post shader files of our package at W609 step 5: the five stock shaders of
-/// step 3, the three S_A shaders, and the four stock shaders of step 5.
-const STOCK_FILES_AT_LEAST: usize = 12;
+/// The number of post shader files of our package: the seven stock shaders and the three S_A
+/// shaders.
+const STOCK_FILES_AT_LEAST: usize = 10;
 
 /// Each post shader file of the packs in `ports/` (`<pack>/shaders/XEshaders/*.wgsl`, also in
 /// a folder of `XEshaders`) is valid.
@@ -504,7 +504,7 @@ fn each_stock_file_is_valid() {
     for name in [
         "Sunshafts",
         "Underwater Effects",
-        "SSAO HQ",
+        "SSAO S_A",
         "Eye Adaptation (HDR)",
         "Bloom Soft",
     ] {
@@ -821,7 +821,7 @@ fn function_body<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// The body of the function `entry` in `text` and the bodies of the functions of `text` that it
-/// calls: one level, as a pass that packs data can do it in a helper (SSAO Fast.wgsl:35).
+/// calls: one level, as a pass that packs data can do it in a helper.
 fn pass_bodies(text: &str, entry: &str) -> String {
     let body = function_body(text, entry).unwrap_or_else(|| panic!("no function {entry}"));
     let mut all = body.to_string();

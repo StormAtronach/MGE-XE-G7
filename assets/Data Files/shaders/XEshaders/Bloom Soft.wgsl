@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Bloom (soft)
 //! passes: fix_sky, blur_hor_i, blur_vert_i, bright_pass, blur_hor_2, blur_vert_2, recombine_a, blur_hor_3, blur_vert_3, bloom_b
 //! category: sensor
 

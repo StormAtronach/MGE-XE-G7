@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Interior caustics
 //! passes: wobble
 //! category: scene
 //! mgeflags: 22

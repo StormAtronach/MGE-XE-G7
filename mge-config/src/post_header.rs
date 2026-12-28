@@ -7,6 +7,8 @@
 //! The keys (mgeHost64's POST_SHADERS.md, "The file"):
 //!
 //! - `interface: mge-xe-wgsl 1` (needed)
+//! - `title: text` (none): the name that the setup program and the options in the game show in
+//!   place of the file name
 //! - `passes: a, b /2 f16, c` (needed): the fragment functions, one for each pass, in their
 //!   order; `/N` draws the pass into a target of the picture size over N, `f16` into 16-bit
 //!   floats (8-bit colours without it)
@@ -40,6 +42,7 @@ pub const INTERFACE: &str = "mge-xe-wgsl 1";
 const FORM: Form = Form {
     interfaces: &[INTERFACE],
     keys: &[
+        "title",
         "passes",
         "category",
         "priority_adjust",
@@ -107,6 +110,8 @@ impl Variable {
 /// The values of the `//!` lines of a shader file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Header {
+    /// The name for a player, empty for a file without the key.
+    pub title: String,
     pub passes: Vec<Pass>,
     /// The category, empty for `none` and for a file without the key.
     pub category: String,
@@ -186,6 +191,7 @@ pub fn parse(text: &str) -> Result<Header, String> {
     let mut header = Header::default();
     for (key, value) in shader_header::read(text, &FORM)?.keys {
         match key {
+            "title" => header.title = value.to_string(),
             "passes" => header.passes = items(value).map(parse_pass).collect::<Result<_, _>>()?,
             "category" => {
                 if !matches!(value, "scene" | "atmosphere" | "lens" | "sensor" | "tone" | "none" | "final") {
@@ -406,6 +412,7 @@ mod tests {
     #[test]
     fn the_keys_give_their_values() {
         let header = parse(&file(&[
+            "//! title: Lens blur: soft, wide",
             "//! passes: first, small /4 f16, last f16 /2",
             "//! category: lens",
             "//! priority_adjust: -25",
@@ -427,6 +434,7 @@ mod tests {
             header.passes,
             [pass("first", 1, false), pass("small", 4, true), pass("last", 2, true)]
         );
+        assert_eq!(header.title, "Lens blur: soft, wide");
         assert_eq!(header.category, "lens");
         assert_eq!(header.priority(), 3_000_000 - 25);
         assert_eq!(header.mgeflags, Some(40));
@@ -456,6 +464,7 @@ mod tests {
     #[test]
     fn a_file_without_the_other_keys_has_their_defaults() {
         let header = parse(&file(&[])).unwrap();
+        assert_eq!(header.title, "");
         assert_eq!(header.category, "");
         assert_eq!(header.priority(), 6_000_000);
         assert_eq!(header.mgeflags, None);
