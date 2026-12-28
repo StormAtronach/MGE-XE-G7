@@ -393,16 +393,13 @@ interior_caustics = "Kaustyka we wnętrzach"
 
 hdr_tip = "Dostosowuje ekspozycję kamery, symulując adaptację oka między jasnym i ciemnym otoczeniem."
 ssao_tip = "Przyciemnia rogi, szczeliny i miejsca styku obiektów."
-bloom_tip = "Dodaje poświatę wokół bardzo jasnych części obrazu. Delikatny, Miękki i Szeroki to trzy różne poświaty."
+bloom_tip = "Dodaje poświatę wokół lamp, płomieni, zaklęć i innych rzeczy, które świecą."
 sunshafts_tip = "Dodaje widoczne promienie wokół słońca."
 depth_of_field_tip = "Rozmywa to, co jest przed i za punktem, na który patrzysz. Obiektyw naśladuje obiektyw aparatu."
 underwater_sunshafts_tip = "Dodaje załamane promienie słońca pod wodą."
 interior_caustics_tip = "Dodaje wodną kaustykę na podwodnych powierzchniach we wnętrzach."
 
 [shaders.quality]
-fine = "Delikatny"
-soft = "Miękki"
-wide = "Szeroki"
 classic = "Klasyczny"
 lens = "Obiektyw"
 

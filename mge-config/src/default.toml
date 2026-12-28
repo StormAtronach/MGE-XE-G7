@@ -309,7 +309,7 @@ full_tier_max = 1
 
 # Active post-processing shaders, applied in order.
 [shaders]
-chain = ["SSAO S_A", "Sunshafts", "Bloom S_A"]
+chain = ["SSAO S_A", "Sunshafts", "Bloom"]
 
 # Macros, timed triggers, and key remappings.
 [input]

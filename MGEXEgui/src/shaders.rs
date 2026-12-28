@@ -371,13 +371,8 @@ pub const EFFECT_OPTIONS: &[EffectOption] = &[
     },
     EffectOption {
         label: "shaders.effects.bloom",
-        options: &[
-            "common.choices.off",
-            "shaders.quality.fine",
-            "shaders.quality.soft",
-            "shaders.quality.wide",
-        ],
-        shaders: &["Bloom Fine", "Bloom Soft", "Bloom S_A"],
+        options: &["common.choices.off", "common.choices.on"],
+        shaders: &["Bloom"],
     },
     EffectOption {
         label: "shaders.effects.sunshafts",
@@ -449,12 +444,12 @@ pub fn preset_labels() -> Vec<&'static str> {
 
 /// The first one is the chain of a new `mgeXE.toml`.
 pub const PRESETS: &[(&str, &[&str])] = &[
-    ("shaders.presets.recommended", &["SSAO S_A", "Sunshafts", "Bloom S_A"]),
-    ("shaders.presets.lowest", &["Bloom Fine"]),
-    ("shaders.presets.low", &["Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]),
+    ("shaders.presets.recommended", &["SSAO S_A", "Sunshafts", "Bloom"]),
+    ("shaders.presets.lowest", &["Bloom"]),
+    ("shaders.presets.low", &["Sunshafts", "Bloom", "Eye Adaptation (HDR)"]),
     (
         "shaders.presets.medium",
-        &["SSAO S_A", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"],
+        &["SSAO S_A", "Sunshafts", "Bloom", "Eye Adaptation (HDR)"],
     ),
     (
         "shaders.presets.high",
@@ -463,7 +458,7 @@ pub const PRESETS: &[(&str, &[&str])] = &[
             "Underwater Interior Effects",
             "Underwater Effects",
             "Sunshafts",
-            "Bloom Soft",
+            "Bloom",
             "Eye Adaptation (HDR)",
         ],
     ),
@@ -609,7 +604,7 @@ mod tests {
     }
 
     /// W700: MGE XE ships a `.wgsl` file for each name of the presets, the effect choices and
-    /// the default chain. The catalog has all 10 files that it ships.
+    /// the default chain. The catalog has all 8 files that it ships.
     #[test]
     fn the_shipped_files_have_each_name_of_the_presets_and_choices() {
         let catalog = stock_catalog();
@@ -618,9 +613,7 @@ mod tests {
             names,
             [
                 "SSAO S_A",
-                "Bloom Fine",
-                "Bloom Soft",
-                "Bloom S_A",
+                "Bloom",
                 "Depth of Field",
                 "Depth of Field S_A",
                 "Eye Adaptation (HDR)",
@@ -670,10 +663,10 @@ mod tests {
     fn sorted_insert_orders_by_category() {
         let catalog = stock_catalog();
         let mut active = Vec::new();
-        for name in ["Eye Adaptation (HDR)", "Bloom Soft", "Sunshafts", "SSAO S_A"] {
+        for name in ["Eye Adaptation (HDR)", "Bloom", "Sunshafts", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
-        assert_eq!(active, vec!["SSAO S_A", "Sunshafts", "Bloom Soft", "Eye Adaptation (HDR)"]);
+        assert_eq!(active, vec!["SSAO S_A", "Sunshafts", "Bloom", "Eye Adaptation (HDR)"]);
     }
 
     #[test]
@@ -693,7 +686,7 @@ mod tests {
         let mut active = ["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]
             .map(str::to_owned)
             .to_vec();
-        for name in ["Bloom Fine", "SSAO S_A"] {
+        for name in ["Bloom", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
         assert_eq!(
@@ -703,7 +696,7 @@ mod tests {
                 "SSAO S_A",
                 "Sunshafts",
                 "Middle",
-                "Bloom Fine",
+                "Bloom",
                 "Eye Adaptation (HDR)",
                 "Last"
             ]
@@ -761,32 +754,39 @@ mod tests {
         };
 
         // This is not the order of the game.
-        let chain = ["Eye Adaptation (HDR)", "Unlisted", "Bloom Fine", "Pack Glow", "Sunshafts"];
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "Depth of Field", "Pack Glow", "Sunshafts"];
         // Another shader of the effect takes the place of the old one.
         assert_eq!(
-            choose(&catalog, &chain, "Bloom Soft"),
-            ["Eye Adaptation (HDR)", "Unlisted", "Bloom Soft", "Pack Glow", "Sunshafts"]
+            choose(&catalog, &chain, "Depth of Field S_A"),
+            [
+                "Eye Adaptation (HDR)",
+                "Unlisted",
+                "Depth of Field S_A",
+                "Pack Glow",
+                "Sunshafts"
+            ]
         );
         assert_eq!(
-            turn_off(&catalog, &chain, "Bloom Soft"),
+            turn_off(&catalog, &chain, "Depth of Field S_A"),
             ["Eye Adaptation (HDR)", "Unlisted", "Pack Glow", "Sunshafts"]
         );
         // A new effect goes directly before the next active shader of the choices.
+        let chain = ["Eye Adaptation (HDR)", "Unlisted", "Bloom", "Pack Glow", "Sunshafts"];
         assert_eq!(
             choose(&catalog, &chain, "Depth of Field"),
             [
                 "Eye Adaptation (HDR)",
                 "Unlisted",
                 "Depth of Field",
-                "Bloom Fine",
+                "Bloom",
                 "Pack Glow",
                 "Sunshafts",
             ]
         );
         // Without a next one, it goes directly after the previous one.
         assert_eq!(
-            choose(&catalog, &["Sunshafts", "Unlisted"], "Bloom Fine"),
-            ["Sunshafts", "Bloom Fine", "Unlisted"]
+            choose(&catalog, &["Sunshafts", "Unlisted"], "Bloom"),
+            ["Sunshafts", "Bloom", "Unlisted"]
         );
         // Without both, it goes where the sorted insert puts it.
         assert_eq!(
@@ -795,22 +795,25 @@ mod tests {
         );
 
         // With two shaders of one effect, only a choice of that effect changes them.
-        let two = ["Bloom Soft", "Unlisted", "Bloom Fine", "Other"];
-        assert_eq!(choose(&catalog, &two, "Bloom Fine"), ["Bloom Fine", "Unlisted", "Other"]);
-        assert_eq!(turn_off(&catalog, &two, "Bloom Fine"), ["Unlisted", "Other"]);
+        let two = ["Depth of Field S_A", "Unlisted", "Depth of Field", "Other"];
+        assert_eq!(
+            choose(&catalog, &two, "Depth of Field"),
+            ["Depth of Field", "Unlisted", "Other"]
+        );
+        assert_eq!(turn_off(&catalog, &two, "Depth of Field"), ["Unlisted", "Other"]);
         assert_eq!(
             choose(&catalog, &two, "Sunshafts"),
-            ["Sunshafts", "Bloom Soft", "Unlisted", "Bloom Fine", "Other"]
+            ["Sunshafts", "Depth of Field S_A", "Unlisted", "Depth of Field", "Other"]
         );
 
         // A shader without a file cannot be chosen, but it can be turned off.
-        let mut without_soft = catalog.clone();
-        without_soft.shaders.retain(|listed| listed.name != "Bloom Soft");
-        for chain in [&["Bloom Fine", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
-            assert_eq!(choose(&without_soft, chain, "Bloom Soft"), chain);
+        let mut without_lens = catalog.clone();
+        without_lens.shaders.retain(|listed| listed.name != "Depth of Field S_A");
+        for chain in [&["Depth of Field", "Unlisted"][..], &["Unlisted", "Sunshafts"]] {
+            assert_eq!(choose(&without_lens, chain, "Depth of Field S_A"), chain);
         }
         assert_eq!(
-            turn_off(&without_soft, &["Bloom Soft", "Unlisted"], "Bloom Soft"),
+            turn_off(&without_lens, &["Depth of Field S_A", "Unlisted"], "Depth of Field S_A"),
             ["Unlisted"]
         );
     }
@@ -824,15 +827,15 @@ mod tests {
         let default_chain = mge_config::Settings::default().shaders.chain;
         let selections = effect_selections(&default_chain);
         let (ssao, ssao_s_a) = option_of("SSAO S_A");
-        let (bloom, bloom_s_a) = option_of("Bloom S_A");
+        let (bloom, bloom_on) = option_of("Bloom");
         let (depth_of_field, depth_of_field_s_a) = option_of("Depth of Field S_A");
         assert_eq!(selections[ssao], ssao_s_a);
-        assert_eq!(selections[bloom], bloom_s_a);
+        assert_eq!(selections[bloom], bloom_on);
         assert_eq!(selections[depth_of_field], 0);
 
-        let mut active: Vec<String> = ["Sunshafts", "Bloom Fine"].map(String::from).to_vec();
+        let mut active: Vec<String> = vec!["Sunshafts".to_owned()];
         catalog.set_effect(&mut active, ssao, ssao_s_a);
-        catalog.set_effect(&mut active, bloom, bloom_s_a);
+        catalog.set_effect(&mut active, bloom, bloom_on);
         assert_eq!(active, default_chain);
 
         let mut changed = selections.clone();
@@ -845,7 +848,7 @@ mod tests {
     }
 
     /// W700: with only the shaders of the choices in the chain, each change of one choice gives
-    /// the chain that a rebuild from all seven choices gives. This is so from each of the 384
+    /// the chain that a rebuild from all seven choices gives. This is so from each of the 192
     /// combinations, so it is also so for many changes in any order. It is shown for the files
     /// that ship with MGE XE, and for four shaders of mod packs that have no category.
     #[test]
@@ -864,7 +867,7 @@ mod tests {
                 .flat_map(|start| (0..effect.options.len()).map(move |option| [start.as_slice(), &[option]].concat()))
                 .collect();
         }
-        assert_eq!(combinations.len(), 384);
+        assert_eq!(combinations.len(), 192);
 
         for (files, catalog) in [("stock", stock), ("packs", packs)] {
             for selections in &combinations {
@@ -937,13 +940,13 @@ mod tests {
         let catalog = stock_catalog();
         let none = BTreeMap::new();
 
-        let mut active = names(&["Eye Adaptation (HDR)", "Bloom Fine", "Sunshafts", "SSAO S_A"]);
+        let mut active = names(&["Eye Adaptation (HDR)", "Bloom", "Sunshafts", "SSAO S_A"]);
         catalog.sort_chain(&mut active, &none);
-        assert_eq!(active, ["SSAO S_A", "Sunshafts", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        assert_eq!(active, ["SSAO S_A", "Sunshafts", "Bloom", "Eye Adaptation (HDR)"]);
 
         // The helper's side: a stable sort of the chain by chain_priorities over the priorities
         // of the files, as Post::order does.
-        let chain = names(&["Bloom Fine", "Depth of Field", "Sunshafts", "SSAO S_A", "Underwater Effects"]);
+        let chain = names(&["Bloom", "Depth of Field", "Sunshafts", "SSAO S_A", "Underwater Effects"]);
         let own: Vec<i64> = chain.iter().map(|name| catalog.get(name).unwrap().priority).collect();
         let priorities = post_header::chain_priorities(&own);
         let mut helper: Vec<(i64, &String)> = priorities.into_iter().zip(&chain).collect();
@@ -977,7 +980,7 @@ mod tests {
         assert_eq!(active, ["Sunshafts", "sub/Lens", "Eye Adaptation (HDR)"]);
 
         let mut active = names(&["First", "Sunshafts", "Middle", "Eye Adaptation (HDR)", "Last"]);
-        for name in ["Bloom Fine", "SSAO S_A"] {
+        for name in ["Bloom", "SSAO S_A"] {
             catalog.insert_sorted(&mut active, name);
         }
         let inserted = active.clone();

@@ -560,7 +560,7 @@ mod tests {
     use super::*;
 
     const CHAIN_ROOT_VARIABLE: &str = "MGE_XE_TEST_SHADER_CHAIN_ROOT";
-    const DEFAULT_CHAIN: &str = r#"chain = ["SSAO S_A", "Sunshafts", "Bloom S_A"]"#;
+    const DEFAULT_CHAIN: &str = r#"chain = ["SSAO S_A", "Sunshafts", "Bloom"]"#;
 
     /// W699: the chain has a shader with no file and a shader with only an `.fx` file. Both stay
     /// in their places when the settings load, the player adds a shader and the settings are
@@ -575,14 +575,14 @@ mod tests {
             ("Only Wgsl", "scene"),
             ("Sunshafts", "atmosphere"),
             ("Depth of Field", "lens"),
-            ("Bloom Fine", "sensor"),
+            ("Bloom", "sensor"),
         ] {
             let source = format!("//! interface: mge-xe-wgsl 1\n//! passes: main\n//! category: {category}");
             fs::write(shaders.join(format!("{name}.wgsl")), source).unwrap();
         }
         fs::write(shaders.join("Only Fx.fx"), "technique T0 { }").unwrap();
 
-        let chain = r#"chain = ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]"#;
+        let chain = r#"chain = ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom"]"#;
         assert!(DEFAULT_DOCUMENT.contains(DEFAULT_CHAIN));
         let config_path = root.join(FILE_NAME);
         fs::write(&config_path, DEFAULT_DOCUMENT.replace(DEFAULT_CHAIN, chain)).unwrap();
@@ -608,7 +608,7 @@ mod tests {
         // The child adds "Depth of Field", so this also shows that the child ran.
         assert_eq!(
             ConfigDocument::open(&config_path).settings().shaders.chain,
-            ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Depth of Field", "Bloom Fine"]
+            ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Depth of Field", "Bloom"]
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -620,7 +620,7 @@ mod tests {
         };
         let (mut store, mut settings, shader_catalog) = load_settings(&root).unwrap();
         let chain = &mut settings.mge.shaders.chain;
-        assert_eq!(*chain, ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom Fine"]);
+        assert_eq!(*chain, ["Only Fx", "Only Wgsl", "Sunshafts", "No File", "Bloom"]);
         assert!(shader_catalog.get("Only Wgsl").is_some());
         assert!(shader_catalog.get("Only Fx").is_none());
         assert!(shader_catalog.get("No File").is_none());

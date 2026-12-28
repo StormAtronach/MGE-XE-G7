@@ -393,16 +393,13 @@ interior_caustics = "Caustiques intérieures"
 
 hdr_tip = "Adapte l'exposition de la caméra pour simuler l'ajustement de l'œil entre les environnements clairs et sombres."
 ssao_tip = "Assombrit les coins, les recoins et les points de contact entre objets."
-bloom_tip = "Ajoute un halo autour des parties très lumineuses. Fin, Tamisé et Large sont trois halos différents."
+bloom_tip = "Ajoute un halo autour des lampes, des flammes, des sorts et de tout ce qui émet de la lumière."
 sunshafts_tip = "Ajoute des rayons visibles autour du soleil."
 depth_of_field_tip = "Floute ce qui est devant ou derrière le point que vous regardez. Objectif imite un objectif d'appareil photo."
 underwater_sunshafts_tip = "Ajoute des rayons solaires réfractés sous l'eau."
 interior_caustics_tip = "Ajoute des caustiques d'eau aux surfaces immergées dans les intérieurs."
 
 [shaders.quality]
-fine = "Fin"
-soft = "Tamisé"
-wide = "Large"
 classic = "Classique"
 lens = "Objectif"
 

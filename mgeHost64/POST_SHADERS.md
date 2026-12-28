@@ -9,14 +9,14 @@ no file <name>.wgsl." The renderer has no copy of a shader of its own.
 
 Numidium's package has these files in `Data Files/shaders/XEshaders`. It has no `.fx` files
 there:
-- the seven stock shaders: `Bloom Fine.wgsl`, `Bloom Soft.wgsl`, `Depth of Field.wgsl`,
-  `Eye Adaptation (HDR).wgsl`, `Sunshafts.wgsl`, `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
-  the numbers of the `.fx` that older packages had (for example the quality 3 of Bloom Soft);
+- the five stock shaders: `Depth of Field.wgsl`, `Eye Adaptation (HDR).wgsl`, `Sunshafts.wgsl`,
+  `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
+  the numbers of the `.fx` that older packages had;
 - three shaders of the renderer, with methods that the pass model of Direct3D 9 did not
-  allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014, of `glowframe` only), `SSAO S_A.wgsl`
+  allow: `Bloom.wgsl` (a chain of half-size levels, after Jimenez 2014, of `glowframe` only), `SSAO S_A.wgsl`
   (ground-truth ambient occlusion at half size, after Jimenez 2016) and
   `Depth of Field S_A.wgsl` (a thin lens with the near and the far field apart, at half size).
-  A chain names them like any other. The chain of a new `mgeXE.toml` has SSAO S_A and Bloom S_A;
+  A chain names them like any other. The chain of a new `mgeXE.toml` has SSAO S_A, Sunshafts and Bloom;
   Depth of Field S_A is off by default.
 
 The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu shaders` with the

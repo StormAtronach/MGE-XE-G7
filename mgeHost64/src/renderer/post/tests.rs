@@ -468,9 +468,8 @@ fn file_problems(files: &[(String, std::path::PathBuf)]) -> Vec<String> {
 /// folders of `XEshaders`). A walk that finds fewer has lost files.
 const PACK_FILES_AT_LEAST: usize = 55;
 
-/// The number of post shader files of our package: the seven stock shaders and the three S_A
-/// shaders.
-const STOCK_FILES_AT_LEAST: usize = 10;
+/// The number of post shader files of our package.
+const STOCK_FILES_AT_LEAST: usize = 8;
 
 /// Each post shader file of the packs in `ports/` (`<pack>/shaders/XEshaders/*.wgsl`, also in
 /// a folder of `XEshaders`) is valid.
@@ -506,7 +505,7 @@ fn each_stock_file_is_valid() {
         "Underwater Effects",
         "SSAO S_A",
         "Eye Adaptation (HDR)",
-        "Bloom Soft",
+        "Bloom",
     ] {
         assert!(
             files.iter().any(|(file, _)| file == name),

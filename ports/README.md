@@ -193,8 +193,8 @@ The `.fx` copies that each exported pack was made from. All copies of a pack gav
   - `MGG darker interiors.wgsl`: md5 a7876199c71dcc9a5210dee3fad7e77b;
   - `MGG SSAO.wgsl`: md5 0f90eb91deabf2e703db4a32c4f1d4f2.
 
-  The mod's `Bloom Fine.fx` and `Depth of Field.fx` are stock shaders: MGE XE's own files port
-  them.
+  The mod's `Bloom Fine.fx` and `Depth of Field.fx` are stock shaders of MGE XE. Our own
+  `Depth of Field.wgsl` ports the second. `Bloom.wgsl` took the place of the first on 2026-12-28.
 - `Outlander Configuration - wgpu shaders/shaders/XEshaders/`, 3 files, from
   `mods/Outlander Configuration` in Outlander and Outlander-test and the game folder of Outlander:
   - `Cinematic Bokeh DoF.wgsl`: md5 80f933316ba8a644933ee612b0bc0211;

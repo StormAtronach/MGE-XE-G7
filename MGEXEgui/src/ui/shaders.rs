@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn a_preset_asks_only_over_a_chain_of_the_players_own() {
-        let chain = vec!["Bloom Fine".to_owned()];
+        let chain = vec!["Bloom".to_owned()];
         assert!(preset_needs_question(CUSTOM_PRESET, &chain));
         assert!(!preset_needs_question(CUSTOM_PRESET, &[]));
         assert!(!preset_needs_question(0, &chain));
@@ -549,13 +549,13 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
         let catalog = ShaderCatalog::scan(&root);
         let mut settings = Settings::default();
-        settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom Fine", "SSAO S_A"].map(str::to_owned).to_vec();
+        settings.shaders.chain = ["Eye Adaptation (HDR)", "Bloom", "SSAO S_A"].map(str::to_owned).to_vec();
         settings.render.enable_shaders = false;
         let saved = settings.clone();
 
         let chain = &settings.shaders.chain;
         let mut state = ChainEditor::new(&catalog, chain, chain_problems(&root, chain), chain_shaders(&root, chain));
-        assert_eq!(state.active, ["SSAO S_A", "Bloom Fine", "Eye Adaptation (HDR)"]);
+        assert_eq!(state.active, ["SSAO S_A", "Bloom", "Eye Adaptation (HDR)"]);
         state.edit(&mut settings, |_, _| {});
         assert_eq!(settings, saved);
 

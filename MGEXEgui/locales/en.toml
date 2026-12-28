@@ -386,7 +386,7 @@ hdr_tip = "Adapts camera exposure to simulate the eye adjusting between bright a
 ssao = "Ambient occlusion"
 ssao_tip = "Darkens corners, crevices and the places where objects touch."
 bloom = "Bloom"
-bloom_tip = "Adds a glow around very bright parts of the image. Fine, Soft and Wide are three different glows."
+bloom_tip = "Adds a glow around lamps, flames, spells and other things that give light."
 sunshafts = "Sunshafts"
 sunshafts_tip = "Adds visible rays around the sun."
 depth_of_field = "Depth of field"
@@ -397,9 +397,6 @@ interior_caustics = "Interior caustics"
 interior_caustics_tip = "Adds water caustics to underwater surfaces in interiors."
 
 [shaders.quality]
-fine = "Fine"
-soft = "Soft"
-wide = "Wide"
 classic = "Classic"
 lens = "Lens"
 

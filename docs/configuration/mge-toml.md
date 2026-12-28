@@ -140,7 +140,7 @@ Read by numidium.exe when it starts.
 
 `render.bloom_ignores_weather` (default `true`) keeps rain, snow and the ash and blight storms out of
 the bloom. With `false` they glow as lamps and flames do. It works on each post shader that reads
-`glowframe`, such as Bloom S_A, and on the debug view `glow`. The in-game menu and MGEXEgui set it, and
+`glowframe`, such as Bloom, and on the debug view `glow`. The in-game menu and MGEXEgui set it, and
 the game uses a change from the next frame.
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
