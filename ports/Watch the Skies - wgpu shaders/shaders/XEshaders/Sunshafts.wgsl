@@ -121,7 +121,7 @@ fn pass_at(t: vec2f) -> vec4f {
         let offset = t * min(raysunradius, dist);
         let sampleA = pass_at(clamp(in.tex - offset * dir, vec2f(0.0), vec2f(1.0)) * rscale).a;
         let fade = exp(-((dist - offset) / (rayfalloffconst + offset)) * rayfalloff);
-        let taper = pow(1.0 - offset / raysunradius, 3.0);
+        let taper = pow(saturate(1.0 - offset / raysunradius), 3.0);
         let bias = 0.25 * (1.0 - t);
         l += sampleA * fade * (taper + bias) / f32(N);
     }
