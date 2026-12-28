@@ -37,6 +37,9 @@ pub struct ShaderInfo {
     pub problem: Option<ShaderProblem>,
     /// What a player can adjust in the shader: its settings.
     pub options: Vec<PostOption>,
+    /// The header has no `settings` line, so a mod controls the shader. The game menu has the
+    /// same rule.
+    pub of_mod: bool,
 }
 
 /// Why Move up or Move down cannot swap two entries ([`ShaderCatalog::swap_blocker`]).
@@ -66,6 +69,7 @@ impl ShaderInfo {
             category: category.to_owned(),
             priority: header.priority(),
             priority_adjust: header.priority_adjust,
+            of_mod: problem.is_none() && header.settings.is_empty(),
             problem,
             options: Vec::new(),
             name,

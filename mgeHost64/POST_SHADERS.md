@@ -306,7 +306,7 @@ for the player, and not controlled by a mod:
 - The page Effects of the Numidium options lists the shader under "More effects" while it is not in
   the player's chain, even if nothing has loaded it. The player turns it on there, and Keep adds it
   to the chain. A loaded shader without this line is under "Controlled by mods", a list that is
-  closed when the game starts.
+  closed when the game starts. MGEXEgui has the same two groups on its Shaders page.
 - The shader gets a button "Parameters" on that page and on the Shaders page of MGEXEgui.
 
 The shader needs no other change. A line of Lua or a menu of a mod can set them too:

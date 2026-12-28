@@ -382,6 +382,11 @@ preset_question = "The preset replaces your own shader chain. Cancel keeps it."
 parameters = "Parameters"
 parameters_of = "Parameters: %{name}"
 parameters_reset = "Default values"
+mods = "Controlled by mods"
+mods_count = "Shaders: %{count}"
+mods_hint = "Mods turn these on and off while the game runs, so you do not need to add them."
+mods_show = "Show"
+mods_hide = "Hide"
 
 [shaders.effects]
 hdr = "HDR"

@@ -379,6 +379,11 @@ move_blocked_adjust = "Gra umieszcza %{first} przed %{second} według ich katego
 parameters = "Parametry"
 parameters_of = "Parametry: %{name}"
 parameters_reset = "Wartości domyślne"
+mods = "Sterowane przez mody"
+mods_count = "Shadery: %{count}"
+mods_hint = "Mody włączają i wyłączają te shadery podczas gry, więc nie musisz ich dodawać."
+mods_show = "Pokaż"
+mods_hide = "Ukryj"
 
 quality_preset_tip = "Zastępuje aktywny łańcuch wybranym ustawieniem. Ręczne zmiany są pokazywane jako Własne."
 exposure_time_tip = "Ustawia, ile sekund HDR dostosowuje ekspozycję kamery po zmianie jasności sceny."

@@ -42,11 +42,12 @@ const BTN_W: f32 = 86.0;
 /// both fit without scrolling.
 const AVAIL_H: f32 = 168.0;
 const ACTIVE_H: f32 = 156.0;
+const MODS_H: f32 = 124.0;
 /// The space at the right of a row's button, for the scroll bar of the list.
 const PARAMETERS_MARGIN: f32 = 12.0;
 /// Name-column width of the active-chain rows (legacy `lvActive` column 0) and
 /// of the rows with a warning.
-const NAME_COL_W: f32 = 180.0;
+const NAME_COL_W: f32 = 168.0;
 /// Inner margin between a list box's border and its rows.
 const LIST_MARGIN: f32 = 2.0;
 
@@ -95,6 +96,8 @@ pub(crate) struct ChainEditor {
     pub(crate) parameters_of: Option<String>,
     /// The preset that waits for the player's answer: it replaces a chain of the player's own.
     pending_preset: Option<usize>,
+    /// Whether the list of the shaders that mods control is open.
+    mods_shown: bool,
 }
 
 impl ChainEditor {
@@ -113,6 +116,7 @@ impl ChainEditor {
             selected_active: None,
             parameters_of: None,
             pending_preset: None,
+            mods_shown: false,
         };
         state.sort_active(catalog);
         state
@@ -323,26 +327,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
             if catalog.shaders.is_empty() {
                 style::hint(ui, t!("shader_mods.post.none").as_ref());
             }
-            // Every shader stays listed, active or not.
-            for (index, shader) in catalog.shaders.iter().enumerate() {
-                let selected = state.selected_available == Some(index);
-                let response = match &shader.problem {
-                    Some(problem) => warning_row(ui, selected, &shader.name, problem),
-                    None => shader_row(ui, selected, &shader.title, &shader.name, &shader.category),
-                };
-                if parameters_button(ui, &response, &shader.options) {
-                    state.parameters_of = Some(shader.name.clone());
-                }
-                if response.clicked() {
-                    state.selected_available = Some(index);
-                }
-                if response.double_clicked() {
-                    state.selected_available = Some(index);
-                    catalog.insert_sorted(&mut state.active, &shader.name);
-                    // insert_sorted does not know the names outside the catalog.
-                    state.sort_active(catalog);
-                }
-            }
+            catalog_rows(ui, catalog, state, false);
         });
     });
 
@@ -415,6 +400,7 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
     });
 
     style::hint(ui, t!("shaders.setup.double_click_hint"));
+    mods_card(ui, catalog, state);
     // Only `.wgsl` files act on wgpu, so an `.fx` without one is named.
     if !catalog.fx_only.is_empty() {
         tooltip(
@@ -422,6 +408,65 @@ fn modding_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
             catalog.fx_only.join("\n"),
         );
     }
+}
+
+/// The rows of the available shaders: those that mods control, or the others. Every shader stays
+/// listed, active or not.
+fn catalog_rows(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor, of_mods: bool) {
+    for (index, shader) in catalog.shaders.iter().enumerate() {
+        if shader.of_mod != of_mods {
+            continue;
+        }
+        let selected = state.selected_available == Some(index);
+        let response = match &shader.problem {
+            Some(problem) => warning_row(ui, selected, &shader.name, problem),
+            None => shader_row(ui, selected, &shader.title, &shader.name, &shader.category),
+        };
+        if parameters_button(ui, &response, &shader.options) {
+            state.parameters_of = Some(shader.name.clone());
+        }
+        if response.clicked() {
+            state.selected_available = Some(index);
+        }
+        if response.double_clicked() {
+            state.selected_available = Some(index);
+            catalog.insert_sorted(&mut state.active, &shader.name);
+            // insert_sorted does not know the names outside the catalog.
+            state.sort_active(catalog);
+        }
+    }
+}
+
+/// The shaders that mods control. The list is closed at first, because it can be long and the
+/// player has nothing to adjust there. A double click still adds one to the chain, for a shader
+/// file that comes without a mod to turn it on.
+fn mods_card(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor) {
+    let count = catalog.shaders.iter().filter(|shader| shader.of_mod).count();
+    if count == 0 {
+        return;
+    }
+    ui.add_space(style::CARD_GAP);
+    style::card(ui, t!("shaders.setup.mods"), |ui| {
+        ui.horizontal(|ui| {
+            ui.label(t!("shaders.setup.mods_count", count = count));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let text = if state.mods_shown {
+                    t!("shaders.setup.mods_hide")
+                } else {
+                    t!("shaders.setup.mods_show")
+                };
+                let size = [BTN_W, ui.spacing().interact_size.y];
+                if ui.add_sized(size, Button::new(text)).clicked() {
+                    state.mods_shown = !state.mods_shown;
+                }
+            });
+        });
+        if state.mods_shown {
+            style::hint(ui, t!("shaders.setup.mods_hint"));
+            let width = ui.available_width();
+            list_box(ui, "mod_shaders", width, MODS_H, |ui| catalog_rows(ui, catalog, state, true));
+        }
+    });
 }
 
 /// The small button at the right end of the row of a shader that has options. True when it was

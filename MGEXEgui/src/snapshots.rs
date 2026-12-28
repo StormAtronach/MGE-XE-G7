@@ -287,6 +287,37 @@ fn the_pages_of_the_main_window() {
     results.unwrap();
 }
 
+/// A shader without a `settings` line is in the list of the shaders that mods control. The list is
+/// closed until the player opens it, and a package without such a shader has no list.
+#[test]
+fn the_shaders_that_mods_control() {
+    let fixture = Fixture::new("mod-shaders");
+    let folder = fixture.root.join("Data Files/shaders/XEshaders");
+    for name in ["heathaze", "tew_fogbox", "zz of a mod"] {
+        let text = "//! interface: mge-xe-wgsl 1\n//! passes: main\n//! variables: strength f32 = 0\n";
+        std::fs::write(folder.join(format!("{name}.wgsl")), text).unwrap();
+    }
+    let mut harness = Harness::builder()
+        .with_size(MAIN_WINDOW_SIZE)
+        .build_eframe(|creation| fixture.app(&creation.egui_ctx));
+    let mut results = SnapshotResults::new();
+    wait_for_grass_scan(&mut harness);
+
+    harness.state_mut().ui.selected_pane = Pane::Shaders;
+    harness.run();
+    assert!(harness.query_by_label(&t!("shaders.setup.mods_count", count = 3)).is_some());
+    assert!(harness.query_by_label_contains("heathaze").is_none());
+    harness.get_by_label(&t!("shaders.setup.mods_show")).click();
+    harness.run();
+    assert!(harness.query_by_label_contains("heathaze").is_some());
+    snapshot(&mut harness, &mut results, "shaders_of_mods");
+    harness.get_by_label(&t!("shaders.setup.mods_hide")).click();
+    harness.run();
+    assert!(harness.query_by_label_contains("heathaze").is_none());
+    assert_eq!(harness.state().unsaved_changes(), Vec::<String>::new());
+    results.unwrap();
+}
+
 /// The parameters of a shader, in the window that the button of its row opens.
 #[test]
 fn the_parameters_of_a_shader() {
