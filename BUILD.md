@@ -65,9 +65,9 @@ cargo xtask compdb               # regenerate compile_commands.json for clangd/S
 
 | Output | Package | Target | Purpose |
 | --- | --- | --- | --- |
-| `d3d8.dll` | `d3d8` | `i686-pc-windows-msvc` | Main injected DLL; intercepts D3D8 and contains the rendering code |
+| `d3d8.dll` | `d3d8` | `i686-pc-windows-msvc` | Loaded by the game; tells the plugin `akulakhan.dll` where `numidium.exe` is, and holds the mge Lua API |
 | `dinput8.dll` | `dinput8` | `i686-pc-windows-msvc` | DirectInput shim that redirects into `d3d8.dll` |
-| `numidium.exe` | `mgeHost64` | `x86_64-pc-windows-msvc` | Headless IPC/culling host and startup distant-land generator |
+| `numidium.exe` | `mgeHost64` | `x86_64-pc-windows-msvc` | The renderer (Numidium): draws the game with wgpu, and makes the distant land at a start that needs it |
 | `MGEXEgui.exe` | `MGEXEgui` | `x86_64-pc-windows-msvc` | Native Rust/egui configuration and distant-land GUI |
 
 `d3d8/crates/dl-contract-test` is an additional i686 console harness that validates generated
@@ -83,12 +83,14 @@ from `cpp/exports.def`.
 ## Getting the Source
 
 ```powershell
-git clone https://github.com/Greatness7/MGE-XE.git
-cd MGE-XE
+git clone -b feature/wgpu-renderer https://github.com/StormAtronach/MGE-XE-G7.git
+git clone --recurse-submodules https://github.com/StormAtronach/nirender-plugin.git
+cd MGE-XE-G7
 ```
 
-There are no submodules. The wgpu renderer's branch (`feature/wgpu-renderer`) needs one
-sibling checkout, the nirender plugin's repository, beside this one as `..\nirender-plugin`:
+This repository has no submodules. It needs one sibling checkout, the nirender plugin's
+repository, beside this one as `..\nirender-plugin`. That one has a submodule,
+`third_party/block_compression`, which the host crate needs:
 
 - `mgeHost64` takes the host crate from `../../nirender-plugin/host` (its `Cargo.toml`), so
   `numidium.exe` is built from that checkout as it is;
