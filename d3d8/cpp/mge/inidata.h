@@ -9,10 +9,12 @@
 #define BIT(variable, bit, path, flags) {&(variable), t_bit, bit, path, flags}
 #define BUFFER(variable, type, path) {&(variable), type, sizeof(variable), path, DONT_SAVE}
 
+// Mods change the weather settings while the game runs, so SaveSettings leaves them out.
+// ConfigurationStruct::KeepWeatherSetting writes the ones that the player changed.
 #define WEATHER_BIND(index, name) \
-    NUM(Configuration.DL.Wind[index], t_float, "distant_land.weather." name ".wind", 0), \
-    NUM(Configuration.DL.FogD[index], t_float, "distant_land.weather." name ".fog_ratio", 0), \
-    NUM(Configuration.DL.FgOD[index], t_float, "distant_land.weather." name ".fog_offset", 0)
+    NUM(Configuration.DL.Wind[index], t_float, "distant_land.weather." name ".wind", DONT_SAVE), \
+    NUM(Configuration.DL.FogD[index], t_float, "distant_land.weather." name ".fog_ratio", DONT_SAVE), \
+    NUM(Configuration.DL.FgOD[index], t_float, "distant_land.weather." name ".fog_offset", DONT_SAVE)
 
 const iniSetting iniSettings[] = {
     BIT(Configuration.MGEFlags, MGE_DISABLED_BIT, "runtime.disabled", DONT_SAVE),

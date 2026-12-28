@@ -6,8 +6,9 @@
 	mge.saveConfig; Undo sets each old value again through the setting's own setter. Undo does
 	not call mge.loadConfig: that replaces the whole live state, also what other mods set.
 
-	mge.saveConfig writes every setting that the game holds, so Keep also writes a value that
-	another mod set while the game runs.
+	mge.saveConfig writes every setting that the game holds, also a value that another mod set
+	while the game runs. The weather settings and the chain of the shaders are not in it: gui.lua
+	gives d3d8.dll the ones that the player changed.
 ]]--
 
 local this = {}
@@ -45,6 +46,11 @@ function this.record(name, oldValue, setter, getter)
 		setters[name] = setter
 		getters[name] = getter
 	end
+end
+
+-- The value of a setting from before its first change, or nil when the menu did not change it.
+function this.before(name)
+	return before[name]
 end
 
 -- Tells the listeners that a value changed.

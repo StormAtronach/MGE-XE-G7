@@ -67,6 +67,15 @@ extern "C" {
         return Configuration.SetShaderInChain(name, wanted != 0) ? 1 : 0;
     }
 
+    // Stages a weather setting that the player changed in the game menu; the next mge.saveConfig
+    // writes it. mge.saveConfig by itself leaves the weather settings of mgeXE.toml as they are,
+    // because mods change the live values. `weather` is 0 (clear) to 9 (blizzard), and `field`
+    // is 0 for wind, 1 for fog_ratio and 2 for fog_offset. Returns 1, or 0 for a wrong argument
+    // or a value that mgeXE.toml cannot take.
+    int MGE_WeatherSettingKeep(int weather, int field, float value) {
+        return Configuration.KeepWeatherSetting(weather, field, value) ? 1 : 0;
+    }
+
     // The settings of the game menu that MWSE's mge API does not have. The ids are mge-config's
     // MENU_SETTING_* (ffi.rs): 0 runtime.custom_camera (0 or 1), 1
     // distant_land.grass.interior_wind, 2 to 4 distant_land.shadows.cast_characters,

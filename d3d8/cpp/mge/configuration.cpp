@@ -253,6 +253,25 @@ bool ConfigurationStruct::SetShaderInChain(const char* name, bool wanted) {
     return true;
 }
 
+bool ConfigurationStruct::KeepWeatherSetting(int weather, int field, float value) {
+    const float* const tables[] = { DL.Wind, DL.FogD, DL.FgOD };
+    if (!configDocument || weather < 0 || weather > 9 || field < 0 || field >= int(countof(tables))) {
+        return false;
+    }
+    const void* wanted = tables[field] + weather;
+    for (const iniSetting& setting : iniSettings) {
+        if (setting.variable != wanted) {
+            continue;
+        }
+        if (mge_config_set_num(configDocument, setting.path, value) != MgeConfigStatus::Ok) {
+            logConfigDiagnostic("stage save", setting.path);
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 unsigned int ConfigurationStruct::ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const {
     if (!configDocument) {
         return static_cast<unsigned int>(MgeConfigStatus::InvalidArgument);

@@ -180,7 +180,7 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 | Call (Lua `mge.*`) | On the wgpu renderer |
 | --- | --- |
 | `getVersion`, the API version | as on Direct3D 9 |
-| `loadConfig`, `saveConfig` | work; the next settings record carries the values |
+| `loadConfig`, `saveConfig` | work; the next settings record carries the values. `saveConfig` does not write `[distant_land.weather.*]`, because mods change the live values |
 | `reloadDistantLand` | returns true. The helper reads the core-mod files again ([core-mods.md](../core-mods.md)) before its next frame: record 14 (`RELOAD_ID`, a count of the calls), sent by the next frame of the game; a replay ignores it. The helper takes the settings on each frame |
 | `render.*` features: shaders, shadows, grass, distantStatics, updateHDR, blurReflections, dynamicRipples, reflectiveWater, reflectNearStatics, reflectSky, reflectInterior | followed (settings record) |
 | `render.*` features: exponentialFog, atmosphericScattering | followed (environment flags) |
@@ -218,6 +218,8 @@ These FFI exports are outside the vtable: `MGE_WaterVolumesSet`,
 (`mge/apiffi.cpp` and `exports.def`). The water ones reach the helper as records 6 and 7.
 `MGE_ShaderChainSet` (`mge/apiffi.cpp`) puts a post shader into `[shaders] chain` or takes it out;
 the game menu calls it before `mge.saveConfig`, which writes the file.
+`MGE_WeatherSettingKeep` (`mge/apiffi.cpp`) does the same for one weather setting that the player
+changed in the game menu.
 `MGE_AutoDistances` (`d3d8/src/lib.rs`, the Rust name `mge_config_auto_distances`) returns the
 automatic distances of mge-config's rule (`mge-config/src/auto_distances.rs`) and sets nothing;
 MGEXEgui applies the same rule. `MGE_AutoDistanceState` (`mge/apiffi.cpp`) gives the setup

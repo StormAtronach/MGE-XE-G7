@@ -20,3 +20,4 @@ MGE_AutoDistanceState
 MGE_MenuSettingGet
 MGE_MenuSettingSet
 MGE_ShaderChainSet
+MGE_WeatherSettingKeep

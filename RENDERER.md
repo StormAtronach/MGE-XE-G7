@@ -109,7 +109,10 @@ This section gives the checks behind them.
   if the shader is not loaded. "Controlled by mods" has the shaders that mods loaded. This list is
   closed when the game starts, and the button Show opens it. When the player turns a shader on or
   off and presses Keep, Numidium adds it to the chain (`[shaders] chain` of mgeXE.toml) or removes
-  it.
+  it. The Shaders page of MGEXEgui also has a closed list "Controlled by mods".
+- Mods can change the fog and the wind of each weather while the game runs. Keep therefore writes
+  only the weather settings that the player changed in the menu, with the player's values.
+  `mge.saveConfig` writes no weather settings.
 - Reload of a shader when its file changes (an option of the Numidium options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in

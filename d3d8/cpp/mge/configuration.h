@@ -195,10 +195,14 @@ struct ConfigurationStruct {
     bool ReloadSettings();
     bool SaveSettings();
     bool EnsureSettingsFile();
-    // The setup program's switch of the automatic distances and its mode, as the loaded
-    // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
     // Puts a post shader into `[shaders] chain` or takes it out; SaveSettings writes it.
     bool SetShaderInChain(const char* name, bool wanted);
+    // Stages one value of `[distant_land.weather.*]` for the next SaveSettings, which does not
+    // read the live weather tables. `weather` is 0 to 9, and `field` is 0 for the wind, 1 for
+    // the fog ratio and 2 for the fog offset.
+    bool KeepWeatherSetting(int weather, int field, float value);
+    // The setup program's switch of the automatic distances and its mode, as the loaded
+    // mgeXE.toml holds them. Returns an MgeConfigStatus; writes nothing on a failure.
     unsigned int ReadAutoDistanceState(unsigned int* enabled, unsigned int* mode) const;
     bool PbrMaterials() const;
 

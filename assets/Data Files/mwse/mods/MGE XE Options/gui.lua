@@ -28,11 +28,12 @@ local ffi = require("ffi")
 -- MWSE's mge API has no function for the chain of the shaders: d3d8.dll gives it (apiffi.cpp).
 pcall(ffi.cdef, [[
 	int MGE_ShaderChainSet(const char* name, int wanted);
+	int MGE_WeatherSettingKeep(int weather, int field, float value);
 ]])
 local d3d8 = nil
 do
 	local ok, lib = pcall(ffi.load, "d3d8")
-	if ok and pcall(function() return lib.MGE_ShaderChainSet end) then
+	if ok and pcall(function() return lib.MGE_WeatherSettingKeep end) then
 		d3d8 = lib
 	end
 end
@@ -68,6 +69,12 @@ local modShadersShown = false
 
 -- The shaders that the player turned on or off here since the last Keep, by name.
 local chosenShaders = {}
+
+-- The last value that the player chose for each weather setting, by the setting's name.
+local chosenWeather = {}
+
+-- The numbers of the weather fields for d3d8.dll.
+local weatherFields = { wind = 0, fog_ratio = 1, fog_offset = 2 }
 
 -- The rows of the distances, by their field of mge.distantLandRenderConfig.
 local distanceRows = {}
@@ -113,6 +120,9 @@ local function setValue(name, value)
 	end
 	changes.record(name, old, setting.set)
 	setting.set(value)
+	if name:find("^distant_land%.weather%.") then
+		chosenWeather[name] = value
+	end
 	return true
 end
 
@@ -291,8 +301,18 @@ local function keep()
 	for name, on in pairs(chosenShaders) do
 		if d3d8 then d3d8.MGE_ShaderChainSet(name, on and 1 or 0) end
 	end
+	-- Mods set the weather too, so only what the player changed goes into the file, with the
+	-- player's own value.
+	for name, value in pairs(chosenWeather) do
+		local old = changes.before(name)
+		if d3d8 and old ~= nil and not same(old, value) then
+			local weather, field = name:match("(%d+)%.([%w_]+)$")
+			d3d8.MGE_WeatherSettingKeep(tonumber(weather), weatherFields[field], value)
+		end
+	end
 	changes.keep()
 	chosenShaders = {}
+	chosenWeather = {}
 	shaderparams.save()
 	tes3.messageBox{ message = i18n("MsgSaved") }
 end
