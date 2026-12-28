@@ -331,6 +331,8 @@ fps_limiter = "Ogranicznik klatek"
 ui_scaling = "Skalowanie interfejsu"
 
 enable_shaders_tip = "Stosuje aktywny łańcuch shaderów post-processingu. Shadery można też przełączać w grze makrem."
+bloom_ignores_weather = "Pomijaj cząsteczki pogody w efekcie bloom"
+bloom_ignores_weather_tip = "Deszcz, śnieg i burze nie świecą."
 display_fps_tip = "Pokazuje licznik FPS Numidium pod jego komunikatami ekranowymi: licznik jest widoczny tylko, gdy opcja „Wiadomości na ekranie” jest włączona. Jest niezależny od licznika Morrowinda."
 auto_fov_tip = "Wylicza poziome FOV z bieżących proporcji, zachowując domyślny widok 4:3 Morrowinda."
 horizontal_fov_tip = "Ustawia poziome pole widzenia w stopniach. Domyślnie 75° przy 4:3; wyłączone przy Auto FOV."

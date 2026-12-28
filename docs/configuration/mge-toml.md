@@ -124,6 +124,7 @@ the same mapping ten times.
 | (new, no INI key) | `render.pbr_materials` |
 | (new, no INI key) | `render.pbr_green` |
 | (new, no INI key) | `render.soft_particles` |
+| (new, no INI key) | `render.bloom_ignores_weather` |
 
 `render.pbr_materials` (default `false`) lights the textures that have PBR maps with them, on the
 wgpu renderer. `render.pbr_green` (default `roughness`) is the layout of the installed set.
@@ -136,6 +137,11 @@ wall or a person. The length of the fade is a part of the size of each particle.
 at 0.7, or at 0 with the setting `false`. The particles of the first person view, of a mirror and of
 a picture in the interface do not fade, nor do rain, snow and effects that are not particle systems.
 Read by numidium.exe when it starts.
+
+`render.bloom_ignores_weather` (default `true`) keeps rain, snow and the ash and blight storms out of
+the bloom. With `false` they glow as lamps and flames do. It works on each post shader that reads
+`glowframe`, such as Bloom S_A, and on the debug view `glow`. The in-game menu and MGEXEgui set it, and
+the game uses a change from the next frame.
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws

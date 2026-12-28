@@ -67,6 +67,7 @@ pub const FACTS: &[Fact] = &[
     setting("Morrowind.ini [Application] Adapter", Gui),
     // mgeHost64 renderer.rs:2119 (USE_HW_SHADER, renderer.rs:6565).
     setting("render.enable_shaders", GuiAndGameMenu),
+    setting("render.bloom_ignores_weather", GuiAndGameMenu),
     // mgeHost64 renderer.rs:2120-2121 (the post chain).
     setting("shaders.chain", GuiAndGameMenu),
     // mgeHost64 renderer.rs:3715 (FPS_COUNTER, abi/constants.rs:50-53), only with render.messages.

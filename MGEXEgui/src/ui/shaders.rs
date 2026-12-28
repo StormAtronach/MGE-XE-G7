@@ -221,6 +221,13 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ChainEditor, r
             ui.checkbox(&mut render.enable_shaders, t!("graphics.renderer.enable_shaders")),
             t!("graphics.renderer.enable_shaders_tip"),
         );
+        tooltip(
+            ui.checkbox(
+                &mut render.bloom_ignores_weather,
+                t!("graphics.renderer.bloom_ignores_weather"),
+            ),
+            t!("graphics.renderer.bloom_ignores_weather_tip"),
+        );
         let labels = preset_labels();
         let mut preset = matching_preset(&state.active);
         let shown_preset = preset;

@@ -42,6 +42,8 @@ return {
 	["ThirdPersonCameraX"] = "Trzecioosobowa kamera X",
 	["ThirdPersonCameraY"] = "Trzecioosobowa kamera Y",
 	["ThirdPersonCameraZ"] = "Trzecioosobowa kamera Z",
+	["bloomIgnoresWeather"] = "Pomijaj cząsteczki pogody w efekcie bloom",
+	["bloomIgnoresWeatherHelp"] = "Deszcz, śnieg i burze nie świecą.",
 	["HDRReactionSpeed"] = "Czas adaptacji oka",
 	["ShaderList"] = "Efekty",
 	["ShadersOfMods"] = "Sterowane przez mody",

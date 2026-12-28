@@ -186,6 +186,11 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     in_game("distant_land.grass.distance", "setting.grass_distance"),
     // Effects.
     row("render.enable_shaders", "graphics.renderer.enable_shaders", SHADERS),
+    row(
+        "render.bloom_ignores_weather",
+        "graphics.renderer.bloom_ignores_weather",
+        SHADERS,
+    ),
     row("shaders.chain", "setting.shader_chain", SHADERS),
     row("render.hdr_reaction_time", "shaders.setup.exposure_time", SHADERS),
     // PBR textures.

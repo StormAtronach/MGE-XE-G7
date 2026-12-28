@@ -331,6 +331,8 @@ fps_limiter = "Limiteur de FPS"
 ui_scaling = "Échelle de l'interface"
 
 enable_shaders_tip = "Applique la chaîne active de shaders de post-traitement. Vous pouvez aussi basculer les shaders en jeu avec une macro."
+bloom_ignores_weather = "Ignorer les particules météo dans le bloom"
+bloom_ignores_weather_tip = "La pluie, la neige et les tempêtes ne brillent pas."
 display_fps_tip = "Affiche le compteur de FPS de Numidium sous ses messages à l'écran : le compteur ne s'affiche que si « Messages à l'écran » est activé. Il est indépendant du compteur de Morrowind."
 auto_fov_tip = "Calcule le FOV horizontal selon le format actuel tout en conservant la vue 4:3 d'origine de Morrowind."
 horizontal_fov_tip = "Définit le champ de vision horizontal en degrés. La valeur par défaut est 75° en 4:3 ; désactivé avec FOV auto."

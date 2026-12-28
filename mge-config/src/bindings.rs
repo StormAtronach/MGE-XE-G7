@@ -132,6 +132,7 @@ impl Settings {
             "render.screenshot_format" => self.render.screenshot_format.runtime_value().into(),
             "render.screenshot_suffix" => self.render.screenshot_suffix.runtime_value().into(),
             "render.ui_scale" => self.render.ui_scale.into(),
+            "render.bloom_ignores_weather" => bool_number(self.render.bloom_ignores_weather),
             "render.window_align_x" => self.render.window_align_x.runtime_value().into(),
             "render.window_align_y" => self.render.window_align_y.runtime_value().into(),
             "runtime.disabled" => bool_number(self.runtime.disabled),
@@ -248,6 +249,7 @@ impl Settings {
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
             "render.ui_scale" => self.render.ui_scale = finite_f32(value, path)?,
+            "render.bloom_ignores_weather" => self.render.bloom_ignores_weather = number_bool(value, path)?,
             "render.window_align_x" => {
                 self.render.window_align_x = Alignment::from_runtime(integer::<i32>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?

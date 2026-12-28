@@ -1687,6 +1687,7 @@ function = 3
             ffi::MENU_SETTING_VOLUME_SHADOWS,
             ffi::MENU_SETTING_VOLUME_POINT_LIGHTS,
             ffi::MENU_SETTING_VOLUME_CAUSTICS,
+            ffi::MENU_SETTING_BLOOM_IGNORES_WEATHER,
         ] {
             assert_eq!(menu_setting_value(id, 0.0), Some(0.0), "id {id}");
             assert_eq!(menu_setting_value(id, 0.25), Some(1.0), "id {id}");
@@ -1710,7 +1711,7 @@ function = 3
         assert_eq!(menu_setting_value(grass, 2.5), Some(2.5));
         assert_eq!(menu_setting_value(grass, 0.0), Some(1.0));
         assert_eq!(menu_setting_value(grass, 9.0), Some(4.0));
-        assert_eq!(menu_setting_value(16, 0.5), None);
+        assert_eq!(menu_setting_value(17, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }
 

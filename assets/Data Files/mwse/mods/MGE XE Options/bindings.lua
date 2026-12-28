@@ -54,6 +54,7 @@ local volumeShadows = 12
 local volumePointLights = 13
 local volumeCaustics = 14
 local grassDistance = 15
+local bloomIgnoresWeather = 16
 
 local function hasD3d8()
 	return d3d8 ~= nil
@@ -358,6 +359,9 @@ local rows = {
 	-- Effects
 	{ key = "render.enable_shaders", page = "effects", common = true, control = "onoff",
 		label = "shaders", binding = feature("shaders") },
+	{ key = "render.bloom_ignores_weather", page = "effects", control = "onoff",
+		label = "bloomIgnoresWeather", help = "bloomIgnoresWeatherHelp", available = hasD3d8,
+		binding = menuSwitch(bloomIgnoresWeather) },
 	{ key = "render.hdr_reaction_time", page = "effects", control = "slider",
 		min = 0.01, max = 30.0, step = 0.1, decimals = 2,
 		label = "HDRReactionSpeed", help = "HDRReactionSpeedHelp",

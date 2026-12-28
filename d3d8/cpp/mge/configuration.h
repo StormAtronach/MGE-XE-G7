@@ -179,6 +179,8 @@ struct ConfigurationStruct {
         bool VolumePointLights;
         bool VolumeCaustics;
         float VolumeReflectionCells;
+        // render.bloom_ignores_weather: the rain, the snow and the storms give the bloom no light.
+        bool BloomIgnoresWeather;
     } Look;
 
     struct {

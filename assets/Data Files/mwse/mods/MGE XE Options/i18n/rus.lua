@@ -42,6 +42,8 @@ return {
 	["ThirdPersonCameraX"] = "Настройка вида от третьего лица X",
 	["ThirdPersonCameraY"] = "Настройка вида от третьего лица Y",
 	["ThirdPersonCameraZ"] = "Настройка вида от третьего лица Z",
+	["bloomIgnoresWeather"] = "Не учитывать частицы погоды в свечении",
+	["bloomIgnoresWeatherHelp"] = "Дождь, снег и бури не светятся.",
 	["HDRReactionSpeed"] = "Время адаптации глаза",
 	["ShaderList"] = "Эффекты",
 	["ShadersOfMods"] = "Управляются модами",

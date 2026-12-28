@@ -128,6 +128,7 @@ const iniSetting iniSettings[] = {
     NUM(Configuration.Look.VolumePointLights, t_bool, "distant_land.water.volume_point_lights", 0),
     NUM(Configuration.Look.VolumeCaustics, t_bool, "distant_land.water.volume_caustics", 0),
     NUM(Configuration.Look.VolumeReflectionCells, t_float, "distant_land.water.volume_reflection_cells", 0),
+    NUM(Configuration.Look.BloomIgnoresWeather, t_bool, "render.bloom_ignores_weather", 0),
 
     WEATHER_BIND(0, "clear"),
     WEATHER_BIND(1, "cloudy"),

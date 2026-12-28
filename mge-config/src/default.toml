@@ -75,6 +75,9 @@ pbr_green = "roughness"
 # "Soft particles" of the game's options changes the length of the fade. Read once when the
 # renderer starts.
 soft_particles = true
+# The rain, the snow and the ash and blight storms give the bloom no light. When off, they
+# glow as lamps and flames do.
+bloom_ignores_weather = true
 
 # General runtime options.
 [runtime]

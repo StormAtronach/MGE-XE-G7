@@ -706,6 +706,7 @@ namespace Deviceless {
     static const UINT SettingsVolumeShadows = 2;
     static const UINT SettingsVolumeLights = 4;
     static const UINT SettingsVolumeCaustics = 8;
+    static const UINT SettingsWeatherGlows = 16;
     static Settings lastSettings;
     static bool settingsSent = false;
 
@@ -739,7 +740,8 @@ namespace Deviceless {
         s.waterLook = (Configuration.Look.BlurContact ? SettingsBlurContact : 0)
             | (Configuration.Look.VolumeShadows ? SettingsVolumeShadows : 0)
             | (Configuration.Look.VolumePointLights ? SettingsVolumeLights : 0)
-            | (Configuration.Look.VolumeCaustics ? SettingsVolumeCaustics : 0);
+            | (Configuration.Look.VolumeCaustics ? SettingsVolumeCaustics : 0)
+            | (Configuration.Look.BloomIgnoresWeather ? 0 : SettingsWeatherGlows);
         s.volumeReflectionCells = Configuration.Look.VolumeReflectionCells;
         s.grassDistance = Configuration.Grass.Distance;
         s.flags = Configuration.MGEFlags;

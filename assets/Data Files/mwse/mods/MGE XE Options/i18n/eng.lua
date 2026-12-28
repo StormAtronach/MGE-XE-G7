@@ -138,6 +138,8 @@ return {
 	["ThirdPersonCameraY"] = "Third person camera Y",
 	["ThirdPersonCameraZ"] = "Third person camera Z",
 	["ThirdPersonCameraHelp"] = "Offset from the character, in game units. Needs the custom camera.",
+	["bloomIgnoresWeather"] = "Ignore weather particles in bloom",
+	["bloomIgnoresWeatherHelp"] = "Rain, snow and storms do not glow.",
 	["HDRReactionSpeed"] = "Eye adaptation time",
 	["HDRReactionSpeedHelp"] = "In seconds, for shaders that use HDR.",
 	["ShaderList"] = "Effects",

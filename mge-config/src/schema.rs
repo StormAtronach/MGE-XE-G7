@@ -391,6 +391,8 @@ pub struct RenderSettings {
     /// The particles of the wgpu renderer fade where they come near a solid surface. Read by
     /// numidium.exe when it starts.
     pub soft_particles: bool,
+    /// The rain, the snow and the storms give the bloom no light. The game's menu changes it in play.
+    pub bloom_ignores_weather: bool,
 }
 
 /// The two layouts of the PBR texture sets. Both have the metal in the red; their files have the
@@ -481,6 +483,7 @@ impl Default for RenderSettings {
             pbr_materials: false,
             pbr_green: PbrGreen::Roughness,
             soft_particles: true,
+            bloom_ignores_weather: true,
         }
     }
 }
