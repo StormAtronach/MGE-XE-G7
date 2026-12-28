@@ -2,6 +2,7 @@
 //! passes: bright, blur_across, blur_down_combine, tone
 //! category: none
 //! variables: radmult f32 = 1, contrast f32 = 0.5, saturation f32 = 1.5, sun f32 = 0.3, sky f32 = 0, dist1 f32 = 1.5, dist2 f32 = 0.5
+//! settings: sun, radmult, contrast, saturation, sky, dist1, dist2
 
 fn night() -> f32 {
     return u.switches.y;

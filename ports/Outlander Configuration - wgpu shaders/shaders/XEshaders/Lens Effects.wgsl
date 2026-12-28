@@ -1,35 +1,27 @@
 //! interface: mge-xe-wgsl 1
 //! passes: barrelvig
 //! category: none
+//! variables: zoom f32 = 1.08, distortion f32 = 0.01, edge_distortion f32 = 0.031, chroma_red f32 = 0.045, chroma_blue f32 = 0.045
+//! settings: zoom, distortion, edge_distortion, chroma_red, chroma_blue
 
 // Special Contrast
 // vtastek
 // v1
 
-//////////////
-// Settings //
-//////////////
-
-const dscale: f32 = 1.08; // file
-const chromaticDispersionRC: f32 = 0.045; // file
-const chromaticDispersionBY: f32 = 0.045; // file
-const distortion: f32 = 0.01; // file
-const cubicDistortion: f32 = 0.031; // file
-
 @fragment fn barrelvig(in: Quad) -> @location(0) vec4f {
     let ratio = rcpres().x / rcpres().y;
-    let scaleFactor = 1.0 / dscale;
+    let scaleFactor = 1.0 / zoom();
 
     //index of refraction of each color channel, causing chromatic dispersion
-    let eta = vec3f(1.0 + chromaticDispersionRC * 0.09, 1.0 + chromaticDispersionRC * 0.06, 1.0 + chromaticDispersionRC * 0.03);
-    let eta2 = vec3f(1.0 + chromaticDispersionBY * 0.06, 1.0 + chromaticDispersionBY * 0.06, 1.0 + chromaticDispersionBY * 0.03);
+    let eta = vec3f(1.0 + chroma_red() * 0.09, 1.0 + chroma_red() * 0.06, 1.0 + chroma_red() * 0.03);
+    let eta2 = vec3f(1.0 + chroma_blue() * 0.06, 1.0 + chroma_blue() * 0.06, 1.0 + chroma_blue() * 0.03);
 
     let tex = 2.0 * (in.tex - 0.5);
 
     // lens distortion coefficient
-    let k = distortion;
+    let k = distortion();
     // cubic distortion value
-    let kcube = cubicDistortion;
+    let kcube = edge_distortion();
 
     //APPLY DISTORTION
     let r2 = ratio * ratio * tex.x * tex.x + tex.y * tex.y;

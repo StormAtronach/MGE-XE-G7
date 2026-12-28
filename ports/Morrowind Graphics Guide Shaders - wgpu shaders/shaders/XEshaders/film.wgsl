@@ -2,6 +2,8 @@
 //! passes: FilmPass
 //! category: none
 //! mgeflags: 65
+//! variables: strength f32 = 0.5, contrast f32 = 1, base_gamma f32 = 2.2, base_curve f32 = 1, saturation f32 = -0.2, fade f32 = 0.05, bleach f32 = 0.09, red_curve f32 = 1, green_curve f32 = 1, blue_curve f32 = 1, red_gamma f32 = 1, green_gamma f32 = 1, blue_gamma f32 = 0.75
+//! settings: strength, contrast, base_gamma, base_curve, saturation, fade, bleach, red_curve, green_curve, blue_curve, red_gamma, green_gamma, blue_gamma
 
 // ---------------------------------------------------------------------------------------
 //
@@ -12,19 +14,6 @@
 
 // ------------ TWEAKABLE VARIABLES ------------
 
-const Strenght: f32 = 0.5; // file
-const BaseGamma: f32 = 2.2; // file
-const Fade: f32 = 0.05; // file
-const Contrast: f32 = 1.0; // file
-const Saturation: f32 = -0.2; // file
-const Bleach: f32 = 0.09; // file
-const RedCurve: f32 = 1.0; // file
-const GreenCurve: f32 = 1.0; // file
-const BlueCurve: f32 = 1.0; // file
-const BaseCurve: f32 = 1.0; // file
-const EffectGammaR: f32 = 1.0; // file
-const EffectGammaG: f32 = 1.0; // file
-const EffectGammaB: f32 = 0.75; // file
 const EffectGamma: f32 = 1.0; // file
 const Linearization: f32 = 2.2; // file
 
@@ -48,17 +37,17 @@ fn soft(d: f32, b: f32) -> f32 {
     let H = vec4f(0.01);
 
     B = pow(abs(B), vec4f(Linearization));
-    B = mix(H, B, Contrast);
+    B = mix(H, B, contrast());
 
     let A = GetLuminance(B.rgb);
     var D = vec4f(A);
 
-    B = pow(abs(B), vec4f(1.0 / BaseGamma));
+    B = pow(abs(B), vec4f(1.0 / base_gamma()));
 
-    let a = RedCurve;
-    let b = GreenCurve;
-    let c = BlueCurve;
-    let d = BaseCurve;
+    let a = red_curve();
+    let b = green_curve();
+    let c = blue_curve();
+    let d = base_curve();
 
     let y = 1.0 / (1.0 + exp(a / 2.0));
     let z = 1.0 / (1.0 + exp(b / 2.0));
@@ -75,31 +64,31 @@ fn soft(d: f32, b: f32) -> f32 {
 
     let Di = 1.0 - D;
 
-    D = mix(D, Di, Bleach);
+    D = mix(D, Di, bleach());
 
-    D.r = pow(abs(D.r), 1.0 / EffectGammaR);
-    D.g = pow(abs(D.g), 1.0 / EffectGammaG);
-    D.b = pow(abs(D.b), 1.0 / EffectGammaB);
+    D.r = pow(abs(D.r), 1.0 / red_gamma());
+    D.g = pow(abs(D.g), 1.0 / green_gamma());
+    D.b = pow(abs(D.b), 1.0 / blue_gamma());
 
     C.r = soft(D.r, B.r);
     C.g = soft(D.g, B.g);
     C.b = soft(D.b, B.b);
 
-    var F = mix(B, C, Strenght);
+    var F = mix(B, C, strength());
 
     F = (1.0 / (1.0 + exp(-d * (F - 0.5))) - v) / (1.0 - 2.0 * v);
 
-    let r2R = 1.0 - Saturation;
-    let g2R = 0.0 + Saturation;
-    let b2R = 0.0 + Saturation;
+    let r2R = 1.0 - saturation();
+    let g2R = 0.0 + saturation();
+    let b2R = 0.0 + saturation();
 
-    let r2G = 0.0 + Saturation;
-    let g2G = (1.0 - Fade) - Saturation;
-    let b2G = (0.0 + Fade) + Saturation;
+    let r2G = 0.0 + saturation();
+    let g2G = (1.0 - fade()) - saturation();
+    let b2G = (0.0 + fade()) + saturation();
 
-    let r2B = 0.0 + Saturation;
-    let g2B = (0.0 + Fade) + Saturation;
-    let b2B = (1.0 - Fade) - Saturation;
+    let r2B = 0.0 + saturation();
+    let g2B = (0.0 + fade()) + saturation();
+    let b2B = (1.0 - fade()) - saturation();
 
     let iF = F;
 
@@ -118,6 +107,6 @@ fn soft(d: f32, b: f32) -> f32 {
 
     Cn = pow(abs(Cn), vec4f(1.0 / Linearization));
 
-    let Fn = mix(B, Cn, Strenght);
+    let Fn = mix(B, Cn, strength());
     return Fn;
 }

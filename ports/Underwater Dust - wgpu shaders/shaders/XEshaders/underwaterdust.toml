@@ -1,0 +1,18 @@
+# The options of this shader for the in-game menu and MGEXEgui: see "Settings" in mgeHost64's
+# POST_SHADERS.md. The default of each option is in the shader file.
+
+[[parameter]]
+name = "sphereScale"
+label = "Size of the specks"
+about = "How large the specks of dust are."
+least = 0.02
+most = 1.0
+step = 0.02
+
+[[parameter]]
+name = "density"
+label = "Space between the specks"
+about = "How far apart the specks are, in game units. A lower value gives more dust."
+least = 5.0
+most = 60.0
+step = 1.0

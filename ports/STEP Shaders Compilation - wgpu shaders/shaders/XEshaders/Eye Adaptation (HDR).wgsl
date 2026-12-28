@@ -3,17 +3,16 @@
 //! category: none
 //! mgeflags: 5
 //! requires_hdr: true
+//! variables: neutral_point f32 = 0.31, sensitivity f32 = 1.4
+//! settings: neutral_point, sensitivity
 
 // HDR Eye Adaptation, tuned for Morrowind lighting
 // Simulates exposure adjustment
 // Hrnchamd
 // v3
 
-const neutral_point: f32 = 0.31; // file
-const sensitivity: f32 = 1.4; // file
-
 @fragment fn tone(in: Quad) -> @location(0) vec4f {
-    let exposure = (1.0 + sensitivity * (neutral_point - u.hdr.x)) * sqrt(u.hdr.y / u.hdr.x);
+    let exposure = (1.0 + sensitivity() * (neutral_point() - u.hdr.x)) * sqrt(u.hdr.y / u.hdr.x);
     let c = textureSampleLevel(lastshader, point_wrap, in.tex, 0.0).rgb;
 
     // Increase dynamic range in low light

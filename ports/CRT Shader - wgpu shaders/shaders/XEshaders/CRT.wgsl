@@ -1,44 +1,26 @@
 //! interface: mge-xe-wgsl 1
 //! passes: crt
 //! category: final
+//! variables: curve f32 = 0, curve_zoom f32 = 0.226, bloom_strength f32 = 0.8, blur_strength f32 = 0.2, black_level f32 = 0, refresh_line f32 = 0, scanline_strength f32 = 0.3, grain f32 = 0.02
+//! settings: curve, curve_zoom, bloom_strength, blur_strength, black_level, refresh_line, scanline_strength, grain
 
 // CRT.wgsl: the wgpu renderer's port of CRT.fx of the mod CRT Shader (md5 6a8b5ea4). The switches
-// of the .fx are constants here, with the values of the file as it ships. The code of a switch
-// that is off is kept, so that a change of a switch here gives what the same change gives in the
-// .fx. The overscan is not ported: it is off in both files of the mod.
+// and strengths of the .fx are settings here, with the values of the file as it ships. A part of
+// the .fx that has a strength has no switch of its own: 0 turns it off. The overscan is not
+// ported: it is off in both files of the mod.
 
 //------------------------------------------------------------
-// Shader options
-const ENABLE_CURVE = false;
-const ENABLE_BLOOM = true;
-const ENABLE_BLUR = true;
-const ENABLE_BLACKLEVEL = false;
-const ENABLE_REFRESHLINE = false;
-const ENABLE_SCANLINES = true;
-const ENABLE_GRAIN = true;
-
 // Settings - Curve
 const CURVE_INTENSITY = 1.0;
-const CURVE_ZOOM = 0.226;
 
 // Settings - Bloom
 const BLOOM_OFFSET = 0.0015;
-const BLOOM_STRENGTH = 0.8;
 
 // Settings - Blur
 const BLUR_MULTIPLIER = 1.05;
-const BLUR_STRENGTH = 0.2;
 const BLUR_OFFSET = 0.003;
 
-// Settings - Blacklevel: with ENABLE_BLACKLEVEL the .fx sets the floor to 0.05 (1 / 40 without it,
-// where nothing reads it).
-const BLACKLEVEL_FLOOR = vec3f(0.05, 0.05, 0.05);
-
-// Settings - Grain
-const GRAIN_INTENSITY = 0.02;
-
-// Scanlines (retro.hlsl)
-const SCANLINE_FACTOR = 0.3;
+// Settings - Blacklevel: `black_level` is the floor. The .fx has 0.05 where its switch is on.
 
 //------------------------------------------------------------
 
@@ -50,13 +32,13 @@ fn transform_curve(uv_in: vec2f) -> vec2f {
     var uv = uv_in - 0.5; // off the centre of the screen
     let r = (uv.x * uv.x + uv.y * uv.y) * CURVE_INTENSITY; // the ratio
     uv *= 4.2 + r; // apply the ratio
-    uv *= CURVE_ZOOM; // zoom
+    uv *= curve_zoom(); // zoom
     return uv + 0.5; // back to the centre
 }
 
 fn bloom(color: vec3f, uv: vec2f) -> vec3f {
     let b = color - crt_read(uv + vec2f(-BLOOM_OFFSET, 0.0));
-    let mask = b * BLOOM_STRENGTH;
+    let mask = b * bloom_strength();
     return saturate3(color + mask);
 }
 
@@ -99,14 +81,15 @@ fn blur_v(uv: vec2f) -> vec3f {
 
 fn blur(color: vec3f, uv: vec2f) -> vec3f {
     let b = (blur_h(uv) + blur_v(uv)) / 2.0 - color;
-    let mask = b * BLUR_STRENGTH;
+    let mask = b * blur_strength();
     return saturate3(color + mask);
 }
 
 fn blacklevel(color_in: vec3f) -> vec3f {
-    var color = color_in - BLACKLEVEL_FLOOR;
+    let level = vec3f(black_level());
+    var color = color_in - level;
     color = saturate3(color);
-    color += BLACKLEVEL_FLOOR;
+    color += level;
     return saturate3(color);
 }
 
@@ -122,11 +105,11 @@ fn refresh_lines(color_in: vec3f, uv: vec2f, time: f32) -> vec3f {
 }
 
 fn square_wave(y: f32) -> f32 {
-    return 1.0 - (y % 2.0) * SCANLINE_FACTOR;
+    return 1.0 - (y % 2.0) * scanline_strength();
 }
 
 // The .fx has a branch for dark pixels behind "&& false": it never runs, and is not ported.
-fn scanlines(color: vec3f, pos: vec2f) -> vec3f {
+fn with_scanlines(color: vec3f, pos: vec2f) -> vec3f {
     let wave = square_wave(pos.y);
     return saturate3(color * wave);
 }
@@ -143,7 +126,7 @@ fn permute(x_in: f32) -> f32 {
     return 289.0 * fract(x * 1.0 / 289.0);
 }
 
-fn grain(color: vec3f, uv: vec2f, time: f32) -> vec3f {
+fn film_grain(color: vec3f, uv: vec2f, time: f32) -> vec3f {
     let m = vec3f(uv, (time % 5.0) / 5.0) + 1.0;
     var state = permute(permute(m.x) + m.y) + m.z;
     // rand(state) of the .fx: permute the state, then its fraction over 41.
@@ -152,7 +135,7 @@ fn grain(color: vec3f, uv: vec2f, time: f32) -> vec3f {
     let q = p - 0.5;
     let r2 = q * q;
     let g = q * (A2 + (A1 * r2 + A0) / (r2 * r2 + B1 * r2 + B0));
-    return saturate3(color + vec3f(GRAIN_INTENSITY * g));
+    return saturate3(color + vec3f(grain() * g));
 }
 
 @fragment fn crt(in: Quad) -> @location(0) vec4f {
@@ -161,7 +144,7 @@ fn grain(color: vec3f, uv: vec2f, time: f32) -> vec3f {
     let pos = floor(in.position.xy);
     var uv = in.tex;
 
-    if ENABLE_CURVE {
+    if curve() > 0.5 {
         uv = transform_curve(uv);
         // The outer box
         if uv.x < -0.025 || uv.y < -0.025 { return vec4f(0.0, 0.0, 0.0, 1.0); }
@@ -178,23 +161,13 @@ fn grain(color: vec3f, uv: vec2f, time: f32) -> vec3f {
     let screen_uv = uv;
     var color = textureSampleLevel(lastshader, linear_clamp, uv, 0.0);
 
-    if ENABLE_BLOOM {
-        color = vec4f(bloom(color.rgb, uv), color.a);
-    }
-    if ENABLE_BLUR {
-        color = vec4f(blur(color.rgb, uv), color.a);
-    }
-    if ENABLE_BLACKLEVEL {
-        color = vec4f(blacklevel(color.rgb), color.a);
-    }
-    if ENABLE_REFRESHLINE {
+    color = vec4f(bloom(color.rgb, uv), color.a);
+    color = vec4f(blur(color.rgb, uv), color.a);
+    color = vec4f(blacklevel(color.rgb), color.a);
+    if refresh_line() > 0.5 {
         color = vec4f(refresh_lines(color.rgb, screen_uv, time), color.a);
     }
-    if ENABLE_SCANLINES {
-        color = vec4f(scanlines(color.rgb, pos), color.a);
-    }
-    if ENABLE_GRAIN {
-        color = vec4f(grain(color.rgb, screen_uv, time), color.a);
-    }
+    color = vec4f(with_scanlines(color.rgb, pos), color.a);
+    color = vec4f(film_grain(color.rgb, screen_uv, time), color.a);
     return color;
 }

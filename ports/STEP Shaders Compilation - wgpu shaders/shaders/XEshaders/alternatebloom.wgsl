@@ -1,13 +1,8 @@
 //! interface: mge-xe-wgsl 1
 //! passes: blur_hor_i, blur_vert_i, bright_pass, blur_hor_2, blur_vert_2, recombine_a, blur_hor_3, blur_vert_3, bloom_b
 //! category: none
-
-const bloom_mult_global: f32 = 0.35; // file
-const bloom_mult_uwater: f32 = 1.2; // file
-const bloom_mult_inside: f32 = 0.8; // file
-const bloom_mult_outside: f32 = 0.3; // file
-const bloom_cutoff: f32 = 1.0; // file
-const bloom_power: f32 = 0.4; // file
+//! variables: strength f32 = 0.35, inside f32 = 0.8, outside f32 = 0.3, underwater f32 = 1.2, cutoff f32 = 1, power f32 = 0.4
+//! settings: strength, inside, outside, underwater, cutoff, power
 
 // The switches of the file: 1 blooms the sky, 1 darkens the scene (the divisors of the
 // blurs), 1 blooms the hands of the player. The quality of the file is 3.
@@ -104,9 +99,9 @@ fn spread_of(color: vec4f) -> f32 {
 
 @fragment fn bright_pass(in: Quad) -> @location(0) vec4f {
     let c_b = pass_at(in.tex);
-    var c = smoothstep(vec4f(0.0), vec4f(bloom_cutoff), c_b);
-    c = pow(c, vec4f(bloom_power));
-    c += smoothstep(vec4f(bloom_cutoff), vec4f(0.5 + bloom_cutoff), c_b);
+    var c = smoothstep(vec4f(0.0), vec4f(cutoff()), c_b);
+    c = pow(c, vec4f(power()));
+    c += smoothstep(vec4f(cutoff()), vec4f(0.5 + cutoff()), c_b);
     return vec4f(c.rgb, 1.0);
 }
 
@@ -122,8 +117,8 @@ fn spread_of(color: vec4f) -> f32 {
 
 @fragment fn recombine_a(in: Quad) -> @location(0) vec4f {
     let c_b = depth_fixed(in.tex);
-    var c = smoothstep(vec4f(0.0), vec4f(bloom_cutoff), pass_at(in.tex));
-    c += smoothstep(vec4f(bloom_cutoff - 0.5), vec4f(bloom_cutoff + 0.5), c_b);
+    var c = smoothstep(vec4f(0.0), vec4f(cutoff()), pass_at(in.tex));
+    c += smoothstep(vec4f(cutoff() - 0.5), vec4f(cutoff() + 0.5), c_b);
     return clamp(c, vec4f(0.0), vec4f(1.0));
 }
 
@@ -149,14 +144,14 @@ fn spread_of(color: vec4f) -> f32 {
 
 @fragment fn bloom_b(in: Quad) -> @location(0) vec4f {
     let scene = shader_at(in.tex);
-    var blur = pass_at(in.tex) * bloom_mult_global;
+    var blur = pass_at(in.tex) * strength();
     if u.sunamb.w > 0.5 {
-        blur *= bloom_mult_inside;
+        blur *= inside();
     } else {
-        blur *= bloom_mult_outside;
+        blur *= outside();
     }
     if u.sunpos.w > 0.5 {
-        blur *= bloom_mult_uwater;
+        blur *= underwater();
     }
     return scene + blur;
 }

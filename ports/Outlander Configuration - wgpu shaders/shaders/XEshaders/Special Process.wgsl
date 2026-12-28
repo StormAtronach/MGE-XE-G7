@@ -2,6 +2,8 @@
 //! passes: brightpass, blurx, blury, specialcontrast
 //! category: none
 //! requires_hdr: true
+//! variables: neutral_point f32 = 0.25, sensitivity f32 = 0.33, max_exposure f32 = 1.6, contrast f32 = 0.3, saturation f32 = 1
+//! settings: neutral_point, sensitivity, max_exposure, contrast, saturation
 
 // Special Contrast
 // vtastek
@@ -9,20 +11,9 @@
 
 // Compatibility: MGE XE 0, fully working
 
-//////////////
-// Settings //
-//////////////
-
-const neutral_point: f32 = 0.25; // file
-const sensitivity: f32 = 0.33; // file
-const max_exposure: f32 = 1.6; // file
-
 // The file computes `exposure` and `radius` as static globals from `HDR`. WGSL has no such
 // globals: `blurx` and `blury` compute them at their start.
 //float radius = 1.66;
-
-const contrast: f32 = 0.3; // file
-const saturation: f32 = 1.0; // file
 
 // `s0` of the file is `lastshader` with `point_clamp`; `s1` is `lastpass` with `linear_clamp`.
 fn sample0(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec4f {
@@ -48,8 +39,8 @@ fn sample0(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec4f {
 }
 
 @fragment fn blurx(in: Quad) -> @location(0) vec4f {
-    let exposure = clamp(mix(1.0, neutral_point / u.hdr.x, sensitivity), 0.5, max_exposure) * sqrt(u.hdr.y / u.hdr.x);
-    let radius = mix(0.1, 1.6, saturate(exposure / max_exposure) - 0.5);
+    let exposure = clamp(mix(1.0, neutral_point() / u.hdr.x, sensitivity()), 0.5, max_exposure()) * sqrt(u.hdr.y / u.hdr.x);
+    let radius = mix(0.1, 1.6, saturate(exposure / max_exposure()) - 0.5);
 
     var rcprcp = 1.0 / rcpres();
     rcprcp *= radius;
@@ -81,8 +72,8 @@ fn sample0(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec4f {
 }
 
 @fragment fn blury(in: Quad) -> @location(0) vec4f {
-    let exposure = clamp(mix(1.0, neutral_point / u.hdr.x, sensitivity), 0.5, max_exposure) * sqrt(u.hdr.y / u.hdr.x);
-    let radius = mix(0.1, 1.6, saturate(exposure / max_exposure) - 0.5);
+    let exposure = clamp(mix(1.0, neutral_point() / u.hdr.x, sensitivity()), 0.5, max_exposure()) * sqrt(u.hdr.y / u.hdr.x);
+    let radius = mix(0.1, 1.6, saturate(exposure / max_exposure()) - 0.5);
 
     var rcprcp = 1.0 / rcpres();
 
@@ -115,7 +106,7 @@ fn sample0(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec4f {
     let org = sample0(lastshader, point_clamp, in.tex).rgb;
 
     var col = pow(org, vec3f(2.0));
-    blr *= mix(0.0, 1.0, saturate(exposure / max_exposure) - 0.5);
+    blr *= mix(0.0, 1.0, saturate(exposure / max_exposure()) - 0.5);
     blr = clamp(blr, vec4f(0.0), vec4f(1.0));
     // The file adds a float4 to a float3: HLSL drops the alpha part.
     col = col + blr.rgb - col * blr.rgb;
@@ -138,8 +129,8 @@ fn sample0(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec4f {
     var x = sample0(lastpass, linear_clamp, in.tex);
     let contrasted = (x * x * x * (x * (x * 6.0 - 15.0) + 10.0)).rgb;
     // WGSL does not assign to `x.rgb`: the whole vector is built again.
-    x = vec4f(mix(x.rgb, contrasted, contrast), x.a);
-    let sat = mix(vec3f(dot(vec3f(0.2125, 0.7154, 0.0721), x.rgb)), x.rgb, saturation);
+    x = vec4f(mix(x.rgb, contrasted, contrast()), x.a);
+    let sat = mix(vec3f(dot(vec3f(0.2125, 0.7154, 0.0721), x.rgb)), x.rgb, saturation());
 
     var col = x.rgb;
 

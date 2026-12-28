@@ -52,6 +52,21 @@ and STEP Shaders Compilation. Two packs give `shaders/core-mods/XE Mod Sky.wgsl`
 and the older Watch the Skies. Install one pack of a mod at a time, the pack of the version of
 the mod that is on.
 
+## The settings of the packs
+
+A post shader of a pack that its mod does not control has settings, as the stock shaders have: the
+line `settings` of its header names them, and `<name>.toml` beside it has the label, the tooltip and
+the range of each. The game menu and MGEXEgui show them behind the Parameters button of the shader.
+Their defaults are the numbers of the mod's `.fx`.
+
+These shaders have no settings, because the Lua of their mod switches them and sets their
+variables: Ashfall, Heat Haze, Joy of Painting, Kogoruhn Expanded, MM - Enhanced Invisibility,
+Magicka Expanded, Skoomaesthesia, Vapourmist, Inspect It and Modern Lockpicking.
+
+The Sunshafts files, STEP's `Eye Adaptation (HDR).wgsl` and Krokantor's `Underwater Effects.wgsl`
+use the names of the settings of the stock shader with the same name. A value that a player saved
+for one of them also applies to the other after a pack is installed or removed.
+
 ## The written ports
 
 These pack files were written by hand from the mod's `.fx`, not exported: the files of core
@@ -86,7 +101,8 @@ mods, and post shaders of mods that the renderer had no built-in port of.
 - `CRT Shader - wgpu shaders/shaders/XEshaders/CRT.wgsl` and `CRT Zoomed Out.wgsl`: from
   `CRT.fx` (md5 6a8b5ea4e1f7bc11074aa8e4752abed7) and `CRT Zoomed Out.fx` (md5
   0be439714569ad6176827e796595ae15) of `mods/CRT Shader` in Outlander. The two files differ only
-  in their switches and the zoom of the curve; the switches are constants in the `.wgsl`.
+  in their switches and the zoom of the curve; the switches and strengths are settings in the
+  `.wgsl`.
 - `Watch the Skies (older, Morrowind Refreshed) - wgpu shaders/shaders/XEshaders/Sunshafts.wgsl`:
   from `Sunshafts.fx`, md5 a0265743472e0aa94336b530a830c9d0, of
   `mods/Watch the Skies - Dynamic Weather and Sky Effects` in Morrowind Refreshed. It is the stock
@@ -123,10 +139,11 @@ mods, and post shaders of mods that the renderer had no built-in port of.
 Until W609 step 5 the renderer had ports built in, which it found by the code key of the mod's
 `.fx`. The test `export_packs` of `post_export.rs` wrote such a port as a pack file: the port as
 the renderer ran it for the mod's real `.fx` (the `//!` header, then the WGSL with the file's
-numbers in the lines that end with `// file`), and the tests of that module checked each file
+numbers in the lines that end with `// file`; some of these numbers are settings now, see above),
+and the tests of that module checked each file
 against its port. Step 5 removed the ports, the export and its tests: the pack files are the
 shaders now. The wgpu renderer reads only `<name>.wgsl`, so a number changed in the `.fx` does
-not reach the wgpu picture: change it in the `.wgsl`.
+not reach the wgpu picture: change it in the Parameters window, or in the `.wgsl`.
 
 The `.fx` copies that each exported pack was made from. All copies of a pack gave the same port.
 

@@ -2,17 +2,13 @@
 //! passes: dof, dof2
 //! category: none
 //! requires_hdr: true
+//! variables: maxblur f32 = 2.5, threshold f32 = 0.7, gain f32 = 2, sbright f32 = 0.5, bias f32 = 0.5, fringe f32 = 0.6
+//! settings: maxblur, threshold, gain, sbright, bias, fringe
 
 const PI: f32 = 3.14159265;
 const unit2m: f32 = 0.0142; // file
 const samples: i32 = 3; // file
 const rings: i32 = 3; // file
-const maxblur: f32 = 2.5; // file
-const threshold: f32 = 0.7; // file
-const gain: f32 = 2.0; // file
-const sbright: f32 = 0.5; // file
-const bias: f32 = 0.5; // file
-const fringe: f32 = 0.6; // file
 const namount: f32 = 0.0001; // file
 const dbsize: f32 = 1.25; // file
 const focus: vec2f = vec2f(0.5, 0.5);
@@ -62,11 +58,11 @@ fn rand(coord: vec2f) -> vec2f {
 fn color(coords: vec2f, blur: f32, desky: f32) -> vec3f {
     let texel = rcpres();
     let col = vec3f(
-        textureSampleLevel(lastshader, point_clamp, coords + vec2f(0.0, 1.0) * texel * fringe * blur, 0.0).r,
-        textureSampleLevel(lastshader, point_clamp, coords + vec2f(-0.866, -0.5) * texel * fringe * blur, 0.0).g,
-        textureSampleLevel(lastshader, point_clamp, coords + vec2f(0.866, -0.5) * texel * fringe * blur, 0.0).b);
+        textureSampleLevel(lastshader, point_clamp, coords + vec2f(0.0, 1.0) * texel * fringe() * blur, 0.0).r,
+        textureSampleLevel(lastshader, point_clamp, coords + vec2f(-0.866, -0.5) * texel * fringe() * blur, 0.0).g,
+        textureSampleLevel(lastshader, point_clamp, coords + vec2f(0.866, -0.5) * texel * fringe() * blur, 0.0).b);
     let lum = dot(col, vec3f(0.299, 0.587, 0.114));
-    let thresh = max((lum - threshold) * gain * sungain() * desky, 0.0);
+    let thresh = max((lum - threshold()) * gain() * sungain() * desky, 0.0);
     return col + mix(vec3f(0.0), col, thresh * blur);
 }
 
@@ -76,7 +72,7 @@ fn color(coords: vec2f, blur: f32, desky: f32) -> vec3f {
     // scene depth calculation, with the focus at the middle of the picture
     let fDepth = depth_at(focus) * unit2m;
     let depth = depth_at(tex) * unit2m;
-    let skdepth = saturate(sstep(9999.0, 1000.0, depth) + sbright);
+    let skdepth = saturate(sstep(9999.0, 1000.0, depth) + sbright());
 
     // dof blur factor calculation
     let depthme = depth * 0.01;
@@ -99,15 +95,15 @@ fn color(coords: vec2f, blur: f32, desky: f32) -> vec3f {
     // calculation of pattern for ditering
     let noise = rand(tex) * namount * blur;
     // getting blur x and y step factor
-    let w = rcpres().x * blur * maxblur + noise.x;
-    let h = rcpres().y * blur * maxblur + noise.y;
+    let w = rcpres().x * blur * maxblur() + noise.x;
+    let h = rcpres().y * blur * maxblur() + noise.y;
 
     // calculation of final color
     var col = pow(textureSampleLevel(lastshader, point_clamp, tex, 0.0).rgb, vec3f(2.2));
     var s = 1.0;
     for (var i = 1; i <= rings; i++) {
         let ringsamples = i * samples;
-        let edge = mix(1.0, f32(i) / f32(rings), bias);
+        let edge = mix(1.0, f32(i) / f32(rings), bias());
         for (var j = 0; j < ringsamples; j++) {
             let turn = PI * 2.0 / f32(ringsamples);
             let pw = cos(f32(j) * turn) * f32(i);

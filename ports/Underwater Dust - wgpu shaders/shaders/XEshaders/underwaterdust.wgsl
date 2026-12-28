@@ -2,6 +2,7 @@
 //! passes: underwaterdust
 //! mgeflags: 16
 //! variables: sphereScale f32 = 0.1, density f32 = 15, spherePos vec4 = -24900 -13000 0 10
+//! settings: sphereScale, density
 
 // Underwater dust raymarching by vtastek v0.01a: the wgpu renderer's port of underwaterdust.fx.
 // A ray from the eye marches through a grid of small moving spheres; a hit under the water level

@@ -1,0 +1,106 @@
+# The options of this shader for the in-game menu and MGEXEgui: see "Settings" in mgeHost64's
+# POST_SHADERS.md. The default of each option is in the shader file.
+
+[[parameter]]
+name = "strength"
+label = "Strength"
+about = "How much of the film look the picture gets."
+least = 0.0
+most = 1.0
+step = 0.05
+
+[[parameter]]
+name = "contrast"
+label = "Exposure"
+about = "How bright the picture is before the film look. 1 is the normal value."
+least = 0.2
+most = 2.0
+step = 0.05
+
+[[parameter]]
+name = "base_gamma"
+label = "Gamma"
+about = "A higher value makes the picture brighter, most of all its dark parts."
+least = 1.0
+most = 4.0
+step = 0.1
+
+[[parameter]]
+name = "base_curve"
+label = "Contrast"
+about = "The contrast of the picture. A higher value makes it stronger."
+least = 0.1
+most = 8.0
+step = 0.1
+
+[[parameter]]
+name = "saturation"
+label = "Colour loss"
+about = "A higher value takes colour away. Below 0 the colours get stronger."
+least = -1.0
+most = 0.33
+step = 0.01
+
+[[parameter]]
+name = "fade"
+label = "Colour fade"
+about = "How much green and blue mix, as in an old film."
+least = 0.0
+most = 1.0
+step = 0.05
+
+[[parameter]]
+name = "bleach"
+label = "Bleach"
+about = "How much the film look is turned around: dark parts get lighter and light parts darker."
+least = 0.0
+most = 1.0
+step = 0.01
+
+[[parameter]]
+name = "red_curve"
+label = "Red contrast"
+about = "The contrast of the film look in red."
+least = 0.1
+most = 8.0
+step = 0.1
+
+[[parameter]]
+name = "green_curve"
+label = "Green contrast"
+about = "The contrast of the film look in green."
+least = 0.1
+most = 8.0
+step = 0.1
+
+[[parameter]]
+name = "blue_curve"
+label = "Blue contrast"
+about = "The contrast of the film look in blue."
+least = 0.1
+most = 8.0
+step = 0.1
+
+[[parameter]]
+name = "red_gamma"
+label = "Red amount"
+about = "A higher value gives the film look more red."
+least = 0.1
+most = 3.0
+step = 0.05
+
+[[parameter]]
+name = "green_gamma"
+label = "Green amount"
+about = "A higher value gives the film look more green."
+least = 0.1
+most = 3.0
+step = 0.05
+
+[[parameter]]
+name = "blue_gamma"
+label = "Blue amount"
+about = "A higher value gives the film look more blue."
+least = 0.1
+most = 3.0
+step = 0.05

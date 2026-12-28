@@ -1,0 +1,26 @@
+# The options of this shader for the in-game menu and MGEXEgui: see "Settings" in mgeHost64's
+# POST_SHADERS.md. The default of each option is in the shader file.
+
+[[parameter]]
+name = "gamma"
+label = "Darkening"
+about = "A higher value makes the dark parts of the picture darker. 1 changes nothing."
+least = 0.5
+most = 2.0
+step = 0.05
+
+[[parameter]]
+name = "luminance"
+label = "Brightness"
+about = "The brightness of the whole picture. 1 changes nothing."
+least = 0.3
+most = 2.0
+step = 0.05
+
+[[parameter]]
+name = "saturation"
+label = "Saturation"
+about = "How strong the colours are. 1 changes nothing."
+least = 0.0
+most = 2.0
+step = 0.05

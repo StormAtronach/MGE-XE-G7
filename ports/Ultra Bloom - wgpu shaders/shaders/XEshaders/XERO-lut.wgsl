@@ -2,6 +2,8 @@
 //! passes: grade
 //! category: none
 //! texture: XERO-lut.tga
+//! variables: strength f32 = 1
+//! settings: strength
 
 fn lut_grade(table: texture_2d<f32>, table_sampler: sampler, color: vec3f) -> vec3f {
     let size = vec2f(textureDimensions(table));
@@ -18,5 +20,5 @@ fn lut_grade(table: texture_2d<f32>, table_sampler: sampler, color: vec3f) -> ve
 
 @fragment fn grade(in: Quad) -> @location(0) vec4f {
     let picture = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0);
-    return vec4f(lut_grade(tex1, linear_clamp, picture.rgb), picture.a);
+    return vec4f(mix(picture.rgb, lut_grade(tex1, linear_clamp, picture.rgb), strength()), picture.a);
 }

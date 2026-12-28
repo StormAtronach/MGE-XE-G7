@@ -1,6 +1,8 @@
 //! interface: mge-xe-wgsl 1
 //! passes: PS_Deband
 //! category: none
+//! variables: threshold f32 = 0.006, reach f32 = 5.3, grain f32 = 0.006
+//! settings: threshold, reach, grain
 
 // Deband shader by haasn
 // https://github.com/mpv-player/mpv/blob/master/video/out/opengl/video_shaders.c
@@ -11,9 +13,6 @@
 // full intensity for interiors, reduced intensity for close view exteriors if fog is closer then 500 units
 
 const fogun: f32 = 470.0; // file
-const Threshold: f32 = 0.006; // file
-const Range: f32 = 5.3; // file
-const Grain: f32 = 0.006; // file
 const drandom: i32 = 3914; // file
 
 fn toView(tex: vec2f) -> vec3f {
@@ -68,7 +67,7 @@ fn average(pos: vec2f, range: f32, h: ptr<function, f32>) -> vec3f {
     var col = textureSampleLevel(lastshader, point_wrap, texcoord, 0.0).rgb;
 
     // Sample the average pixel and use it instead of the original if the difference is below the given threshold
-    let avg = average(texcoord, Range, &h);
+    let avg = average(texcoord, reach(), &h);
     let diff = abs(col - avg);
     let dist = length(toView(texcoord));
     var fog = saturate((fogrange - dist) / (fogrange - fogstart));
@@ -77,9 +76,9 @@ fn average(pos: vec2f, range: f32, h: ptr<function, f32>) -> vec3f {
     let fogac = saturate(-fogstart * 0.1 + fogun * 0.1);
     fog = mix(1.0, fog, fogac);
 
-    col = select(avg, col, diff > vec3f(fog * Threshold));
+    col = select(avg, col, diff > vec3f(fog * threshold()));
 
-    if Grain > 0.0 {
+    if grain() > 0.0 {
         // Add some random noise to smooth out residual differences
         var noise: vec3f;
         noise.x = rand(h);
@@ -89,7 +88,7 @@ fn average(pos: vec2f, range: f32, h: ptr<function, f32>) -> vec3f {
         noise.z = rand(h);
         h = permute(h);
 
-        col += Grain * (noise - 0.5);
+        col += grain() * (noise - 0.5);
     }
 
     return vec4f(col, 1.0);

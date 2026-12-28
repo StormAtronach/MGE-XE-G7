@@ -3,6 +3,7 @@
 //! category: none
 //! requires_hdr: true
 //! variables: exteriorbloom f32 = 2, interiorbloom f32 = 3
+//! settings: exteriorbloom, interiorbloom
 
 const scale: f32 = 4.0; // file
 const BloomBoost: f32 = 0.07; // file

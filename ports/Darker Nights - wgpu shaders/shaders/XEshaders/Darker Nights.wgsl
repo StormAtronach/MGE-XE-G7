@@ -3,6 +3,7 @@
 //! category: tone
 //! mgeflags: 13
 //! variables: nightDarkness f32 = 0.22, nightSaturation f32 = 1.12, nightContrast f32 = 1
+//! settings: nightDarkness, nightSaturation, nightContrast
 
 // Darker Nights: the wgpu renderer's port of Darker Nights.fx.
 // Exterior night darkening and saturation grade. Skip interiors, interior-like cells, and

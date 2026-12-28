@@ -2,13 +2,11 @@
 //! passes: ssao, smartblur, combine
 //! category: none
 //! mgeflags: 8
+//! variables: strength f32 = 1.8, radius f32 = 15, falloff f32 = 15, blur_radius f32 = 4
+//! settings: strength, radius, falloff, blur_radius
 
 const N: i32 = 16;
-const R: f32 = 15.0; // file
-const multiplier: f32 = 1.8; // file
-const occlusion_falloff: f32 = 15.0; // file
 const blur_falloff: f32 = 5.0; // file
-const blur_radius: f32 = 4.0; // file
 const depth_scale: f32 = 10000.0;
 const eps: f32 = 1e-6;
 const sky: f32 = 1e6;
@@ -71,14 +69,14 @@ fn unpack2(f: vec2f) -> f32 {
     var ao = 0.0;
     var amount = 0.0;
     for (var j = 0; j < N; j++) {
-        var ray = dirs[j] * R;
+        var ray = dirs[j] * radius();
         ray *= sign(ray.z);
         ray = dx * ray.x + dy * ray.y + normal * ray.z;
         let weight = dot(normalize(ray), normal);
         let occ = to_view(from_view(pos + ray)) - pos;
         let diff = ray.z - occ.z - 1.0; // -1 avoid self-occlusion
         amount += weight;
-        ao += weight * step(0.0, diff) * exp2(-diff / occlusion_falloff);
+        ao += weight * step(0.0, diff) * exp2(-diff / falloff());
     }
     return vec4f(ao / amount, pack2(pos.z / depth_scale), 1.0);
 }
@@ -97,7 +95,7 @@ fn unpack2(f: vec2f) -> f32 {
     let rev = data.a * 2.0 - 1.0;
     var amount = 1.0;
     for (var i = 0; i < M; i++) {
-        let s_tex = in.tex + rcpres() * taps[i] * blur_radius * rev;
+        let s_tex = in.tex + rcpres() * taps[i] * blur_radius() * rev;
         let s_data = textureSampleLevel(lastpass, linear_mirror, s_tex, 0.0).xyz;
         let s_depth = unpack2(s_data.gb);
         let weight = exp2(-abs(depth - s_depth) * depth_scale / blur_falloff);
@@ -109,7 +107,7 @@ fn unpack2(f: vec2f) -> f32 {
 
 @fragment fn combine(in: Quad) -> @location(0) vec4f {
     let dist = length(to_view(in.tex));
-    let final_ao = multiplier * textureSampleLevel(lastpass, point_clamp, in.tex, 0.0).r;
+    let final_ao = strength() * textureSampleLevel(lastpass, point_clamp, in.tex, 0.0).r;
     let fogstart = u.fogcol.w;
     let fogrange = u.fognearcol.w;
     var fog = saturate((fogrange - dist) / (fogrange - fogstart));

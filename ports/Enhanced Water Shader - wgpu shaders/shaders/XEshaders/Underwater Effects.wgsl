@@ -2,6 +2,8 @@
 //! passes: rays f16, chroma f16
 //! category: none
 //! mgeflags: 17
+//! variables: intensity f32 = 1, distortion f32 = 1, fringe f32 = 1
+//! settings: intensity, distortion, fringe
 
 const lightcolour: vec4f = vec4f(0.06, 0.14, 0.08, 0.0);
 const chromaRC: f32 = 0.0575; // file
@@ -41,7 +43,7 @@ fn fetch(tex: vec3f, uw: f32) -> f32 {
     let x8 = x4 * x4;
     let x16 = x8 * x8;
     wobble *= 1.0 - x16 * x16;
-    let tex = in.tex + wobble;
+    let tex = in.tex + wobble * distortion();
 
     let c = textureSampleLevel(lastshader, linear_wrap, tex, 0.0);
     var d = textureSampleLevel(depthframe, point_wrap, tex, 0.0).r;
@@ -65,11 +67,11 @@ fn fetch(tex: vec3f, uw: f32) -> f32 {
     shellpos3 = vec3f(shellpos3.xy + 1.2 * r * shellpos3.z, shellpos3.z);
     rayz += fetch(shellpos3, 3.0 * eyepos.z) * saturate(d / 800.0 - 2.0) * 0.065;
 
-    var result = c + rayz * lf * lightcolour;
+    var result = c + rayz * lf * intensity() * lightcolour;
     if sunvis <= 0.5 {
         result += 0.2 * green;
     } else {
-        result += rayz * 0.3;
+        result += rayz * 0.3 * intensity();
         result += 0.3 * green;
     }
     // The pass draws into 16-bit floats, so that the soft edge of the rays has no steps. The
@@ -78,8 +80,10 @@ fn fetch(tex: vec3f, uw: f32) -> f32 {
 }
 
 @fragment fn chroma(in: Quad) -> @location(0) vec4f {
-    let dispa = vec3f(1.0 + chromaRC * 0.07, 1.0 + chromaRC * 0.05, 1.0 + chromaRC * 0.03);
-    let dispb = vec3f(1.0 + chromaBY * 0.08, 1.0 + chromaBY * 0.04, 1.0 + chromaBY * 0.02);
+    let rc = chromaRC * fringe();
+    let by = chromaBY * fringe();
+    let dispa = vec3f(1.0 + rc * 0.07, 1.0 + rc * 0.05, 1.0 + rc * 0.03);
+    let dispb = vec3f(1.0 + by * 0.08, 1.0 + by * 0.04, 1.0 + by * 0.02);
 
     let rCoords = (dispa.r * dispb.r) * in.tex;
     let gCoords = (dispa.g * dispb.g) * in.tex;
