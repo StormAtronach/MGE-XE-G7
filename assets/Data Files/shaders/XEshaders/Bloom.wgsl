@@ -9,7 +9,7 @@
 const spread: f32 = 1.5;
 // The strength of the bloom, and how much a bright bloom is held back: it stays under 1 / limit.
 const intensity: f32 = 0.12;
-const limit: f32 = 0.7;
+const limit: f32 = 1.0;
 
 fn at(t: vec2f) -> vec3f {
     return textureSampleLevel(lastpass, linear_clamp, t, 0.0).rgb;
@@ -88,10 +88,14 @@ fn glow(tex: vec2f) -> vec3f {
     return vec4f(tent9(in.tex, target_rcpres() * 2.0) * spread + textureSampleLevel(pass0, linear_clamp, in.tex, 0.0).rgb, 1.0);
 }
 
-// The picture plus the bloom. The limit works on the brightest channel, so the hue stays.
+// The picture plus the bloom. The limit works on the brightest channel, so the hue stays. A pixel
+// that is bright already takes less: else a large flame near the camera blooms onto itself and
+// turns plain white.
 @fragment fn combine(in: Quad) -> @location(0) vec4f {
     let scene = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0);
     let bloom = tent9(in.tex, rcpres() * 2.0) * intensity;
     let brightest = max(bloom.r, max(bloom.g, bloom.b));
-    return vec4f(scene.rgb + bloom / (1.0 + limit * brightest), scene.a);
+    let level = saturate(max(scene.r, max(scene.g, scene.b)));
+    let room = 1.0 - level * level * level;
+    return vec4f(scene.rgb + bloom * room / (1.0 + limit * brightest), scene.a);
 }
