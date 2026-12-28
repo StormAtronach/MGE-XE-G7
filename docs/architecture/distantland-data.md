@@ -9,6 +9,7 @@ the formats involved. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §
 | --- | --- | --- | --- |
 | `version` | 1 byte; must equal `MGE_DL_VERSION` (23). Every other value is rejected | generator | helper (`version_problem` in `renderer.rs`), MGEXEgui (`read_version`) |
 | `generation_state.bin` | complete-or-absent state and required-artifact inventory | generator | helper at its start (`check_output`) and MGEXEgui (`open_output_snapshot`) |
+| `checked_inputs.txt` | the hashes of the inputs of the last check that found the output current; not part of the output ([caching and startup](../../distantland/docs/architecture/caching-and-startup.md)) | generator (the check at the start) | the same check at the next start |
 | `generation_report.toml` | advisory metrics, warnings, contract results, bounded stage timings, and the file names of the run's plugins | generator | users, profiling tools, and MGEXEgui (GPU memory estimate when nothing was regenerated; on Home, the plugins added or removed since the run) |
 | `terrain.bin` | `XELAND02`, see [`terrain-bin.md`](terrain-bin.md) | generator | helper |
 | `statics\static_meshes_000..127` | 128 fixed `XESTAT07` v7 shards | generator | helper (`read_catalog` in `renderer/statics.rs`) |

@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
 use super::*;
 use crate::{STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY};
 
@@ -54,7 +57,12 @@ impl AssetSource {
 #[derive(Debug, Default)]
 pub struct AssetMap {
     inner: IndexMap<NormalizedString, AssetSource>,
+    /// The assets that a run read, with the BLAKE3 hash of their bytes ([`Self::note_read`]).
+    reads: Mutex<BTreeMap<String, [u8; 32]>>,
 }
+
+/// The hash that stands for an asset whose bytes could not be read.
+pub const UNREADABLE: [u8; 32] = [0; 32];
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum AssetDir {
@@ -180,6 +188,31 @@ impl AssetMap {
 
     pub fn len(&self) -> usize {
         self.inner.len()
+    }
+
+    /// Notes that a run read the asset `key`, and the hash of its bytes.
+    pub fn note_read(&self, key: &str, hash: [u8; 32]) {
+        self.reads
+            .lock()
+            .expect("no panic under the lock")
+            .insert(key.to_owned(), hash);
+    }
+
+    /// Whether [`Self::note_read`] has the asset `key`.
+    pub(crate) fn has_read(&self, key: &str) -> bool {
+        self.reads.lock().expect("no panic under the lock").contains_key(key)
+    }
+
+    /// The assets that a run read, by key, with the hash of their bytes.
+    pub fn reads(&self) -> BTreeMap<String, [u8; 32]> {
+        self.reads.lock().expect("no panic under the lock").clone()
+    }
+
+    /// Every entry of the map, sorted by key.
+    pub(crate) fn sorted(&self) -> Vec<(&str, &AssetSource)> {
+        let mut entries: Vec<_> = self.inner.iter().map(|(key, source)| (key.as_str(), source)).collect();
+        entries.par_sort_unstable_by_key(|(key, _)| *key);
+        entries
     }
 
     /// Computes a hash over raw string slices that are already normalized (no per-byte

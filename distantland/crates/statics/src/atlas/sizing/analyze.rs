@@ -176,6 +176,7 @@ fn source_info_for_key(vfs: &Vfs, key: &str, header: &mut Vec<u8>) -> Option<Sou
         AssetSource::Loose { path } => {
             let size = std::fs::metadata(path).ok()?.len();
             let hash = Hasher::new().update_mmap(path).ok()?.finalize();
+            vfs.maps.textures.note_read(key, *hash.as_bytes());
             let dims = match read_header(path, HEADER_PROBE_LEN, header) {
                 Some(header) => probe_dimensions(key, header),
                 None => (0, 0, 1, false),

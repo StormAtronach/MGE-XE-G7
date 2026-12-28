@@ -132,6 +132,23 @@ still fails the whole base and forces clean regeneration rather than partial rec
 ensure continuation path. Older versions are `Invalid` with an incompatible-version code. Future
 versions refuse without mutation.
 
+### The note of the checked inputs
+
+The front half parses every plugin and mesh, which takes gigabytes for some seconds. So a check that
+finds the output current writes `checked_inputs.txt` (`src/generation/checked_inputs.rs`): the hash
+of the generator's source, of the job and of the generation state, a digest of the file listing, and
+the hash of each plugin, mesh and loose texture that the check read.
+
+The next check hashes those files again, without parsing them, and makes the text once more. The same
+text means the same answer, `Valid`. Any difference, or no note, leads to the full check. The log
+says which: `Distant land inputs unchanged` or `Distant land inputs differ from the last check`.
+
+- The note holds contents and never dates: a mod manager sets the dates of the plugins.
+- Only a full check that finds the output current writes the note. After a generation, the next start
+  is still a full check.
+- The note is not part of the output. It can be deleted at any time.
+- `build.rs` makes the hash of the source (`DISTANTLAND_CODE`), so a new build never trusts an old note.
+
 Dirty inspection produces a schema-3 `UnitsReport`, including an explicit settings-identity change
 flag. That report produces one deterministic human-readable rebuild cause. The info log, generation
 report schema 3 (`GENERATION_REPORT_VERSION`), and `Stale` status issue use it. The structured report remains the source of truth,

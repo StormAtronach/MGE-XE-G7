@@ -19,6 +19,7 @@ halves share the crates `foundation` and `formats`, which describe every file th
 | --- | --- |
 | `version` | one byte, `MGE_DL_VERSION`, the version of the whole output |
 | `generation_state.bin` | the list of the files, with the digests that say if they are still right |
+| `checked_inputs.txt` | a note of the last check, which makes the next start quicker. It can be deleted |
 | `terrain.bin` and five `.dds` files | the terrain meshes, the texture atlas, and the maps that place it |
 | `statics\static_meshes_000` to `127` | the simplified meshes of the statics, in 128 files |
 | `statics\usage.data` | the places of the statics, for each world space |

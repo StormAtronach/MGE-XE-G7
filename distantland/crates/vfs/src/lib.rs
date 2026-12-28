@@ -218,7 +218,70 @@ impl Vfs {
     ///
     /// Returns an error if the underlying loose file or archive entry cannot be read.
     pub fn read_asset_bytes<'a>(&'a self, asset: &ResolvedAsset<'a>) -> io::Result<Cow<'a, [u8]>> {
-        match asset.source {
+        let bytes = self.read_source(asset.source);
+        // Only a mesh has a resolution rule.
+        let map = if asset.mesh_resolution_rule.is_some() {
+            &self.maps.meshes
+        } else {
+            &self.maps.textures
+        };
+        if !map.has_read(asset.key) {
+            map.note_read(
+                asset.key,
+                bytes.as_ref().map_or(UNREADABLE, |bytes| *blake3::hash(bytes).as_bytes()),
+            );
+        }
+        bytes
+    }
+
+    /// The hash of the bytes of `source`, or [`UNREADABLE`]. A loose file is mapped, not copied, so
+    /// it takes no memory of the process.
+    pub fn hash_source(&self, source: &AssetSource) -> [u8; 32] {
+        match source {
+            AssetSource::Loose { path } => hash_file(path),
+            _ => self
+                .read_source(source)
+                .map_or(UNREADABLE, |bytes| *blake3::hash(&bytes).as_bytes()),
+        }
+    }
+
+    /// A digest of every mesh and texture that the data directories and the archives offer, with
+    /// the place of each: a new, a removed or a differently resolved asset changes it.
+    pub fn listing_digest(&self) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        let mut text = |bytes: &[u8]| {
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(bytes);
+        };
+        for map in [&self.maps.meshes, &self.maps.textures] {
+            text(&(map.len() as u64).to_le_bytes());
+            for (key, source) in map.sorted() {
+                text(key.as_bytes());
+                match source {
+                    AssetSource::Loose { path } => {
+                        text(b"loose");
+                        text(path.as_os_str().as_encoded_bytes());
+                    }
+                    AssetSource::Bsa {
+                        archive_index,
+                        entry_name,
+                    } => {
+                        text(b"archive");
+                        text(&(*archive_index as u64).to_le_bytes());
+                        text(entry_name);
+                    }
+                    AssetSource::Embedded { bytes } => {
+                        text(b"embedded");
+                        text(bytes);
+                    }
+                }
+            }
+        }
+        *hasher.finalize().as_bytes()
+    }
+
+    fn read_source<'a>(&'a self, source: &'a AssetSource) -> io::Result<Cow<'a, [u8]>> {
+        match source {
             AssetSource::Loose { path } => fs::read(path).map(Cow::Owned),
             AssetSource::Embedded { bytes } => Ok(Cow::Borrowed(bytes)),
             AssetSource::Bsa {
@@ -241,3 +304,12 @@ impl Vfs {
 
 #[cfg(test)]
 mod tests;
+
+/// The hash of the bytes of the file at `path`, or [`UNREADABLE`]. The file is mapped, not copied.
+pub fn hash_file(path: &Path) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    match hasher.update_mmap(path) {
+        Ok(hasher) => *hasher.finalize().as_bytes(),
+        Err(_) => UNREADABLE,
+    }
+}

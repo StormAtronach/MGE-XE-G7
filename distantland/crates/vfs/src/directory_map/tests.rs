@@ -275,6 +275,8 @@ fn asset_map_contains_key_parts_false() {
     assert!(!map.contains_key_parts_normalized(&["a", "\\", "missing.nif"]));
 }
 
+// The panic comes from a `debug_assert`, which a release build does not have.
+#[cfg(debug_assertions)]
 #[test]
 #[should_panic]
 fn asset_map_contains_key_parts_requires_normalized_input() {

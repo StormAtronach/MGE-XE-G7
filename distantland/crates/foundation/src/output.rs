@@ -148,6 +148,9 @@ pub struct OutputPaths {
     pub generation_report_path: PathBuf,
     /// Authoritative complete-or-absent state at `distantland\generation_state.bin`.
     pub generation_state_path: PathBuf,
+    /// The inputs that the last start check found current, at `distantland\checked_inputs.txt`.
+    /// Not a part of the output: without it, the next check only takes longer.
+    pub checked_inputs_path: PathBuf,
     /// Exclusive writer lock at `distantland\.writer.lock`.
     pub writer_lock_path: PathBuf,
 }
@@ -182,6 +185,7 @@ impl OutputPaths {
             static_mesh_shard_paths: std::array::from_fn(|shard_id| statics_dir.join(static_mesh_shard_file_name(shard_id))),
             generation_report_path: distantland_dir.join(GENERATION_REPORT_NAME),
             generation_state_path: distantland_dir.join("generation_state.bin"),
+            checked_inputs_path: distantland_dir.join("checked_inputs.txt"),
             writer_lock_path: distantland_dir.join(".writer.lock"),
             distantland_dir,
             statics_dir,

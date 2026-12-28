@@ -5,6 +5,7 @@
 //! cache-gated stages live in `statics_stage` and `terrain_stage`.
 
 mod cache;
+mod checked_inputs;
 pub(crate) mod identity;
 mod lights;
 mod metrics;
@@ -429,6 +430,8 @@ fn run_generation(
     // `loaded_state` now borrows the committed state's memoized decode, so the absent case needs
     // an owned value to borrow from for the lifetime of `previous_state`.
     let fallback_absent = state_db::LoadedGenerationState::Absent;
+    // Taken before the files are read, for the note of a check that finds them current.
+    let state_hash = matches!(run_mode, RunMode::Inspect).then(|| checked_inputs::state_hash(&output_paths));
     let previous_state = match base_committed.as_ref() {
         Some(committed) => committed.loaded_state(),
         None => &fallback_absent,
@@ -794,6 +797,9 @@ fn run_generation(
             if !lights_current {
                 status.current = false;
                 status.rebuild_cause.get_or_insert_with(|| "distant lights".to_string());
+            }
+            if let (true, Some(state_hash)) = (status.current, state_hash) {
+                checked_inputs::write(job, &output_paths, &vfs, &identities, state_hash, &override_lines);
             }
             return Ok(GenerationRunResult::Inspected(status));
         }

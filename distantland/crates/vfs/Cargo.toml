@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow.workspace = true
 atoi.workspace = true
+blake3.workspace = true
 bstr.workspace = true
 hashbrown.workspace = true
 indexmap.workspace = true

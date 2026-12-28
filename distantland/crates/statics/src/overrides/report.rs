@@ -43,6 +43,20 @@ pub enum ReportLevel {
     Warning,
 }
 
+impl ReportLevel {
+    /// The name of the level in a file ([`Self::from_name`]).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Info, Self::Warning].into_iter().find(|level| level.name() == name)
+    }
+}
+
 impl OverrideReport {
     /// The lines of the report against the meshes of the objects of this load order (the keys of
     /// both are normalized the same way). Pure, for the tests; [`OverrideReport::write_log`] writes

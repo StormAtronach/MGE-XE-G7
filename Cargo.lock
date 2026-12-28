@@ -1650,6 +1650,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "atoi",
+ "blake3",
  "bstr",
  "distantland_foundation",
  "distantland_texture",

@@ -58,6 +58,9 @@ fn status_from_routine_snapshot(
     };
 
     let mut details = status_details(snapshot.paths(), vec![]);
+    if crate::generation::checked_inputs::unchanged(job, snapshot.paths()) {
+        return Ok(OutputStatus::new(OutputStatusKind::Valid, details));
+    }
     let input_status =
         crate::generation::generation_inputs_are_current(job, snapshot.paths().clone(), snapshot.committed_state().clone())?;
     if input_status.current {
