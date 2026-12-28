@@ -74,7 +74,7 @@ pbr_green = "roughness"
 # ground, a wall or a person, so that they show no straight edge there. The slider
 # "Soft particles" of the game's options changes the length of the fade. Read once when the
 # renderer starts.
-soft_particles = false
+soft_particles = true
 
 # General runtime options.
 [runtime]

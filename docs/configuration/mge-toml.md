@@ -129,13 +129,13 @@ the same mapping ten times.
 wgpu renderer. `render.pbr_green` (default `roughness`) is the layout of the installed set.
 [PBR texture sets](../pbr-texture-sets.md) says how to install one. Read when the game starts.
 
-`render.soft_particles` (default `false`) fades the particles of the wgpu renderer where they come
+`render.soft_particles` (default `true`) fades the particles of the wgpu renderer where they come
 near a solid surface, so that smoke, steam, fire and magic show no straight edge at the ground, a
 wall or a person. The length of the fade is a part of the size of each particle. The live tunable
-`lights.particles.soft` changes it in play: 0 is off, 1 is the half size of the particle, and
-`true` starts it at 0.7. The particles of the first person view, of a mirror and of a picture in
-the interface do not fade, nor do rain, snow and effects that are not particle systems. Read by
-numidium.exe when it starts.
+`lights.particles.soft` changes it in play: 0 is off, 1 is the half size of the particle. It starts
+at 0.7, or at 0 with the setting `false`. The particles of the first person view, of a mirror and of
+a picture in the interface do not fade, nor do rain, snow and effects that are not particle systems.
+Read by numidium.exe when it starts.
 
 `render.table_order` (default `grouped`) is the order of the wgpu renderer's draws that the
 engine does not sort. Both values are the engine's order. `grouped` draws together the draws

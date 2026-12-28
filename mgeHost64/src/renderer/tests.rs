@@ -4563,12 +4563,12 @@ mod frame_value_tests {
         }
     }
 
-    /// The fade of the particles is off without `render.soft_particles`, starts at 0.7 with it, and
-    /// the tune changes it in play; the reset gives the setting back.
+    /// The fade of the particles starts at 0.7, or at 0 with `render.soft_particles` off, and the
+    /// tune changes it in play; the reset gives the setting back.
     #[test]
     fn the_setting_and_the_tune_give_the_fade_of_the_particles() {
         for (tag, text, at_start) in [
-            ("soft-missing", "", 0.0),
+            ("soft-missing", "", 0.7),
             ("soft-false", "[render]\nsoft_particles = false\n", 0.0),
             ("soft-true", "[render]\nsoft_particles = true\n", 0.7),
         ] {

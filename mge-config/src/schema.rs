@@ -480,7 +480,7 @@ impl Default for RenderSettings {
             mip_budget_ms: 0.5,
             pbr_materials: false,
             pbr_green: PbrGreen::Roughness,
-            soft_particles: false,
+            soft_particles: true,
         }
     }
 }
