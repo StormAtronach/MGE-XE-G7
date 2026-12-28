@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Bloom with sky (MGG)
 //! passes: fix_sky, blur_hor_i, blur_vert_i, bright_pass, blur_hor_2, blur_vert_2, recombine_a, blur_hor_3, blur_vert_3, bloom_b
 //! category: none
 //! variables: strength f32 = 0.16, inside f32 = 1.1, outside f32 = 0.68, underwater f32 = 1.2, cutoff f32 = 1.08, power f32 = 0.82, sky f32 = 1, hands f32 = 0

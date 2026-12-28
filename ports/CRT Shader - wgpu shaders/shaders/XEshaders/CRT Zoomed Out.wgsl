@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: CRT screen (curved)
 //! passes: crt
 //! category: final
 //! variables: curve f32 = 1, curve_zoom f32 = 0.25, bloom_strength f32 = 0.8, blur_strength f32 = 0.2, black_level f32 = 0.05, refresh_line f32 = 1, scanline_strength f32 = 0.3, grain f32 = 0.02

@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Ambient occlusion (MGG)
 //! passes: ssao, smartblur, combine
 //! category: none
 //! mgeflags: 8

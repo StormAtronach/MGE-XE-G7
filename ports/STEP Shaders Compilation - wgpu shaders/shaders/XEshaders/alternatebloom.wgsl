@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Bloom (STEP)
 //! passes: blur_hor_i, blur_vert_i, bright_pass, blur_hor_2, blur_vert_2, recombine_a, blur_hor_3, blur_vert_3, bloom_b
 //! category: none
 //! variables: strength f32 = 0.35, inside f32 = 0.8, outside f32 = 0.3, underwater f32 = 1.2, cutoff f32 = 1, power f32 = 0.4

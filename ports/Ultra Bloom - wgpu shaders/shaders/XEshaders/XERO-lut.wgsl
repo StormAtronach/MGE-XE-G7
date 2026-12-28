@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Colour grade (XERO)
 //! passes: grade
 //! category: none
 //! texture: XERO-lut.tga

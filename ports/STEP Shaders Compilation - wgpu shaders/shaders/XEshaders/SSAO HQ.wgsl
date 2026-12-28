@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Ambient occlusion (STEP)
 //! passes: ssao, smartblur, smartblur, combine
 //! category: none
 //! mgeflags: 8

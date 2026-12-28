@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Contrast and glow
 //! passes: brightpass, blurx, blury, specialcontrast
 //! category: none
 //! requires_hdr: true

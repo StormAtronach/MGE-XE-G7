@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Depth of field (cinematic)
 //! passes: dof, dof2
 //! category: none
 //! requires_hdr: true

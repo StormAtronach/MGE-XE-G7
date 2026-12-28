@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Lens distortion
 //! passes: barrelvig
 //! category: none
 //! variables: zoom f32 = 1.08, distortion f32 = 0.01, edge_distortion f32 = 0.031, chroma_red f32 = 0.045, chroma_blue f32 = 0.045

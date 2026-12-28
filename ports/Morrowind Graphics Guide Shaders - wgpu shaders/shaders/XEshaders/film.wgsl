@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Film look
 //! passes: FilmPass
 //! category: none
 //! mgeflags: 65

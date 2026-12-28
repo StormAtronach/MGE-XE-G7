@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Colour mood
 //! passes: colorMood
 //! category: none
 //! mgeflags: 1

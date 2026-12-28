@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Filmic tones and bloom
 //! passes: ThreshDownScale, MyBloomH, MyBloomV, MyBloomH, MyBloomV, gamma, barrelvig
 //! category: none
 //! requires_hdr: true

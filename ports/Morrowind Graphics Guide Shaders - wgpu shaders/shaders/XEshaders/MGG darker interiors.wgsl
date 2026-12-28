@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Darker interiors (MGG)
 //! passes: gammatoo
 //! category: none
 //! mgeflags: 6

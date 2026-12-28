@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Debanding
 //! passes: PS_Deband
 //! category: none
 //! variables: threshold f32 = 0.006, reach f32 = 5.3, grain f32 = 0.006

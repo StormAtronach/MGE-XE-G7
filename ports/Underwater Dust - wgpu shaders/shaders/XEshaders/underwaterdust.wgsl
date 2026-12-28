@@ -1,4 +1,5 @@
 //! interface: mge-xe-wgsl 1
+//! title: Underwater dust
 //! passes: underwaterdust
 //! mgeflags: 16
 //! variables: sphereScale f32 = 0.1, density f32 = 15, spherePos vec4 = -24900 -13000 0 10
