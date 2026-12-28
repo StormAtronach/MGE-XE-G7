@@ -23,6 +23,19 @@ local hotreload = require("MGE XE Options.hotreload")
 local debugviews = require("MGE XE Options.debugviews")
 
 local i18n = mwse.loadTranslations("MGE XE Options")
+local ffi = require("ffi")
+
+-- MWSE's mge API has no function for the chain of the shaders: d3d8.dll gives it (apiffi.cpp).
+pcall(ffi.cdef, [[
+	int MGE_ShaderChainSet(const char* name, int wanted);
+]])
+local d3d8 = nil
+do
+	local ok, lib = pcall(ffi.load, "d3d8")
+	if ok and pcall(function() return lib.MGE_ShaderChainSet end) then
+		d3d8 = lib
+	end
+end
 
 -- The pages, in their order. A page with `wgpu` shows only on the wgpu renderer.
 local pages = {
@@ -52,6 +65,9 @@ local settings = {}
 -- True while the list of the shaders that mods control is open. It is closed at the start of the
 -- game: the player can change little there, and it can be long.
 local modShadersShown = false
+
+-- The shaders that the player turned on or off here since the last Keep, by name.
+local chosenShaders = {}
 
 -- The rows of the distances, by their field of mge.distantLandRenderConfig.
 local distanceRows = {}
@@ -269,9 +285,14 @@ local function addControl(parent, row, weather, label)
 	table.insert(setting.components, component)
 end
 
--- Writes the changes: mgeXE.toml, and the file of the shader values.
+-- Writes the changes: mgeXE.toml with the chain of the player's shaders, and the file of the
+-- shader values.
 local function keep()
+	for name, on in pairs(chosenShaders) do
+		if d3d8 then d3d8.MGE_ShaderChainSet(name, on and 1 or 0) end
+	end
 	changes.keep()
+	chosenShaders = {}
 	shaderparams.save()
 	tes3.messageBox{ message = i18n("MsgSaved") }
 end
@@ -367,45 +388,86 @@ local function chainNames()
 	return names
 end
 
+-- A shader by its name, loaded when it is not. A shader starts on; one that is loaded for its
+-- parameters only is off.
+local function loadShader(name, on)
+	local shader = mge.shaders.find{ name = name }
+	if not shader then
+		shader = mge.shaders.load{ name = name }
+		if shader then
+			shader.enabled = on
+		else
+			tes3.messageBox{ message = string.format("%s: %s", name, i18n("ShaderNotLoaded")) }
+		end
+	end
+	return shader
+end
+
+local function isShaderOn(name)
+	local shader = mge.shaders.find{ name = name }
+	return shader ~= nil and shader.enabled
+end
+
+local function setShaderOn(name, on)
+	local shader = loadShader(name, on)
+	if shader then
+		shader.enabled = on
+		-- A shader that a mod controls does not go into the player's chain.
+		if chainNames()[name:lower()] or shaderparams.isForPlayer(name) then
+			chosenShaders[name] = on
+		end
+	end
+end
+
 -- The row of a shader: On or Off, the title, and Parameters, which opens its values. The tooltip
 -- of the title has the file.
-local function addShaderRow(parent, shader)
+local function addShaderRow(parent, name)
 	local nameBlock, params = createParametersRow(parent)
 	nameBlock.childAlignY = 0.5
 	local button = createThinButton(nameBlock, "")
 	-- One width for On and Off, so that the titles stand in line.
 	button.minWidth = 44
 	button.borderRight = 10
-	local text = nameBlock:createTextSelect{ text = shaderparams.title(shader) }
+	local text = nameBlock:createTextSelect{ text = shaderparams.title(name) }
 	local function showState()
-		button.text = shader.enabled and i18n("On") or i18n("Off")
-		text.widget.state = shader.enabled and tes3.uiState.normal or tes3.uiState.disabled
+		local on = isShaderOn(name)
+		button.text = on and i18n("On") or i18n("Off")
+		text.widget.state = on and tes3.uiState.normal or tes3.uiState.disabled
 	end
 	showState()
 	text:register(tes3.uiEvent.help, function()
 		local tooltip = tes3ui.createTooltipMenu()
-		tooltip:createLabel{ text = shader.name .. ".wgsl" }
+		tooltip:createLabel{ text = name .. ".wgsl" }
 	end)
-	local name = "shaders.chain:" .. shader.name
+	local setting = "shaders.chain:" .. name
 	local function toggle()
-		local old = shader.enabled
-		changes.record(name, old, function(value) shader.enabled = value end)
-		shader.enabled = not old
+		local old = isShaderOn(name)
+		changes.record(setting, old, function(value) setShaderOn(name, value) end)
+		setShaderOn(name, not old)
 		showState()
 		parent:getTopLevelMenu():updateLayout()
 		changes.changed()
 	end
 	button:register(tes3.uiEvent.mouseClick, toggle)
 	text:register(tes3.uiEvent.mouseClick, toggle)
-	settings[name] = settings[name] or { get = function() return shader.enabled end, components = {} }
-	params:register(tes3.uiEvent.mouseClick, function() shaderparams.open{ shader = shader } end)
+	settings[setting] = settings[setting] or { get = function() return isShaderOn(name) end, components = {} }
+	params:register(tes3.uiEvent.mouseClick, function()
+		local shader = loadShader(name, false)
+		if shader then shaderparams.open{ shader = shader } end
+	end)
+end
+
+local function addHelpLine(parent, text)
+	local line = parent:createLabel{ text = text }
+	line.wrapText = true
+	line.borderBottom = 6
 end
 
 -- The rows of the shaders that mods control, behind a line with their number and a button that
 -- opens and closes the list.
-local function addModShaders(parent, shaders)
+local function addModShaders(parent, names)
 	local row = createRow(parent)
-	row:createLabel{ text = i18n("ShadersOfModsCount", { count = #shaders }) }.widthProportional = 1.0
+	row:createLabel{ text = i18n("ShadersOfModsCount", { count = #names }) }.widthProportional = 1.0
 	local button = createThinButton(row, "")
 	button.borderRight = 10
 
@@ -414,10 +476,8 @@ local function addModShaders(parent, shaders)
 	list.widthProportional = 1.0
 	list.autoHeight = true
 	list.borderTop = 6
-	local help = list:createLabel{ text = i18n("ShadersOfModsHelp") }
-	help.wrapText = true
-	help.borderBottom = 6
-	for _, shader in ipairs(shaders) do addShaderRow(list, shader) end
+	addHelpLine(list, i18n("ShadersOfModsHelp"))
+	for _, name in ipairs(names) do addShaderRow(list, name) end
 
 	local function show()
 		button.text = modShadersShown and i18n("Hide") or i18n("Show")
@@ -431,31 +491,58 @@ local function addModShaders(parent, shaders)
 	end)
 end
 
--- The shaders in two lists: the player's own chain, then the shaders that mods load for their own
--- effects and turn on and off themselves.
+-- The names of the shaders in three lists: the player's own chain; the other installed shaders
+-- that the player adjusts (their header has the line `settings`), loaded or not; and the loaded
+-- shaders of mods, which their mods turn on and off.
+local function shaderLists()
+	local chain, seen = chainNames(), {}
+	local own, more, mods = {}, {}, {}
+	for _, shader in pairs(mge.shaders.list) do
+		local name = shader.name
+		seen[name:lower()] = true
+		if chain[name:lower()] then
+			table.insert(own, name)
+		elseif shaderparams.isForPlayer(name) then
+			table.insert(more, name)
+		else
+			table.insert(mods, name)
+		end
+	end
+	for _, name in ipairs(shaderparams.installed()) do
+		if not seen[name:lower()] then table.insert(more, name) end
+	end
+	table.sort(more, function(a, b) return shaderparams.title(a):lower() < shaderparams.title(b):lower() end)
+	return own, more, mods
+end
+
 -- mwse.mcm has no list with a button for each row, so the lists are made by hand.
 local function addShaderList(page)
-	local function addList(label, own, addRows)
+	local own, more, mods
+	local function addList(label, names, addRows)
 		page:createCategory{
 			label = i18n(label),
 			postCreate = function(self)
-				local parent = self.elements.subcomponentsContainer
-				local chain, rows = chainNames(), {}
-				for _, shader in pairs(mge.shaders.list) do
-					if (chain[shader.name:lower()] or false) == own then table.insert(rows, shader) end
-				end
-				if #rows == 0 then
+				if #names() == 0 then
 					self.elements.outerContainer.visible = false
 					return
 				end
-				addRows(parent, rows)
+				addRows(self.elements.subcomponentsContainer, names())
 			end,
 		}
 	end
-	addList("ShaderList", true, function(parent, shaders)
-		for _, shader in ipairs(shaders) do addShaderRow(parent, shader) end
+	local function addRows(parent, names)
+		for _, name in ipairs(names) do addShaderRow(parent, name) end
+	end
+	addList("ShaderList", function()
+		-- The first list of the page finds the shaders for all three.
+		own, more, mods = shaderLists()
+		return own
+	end, addRows)
+	addList("MoreShaders", function() return more end, function(parent, names)
+		addHelpLine(parent, i18n("MoreShadersHelp"))
+		addRows(parent, names)
 	end)
-	addList("ShadersOfMods", false, addModShaders)
+	addList("ShadersOfMods", function() return mods end, addModShaders)
 end
 
 -- For the author of a shader: the parameters of the renderer itself, and the switch that loads

@@ -88,9 +88,26 @@ end
 
 -- The name of a shader for the player.
 local titles = {}
-function this.title(shader)
-	titles[shader.name] = titles[shader.name] or readHeader(shader.name).title
-	return titles[shader.name]
+function this.title(name)
+	titles[name] = titles[name] or readHeader(name).title
+	return titles[name]
+end
+
+-- True when the player adjusts a shader: its header has the line `settings`. The Lua of a mod
+-- controls a shader without it.
+function this.isForPlayer(name)
+	return next(readHeader(name).settings) ~= nil
+end
+
+-- The names of the installed shaders that the player adjusts, loaded or not.
+function this.installed()
+	local names = {}
+	if lfs.attributes(shaderFolder, "mode") ~= "directory" then return names end
+	for file in lfs.dir(shaderFolder) do
+		local name = file:match("^(.+)%.[wW][gG][sS][lL]$")
+		if name and this.isForPlayer(name) then table.insert(names, name) end
+	end
+	return names
 end
 
 -- The values that the player changed: a table for each shader, by the key of the entry, and
@@ -452,7 +469,7 @@ function this.open(target)
 	if menu then menu:destroy() end
 
 	local shader = target.shader
-	local title = shader and this.title(shader) or (target.group .. " " .. i18n("BuiltinSuffix"))
+	local title = shader and this.title(shader.name) or (target.group .. " " .. i18n("BuiltinSuffix"))
 	local entries = shader and entriesOfShader(shader) or entriesOfGroup(target.group)
 
 	-- The place and the size are not kept from the session before: a saved state can hide

@@ -300,9 +300,16 @@ water and the draws that blend go over its result.
 
 ## Settings
 
-The line `settings` names the variables that a player adjusts. A shader with this line gets a
-button "Parameters" in the Numidium options in the game and on the Shaders page of MGEXEgui. No
-other change is needed. A line of Lua or a menu of a mod can set them too:
+The line `settings` names the variables that a player adjusts. It also declares that the shader is
+for the player, and not controlled by a mod:
+
+- The page Effects of the Numidium options lists each installed shader with this line under "More
+  effects" while it is not in the player's chain, also when no mod loads it. The player turns it on
+  there, and Keep puts it into the chain. A loaded shader without the line is under "Controlled by
+  mods", a list that is closed at first.
+- The shader gets a button "Parameters" there and on the Shaders page of MGEXEgui.
+
+No other change is needed. A line of Lua or a menu of a mod can set them too:
 
 ```wgsl
 //! variables: radius f32 = 0.3, strength f32 = 0.5, flicker f32 = 0
