@@ -4409,6 +4409,26 @@ mod frame_value_tests {
         }
     }
 
+    /// The fade of the particles is off without `render.soft_particles`, starts at 0.7 with it, and
+    /// the tune changes it in play; the reset gives the setting back.
+    #[test]
+    fn the_setting_and_the_tune_give_the_fade_of_the_particles() {
+        for (tag, text, at_start) in [
+            ("soft-missing", "", 0.0),
+            ("soft-false", "[render]\nsoft_particles = false\n", 0.0),
+            ("soft-true", "[render]\nsoft_particles = true\n", 0.7),
+        ] {
+            let (mut land, root) = land_with_settings(tag, text);
+            assert_eq!(land.tunables.get(tunables::SOFT_PARTICLES), at_start, "{tag}");
+            assert!(land.tunables.command("set lights.particles.soft 1").is_some());
+            assert_eq!(land.tunables.get(tunables::SOFT_PARTICLES), 1.0, "{tag}");
+            assert!(land.tunables.command("reset lights.particles.soft").is_some());
+            assert_eq!(land.tunables.get(tunables::SOFT_PARTICLES), at_start, "{tag}");
+            drop(land);
+            std::fs::remove_dir_all(&root).ok();
+        }
+    }
+
     /// The light of the original engine: a particle system, lit or not and with any blend, keeps
     /// the game's lights and ambient light, and it has none of the bits 16, 128 and 512. Under
     /// water it keeps its other bits.

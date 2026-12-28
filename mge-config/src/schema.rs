@@ -388,6 +388,9 @@ pub struct RenderSettings {
     /// What the green of the spec maps of the installed PBR texture set holds. Read by
     /// numidium.exe when it starts.
     pub pbr_green: PbrGreen,
+    /// The particles of the wgpu renderer fade where they come near a solid surface. Read by
+    /// numidium.exe when it starts.
+    pub soft_particles: bool,
 }
 
 /// The two layouts of the PBR texture sets. Both have the metal in the red; their files have the
@@ -477,6 +480,7 @@ impl Default for RenderSettings {
             mip_budget_ms: 0.5,
             pbr_materials: false,
             pbr_green: PbrGreen::Roughness,
+            soft_particles: false,
         }
     }
 }

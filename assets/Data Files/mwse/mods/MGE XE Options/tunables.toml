@@ -293,6 +293,15 @@ most = 2.0
 step = 1.0
 
 [[parameter]]
+name = "lights.particles.soft"
+label = "Soft particles"
+about = "Fades smoke, fire and magic near the ground and walls. 0 is off. More is a longer fade."
+start = 0.7
+least = 0.0
+most = 2.0
+step = 0.05
+
+[[parameter]]
 name = "lights.particles"
 label = "Per-pixel particles"
 about = "1 lights each pixel. 0 lights only the corners, as the original game does."

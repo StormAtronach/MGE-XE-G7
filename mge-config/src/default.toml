@@ -70,6 +70,11 @@ pbr_materials = false
 # wareya) or smoothness (packs for zesterer's shaders). With the wrong one, rough surfaces
 # shine and shiny ones do not. Read once when the renderer starts.
 pbr_green = "roughness"
+# The particles of the wgpu renderer (smoke, steam, fire, magic) fade where they come near the
+# ground, a wall or a person, so that they show no straight edge there. The slider
+# "Soft particles" of the game's options changes the length of the fade. Read once when the
+# renderer starts.
+soft_particles = false
 
 # General runtime options.
 [runtime]

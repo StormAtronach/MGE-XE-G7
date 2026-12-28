@@ -2343,6 +2343,9 @@ impl DistantLand {
                 // The light of a particle starts from the user's setting; the tune changes it in play.
                 let mut tunables = tunables::Tunables::new();
                 tunables.start_at(tunables::PARTICLES, if settings.per_pixel_particles { 1.0 } else { 0.0 });
+                if !document.settings().render.soft_particles {
+                    tunables.start_at(tunables::SOFT_PARTICLES, 0.0);
+                }
                 tunables
             },
             live_parts: live_parts::LiveParts::new(skip_switch()),
@@ -4003,6 +4006,7 @@ impl Extension for DistantLand {
             sky,
             clouds: sky.is_some() && self.core_mods.uses(ModFile::Sky),
             particles: self.core_mods.uses(ModFile::Particles),
+            soft_particles: self.tunables.get(tunables::SOFT_PARTICLES),
             blend: distant,
             hide_sun_glare: no_glare,
             values,
@@ -5720,12 +5724,7 @@ impl DistantLand {
             self.blend = Some(make_blend(scene));
         } else if caustics && self.water.is_some() && self.caustics.is_none() {
             let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
-            self.caustics = Some(make_caustics(
-                scene,
-                self.caustics_intensity,
-                &self.core_mods,
-                &views.layout,
-            ));
+            self.caustics = Some(make_caustics(scene, self.caustics_intensity, &self.core_mods, &views.layout));
         } else {
             self.early_made = true;
         }

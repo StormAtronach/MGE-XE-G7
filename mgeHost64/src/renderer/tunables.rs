@@ -97,6 +97,10 @@ pub const SHADOW_TEMPORAL_CLAMP: &str = "shadow.temporal_clamp";
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
 pub const PARTICLES: &str = "lights.particles";
+/// The length of the fade of a particle before a solid surface, as a part of its half size
+/// ([`nirender_wgpu::FrameParameters::soft_particles`]); 0: none fades. It starts at 0 with the
+/// setting `render.soft_particles` off.
+pub const SOFT_PARTICLES: &str = "lights.particles.soft";
 
 /// A parameter. Its label is for the sliders of the options mod: this program does not read it.
 struct Tunable {
@@ -277,6 +281,7 @@ mod tests {
             SHADOW_TEMPORAL_ALPHA,
             SHADOW_TEMPORAL_CLAMP,
             PARTICLES,
+            SOFT_PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,
         ] {

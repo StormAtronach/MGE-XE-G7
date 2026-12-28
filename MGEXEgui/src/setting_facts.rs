@@ -222,6 +222,8 @@ pub const FACTS: &[Fact] = &[
     // d3d8 MGE_PbrMaterials for the plugin, and mgeHost64 renderer.rs (W755).
     setting("render.pbr_materials", Gui),
     setting("render.pbr_green", Gui),
+    // mgeHost64 renderer.rs, the tunable lights.particles.soft.
+    setting("render.soft_particles", TomlOnly),
     setting("distant_land.per_pixel_original_lights", TomlOnly),
     setting("graphics.sky_map_filter", TomlOnly),
     setting("distant_land.per_pixel_particles", TomlOnly),
