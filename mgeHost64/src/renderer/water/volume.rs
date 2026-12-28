@@ -1088,7 +1088,7 @@ impl Volumes {
                         targets: &[Some(wgpu::ColorTargetState {
                             format: target_format,
                             blend: None,
-                            write_mask: wgpu::ColorWrites::COLOR,
+                            write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
                     multiview_mask: None,
@@ -1223,7 +1223,7 @@ impl Volumes {
                         write_mask: if key.depth_only {
                             wgpu::ColorWrites::empty()
                         } else {
-                            wgpu::ColorWrites::COLOR
+                            wgpu::ColorWrites::ALL
                         },
                     })],
                 }),

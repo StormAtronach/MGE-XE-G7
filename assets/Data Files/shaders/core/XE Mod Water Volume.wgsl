@@ -369,7 +369,12 @@ fn finish_water(surface: WaterSurface, shade: WaterShade, look: WaterLook) -> ve
 // The level of the water at the pixel, for the hooks of a sea mod.
 var<private> pool_level: f32;
 
+// The alpha of the scene holds the glow of the picture: water has none.
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    return vec4f(volume_color(in).rgb, 1.0);
+}
+
+fn volume_color(in: Out) -> vec4f {
     pool_level = in.world.z;
     var eye_vec = in.world - u.eye.xyz;
     let dist = length(eye_vec);

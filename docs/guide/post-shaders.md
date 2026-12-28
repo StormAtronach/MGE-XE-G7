@@ -95,6 +95,7 @@ the text of the enabled shaders first:
 | --- | --- |
 | `lastshader`, `lastpass`, `pass0` to `pass7` | always |
 | `depthframe` | a shader names it, or calls `surface_normal` |
+| `glowframe` | a shader names it, in the main view |
 | `surface_normal(pixel)` | a shader calls it |
 | `frame_lights` | a shader names it |
 | `sun_shadow(p)` | the frame has a shadow map |
@@ -102,6 +103,8 @@ the text of the enabled shaders first:
 | `HDR` in `u.hdr` | a shader has `requires_hdr: true` |
 
 - **`depthframe`** joins two depths: the game's, and the distant land's where the game drew nothing.
+- **`glowframe`** is the light that the world gives of its own. The alpha of the scene picture holds 1
+  less the glow of each pixel, and the draws of the world write it (`glow.rs` of the host).
 - **`surface_normal`** needs the shapes of the game a second time, because the picture holds no
   normals. The host draws them in a pass before the chain.
 - **`sun_shadow`** reads the shadow map of the frame, with the filter of the world's own shadows. It

@@ -206,6 +206,9 @@ struct WorldAround {
 // The normals of the solid things of the game, and their distance along the view axis in w: read
 // them with `surface_normal`.
 @group(0) @binding(16) var normalframe: texture_2d<f32>;
+// The light that things give of themselves: the part of the picture before the chain that is an
+// emissive colour, a glow map or a flame. Black elsewhere, and black in a view of its own (a place).
+@group(0) @binding(17) var glowframe: texture_2d<f32>;
 
 // Group 1, the shader: made when the shader is loaded.
 // The variables of the shader that a mod sets from Lua. The renderer makes a function for
@@ -432,6 +435,8 @@ fn last_pass(source: &str, passes: &[(String, u32, bool)]) -> LastPass {
 
 /// The function of [`COMMON`] that reads the normals of the game.
 const NORMAL_FUNCTION: &str = "surface_normal";
+/// The texture of [`COMMON`] with the light that things give of themselves.
+const GLOW_INPUT: &str = "glowframe";
 
 /// The linear depth of the frame, as the depth frame of the Direct3D 9 path has it
 /// (`DistantLand::renderDepth`): the depth of the game where the game drew, else the depth
@@ -501,12 +506,13 @@ pub(super) const BLIT_SHADER: &str = concat!(
 );
 
 /// The copy of a picture into the scene: [`BLIT_SHADER`] with the store of "mge" (W766), so that
-/// a value above 1 of the source does not stay in a float scene.
+/// a value above 1 of the source does not stay in a float scene. The alpha is 1: that of the scene
+/// holds the glow (`glow.rs` of the crate), which [`GLOW_SHADER`] reads.
 const STORED_BLIT_SHADER: &str = concat!(
     blit_head!(),
     "
 @fragment fn fs(in: Quad) -> @location(0) vec4f {
-    return mge_xe_store(textureSampleLevel(source, source_sampler, in.tex, 0.0));
+    return mge_xe_store(vec4f(textureSampleLevel(source, source_sampler, in.tex, 0.0).rgb, 1.0));
 }
 "
 );
@@ -524,7 +530,7 @@ const TONE_BLIT_SHADER: &str = concat!(
     "
 @fragment fn fs(in: Quad) -> @location(0) vec4f {
     let c = textureSampleLevel(source, source_sampler, in.tex, 0.0);
-    return vec4f(tone_step(TONE_CHOICE, c.rgb), clamp(c.a, 0.0, 1.0));
+    return vec4f(tone_step(TONE_CHOICE, c.rgb), 1.0);
 }
 "
 );
@@ -537,6 +543,23 @@ pub(super) fn tone_blit_source(choice: f32) -> String {
         super::tone_curves()
     )
 }
+
+/// The light of its own in the picture, for `glowframe`: the colour of `lastshader` times 1 less the
+/// alpha of the scene's picture.
+const GLOW_SHADER: &str = "
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var scene: texture_2d<f32>;
+
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1), 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let at = vec2i(position.xy);
+    let glow = 1.0 - clamp(textureLoad(scene, at, 0).a, 0.0, 1.0);
+    return vec4f(textureLoad(picture, at, 0).rgb * glow, 1.0);
+}
+";
 
 /// The copy of the picture before the chain into `lastshader`: with the store of "mge", or in
 /// a global mode (`tone` is the curve) with the tone step at the end.
@@ -726,6 +749,8 @@ struct Compiled {
     reads_lights: bool,
     /// The code of the shader calls `surface_normal`: the frame then draws the normals of the game.
     reads_normals: bool,
+    /// The code of the shader reads the light that things give of themselves (`glowframe`).
+    reads_glow: bool,
     /// The shader runs before the draws that blend over the solid world ([`before_blends`]).
     before_blends: bool,
     /// The shader reads the adaptation point (`requires_hdr`): the measure runs while it is on.
@@ -763,6 +788,8 @@ pub struct PostView {
     /// tone step of "mge" (W766 commit 5). The float scene can hold values above 1 (the glows add),
     /// which the 8-bit back buffer of the old build cut.
     lastshader: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// `glowframe`, made for the first shader that reads it.
+    glow: Option<wgpu::TextureView>,
     /// The variables of the frame and the terms of the depth frame.
     uniforms: wgpu::Buffer,
     depth_uniform: wgpu::Buffer,
@@ -782,6 +809,7 @@ pub struct PostView {
     pass_groups: std::collections::HashMap<String, Vec<KeptGroup>>,
     blit_group: KeptGroup,
     lastshader_group: KeptGroup,
+    glow_group: KeptGroup,
     /// This view measures the adaptation point (the main view); the others read its point.
     owns_hdr: bool,
     hdr: Option<Hdr>,
@@ -843,6 +871,7 @@ impl PostView {
             pool: Vec::new(),
             depth: None,
             lastshader: None,
+            glow: None,
             uniforms,
             depth_uniform,
             light_info,
@@ -853,6 +882,7 @@ impl PostView {
             pass_groups: std::collections::HashMap::new(),
             blit_group: KeptGroup::default(),
             lastshader_group: KeptGroup::default(),
+            glow_group: KeptGroup::default(),
             owns_hdr: main,
             hdr: None,
             main,
@@ -888,8 +918,9 @@ impl PostView {
             .lastshader
             .as_ref()
             .map_or(0, |_| u64::from(size.0) * u64::from(size.1) * 8);
+        let glow = self.glow.as_ref().map_or(0, |_| u64::from(size.0) * u64::from(size.1) * 8);
         let hdr = self.hdr.as_ref().map_or(0, |_| 512 * 512 * 4 * 4 / 3);
-        pool + depth + lastshader + hdr
+        pool + depth + lastshader + glow + hdr
     }
 
     /// A bound for the bytes of the textures of a view of `size` when no view has a pool to count
@@ -928,10 +959,12 @@ impl PostView {
         self.pass_groups.clear();
         self.blit_group = KeptGroup::default();
         self.lastshader_group = KeptGroup::default();
+        self.glow_group = KeptGroup::default();
         let depth = make_texture(device, size, wgpu::TextureFormat::R32Float);
         let view = depth.counted_view(&Default::default());
         self.depth = Some((depth, view));
         self.lastshader = None;
+        self.glow = None;
     }
 
     /// The pool texture for a pass: one of its class that is not in use, or a new one.
@@ -1004,6 +1037,9 @@ pub struct Post {
     black: wgpu::TextureView,
     depth_pipeline: wgpu::RenderPipeline,
     depth_layout: wgpu::BindGroupLayout,
+    /// The pass that makes `glowframe` ([`GLOW_SHADER`]).
+    glow_pipeline: wgpu::RenderPipeline,
+    glow_layout: wgpu::BindGroupLayout,
     /// The copy of the result into the frame, clamped to 0..1 by the store of "mge" in every
     /// mode (W766 commit 5): a last pass in 16-bit floats can give more than 1, and the user
     /// interface of the game blends over the result. The output pass dithers once at the end.
@@ -1116,6 +1152,8 @@ impl Post {
                     wgpu::TextureSampleType::Float { filterable: false },
                     wgpu::TextureViewDimension::D2,
                 ),
+                // `glowframe`.
+                colour(17),
             ],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
@@ -1223,6 +1261,11 @@ impl Post {
             &depth_layout,
             wgpu::TextureFormat::R32Float,
         );
+        let glow_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post glow"),
+            entries: &[colour(0), colour(1)],
+        });
+        let glow_pipeline = full_screen_pipeline(device, "post glow", GLOW_SHADER, &glow_layout, LASTSHADER_FORMAT);
         let blit_layout = device.counted_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post blit"),
             entries: &[
@@ -1306,6 +1349,8 @@ impl Post {
             depth_layout,
             blit_pipeline,
             tone,
+            glow_pipeline,
+            glow_layout,
             lastshader_pipeline,
             place_lastshader_pipeline,
             blit_layout,
@@ -1419,10 +1464,12 @@ impl Post {
             reads_depth: shader.source.contains("depthframe") || shader.source.contains(NORMAL_FUNCTION),
             reads_lights: shader.source.contains("frame_lights"),
             reads_normals: shader.source.contains(NORMAL_FUNCTION),
+            reads_glow: shader.source.contains(GLOW_INPUT),
             before_blends: shader.before_blends
                 && !shader.requires_hdr
                 && !shader.source.contains(NORMAL_FUNCTION)
-                && !shader.source.contains("hdrframe"),
+                && !shader.source.contains("hdrframe")
+                && !shader.source.contains(GLOW_INPUT),
             requires_hdr: shader.requires_hdr,
             passes,
             variables: shader.variables,
@@ -1699,6 +1746,7 @@ impl Post {
         // `hdrframe`: the scene's copy of the picture, before the tone step (W766 commit 7).
         let hdrframe = picture;
         let picture = &lastshader;
+        let glowframe = self.make_glow(view, scene, encoder, (picture, hdrframe), environment_flags);
         // The adaptation point of the frame, from the picture before the chain: the main view
         // measures it, a view of its own reads the main view's.
         let mut variables = *variables;
@@ -1727,7 +1775,7 @@ impl Post {
             view,
             scene,
             encoder,
-            (picture, hdrframe, depth),
+            (picture, hdrframe, depth, glowframe.as_ref()),
             &variables,
             environment_flags,
             distant,
@@ -1799,16 +1847,65 @@ impl Post {
         Ok(())
     }
 
+    /// Makes `glowframe` when a shader that runs in this frame reads it. `reads`: `lastshader` and the
+    /// picture of the scene, whose alpha holds the glow. A place draws into a texture, whose alpha is
+    /// that of the texture: it has no `glowframe`.
+    fn make_glow(
+        &self,
+        view: &mut PostView,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        reads: (&wgpu::TextureView, &wgpu::TextureView),
+        environment_flags: u32,
+    ) -> Option<wgpu::TextureView> {
+        if !view.main || !self.chain.iter().any(|c| c.runs_in(environment_flags) && c.reads_glow) {
+            return None;
+        }
+        let device = scene.device;
+        let size = view.size;
+        let target = view
+            .glow
+            .get_or_insert_with(|| make_texture(device, size, LASTSHADER_FORMAT).counted_view(&Default::default()))
+            .clone();
+        let stamps = scene.commands.stamps();
+        let at = stamps.begin(encoder, "post: the glow frame", nirender_wgpu::stamps::StampKind::Detail);
+        let entry = |binding, texture| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(texture),
+        };
+        let group = view.glow_group.get(
+            device,
+            &wgpu::BindGroupDescriptor {
+                label: Some("post glow"),
+                layout: &self.glow_layout,
+                entries: &[entry(0, reads.0), entry(1, reads.1)],
+            },
+        );
+        let mut pass = full_screen_pass(encoder, &target, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+        pass.set_pipeline(&self.glow_pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        stamps.end(encoder, at);
+        Some(target)
+    }
+
     /// The shaders of `part` of the chain, on `picture`: the uniforms of the view, the depth frame
     /// when one of them reads it, and their passes. The place in the pool of the last one's
-    /// output, or [`None`] when no shader ran. `reads`: the picture, `hdrframe` and the depth.
+    /// output, or [`None`] when no shader ran. `reads`: the picture, `hdrframe`, the depth, and `glowframe`
+    /// when a shader reads it.
     #[allow(clippy::too_many_arguments)]
     fn draw_chain(
         &mut self,
         view: &mut PostView,
         scene: &SceneView,
         encoder: &mut wgpu::CommandEncoder,
-        reads: (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
+        reads: (
+            &wgpu::TextureView,
+            &wgpu::TextureView,
+            &wgpu::TextureView,
+            Option<&wgpu::TextureView>,
+        ),
         variables: &Variables,
         environment_flags: u32,
         distant: Option<[f32; 2]>,
@@ -1816,7 +1913,7 @@ impl Post {
         part: ChainPart,
     ) -> Option<usize> {
         let device = scene.device;
-        let (picture, hdrframe, depth) = reads;
+        let (picture, hdrframe, depth, glowframe) = reads;
         scene.queue.write_buffer(&view.uniforms, 0, bytemuck::bytes_of(variables));
         let eye = [variables.eyepos[0], variables.eyepos[1], variables.eyepos[2]];
         let light_info = FrameLightInfo::of(scene.lights.as_ref(), eye);
@@ -1960,6 +2057,10 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 16,
                         resource: wgpu::BindingResource::TextureView(scene.normals.unwrap_or(&self.black)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 17,
+                        resource: wgpu::BindingResource::TextureView(glowframe.unwrap_or(&self.black)),
                     },
                 ],
             },

@@ -326,7 +326,8 @@ impl PlanePipelines {
                     targets: &[Some(wgpu::ColorTargetState {
                         format: scene.target_format,
                         blend: None,
-                        write_mask: wgpu::ColorWrites::COLOR,
+                        // The alpha 1: the water covers the glow of what is under it.
+                        write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,

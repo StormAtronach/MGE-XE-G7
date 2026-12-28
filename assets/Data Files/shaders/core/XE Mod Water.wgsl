@@ -525,7 +525,8 @@ struct Pixel {
         discard;
     }
     var out: Pixel;
-    out.color = plane_color(in);
+    // The alpha of the scene holds the glow of the picture: water has none.
+    out.color = vec4f(plane_color(in).rgb, 1.0);
     // The depth in the range of the game: what blends after the water tests it. Past the far
     // plane of the game it is the far end.
     out.depth = clamp(water.projection.x + water.projection.y / in.clip_w, 0.0, 1.0);

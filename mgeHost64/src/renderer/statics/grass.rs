@@ -730,6 +730,18 @@ impl GrassPipelines {
     }
 }
 
+/// The grass comes after the world of the game, so a blade can stand in front of a lamp: it covers
+/// the glow there, which the picture holds as 1 less its alpha (`glow.rs` of the crate). The larger
+/// alpha wins, so an edge with a coverage under 1 makes no glow of its own.
+const COVERS_GLOW: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent::REPLACE,
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Max,
+    },
+};
+
 /// A pipeline of the grass: `module`, the vertices and the places of the blades, and
 /// `polygon_mode` and `multisample`.
 fn grass_pipeline_of(
@@ -774,8 +786,7 @@ fn grass_pipeline_of(
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        // The alpha of the blade is the coverage of its pixel with `alpha_to_coverage`; the
-        // alpha of the back buffer stays 1.
+        // The alpha of the blade is the coverage of its pixel with `alpha_to_coverage`.
         multisample,
         fragment: Some(wgpu::FragmentState {
             module,
@@ -789,8 +800,8 @@ fn grass_pipeline_of(
             },
             targets: &[Some(wgpu::ColorTargetState {
                 format: scene.target_format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::COLOR,
+                blend: Some(COVERS_GLOW),
+                write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,

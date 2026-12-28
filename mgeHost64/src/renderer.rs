@@ -260,7 +260,7 @@ pub struct Settings {
     pub light_fade: f32,
     /// `render.tone_curve`, by the numbers of [`mge_config::ToneCurve`].
     pub tone_curve: u32,
-    /// [`LOOK_BLUR_CONTACT`] and the `LOOK_VOLUME_*` bits.
+    /// The `LOOK_*` bits.
     pub water_look: u32,
     /// `distant_land.water.volume_reflection_cells`.
     pub volume_reflection_cells: f32,
@@ -277,6 +277,9 @@ pub const LOOK_VOLUME_SHADOWS: u32 = 2;
 pub const LOOK_VOLUME_LIGHTS: u32 = 4;
 /// [`Settings::water_look`]: `distant_land.water.volume_caustics`.
 pub const LOOK_VOLUME_CAUSTICS: u32 = 8;
+/// [`Settings::water_look`]: `render.bloom_ignores_weather` is off, so the rain, the snow and the
+/// storms glow. A record from before this bit has 0, the default of the setting.
+pub const LOOK_WEATHER_GLOWS: u32 = 16;
 
 /// [`Settings::shadow_casters`]: the table's class 0, the characters and the loose objects.
 pub const SHADOW_CASTS_CHARACTERS: u32 = 1;
@@ -366,12 +369,14 @@ fn shadow_casters_of(shadows: &mge_config::ShadowSettings) -> u32 {
 }
 
 /// [`Settings::water_look`] of the keys of mgeXE.toml.
-fn water_look_of(water: &mge_config::WaterSettings) -> u32 {
+fn water_look_of(all: &mge_config::Settings) -> u32 {
+    let water = &all.distant_land.water;
     [
         (LOOK_BLUR_CONTACT, water.blur_contact_hardening),
         (LOOK_VOLUME_SHADOWS, water.volume_shadows),
         (LOOK_VOLUME_LIGHTS, water.volume_point_lights),
         (LOOK_VOLUME_CAUSTICS, water.volume_caustics),
+        (LOOK_WEATHER_GLOWS, !all.render.bloom_ignores_weather),
     ]
     .iter()
     .filter(|(_, on)| *on)
@@ -421,7 +426,7 @@ impl Settings {
                 0.0
             },
             tone_curve: all.render.tone_curve.runtime_value(),
-            water_look: water_look_of(&land.water),
+            water_look: water_look_of(all),
             volume_reflection_cells: land.water.volume_reflection_cells,
             grass_distance: land.grass.distance,
         }
@@ -1684,6 +1689,8 @@ pub struct DistantLand {
     volume_shadows: bool,
     volume_point_lights: bool,
     volume_caustics: bool,
+    /// The rain, the snow and the storms glow: `render.bloom_ignores_weather` is off.
+    weather_glows: bool,
     /// The surfaces of water volumes are taken from the renderer in this frame: the water
     /// is there, with the facts of the frame.
     volumes_ready: bool,
@@ -2434,6 +2441,7 @@ impl DistantLand {
             volume_shadows: settings.water.volume_shadows,
             volume_point_lights: settings.water.volume_point_lights,
             volume_caustics: settings.water.volume_caustics,
+            weather_glows: !document.settings().render.bloom_ignores_weather,
             volumes_ready: false,
             volumes_wanted: false,
             volumes_drawn: false,
@@ -4032,6 +4040,7 @@ impl Extension for DistantLand {
             clouds: sky.is_some() && self.core_mods.uses(ModFile::Sky),
             particles: self.core_mods.uses(ModFile::Particles),
             soft_particles: self.tunables.get(tunables::SOFT_PARTICLES),
+            weather_glows: self.weather_glows,
             before_blends,
             blend: distant,
             hide_sun_glare: no_glare,
@@ -6884,6 +6893,7 @@ impl DistantLand {
         self.volume_shadows = look(LOOK_VOLUME_SHADOWS);
         self.volume_point_lights = look(LOOK_VOLUME_LIGHTS);
         self.volume_caustics = look(LOOK_VOLUME_CAUSTICS);
+        self.weather_glows = look(LOOK_WEATHER_GLOWS);
         if settings.volume_reflection_cells.is_finite() {
             self.volume_reflect_cells = settings.volume_reflection_cells.max(0.0);
         }

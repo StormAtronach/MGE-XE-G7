@@ -3792,17 +3792,22 @@ mod frame_value_tests {
     /// scene's copy holds 2.0 in red. The test shader writes `hdrframe` / 4 into red and
     /// `lastshader` / 4 into green: 0.5 and 0.25 in the 8-bit target. The null: `hdrframe` bound
     /// to `lastshader` gives 0.25 in red.
+    ///
+    /// The alpha of the scene's copy is 0.25: three quarters of the pixel is light of its own.
+    /// `glowframe` has them, 0.75 of `lastshader`, and `lastshader` itself has the alpha 1. The test
+    /// shader writes their product into blue.
     #[test]
     #[ignore = "needs a GPU"]
-    fn a_shader_of_the_chain_reads_the_light_above_1_in_hdrframe() {
+    fn a_shader_of_the_chain_reads_the_light_above_1_in_hdrframe_and_the_glow_in_glowframe() {
         const FILE: &str = "//! interface: mge-xe-wgsl 1
 //! passes: main
 //! category: tone
 
 @fragment fn main(in: Quad) -> @location(0) vec4f {
     let scene = textureSampleLevel(hdrframe, point_clamp, in.tex, 0.0).r;
-    let clamped = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0).r;
-    return vec4f(scene / 4.0, clamped / 4.0, 0.0, 1.0);
+    let clamped = textureSampleLevel(lastshader, point_clamp, in.tex, 0.0);
+    let glow = textureSampleLevel(glowframe, linear_clamp, in.tex, 0.0).r;
+    return vec4f(scene / 4.0, clamped.r / 4.0, glow * clamped.a, 1.0);
 }
 ";
         let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
@@ -3825,12 +3830,12 @@ mod frame_value_tests {
                 texture_binding_view_dimension: None,
             })
         };
-        // The scene's copy of the picture: (2, 0.5, 0, 1) in each pixel.
+        // The scene's copy of the picture: (2, 0.5, 0, 0.25) in each pixel.
         let picture = texture(
             wgpu::TextureFormat::Rgba16Float,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
-        let texel: Vec<u8> = [2.0f32, 0.5, 0.0, 1.0]
+        let texel: Vec<u8> = [2.0f32, 0.5, 0.0, 0.25]
             .into_iter()
             .flat_map(|value| half::f16::from_f32(value).to_le_bytes())
             .collect();
@@ -3903,12 +3908,14 @@ mod frame_value_tests {
             .as_chunks::<4>()
             .0
             .iter()
-            .filter(|[_, green, red, _]| !(127..=128).contains(red) || !(63..=64).contains(green))
+            .filter(|[blue, green, red, _]| {
+                !(127..=128).contains(red) || !(63..=64).contains(green) || !(191..=192).contains(blue)
+            })
             .copied()
             .collect();
         assert!(
             wrong.is_empty(),
-            "{} pixels without hdrframe / 4 in red and lastshader / 4 in green; the first (BGRA) {:?}",
+            "{} pixels without hdrframe / 4 in red, lastshader / 4 in green and glowframe in blue; the first (BGRA) {:?}",
             wrong.len(),
             wrong.first()
         );

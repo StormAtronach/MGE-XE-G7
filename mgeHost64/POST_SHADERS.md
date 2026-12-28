@@ -13,7 +13,7 @@ there:
   `Eye Adaptation (HDR).wgsl`, `Sunshafts.wgsl`, `Underwater Effects.wgsl` and `Underwater Interior Effects.wgsl`. Each has the switches and
   the numbers of the `.fx` that older packages had (for example the quality 3 of Bloom Soft);
 - three shaders of the renderer, with methods that the pass model of Direct3D 9 did not
-  allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014), `SSAO S_A.wgsl`
+  allow: `Bloom S_A.wgsl` (a chain of half-size levels, after Jimenez 2014, of `glowframe` only), `SSAO S_A.wgsl`
   (ground-truth ambient occlusion at half size, after Jimenez 2016) and
   `Depth of Field S_A.wgsl` (a thin lens with the near and the far field apart, at half size).
   A chain names them like any other. The chain of a new `mgeXE.toml` has SSAO S_A and Bloom S_A;
@@ -132,7 +132,8 @@ The renderer puts a common part before the file. A shader does not declare these
   the game; `1e38` where the game drew nothing), `hdrframe` (the scene before the tone step;
   in the main view in 16-bit floats; in a global tone mode it keeps the light above 1 and
   `lastshader` holds the toned picture; in `mge` both hold values in 0 to 1; the values are
-  gamma values, and `pow(c, 2.2)` gives linear light), `watertexture` (the
+  gamma values, and `pow(c, 2.2)` gives linear light), `glowframe` (the part of the
+  picture before the chain that is light of its own, such as lamps and flames, and black elsewhere), `watertexture` (the
   wave texture of the water, 3D), `tex1` to `tex10` (the textures of the shader, white without
   one).
 - The samplers: `point_clamp`, `linear_clamp`, `linear_wrap`, `linear_mirror`,
@@ -293,7 +294,7 @@ water and the draws that blend go over its result.
   take nothing from the shader.
 - The priority orders it among the other shaders with the key. All of them come before the rest
   of the chain.
-- The key has no effect with `requires_hdr`, `hdrframe` or `surface_normal`: these need the
+- The key has no effect with `requires_hdr`, `hdrframe`, `glowframe` or `surface_normal`: these need the
   finished frame. In a mirror or another picture of its own, the shader runs in the chain.
 - An older Numidium refuses a file with this key, as it does with each key that it does not know.
 

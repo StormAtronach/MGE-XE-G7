@@ -54,7 +54,7 @@ use nirender_wgpu::wgpu;
 /// The values of a source in the list of the glows: two rows of four numbers.
 const GLOW_WORDS: u64 = 8;
 
-/// The blend of the glows: they add to the picture, One with One. The clamp of the float scene
+/// The blend of the glows: they add their colour to the picture, One with One. The clamp of the float scene
 /// reads it before their draws (W766).
 const GLOW_BLEND: wgpu::BlendState = {
     let add = wgpu::BlendComponent {
@@ -62,7 +62,16 @@ const GLOW_BLEND: wgpu::BlendState = {
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     };
-    wgpu::BlendState { color: add, alpha: add }
+    // The alpha of the scene holds 1 less the glow: a point raises the glow by its brightness.
+    let raise = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: add,
+        alpha: raise,
+    }
 };
 
 /// The blend of the smoke: wgpu's alpha blend over the picture.
@@ -342,7 +351,8 @@ fn point(vertex: u32, instance: u32, side: f32) -> Out {
     let disc = clamp((1.0 - r) * 4.0, 0.0, 1.0);
     let core = clamp(1.0 - r * 2.2, 0.0, 1.0);
     let color = in.color + (vec3f(in.shown) - in.color) * 0.6 * core;
-    return mge_xe_store(vec4f(color * disc * (0.75 + 0.5 * core), 1.0));
+    let light = color * disc * (0.75 + 0.5 * core);
+    return mge_xe_store(vec4f(light, max(light.r, max(light.g, light.b))));
 }
 ";
 
@@ -1299,7 +1309,7 @@ fn draw_pipelines(
     let blend = kind.blend();
     // The sprites of the frame go into the pass of the game (its samples); a view of its own
     // into a rendered texture has one sample. The vertex entry chooses the part ([`GlowPart`]).
-    let make_draw = |entry: &str, multisample: wgpu::MultisampleState| {
+    let make_draw = |entry: &str, multisample: wgpu::MultisampleState, write_mask: wgpu::ColorWrites| {
         device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(labels.values),
             layout: Some(&pipeline_layout),
@@ -1332,7 +1342,7 @@ fn draw_pipelines(
                 targets: &[Some(wgpu::ColorTargetState {
                     format: scene.target_format,
                     blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::COLOR,
+                    write_mask,
                 })],
             }),
             multiview_mask: None,
@@ -1340,10 +1350,11 @@ fn draw_pipelines(
         })
     };
     [
-        make_draw("vs_past", scene.multisample(false)),
-        make_draw("vs_blend", scene.multisample(false)),
-        make_draw("vs", scene.multisample(false)),
-        make_draw("vs", Default::default()),
+        make_draw("vs_past", scene.multisample(false), wgpu::ColorWrites::ALL),
+        make_draw("vs_blend", scene.multisample(false), wgpu::ColorWrites::ALL),
+        make_draw("vs", scene.multisample(false), wgpu::ColorWrites::ALL),
+        // The alpha of a rendered texture is its own.
+        make_draw("vs", Default::default(), wgpu::ColorWrites::COLOR),
     ]
 }
 

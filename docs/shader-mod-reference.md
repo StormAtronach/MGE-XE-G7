@@ -48,7 +48,7 @@ makes the renderer refuse the file. The guide has more under "The file" and "Set
 | `mgeflags` | whole number, 0 or more | The shader does not run in a frame that has one of these bits. See the next table. Without the key, it is 0. |
 | `requires_hdr` | `true` or `false` | `true` turns on the measure that `u.hdr` shows. |
 | `disable_sunglare` | `true` or `false` | `true` turns off the game's sun glare. It counts only for a shader that is in the chain at the start. |
-| `before_blends` | `true` or `false` | `true` is for a shader that only darkens or tints the solid world, such as ambient occlusion. It then runs before the water, the steam and the flames, and they cover its result. It must give `lastshader` times a factor from 0 to 1. It has no effect with `requires_hdr`, `hdrframe` or `surface_normal`. |
+| `before_blends` | `true` or `false` | `true` is for a shader that only darkens or tints the solid world, such as ambient occlusion. It then runs before the water, the steam and the flames, and they cover its result. It must give `lastshader` times a factor from 0 to 1. It has no effect with `requires_hdr`, `hdrframe`, `glowframe` or `surface_normal`. |
 | `texture` | paths with commas | At most 10 files under `Data Files/textures`, for `tex1` to `tex10`. |
 | `variables` | `name type = numbers`, with commas | The values that Lua can set. The types are `f32`, `vec2`, `vec3` and `vec4`, and an array is `type[N]`. Numbers that you leave out are 0. A name can be used once. See [Variables in WGSL](#variables-in-wgsl). |
 | `settings` | names with commas | The variables that Numidium saves between sessions. Each is one `f32` from `variables`. It cannot be an array, and its name can be used once. |
@@ -151,6 +151,7 @@ A shader does not declare these. Read a texture with `textureSampleLevel`, or wi
 | `tex1` to `tex10` | `texture_2d<f32>` | The files of the key `texture`. They are white when the header names no file, and black when the renderer cannot read the file. A `.tga` file has one mip level. |
 | `lastshader` | `texture_2d<f32>` | The picture before this shader. |
 | `hdrframe` | `texture_2d<f32>` | The scene before the tone step. In the main view it is in 16-bit floats. In a global tone mode it keeps the light above 1, and `lastshader` holds the toned picture. In `mge` both hold values in 0 to 1. The values are display (gamma) values, not linear light: `pow(c, 2.2)` gives linear light. A view of its own (a place) gives its own picture, in 0 to 1. Use it for an effect that needs the real highlights, such as a bloom. It is the same in every shader of the chain. |
+| `glowframe` | `texture_2d<f32>` | The part of the picture before the chain that is light of its own: lamps, flames, lava, magic, glow maps. All else is black, and so are the sky and the sun. Rain, snow and storms are in it only when `render.bloom_ignores_weather` is off. The renderer makes it when the text of a shader that runs in the frame has `glowframe`. It is black in a view of its own (a place). Use it for a bloom that leaves lit walls alone. It is the same in every shader of the chain. |
 | `lastpass` | `texture_2d<f32>` | The result of the pass before. In the first pass, it is the picture. |
 | `pass0` to `pass7` | `texture_2d<f32>` | The results of the shader's first eight passes. They are white until they are drawn. |
 | `point_clamp`, `point_wrap`, `point_mirror` | `sampler` | These read the nearest pixel. Outside 0 to 1, they repeat the edge, repeat the texture, or mirror it. |
@@ -815,7 +816,7 @@ shared names, and a prefix makes a clash with them less likely.
 
 Post shaders. Each shader is joined with the common part and its own variable functions:
 
-- Values and textures: `u`, `depthframe`, `hdrframe`, `watertexture`, `frame_lights`, `frame_light_info`,
+- Values and textures: `u`, `depthframe`, `hdrframe`, `glowframe`, `watertexture`, `frame_lights`, `frame_light_info`,
   `modv`, `tex1` to `tex10`, `pass_info`, `lastshader`, `lastpass`, `pass0` to `pass7`, `world_around`,
   `sun_shadow_map`, `sun_shadow_sampler`, `land_height_map` and `normalframe`.
 - Samplers: `point_clamp`, `point_wrap`, `point_mirror`, `linear_clamp`, `linear_wrap` and

@@ -151,7 +151,7 @@ impl Post {
             view,
             scene,
             encoder,
-            (&white, &black, depth),
+            (&white, &black, depth, None),
             variables,
             environment_flags,
             distant,

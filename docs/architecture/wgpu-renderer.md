@@ -535,7 +535,7 @@ Alpha blending, colour only.
 
 | Group | Bindings | Rate |
 | --- | --- | --- |
-| 0 frame | 0 uniform of the variables (`u`), 1 linear depth `depthframe` (non-filterable), 2 waves `watertexture` (3D), 3-8 the six samplers, 9-10 the lights of the frame, 11 the float scene before the tone step `hdrframe`, 12 the uniform `world_around`, 13-14 the sun's shadow map and its comparison sampler, 15 the height map of the land (`renderer/land_height.rs`, made once for each distant land), 16 the normals of the game `normalframe` (the host's `normal_pass.rs`: the table's solid draws again, before the chain, only when a shader that runs calls `surface_normal`) | frame (one group) |
+| 0 frame | 0 uniform of the variables (`u`), 1 linear depth `depthframe` (non-filterable), 2 waves `watertexture` (3D), 3-8 the six samplers, 9-10 the lights of the frame, 11 the float scene before the tone step `hdrframe`, 12 the uniform `world_around`, 13-14 the sun's shadow map and its comparison sampler, 15 the height map of the land (`renderer/land_height.rs`, made once for each distant land), 16 the normals of the game `normalframe` (the host's `normal_pass.rs`: the table's solid draws again, before the chain, only when a shader that runs calls `surface_normal`), 17 the light of its own `glowframe` (the picture before the chain times 1 less the alpha of the scene picture, made once a frame and only when a shader that runs names it) | frame (one group) |
 | 1 shader | 0 uniform `modv`, 1-10 the shader's own textures `tex1` to `tex10` | shader (made at load, kept with the shader) |
 | 2 pass | 0 uniform pass information, 1 `lastshader`, 2 `lastpass`, 3-10 `pass0` to `pass7` | pass |
 

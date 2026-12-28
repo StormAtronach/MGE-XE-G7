@@ -700,13 +700,13 @@ mod tests {
         assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
         assert_eq!(fnv(WATER.part("water_color")), 0x503c_9872_6fa2_1c2a);
         assert_eq!(fnv(WATER.part("underwater_color")), 0xcc0f_7200_b15b_69aa);
-        assert_eq!(fnv(WATER.part("plane")), 0xdbf8_6f12_f2a9_1c8d);
+        assert_eq!(fnv(WATER.part("plane")), 0x510d_5ef3_e659_fc00);
         assert_eq!(fnv(WATER.part("library")), 0x816c_883e_b713_32f2);
         assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
         assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
         // The ripples and the light on the bed are parts, each also with the hook of a sea mod
         // (audit D3).
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x8591_726c_5caa_0c54);
+        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x9e9b_6a04_6c7d_c79d);
         assert_eq!(fnv(WATER_VOLUME.part("ripple")), 0xbd2e_270f_efef_2d2d);
         assert_eq!(fnv(WATER_VOLUME.part("ripple_hook")), 0xce06_2ffd_319f_478a);
         assert_eq!(fnv(WATER_VOLUME.part("bed")), 0xc945_e7e9_58aa_9617);
