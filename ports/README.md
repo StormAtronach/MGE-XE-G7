@@ -54,18 +54,28 @@ the mod that is on.
 
 ## The settings of the packs
 
-A post shader of a pack that its mod does not control has settings, as the stock shaders have: the
-line `settings` of its header names them, and `<name>.toml` beside it has the label, the tooltip and
-the range of each. The game menu and MGEXEgui show them behind the Parameters button of the shader.
-Their defaults are the numbers of the mod's `.fx`.
+If no mod controls a post shader of a pack, the player can adjust it like a stock shader. The line
+`settings` of its header names the settings, and `<name>.toml` beside it gives each one a label, a
+tooltip and a range. The Parameters button of the shader opens them in the game menu and in
+MGEXEgui. Their defaults are the numbers of the mod's `.fx`.
 
-These shaders have no settings, because the Lua of their mod switches them and sets their
-variables: Ashfall, Heat Haze, Joy of Painting, Kogoruhn Expanded, MM - Enhanced Invisibility,
-Magicka Expanded, Skoomaesthesia, Vapourmist, Inspect It and Modern Lockpicking.
+The shaders of these packs have no settings, because the Lua of the mod turns them on and off and
+sets their variables:
+
+- Ashfall
+- Heat Haze
+- Inspect It
+- Joy of Painting
+- Kogoruhn Expanded
+- Magicka Expanded
+- MM - Enhanced Invisibility
+- Modern Lockpicking (MWSE)
+- Skoomaesthesia
+- Vapourmist
 
 The Sunshafts files, STEP's `Eye Adaptation (HDR).wgsl` and Krokantor's `Underwater Effects.wgsl`
-use the names of the settings of the stock shader with the same name. A value that a player saved
-for one of them also applies to the other after a pack is installed or removed.
+share their file name and the names of their settings with a stock shader. A value that the player
+saved for the stock shader also applies to the shader of the pack, and the other way round.
 
 ## The written ports
 

@@ -12,7 +12,7 @@ step = 0.01
 [[parameter]]
 name = "inside"
 label = "Strength in interiors"
-about = "The strength of the glow in interiors, as a part of the full strength."
+about = "Multiplies the strength of the glow in interiors."
 least = 0.0
 most = 3.0
 step = 0.05
@@ -20,7 +20,7 @@ step = 0.05
 [[parameter]]
 name = "outside"
 label = "Strength outdoors"
-about = "The strength of the glow outdoors, as a part of the full strength."
+about = "Multiplies the strength of the glow outdoors."
 least = 0.0
 most = 3.0
 step = 0.02
@@ -28,22 +28,22 @@ step = 0.02
 [[parameter]]
 name = "underwater"
 label = "Strength under water"
-about = "The strength of the glow while you are under water. It multiplies the other strengths."
+about = "Multiplies the strength of the glow while you are under water."
 least = 0.0
 most = 3.0
 step = 0.1
 
 [[parameter]]
 name = "cutoff"
-label = "Full brightness"
-about = "How bright a point must be for its full glow. A higher value gives less glow."
+label = "Brightness for full glow"
+about = "How bright a point must be to get its full glow. A higher value gives less glow."
 least = 0.5
 most = 2.0
 step = 0.02
 
 [[parameter]]
 name = "power"
-label = "Bright points only"
+label = "Focus on bright points"
 about = "A higher value takes the glow away from darker points."
 least = 0.1
 most = 3.0

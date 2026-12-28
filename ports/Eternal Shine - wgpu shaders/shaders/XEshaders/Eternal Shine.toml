@@ -4,7 +4,7 @@
 [[parameter]]
 name = "radmult"
 label = "Glow size"
-about = "The size of the glow, as a part of the light's radius."
+about = "The size of the glow, as a fraction of the light's radius."
 least = 0.0
 most = 2.0
 step = 0.05
@@ -20,7 +20,7 @@ step = 0.05
 [[parameter]]
 name = "ext"
 label = "Outdoors, clear weather"
-about = "The strength of the glow outside in clear, cloudy and overcast weather."
+about = "The strength of the glow outdoors in clear, cloudy and overcast weather."
 least = 0.0
 most = 2.0
 step = 0.05
@@ -52,7 +52,7 @@ step = 0.05
 [[parameter]]
 name = "near_eye"
 label = "Nearest light"
-about = "A light closer than this has no glow, in game units."
+about = "A light closer than this many game units has no glow."
 least = 0.0
 most = 1000.0
 step = 10.0

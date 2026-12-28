@@ -4,7 +4,7 @@
 [[parameter]]
 name = "intensity"
 label = "Caustics strength"
-about = "How dark the moving light pattern on surfaces under water is."
+about = "How strong the moving light pattern on surfaces under water is."
 least = 0.0
 most = 1.0
 step = 0.05

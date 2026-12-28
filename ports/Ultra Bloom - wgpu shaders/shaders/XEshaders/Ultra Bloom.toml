@@ -36,23 +36,23 @@ step = 0.05
 [[parameter]]
 name = "sky"
 label = "Effect on the sky"
-about = "How much of the effect the sky gets."
+about = "How strongly the effect changes the sky."
 least = 0.0
 most = 1.0
 step = 0.05
 
 [[parameter]]
 name = "dist1"
-label = "Full effect up to"
-about = "How far the land has the full effect, in fog distances."
+label = "Range of the full effect"
+about = "The land has the full effect up to this distance, in multiples of the fog distance."
 least = 0.0
 most = 5.0
 step = 0.1
 
 [[parameter]]
 name = "dist2"
-label = "Fade after that"
-about = "How far the effect takes to fade out behind that distance, in fog distances."
+label = "Fade distance"
+about = "The effect fades out over this distance beyond the full effect, in multiples of the fog distance."
 least = 0.1
 most = 5.0
 step = 0.1

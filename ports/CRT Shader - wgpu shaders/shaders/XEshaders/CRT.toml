@@ -4,13 +4,13 @@
 [[parameter]]
 name = "curve"
 label = "Curved screen"
-about = "Bends the picture as the glass of an old screen does, with a dark frame."
+about = "Bends the picture like the glass of an old screen and adds a dark frame."
 switch = true
 
 [[parameter]]
 name = "curve_zoom"
-label = "Distance from the curved screen"
-about = "A higher value makes the picture on the curved screen smaller."
+label = "Distance to the curved screen"
+about = "A higher value makes the picture smaller. This works only with the curved screen on."
 least = 0.2
 most = 0.3
 step = 0.002
@@ -34,7 +34,7 @@ step = 0.05
 [[parameter]]
 name = "black_level"
 label = "Black level"
-about = "How bright black is, as on an old screen. 0 turns it off."
+about = "How bright black looks. An old screen never shows a full black. 0 turns this off."
 least = 0.0
 most = 0.3
 step = 0.01

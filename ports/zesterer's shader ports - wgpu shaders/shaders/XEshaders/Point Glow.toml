@@ -36,31 +36,31 @@ step = 1.0
 [[parameter]]
 name = "reach"
 label = "Farthest light"
-about = "Lights farther away than this have no halo, in game units."
+about = "A light farther away than this many game units has no halo."
 least = 500.0
 most = 20000.0
 step = 500.0
 
 [[parameter]]
 name = "near_start"
-label = "Near lights: start"
-about = "A light closer than this has the weakest halo, in game units."
+label = "Weakest halo up to"
+about = "A light closer than this many game units has the weakest halo."
 least = 0.0
 most = 500.0
 step = 10.0
 
 [[parameter]]
 name = "near_full"
-label = "Near lights: full"
-about = "A light farther than this has its full halo, in game units."
+label = "Full halo from"
+about = "A light farther away than this many game units has its full halo."
 least = 0.0
 most = 1000.0
 step = 10.0
 
 [[parameter]]
 name = "near_floor"
-label = "Near lights: strength"
-about = "The strength of the halo of a light close to you, such as a torch in your hand."
+label = "Strength of the weakest halo"
+about = "The strength of the weakest halo, for a light close to you such as a torch in your hand."
 least = 0.0
 most = 1.0
 step = 0.05
@@ -68,13 +68,13 @@ step = 0.05
 [[parameter]]
 name = "radius_cut"
 label = "End at the light's radius"
-about = "Ends the halo at the radius of the light."
+about = "Ends the halo at the radius of the light. Off lets the halo go on."
 switch = true
 
 [[parameter]]
 name = "spot_lights"
 label = "Spot lights"
-about = "Gives spot lights a halo too, not point lights only."
+about = "Gives spot lights a halo too, not only point lights."
 switch = true
 
 [[parameter]]

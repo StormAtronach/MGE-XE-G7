@@ -12,7 +12,7 @@ step = 0.1
 [[parameter]]
 name = "max_radius"
 label = "Largest blur"
-about = "The largest blur of a point. High values can look grainy."
+about = "How large the blur can get. High values can look grainy."
 least = 1.0
 most = 16.0
 step = 0.5

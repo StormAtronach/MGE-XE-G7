@@ -4,7 +4,7 @@
 [[parameter]]
 name = "strength"
 label = "Strength"
-about = "How much of the mood colour the picture gets."
+about = "How strongly the mood colour tints the picture."
 least = 0.0
 most = 1.0
 step = 0.05

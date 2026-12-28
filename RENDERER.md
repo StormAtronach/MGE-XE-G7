@@ -105,10 +105,11 @@ This section gives the checks behind them.
   (its water, its lights, its distant statics, its shadow and its grass) has a row of its own in
   the game, for example "water (Numidium)".
 - The page Effects of the Numidium options has three lists of shaders. "Effects" is the player's
-  chain. "More effects" has each other installed shader with the line `settings` in its header, also
-  one that is not loaded. "Controlled by mods" has the shaders that mods loaded; it is closed at the
-  start of the game, and the button Show opens it. Keep puts a shader that is on into the chain
-  (`[shaders] chain` of mgeXE.toml) and takes one that is off out of it.
+  chain. "More effects" has every other installed shader whose header has the line `settings`, even
+  if the shader is not loaded. "Controlled by mods" has the shaders that mods loaded. This list is
+  closed when the game starts, and the button Show opens it. When the player turns a shader on or
+  off and presses Keep, Numidium adds it to the chain (`[shaders] chain` of mgeXE.toml) or removes
+  it.
 - Reload of a shader when its file changes (an option of the Numidium options, off at the
   start): for an author who edits a `.wgsl` beside the game. The result, with the
   error of a shader that does not compile, is in the Parameters window and in

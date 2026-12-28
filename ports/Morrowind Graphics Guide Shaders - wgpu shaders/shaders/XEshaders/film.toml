@@ -4,7 +4,7 @@
 [[parameter]]
 name = "strength"
 label = "Strength"
-about = "How much of the film look the picture gets."
+about = "How strongly the film look changes the picture."
 least = 0.0
 most = 1.0
 step = 0.05
@@ -20,7 +20,7 @@ step = 0.05
 [[parameter]]
 name = "base_gamma"
 label = "Gamma"
-about = "A higher value makes the picture brighter, most of all its dark parts."
+about = "A higher value makes the picture brighter, mostly in its dark parts."
 least = 1.0
 most = 4.0
 step = 0.1
@@ -52,7 +52,7 @@ step = 0.05
 [[parameter]]
 name = "bleach"
 label = "Bleach"
-about = "How much the film look is turned around: dark parts get lighter and light parts darker."
+about = "How much the film look is inverted. Dark parts get lighter and light parts get darker."
 least = 0.0
 most = 1.0
 step = 0.01

@@ -12,7 +12,7 @@ step = 0.1
 [[parameter]]
 name = "ray_length"
 label = "Ray length"
-about = "How far the rays reach from the sun, as a part of the picture's width."
+about = "How far the rays reach from the sun, as a fraction of the picture's width."
 least = 0.15
 most = 0.6
 step = 0.01
