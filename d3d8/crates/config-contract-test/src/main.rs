@@ -70,7 +70,7 @@ fn main() {
 
     let mut seen = BTreeSet::new();
     let mut dont_save = BTreeSet::new();
-    let expected_dont_save: BTreeSet<&str> = [
+    let mut expected_dont_save: BTreeSet<String> = [
         "runtime.disabled",
         "runtime.mwse_disabled",
         "distant_land.water_without_land",
@@ -84,8 +84,25 @@ fn main() {
         "input.triggers",
         "input.remap",
     ]
-    .into_iter()
-    .collect();
+    .map(String::from)
+    .into();
+    // Mods change the weather settings while the game runs. Only the ones that the player changed are written.
+    for weather in [
+        "clear",
+        "cloudy",
+        "foggy",
+        "overcast",
+        "rain",
+        "thunderstorm",
+        "ashstorm",
+        "blight",
+        "snow",
+        "blizzard",
+    ] {
+        for value in ["wind", "fog_ratio", "fog_offset"] {
+            expected_dont_save.insert(format!("distant_land.weather.{weather}.{value}"));
+        }
+    }
 
     for index in 0..count {
         let path = unsafe {
@@ -99,7 +116,7 @@ fn main() {
         let size = unsafe { mge_config_contract_binding_size(index) };
         let flags = unsafe { mge_config_contract_binding_flags(index) };
         if flags & DONT_SAVE != 0 {
-            dont_save.insert(path);
+            dont_save.insert(path.to_owned());
         }
 
         match kind {
