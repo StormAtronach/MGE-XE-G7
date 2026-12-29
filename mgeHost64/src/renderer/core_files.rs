@@ -683,7 +683,9 @@ mod tests {
         // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
         // `point_light_falloff` (audit D1, part 2).
         // W878: the grass past the view range of the game has the fog of the distant land.
-        assert_eq!(fnv(GRASS.text()), 0xc04f_8235_3f70_9cd5);
+        // W893: the light of a pixel stops at 1 (`light_within_limit`): the world, the landscape, the
+        // statics and the grass.
+        assert_eq!(fnv(GRASS.text()), 0x30a0_5ff9_3181_4881);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
@@ -719,20 +721,20 @@ mod tests {
         assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9672_cfff_3a82_4187);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
-        assert_eq!(fnv(STATICS.part("statics")), 0xd610_2e67_f8b2_85a8);
+        assert_eq!(fnv(STATICS.part("statics")), 0xebc2_441e_4b2b_72fb);
         // W811: the 4-texture ground blend behind land.range.y. Step 5b: one read for the squares
         // that share the own texture.
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x36e6_cc97_06ea_76c5);
+        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0xe408_06b2_2abe_9ce2);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs (audit
         // D1), then with the calls of the lighting hooks, whose built-ins are parts.
-        assert_eq!(fnv(WORLD.part("lights")), 0x1889_02c6_64da_78a5);
+        assert_eq!(fnv(WORLD.part("lights")), 0x37f9_f220_6716_075c);
         assert_eq!(fnv(WORLD.part("point_light_falloff")), 0x86b9_b20d_5ada_0ec8);
-        assert_eq!(fnv(WORLD.part("material_color")), 0x3454_b39e_9038_79de);
+        assert_eq!(fnv(WORLD.part("material_color")), 0xf9fc_ca4b_1e99_2990);
         assert_eq!(fnv(WORLD.part("sun_shadow_color")), 0xdf43_4f8c_ad6b_1a7b);
         assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
-        assert_eq!(fnv(WORLD.part("shade")), 0xa338_b6d7_712d_323b);
+        assert_eq!(fnv(WORLD.part("shade")), 0xaab9_57f6_bd9b_a1dd);
         // The z axis of the camera of each view (`camera_z`, audit C7).
         assert_eq!(fnv(COMMON.part("view")), 0x0288_9bd5_d8f5_f3fa);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);

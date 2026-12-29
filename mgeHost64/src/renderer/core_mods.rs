@@ -559,14 +559,15 @@ struct MaterialPixel {
 ";
 
 /// The library of the lighting hooks as declarations: the falloff of a light with its three
-/// terms at a distance and its square, and the fade at its end.
+/// terms at a distance and its square, the fade at its end, and the limit of the light of a pixel.
 pub(crate) const LIGHTING_LIBRARY: &str = "
 fn light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32 { return 0.0; }
 fn light_end_fade(distance: f32, end_inverse: f32) -> f32 { return 0.0; }
+fn light_within_limit(light: vec3f) -> vec3f { return vec3f(0.0); }
 ";
 
 /// The names of [`LIGHTING_LIBRARY`] and of [`LIGHTING_INTERFACE`].
-const LIGHTING_LIBRARY_NAMES: [&str; 3] = ["light_falloff", "light_end_fade", "MaterialPixel"];
+const LIGHTING_LIBRARY_NAMES: [&str; 4] = ["light_falloff", "light_end_fade", "light_within_limit", "MaterialPixel"];
 
 /// The library and the struct of the lighting hooks, which join every home after them.
 fn light_functions() -> &'static str {

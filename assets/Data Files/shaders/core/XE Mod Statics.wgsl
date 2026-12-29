@@ -121,6 +121,6 @@ override ALPHA_TO_COVERAGE: bool = false;
     // In the mirror under water (flags.y is -1) the statics have no scattering: the interior
     // pass of `renderWaterReflection` fogs them with the linear fog of the game.
     let lamps = lamp_sums(in.world, normalize(in.normal));
-    let lit = in.color + in.vertex_color * lamps.surface;
+    let lit = light_within_limit(in.color + in.vertex_color * lamps.surface);
     return vec4f(fog_with(texel.rgb * lit, in.world, u.flags.y >= 0.0, lamps.air), alpha);
 }

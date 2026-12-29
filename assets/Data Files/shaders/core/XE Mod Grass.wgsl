@@ -182,7 +182,7 @@ override ALPHA_TO_COVERAGE: bool = false;
     let facing = dot(seen, -u.sun_direction.xyz);
     // The light of the vertex normal, which a hook may take for a part of a blade.
     let lambert = grass_light(facing, dot(in.normal, -u.sun_direction.xyz), in.red);
-    let light_color = g.sun_color.rgb * lambert + g.ambient.rgb;
+    let light_color = light_within_limit(g.sun_color.rgb * lambert + g.ambient.rgb);
     // shadowSunEstimate of the light of the blade.
     let x = lambert * g.shadow.y;
     let light = x / (g.shade.w + x);
@@ -213,7 +213,7 @@ override ALPHA_TO_COVERAGE: bool = false;
         // Past the view range of the game: the lamps and the fog of the distant land.
         let world = in.relative + u.eye.xyz;
         let lamps = lamp_sums(world, normalize(seen));
-        return vec4f(fog_with(color + texel.rgb * lamps.surface, world, true, lamps.air), coverage);
+        return vec4f(fog_with(color + texel.rgb * light_within_limit(lamps.surface), world, true, lamps.air), coverage);
     }
     // The pipeline writes no alpha: the alpha is only the coverage.
     if fog_view_on() {

@@ -14,6 +14,13 @@ fn light_end_fade(distance: f32, end_inverse: f32) -> f32 {
     return fade * fade;
 }
 
+// The whole light of a pixel with its brightest channel at most 1, as the fixed function of Direct3D 8
+// keeps the light of a vertex. The channels go down together: cut one by one, the orange light near
+// a lamp turns green.
+fn light_within_limit(light: vec3f) -> vec3f {
+    return light / max(max(light.r, max(light.g, light.b)), 1.0);
+}
+
 // The colours of a lit pixel for `material_color`: its diffuse and its ambient light, and the
 // material with the vertex colour in the place that the draw gives it.
 struct MaterialPixel {
@@ -36,7 +43,8 @@ fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32 {
 
 // The colour of a lit pixel before the texture stages.
 fn material_color(p: MaterialPixel) -> vec4f {
-    return vec4f(p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive, p.alpha);
+    let light = p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive;
+    return vec4f(light_within_limit(light), p.alpha);
 }
 //! part: sun_shadow_color
 
@@ -631,7 +639,11 @@ fn extension_shade(in: VertexOut) -> vec4f {
         // The metal part has no diffuse light; the occlusion takes from the ambient light only.
         // The stages multiply the result by the base texel, so it is in gamma values.
         let diffuse_part = 1.0 - surface.metal;
-        let lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
+        var lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
+        // The bright light of `distant_land.pbr_lights` goes above 1 by design.
+        if (draw.counts.w & PBR_BRIGHT_BIT) == 0u {
+            lit = vec4f(light_within_limit(lit.rgb), lit.a);
+        }
         pbr_specular = specular;
         pbr_sun_specular = sun_specular * pbr_diffuse_color(in.vertex_color);
         pbr_lit = true;

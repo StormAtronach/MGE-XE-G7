@@ -688,6 +688,11 @@ Where they act:
 - **`sun_shadow_color`**: the objects of the game without PBR maps, and the grass. The shadow on
   water volumes and on objects with PBR maps takes the light of the sun away, not the colour.
 
+The built-in `material_color` keeps the light of a pixel at 1 or less, as the original game does. A
+hook without `light_within_limit` lets the light go above 1: lamps glow more, and the Light spell can
+turn the picture white. The distant land, the distant statics, the grass and the objects with PBR maps
+keep the limit.
+
 The renderer takes the alpha of `material_color` to be `p.alpha`, and tests the holes of leaves,
 fences and hair with it before it runs the light. If your `material_color` gives another alpha,
 say so with the line `//! changes_alpha: material_color` after the interface line.
@@ -705,6 +710,7 @@ The library of the lighting hooks:
 | --- | --- |
 | `light_falloff(terms: vec3f, distance: f32, distance2: f32) -> f32` | The falloff of the game: 1 over the three terms. `distance2` is the square of the distance. |
 | `light_end_fade(distance: f32, end_inverse: f32) -> f32` | The fade of the light to zero over the last quarter of its reach. |
+| `light_within_limit(light: vec3f) -> vec3f` | The light with its brightest channel at most 1. The three channels go down together, so the colour stays. |
 
 This file has the built-in hooks, with one change: the shadow of the sun takes a little less of
 the blue.
@@ -717,7 +723,8 @@ fn point_light_falloff(terms: vec3f, distance: f32, end_inverse: f32) -> f32 {
 }
 
 fn material_color(p: MaterialPixel) -> vec4f {
-    return vec4f(p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive, p.alpha);
+    let light = p.diffuse * p.diffuse_light + p.ambient * p.ambient_light + p.emissive;
+    return vec4f(light_within_limit(light), p.alpha);
 }
 
 fn sun_shadow_color(color: vec3f, shadow: f32, tint: vec3f) -> vec3f {

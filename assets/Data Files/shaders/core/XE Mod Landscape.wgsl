@@ -136,7 +136,7 @@ fn blended_albedo(square: vec2i, patch_uv: vec2f, ddx_atlas: vec2f, ddy_atlas: v
     let normal = normalize(in.normal);
     let lamps = lamp_sums(in.world, normal);
     let light = u.ambient.rgb + u.sun_color.rgb * clamp(dot(normal, -u.sun_direction.xyz), 0.0, 1.0) + lamps.surface;
-    let lit = albedo * in.color * light;
+    let lit = albedo * light_within_limit(in.color * light);
 
     // In a reflection, only one side of the water plane: flags.y is the side, flags.z the plane.
     if u.flags.y != 0.0 && (in.world.z - u.flags.z) * u.flags.y < 0.0 {
