@@ -154,7 +154,7 @@ This section gives the checks behind them.
   light constant is 0.000 and whose lights use a linear falloff turns every object light
   grey (with a quadratic falloff only, the colour is kept): that is Numidium's own rule, on
   Direct3D 9 too.
-- With `per_pixel_light_fade = true` under `[distant_land]` (off by default), each per-pixel
+- With `per_pixel_light_fade = true` under `[distant_land]` (on by default), each per-pixel
   point light fades to zero before 1.75 times its radius (`per_pixel_light_fade_radius`).
   A `mgeXE.toml` that has the key keeps its value; a file without the key takes the default.
 - `clustered_lights = true` under `[distant_land]` (off by default): each pixel takes its

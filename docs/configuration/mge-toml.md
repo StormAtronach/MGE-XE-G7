@@ -221,7 +221,7 @@ outside the range reads as the default, `0.5`, with a warning. For a test, `MGE_
 | `Per Pixel Shader` | `distant_land.per_pixel_lighting` |
 | `Per Pixel Shader Flags` | `distant_land.per_pixel_mode` |
 | (new, no INI key) | `distant_land.expanded_light_limit` |
-| (new, no INI key) | `distant_land.per_pixel_light_fade` (default `false`) |
+| (new, no INI key) | `distant_land.per_pixel_light_fade` (default `true`) |
 | (new, no INI key) | `distant_land.per_pixel_light_fade_radius` (default `1.75`, the radius multiplier of OpenMW) |
 | (new, no INI key) | `distant_land.wait_on_load` (default `true`) |
 | (new, no INI key) | `distant_land.land_blend` (default `false`) |
