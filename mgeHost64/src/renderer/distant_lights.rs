@@ -248,20 +248,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-/// The fog of the points and of the smoke: after the view group (`view::wgsl`).
-const FOG_LEFT: &str = "
-// The fog of `fog_of` of the land, without the colour that the air adds: what is left of a
-// light at this distance. `view_range` is the view range of the game, where the exponential
-// fog starts.
-fn fog_left(world: vec3f, view_range: f32) -> f32 {
-    let distance = length(world - u.eye.xyz);
-    let linear = clamp((u.fog.w - distance) / max(u.fog.w - u.fog.z, 1.0), 0.0, 1.0);
-    let exponential = clamp(exp(-(distance - u.fog.x) / max(u.fog.y, 1.0)), 0.0, 1.0);
-    return select(linear, exponential, u.flags.x > 0.5 && distance > view_range);
-}
-";
-
-/// The points of light in a view: after the view group (`view::wgsl`) and [`FOG_LEFT`]. The
+/// The points of light in a view: after the view group (`view::wgsl`). The
 /// rules and numbers are those of the Worldspaces fork's `XE Distant Lights.fx` (the page,
 /// section 2.6).
 const GLOW_SHADER: &str = "
@@ -329,7 +316,7 @@ fn point(vertex: u32, instance: u32, side: f32) -> Out {
     // Never under the least size; a point drawn larger than it is gives the light of its size.
     let wanted = g.point.x * pixels_of_a_unit;
     let pixels = max(wanted, g.point.z);
-    shown *= wanted / pixels * look.w * g.point.y * fog_left(place.xyz, g.range.x);
+    shown *= wanted / pixels * look.w * g.point.y * fog_left(length(place.xyz - u.eye.xyz), g.range.x);
     // Nothing to show, or a point of the other draw: the quad is collapsed.
     let kept = select(0.0, 1.0, shown > 0.002 && on_side);
     let corner = corners[vertex];
@@ -419,7 +406,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 ";
 
 /// The smoke over the fires and the smoke effects far away: after the view group
-/// (`view::wgsl`) and [`FOG_LEFT`]. A puff is a quad that faces the camera; each column has
+/// (`view::wgsl`). A puff is a quad that faces the camera; each column has
 /// [`SMOKE_PUFFS`] puffs, each in its own place of a cycle of 17 to 25 s: it rises, drifts with
 /// the wind, grows, and fades in and out. Grey, lit by the sun and the ambient light. The rules
 /// and numbers are those of the Worldspaces fork's `XE Distant Lights.fx`, `SmokeVS` and
@@ -486,7 +473,7 @@ fn puff(vertex: u32, instance: u32, side: f32) -> Out {
     let wind = length(s.wind.xy);
     let drift = (s.wind.xy / max(wind, 0.001) * s.wind.z * clamp(wind / 10.0, 0.0, 1.0) + (seed.gb - 0.5) * 80.0) * phase;
     let centre = place.xyz + vec3f(drift, 40.0 + phase * s.range.w * strength);
-    let alpha = sin(phase * 3.14159265) * s.range.z * strength * seed.w * fog_left(centre, s.range.x);
+    let alpha = sin(phase * 3.14159265) * s.range.z * strength * seed.w * fog_left(length(centre - u.eye.xyz), s.range.x);
     // The half width: from a fifth of the end to the end, smaller for a weak column.
     let size = mix(s.wind.w * 0.2, s.wind.w, phase) * (0.5 + 0.5 * strength);
     // Nothing to show, or a puff of the other draw: the quad is collapsed.
@@ -538,26 +525,18 @@ struct CullUniforms {
     counts: [u32; 4],
 }
 
-/// The shader of the glows: the view group, [`FOG_LEFT`], [`GLOW_SHADER`] and the store that
+/// The shader of the glows: the view group, [`GLOW_SHADER`] and the store that
 /// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
 /// commit 6; the store of "mge" in "mge"): a glow is a light.
 pub(super) fn glow_source() -> String {
-    format!(
-        "{}{FOG_LEFT}{GLOW_SHADER}{}",
-        super::view::wgsl(),
-        nirender_wgpu::store_keeping_wgsl()
-    )
+    format!("{}{GLOW_SHADER}{}", super::view::wgsl(), nirender_wgpu::store_keeping_wgsl())
 }
 
-/// The shader of the smoke: the view group, [`FOG_LEFT`], [`SMOKE_SHADER`] and the store that
+/// The shader of the smoke: the view group, [`SMOKE_SHADER`] and the store that
 /// keeps the values above 1 in a global tone mode (`nirender_wgpu::store_keeping_wgsl`, W766
 /// commit 6): the smoke is lit by the sun and the ambient light, as the other lit draws.
 pub(super) fn smoke_source() -> String {
-    format!(
-        "{}{FOG_LEFT}{SMOKE_SHADER}{}",
-        super::view::wgsl(),
-        nirender_wgpu::store_keeping_wgsl()
-    )
+    format!("{}{SMOKE_SHADER}{}", super::view::wgsl(), nirender_wgpu::store_keeping_wgsl())
 }
 
 /// Group 1 of the glows: `Glow` of [`GLOW_SHADER`].

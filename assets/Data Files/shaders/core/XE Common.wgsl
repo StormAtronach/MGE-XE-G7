@@ -45,6 +45,20 @@ fn clip_with(relative: mat4x4f, world: vec3f) -> vec4f {
 fn clip_of(world: vec3f) -> vec4f {
     return clip_with(u.relative, world);
 }
+
+// The distance in the exponential fog, in the unit of its curve.
+fn fog_depth(distance: f32) -> f32 {
+    return (distance - u.fog.x) / max(u.fog.y, 1.0);
+}
+
+// What the fog leaves of a light at a distance from the eye (1 near, 0 in full fog): the exponential
+// curve past `view_range`, the view range of the game, and the linear fog of the near cells before it.
+// The land, the statics, the grass, the glows and the smoke share it.
+fn fog_left(distance: f32, view_range: f32) -> f32 {
+    let linear = clamp((u.fog.w - distance) / max(u.fog.w - u.fog.z, 1.0), 0.0, 1.0);
+    let exponential = clamp(exp(-fog_depth(distance)), 0.0, 1.0);
+    return select(linear, exponential, u.flags.x > 0.5 && distance > view_range);
+}
 //! part: scattering
 
 // The scattering of fogColourScatter: the light that the air adds in `direction` from the eye.
@@ -71,14 +85,10 @@ fn fog_of(lit: vec3f, world: vec3f, lamp_air: vec3f) -> vec3f {
 // `fog_of` with a switch for the scattering: without it, the light that the air adds is left out.
 // `lamp_air` is the lamps' light in the air (`lamp_sums`), for their haze in the fog.
 fn fog_with(lit: vec3f, world: vec3f, scatter: bool, lamp_air: vec3f) -> vec3f {
-    // fogColour: the exponential curve past the view range of the game, and the linear fog
-    // of the near cells before it.
+    // fogColour.
     let to_pixel = world - u.eye.xyz;
     let distance = length(to_pixel);
-    let linear = clamp((u.fog.w - distance) / max(u.fog.w - u.fog.z, 1.0), 0.0, 1.0);
-    let fog_distance = (distance - u.fog.x) / max(u.fog.y, 1.0);
-    let exponential = clamp(exp(-fog_distance), 0.0, 1.0);
-    let fog = select(linear, exponential, u.flags.x > 0.5 && distance > fog_range());
+    let fog = fog_left(distance, fog_range());
     if fog_view_on() {
         return fog_view_color(1.0 - fog);
     }
@@ -86,7 +96,7 @@ fn fog_with(lit: vec3f, world: vec3f, scatter: bool, lamp_air: vec3f) -> vec3f {
     var added = u.fog_color.rgb * (1.0 - fog);
     if scatter && u.sky.w > 0.5 && u.sun_pos.w > 0.001 && u.eye.z > u.flags.w {
         let direction = to_pixel / max(distance, 1.0);
-        let depth = clamp(0.224 * fog_distance, 0.0, 1.0);
+        let depth = clamp(0.224 * fog_depth(distance), 0.0, 1.0);
         let scattered = air_scattering(direction, depth, u.sun_pos.xyz, u.sky.rgb, u.outscatter.rgb, u.inscatter.rgb, u.sun_altitude.xyz);
         added = mix(added, scattered, u.sun_pos.w);
     }
