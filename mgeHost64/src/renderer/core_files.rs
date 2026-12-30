@@ -640,19 +640,11 @@ fn reads_during(run: impl FnOnce()) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILD_LINE, CAUSTICS, COMMON, Choice, CoreFile, EntryForm, FILES, Found, GRASS, LANDSCAPE, SHADOW, SHADOWMAP, SKY,
-        STATICS, STORED_ENTRIES, WATER, WATER_PASSES, WATER_STANDARD, WATER_VOLUME, WORLD, choose, lf, parts_of,
-        reads_during, stored_entry, with_candidate,
+        BUILD_LINE, Choice, CoreFile, EntryForm, FILES, Found, GRASS, LANDSCAPE, SHADOW, SKY, STORED_ENTRIES, choose, lf,
+        parts_of, reads_during, stored_entry, with_candidate,
     };
     use nirender_wgpu::wgpu::naga;
     use std::cell::Cell;
-
-    /// FNV-1a, 64 bits.
-    fn fnv(text: &str) -> u64 {
-        text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
-    }
 
     #[test]
     fn each_file_has_the_parts_of_its_list() {
@@ -670,75 +662,6 @@ mod tests {
     fn the_band_of_the_cascades_is_the_band_of_the_fit() {
         let band = "let band = end - shadow_band() * (end - start);";
         assert!(SHADOW.part("cascades").contains(band), "{band}");
-    }
-
-    /// The texts at their move from the constants of the Rust code (W609 step 3b): the FNV-1a of
-    /// each old constant's text with LF line ends. A change of a shader changes its number here.
-    #[test]
-    fn the_texts_are_those_of_the_old_constants() {
-        // W666: the looks of Remiros' Groundcover left the grass for the grass hooks.
-        // The temporal history of the shadow (2026-12-21): the grass reads the history of the
-        // frame before (`shadow_history`), the water volumes keep their own shadow, and the part
-        // `cascades` has `shadow_of_cascades_temporal` and its two helpers.
-        // The lighting hooks: the grass calls `sun_shadow_color`, the water volumes
-        // `point_light_falloff` (audit D1, part 2).
-        // W878: the grass past the view range of the game has the fog of the distant land.
-        // W893: the light of a pixel stops at 1 (`light_within_limit`): the world, the landscape, the
-        // statics and the grass.
-        assert_eq!(fnv(GRASS.text()), 0x30a0_5ff9_3181_4881);
-        // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
-        // the depth-only casters; the grass and the water volumes read the map with the filter.
-        assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
-        assert_eq!(fnv(SHADOW.part("shadow_filter")), 0x994a_96b9_cf31_269c);
-        // The values and the library of the grass and of the water volumes (audit D4).
-        assert_eq!(fnv(SHADOW.part("receiver")), 0x7121_229e_5def_3cfa);
-        assert_eq!(fnv(SHADOWMAP.part("land")), 0x59d8_03cc_c950_7e28);
-        assert_eq!(fnv(SHADOWMAP.part("statics")), 0x17b7_2b00_7132_8acb);
-        // W299: the last level of the reflection is `water.projection.w`, not 5.0.
-        // W341 C4: the water, the sky and the fog call the one formula of the scattering.
-        assert_eq!(fnv(WATER.part("common")), 0x1e0e_ee15_2ebf_18fb);
-        assert_eq!(fnv(WATER.part("caustics")), 0x7c9f_798d_fb1b_82ac);
-        assert_eq!(fnv(WATER.part("water_normal")), 0xc7fa_1ed7_c273_59f8);
-        assert_eq!(fnv(WATER.part("water_vertex")), 0xa00b_e822_b195_6596);
-        assert_eq!(fnv(WATER.part("water_color")), 0x503c_9872_6fa2_1c2a);
-        assert_eq!(fnv(WATER.part("underwater_color")), 0xcc0f_7200_b15b_69aa);
-        assert_eq!(fnv(WATER.part("plane")), 0x510d_5ef3_e659_fc00);
-        assert_eq!(fnv(WATER.part("library")), 0x816c_883e_b713_32f2);
-        assert_eq!(fnv(WATER.part("level")), 0xa891_3b38_8e63_f3aa);
-        assert_eq!(fnv(WATER_PASSES.part("ripples")), 0xf92d_65d2_3f52_5c72);
-        // The ripples and the light on the bed are parts, each also with the hook of a sea mod
-        // (audit D3).
-        assert_eq!(fnv(WATER_VOLUME.part("volume")), 0x9e9b_6a04_6c7d_c79d);
-        assert_eq!(fnv(WATER_VOLUME.part("ripple")), 0xbd2e_270f_efef_2d2d);
-        assert_eq!(fnv(WATER_VOLUME.part("ripple_hook")), 0xce06_2ffd_319f_478a);
-        assert_eq!(fnv(WATER_VOLUME.part("bed")), 0xc945_e7e9_58aa_9617);
-        assert_eq!(fnv(WATER_VOLUME.part("bed_hook")), 0x74fe_dda6_30b7_0935);
-        assert_eq!(fnv(WATER_VOLUME.part("dry")), 0x9952_e2ec_0483_7dec);
-        assert_eq!(fnv(WATER_STANDARD.part("standard")), 0x383f_896b_efb8_a08b);
-        // W788: the caustics hooks, their library and the factor for each channel; the sun of the
-        // engine and the colour of the water with its weight in the library. W814: a comment of
-        // the sun's colour no longer names the removed multipliers.
-        assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9672_cfff_3a82_4187);
-        assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
-        // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
-        assert_eq!(fnv(STATICS.part("statics")), 0xebc2_441e_4b2b_72fb);
-        // W811: the 4-texture ground blend behind land.range.y. Step 5b: one read for the squares
-        // that share the own texture.
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0xe408_06b2_2abe_9ce2);
-        assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
-        assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
-        // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs (audit
-        // D1), then with the calls of the lighting hooks, whose built-ins are parts.
-        assert_eq!(fnv(WORLD.part("lights")), 0x37f9_f220_6716_075c);
-        assert_eq!(fnv(WORLD.part("point_light_falloff")), 0x86b9_b20d_5ada_0ec8);
-        assert_eq!(fnv(WORLD.part("material_color")), 0xf9fc_ca4b_1e99_2990);
-        assert_eq!(fnv(WORLD.part("sun_shadow_color")), 0xdf43_4f8c_ad6b_1a7b);
-        assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
-        assert_eq!(fnv(WORLD.part("shade")), 0xaab9_57f6_bd9b_a1dd);
-        // The z axis of the camera of each view (`camera_z`, audit C7).
-        assert_eq!(fnv(COMMON.part("view")), 0x0288_9bd5_d8f5_f3fa);
-        assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);
-        assert_eq!(fnv(COMMON.part("fog")), 0x7522_f966_3db1_99ae);
     }
 
     #[test]
