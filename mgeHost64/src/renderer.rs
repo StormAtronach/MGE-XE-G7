@@ -60,6 +60,7 @@ mod ripples;
 mod shader_check;
 mod shadow;
 mod shadow_temporal;
+mod smoothing;
 mod statics;
 mod tunables;
 mod view;
@@ -103,6 +104,8 @@ mod part {
     pub const SHADOW_MAP: &str = "shadow map";
     /// The temporal history of the sun's shadow (`shadow_temporal.rs`): its two passes in `post`.
     pub const SHADOW_HISTORY: &str = "shadow history";
+    /// The smoothing of the picture over time (`smoothing.rs`): its passes in `post`.
+    pub const SMOOTHING: &str = "smoothing over time";
     pub const REFLECTION: &str = "water reflection";
     pub const REFLECTION_FILL: &str = "water reflection fill";
     pub const REFLECTED_SKY: &str = "water reflection: the sky";
@@ -1570,6 +1573,11 @@ pub struct DistantLand {
     shadow_temporal: Option<shadow_temporal::ShadowTemporal>,
     shadow_history: shadow_temporal::History,
     temporal_frame: Option<shadow_temporal::TemporalFrame>,
+    /// The smoothing of the picture over time (`smoothing.rs`): its GPU objects, made at its first
+    /// resolve, the rules of its reset, and the frame's part when the tunable is on. It needs no shadow.
+    smoothing: Option<smoothing::Smoothing>,
+    smoothing_history: shadow_temporal::History,
+    smoothing_frame: Option<smoothing::Frame>,
     /// The classes that cast sun shadows ([`Settings::shadow_casters`]). With none, the frame
     /// has no shadow map.
     shadow_casters: u32,
@@ -1941,7 +1949,10 @@ fn core_mod_file(root: &Path, folder: Option<&Path>, relative: &str) -> Option<V
 /// of `frame.values` come first, by their names ([`frame_slots::wgsl`]).
 fn draw_shader_text(draw_hooks: &str, particle_hooks: Option<&str>) -> String {
     let rows = frame_slots::wgsl();
-    let (tone, shade) = (tone_curves(), draw_shade());
+    let (tone, shade) = (
+        tone_curves(),
+        format!("{}{}", core_files::COMMON.part("texture_shift"), draw_shade()),
+    );
     // A lighting file that says so has the constant in its hooks.
     let alpha = match draw_hooks.contains(core_mods::SHADE_CHANGES_ALPHA) {
         true => "",
@@ -2382,6 +2393,9 @@ impl DistantLand {
             shadows_enabled: false,
             shadow_temporal: None,
             shadow_history: shadow_temporal::History::default(),
+            smoothing: None,
+            smoothing_history: shadow_temporal::History::default(),
+            smoothing_frame: None,
             temporal_frame: None,
             shadow_casters: 0,
             actor_distance: 0.0,
@@ -2723,6 +2737,12 @@ impl Drop for DistantLand {
             println!(
                 "shadow history: {} resolves, {} of them resets",
                 temporal.resolves, temporal.resets
+            );
+        }
+        if let Some(smoothing) = self.smoothing.as_ref() {
+            println!(
+                "smoothing over time: {} resolves, {} of them resets",
+                smoothing.resolves, smoothing.resets
             );
         }
         println!(
@@ -3823,6 +3843,7 @@ impl Extension for DistantLand {
         let flags = self.environment.map_or(0, |e| e.flags);
         // The shadow's history: this frame's, from its shadow map below.
         self.temporal_frame = None;
+        self.smoothing_frame = None;
         let caching = self.settings.is_some_and(|s| s.flags & USE_MENU_CACHING != 0) && flags & environment_flag::MENU != 0;
         self.menu_kept &= caching;
         self.menu_keeping = caching && !self.menu_kept;
@@ -4020,6 +4041,11 @@ impl Extension for DistantLand {
             receivers.values.write_rows(&mut values);
         }
         let history_texture = receivers.map(|receivers| receivers.history.clone());
+        // The smoothing over time, in any cell, with a shadow map or without.
+        self.smoothing_frame = self.smoothing_frame_of(scene);
+        if let Some(frame) = self.smoothing_frame.as_ref() {
+            frame.write_rows(&mut values);
+        }
         self.choose_light();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
@@ -4053,7 +4079,8 @@ impl Extension for DistantLand {
                 || self.menu_keeping
                 || self.picture_without_ui_wanted()
                 || self.end_tone().is_some()
-                || self.temporal_frame.is_some(),
+                || self.temporal_frame.is_some()
+                || self.smoothing_frame.is_some(),
             water_plane: water.then(|| nirender_wgpu::WaterPlane {
                 // The surface of the water (`Environment::mirror_level`): what blends on its far
                 // side goes into the picture before the water, so the water shows it, and what
@@ -4071,6 +4098,7 @@ impl Extension for DistantLand {
             lights: (self.volume_point_lights && near_volumes && self.volumes_ready)
                 || self.post.as_ref().is_some_and(Post::reads_lights),
             normals,
+            moving: self.smoothing_frame.is_some(),
             clustered_lights: self.clustered_lights,
             world_lights: self.world_lights,
             // Where the plugin follows what is out of the view for the shadow map.
@@ -4084,6 +4112,7 @@ impl Extension for DistantLand {
             full_tier_max: Some(self.full_tier_max),
             debug_view: self.debug_view.frame_id(self.shadow_in_frame),
             debug_lines: self.debug_view.lines,
+            ..FrameParameters::default()
         }
     }
 
@@ -4857,6 +4886,7 @@ impl Extension for DistantLand {
                 let layer_view = view::View {
                     view_projection: viewproj,
                     relative: view::relative_of_product(&viewproj, eye),
+                    smooth: [[0.0; 4]; 4],
                     ..main_view
                 };
                 views.write(scene.queue, view::SHADOW[cascade], &layer_view);
@@ -4952,6 +4982,7 @@ impl Extension for DistantLand {
             let mut mirror_view = view::View {
                 view_projection: multiply(&mirrored_view, &mirror_projection),
                 relative: view::relative(&mirrored_view, &mirror_projection, eye),
+                smooth: [[0.0; 4]; 4],
                 ..main_view
             };
             // Only the side of the water plane that the mirror shows.
@@ -5340,6 +5371,13 @@ impl Extension for DistantLand {
         }
         // The shadow's history of this frame, on the world's depth, before the chain.
         self.resolve_shadow(scene, encoder);
+        // The smoothed picture takes the place of the frame's for all that follows.
+        let smoothed = self.smooth(scene, encoder);
+        let smoothed_scene = SceneView {
+            picture: smoothed.as_ref().or(scene.picture),
+            ..*scene
+        };
+        let scene = &smoothed_scene;
         // The first frame of a menu: the result goes into the kept picture, then to the
         // target. Without post shaders the picture is kept as it is.
         if self.menu_keeping {
@@ -5372,13 +5410,13 @@ impl Extension for DistantLand {
         // commit 6). In "mge" the picture of the game stays as it is.
         if let Some(reason) = self.chain() {
             pass_report::note_skipped(part::POST, reason);
-            self.tone_without_chain(scene, encoder, target);
+            self.show_without_chain(scene, encoder, target, smoothed.as_ref());
             return;
         }
         // A chain that did not run (no inputs, or no post state) wrote nothing: a global mode
         // still tones the picture once (the Reviewer's C3, verdict 1154).
         if !self.run_post(scene, encoder, target, world_done) {
-            self.tone_without_chain(scene, encoder, target);
+            self.show_without_chain(scene, encoder, target, smoothed.as_ref());
         }
     }
 
@@ -5577,11 +5615,11 @@ impl Extension for DistantLand {
             ReadingCall::Blend => Reads::NONE,
             // A frame without the chain: in a global mode the tone step at the end reads the
             // picture (W766 commit 6); in "mge" the call reads nothing.
-            // The shadow's history reads the depth (`resolve_shadow`).
+            // The shadow's history reads the depth (`resolve_shadow`), and the smoothing over time both.
             ReadingCall::Post if self.answers != FrameAnswers::UnderMenu && self.chain().is_some() && !self.menu_keeping => {
                 Reads {
-                    picture: self.end_tone().is_some(),
-                    depth: self.temporal_frame.is_some(),
+                    picture: self.end_tone().is_some() || self.smoothing_frame.is_some(),
+                    depth: self.temporal_frame.is_some() || self.smoothing_frame.is_some(),
                 }
             }
             _ => Reads::ALL,
@@ -5615,6 +5653,7 @@ impl DistantLand {
         self.arrival_times = arrival::Times::default();
         // The shadow's history of the place left behind does not serve the next frame.
         self.shadow_history.note_arrival();
+        self.smoothing_history.note_arrival();
         if let Some(shadow) = self.shadow.as_mut() {
             shadow.turns.forget();
         }
@@ -5670,6 +5709,70 @@ impl DistantLand {
             },
             receivers,
         })
+    }
+
+    /// What a frame with the smoothing over time knows (`smoothing.rs`): [`None`] with the tunable
+    /// `smooth.on` off, which forgets the history, so that the picture is the one without it.
+    fn smoothing_frame_of(&mut self, scene: &SceneView) -> Option<smoothing::Frame> {
+        if self.tunables.get(tunables::SMOOTH) < 0.5 {
+            self.smoothing_history.forget();
+            return None;
+        }
+        let camera = shadow_temporal::Camera::of(scene);
+        let ready = self.smoothing.as_ref().is_some_and(|smoothing| smoothing.ready(camera.size));
+        let settings = smoothing::Settings {
+            frames: self.tunables.get(tunables::SMOOTH_FRAMES),
+            bias: self.tunables.get(tunables::SMOOTH_BIAS),
+            limit: self.tunables.get(tunables::SMOOTH_LIMIT),
+            show: self.tunables.get(tunables::SMOOTH_SHOW) > 0.5,
+        };
+        Some(smoothing::Frame::new(
+            &mut self.smoothing_history,
+            ready,
+            scene.frame,
+            camera,
+            settings,
+        ))
+    }
+
+    /// The smoothed picture of the frame, in `post` before the chain; [`None`] without the smoothing. A
+    /// frame without the picture or the depth makes no resolve, and the next frame starts again.
+    fn smooth(&mut self, scene: &SceneView, encoder: &mut wgpu::CommandEncoder) -> Option<wgpu::TextureView> {
+        let frame = self.smoothing_frame.as_ref()?;
+        pass_report::on_request(&[part::SMOOTHING]);
+        let land_terms = Extension::before_depth_terms(self, scene);
+        let smoothing = self.smoothing.get_or_insert_with(|| {
+            timed("the pipeline of the smoothing over time", || {
+                smoothing::Smoothing::new(scene.device)
+            })
+        });
+        let stamps = scene.commands.stamps();
+        let at = stamps.begin(encoder, part::SMOOTHING, StampKind::Part);
+        let smoothed = smoothing.run(scene, encoder, frame, land_terms);
+        stamps.end(encoder, at);
+        if smoothed.is_none() {
+            pass_report::note_skipped(part::SMOOTHING, "no copy of the picture or of the world's depth");
+            return None;
+        }
+        pass_report::note_result(part::SMOOTHING, Ok(1));
+        self.smoothing_history.resolved(frame.frame, frame.camera);
+        smoothed
+    }
+
+    /// The end of a frame without the chain: the tone step of a global mode, else the smoothed picture as
+    /// it is. In "mge" without the smoothing, nothing: the picture of the game stays.
+    fn show_without_chain(
+        &mut self,
+        scene: &SceneView,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        smoothed: Option<&wgpu::TextureView>,
+    ) {
+        let tones = self.end_tone().is_some();
+        match (smoothed, self.smoothing.as_mut()) {
+            (Some(smoothed), Some(smoothing)) if !tones => smoothing.copy(scene, encoder, smoothed, target),
+            _ => self.tone_without_chain(scene, encoder, target),
+        }
     }
 
     /// The two passes of the shadow's history of the frame (`shadow_temporal.rs`), in `post`
@@ -6691,6 +6794,11 @@ impl DistantLand {
             relative,
             debug: view::fog_view_lane(self.debug_view.fog(), self.debug_view.glow()),
             camera_z: [scene.view[2], scene.view[6], scene.view[10], 0.0],
+            // A view of its own (a mirror) has no history.
+            smooth: match self.smoothing_frame.as_ref() {
+                Some(frame) if scene.view_key == nirender_wgpu::ViewKey::MAIN => frame.view_rows(),
+                _ => [[0.0; 4]; 4],
+            },
         }
     }
 

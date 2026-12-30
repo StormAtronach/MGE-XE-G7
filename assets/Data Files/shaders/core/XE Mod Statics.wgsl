@@ -86,9 +86,13 @@ override ALPHA_TO_COVERAGE: bool = false;
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     // The palette entry is min v, max u, min u, max v of a rectangle of the atlas page.
     let scale = in.bounds.yw - in.bounds.zx;
-    let dx = dpdx(in.coordinate) * scale;
-    let dy = dpdy(in.coordinate) * scale;
-    let atlas = in.bounds.zx + fract(in.coordinate) * scale;
+    let ddx = dpdx(in.coordinate);
+    let ddy = dpdy(in.coordinate);
+    // The smoothing over time: the read moves by a part of a pixel, and its level is sharper.
+    let shift = view_texture_shift(in.world - u.eye.xyz, in.position.xy);
+    let dx = ddx * scale * exp2(shift.z);
+    let dy = ddy * scale * exp2(shift.z);
+    let atlas = in.bounds.zx + fract(in.coordinate - ddx * shift.x - ddy * shift.y) * scale;
     let texel = textureSampleGrad(base_texture, base_sampler, atlas, dx, dy);
     // In a reflection, only one side of the water plane: flags.y is the side, flags.z the plane.
     if u.flags.y != 0.0 && (in.world.z - u.flags.z) * u.flags.y < 0.0 {

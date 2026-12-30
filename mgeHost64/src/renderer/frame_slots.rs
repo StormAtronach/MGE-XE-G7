@@ -5,7 +5,8 @@
 //!
 //! [`super::shadow::Shadow::frame_values`] writes the shadow's rows,
 //! [`super::shadow_temporal::ReceiverValues::write_rows`] the rows of the shadow's history, the renderer
-//! the others (`DistantLand::frame`). Rows 29 to 31 are free.
+//! the others (`DistantLand::frame`), and [`super::smoothing::Frame::write_rows`] those of the smoothing over
+//! time. No row is free.
 
 /// The rows, as constants and in [`NAMED`], from one list.
 macro_rules! rows {
@@ -30,9 +31,11 @@ rows! {
     /// x the visibility of the sun, y 1 when the camera is above the sea, z the switch of the
     /// receiver plane, w the band of the cascades.
     SHADOW_SUN = 10;
-    /// x the tune `water.light.colour` (`water_transmission`).
+    /// x the tune `water.light.colour` (`water_transmission`). yz the size of the picture in pixels, for
+    /// the smoothing over time (`extension_texture_shift`; 0 without it).
     WATER_LIGHT = 11;
-    /// x the time of the simulation of the game (`particle_time()` of the particle hook's library).
+    /// x the time of the simulation of the game (`particle_time()` of the particle hook's library). yzw
+    /// the move of the texture reads and their level, for the smoothing over time (0 without it).
     PARTICLE_TIME = 12;
     /// Rows 13 to 20: the matrices of cascades 2 and 3, as [`SHADOW_CASCADES_01`].
     SHADOW_CASCADES_23 = 13;
@@ -50,6 +53,9 @@ rows! {
     /// Rows 25 to 28: the matrix from the view space of the game in this frame to the clip place
     /// on the screen of the history's frame, the rows of Direct3D.
     SHADOW_HISTORY = 25;
+    /// Rows 29 to 31: the pixel of a point of the view space in the picture before
+    /// (`texture_shift_at`), for the smoothing over time.
+    SMOOTH_PLACE = 29;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -76,7 +82,7 @@ mod tests {
 
     /// No two names share a row, a matrix takes its four rows, every row is in the 32, and the
     /// rows keep the numbers they had before the names. The shadow's history took the free rows
-    /// 23 and 25 to 28.
+    /// 23 and 25 to 28, and the smoothing over time 29 to 31.
     #[test]
     fn the_rows_are_apart_and_keep_their_numbers() {
         let mut taken = [None; 32];
@@ -84,6 +90,7 @@ mod tests {
             let rows = match name {
                 _ if name.starts_with("SHADOW_CASCADES_") => 8,
                 "SHADOW_HISTORY" => 4,
+                "SMOOTH_PLACE" => 3,
                 _ => 1,
             };
             for at in row..row + rows {
@@ -103,12 +110,12 @@ mod tests {
                 SHADOW_RANGES,
                 SHADOW_TEMPORAL,
                 SHADOW_TEXELS,
-                SHADOW_HISTORY
+                SHADOW_HISTORY,
+                SMOOTH_PLACE
             ],
-            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29]
         );
-        let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [29, 30, 31]);
+        assert!(taken.iter().all(Option::is_some), "{taken:?}");
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its

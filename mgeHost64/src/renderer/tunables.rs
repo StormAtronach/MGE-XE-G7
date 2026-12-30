@@ -93,6 +93,17 @@ pub const SHADOW_TEMPORAL_ALPHA: &str = "shadow.temporal_alpha";
 /// The same: how far the shadow of a receiver may go from its own shadow of the frame toward
 /// the history.
 pub const SHADOW_TEMPORAL_CLAMP: &str = "shadow.temporal_clamp";
+/// The smoothing of the picture over time (`smoothing.rs`, an experiment): 1 on, 0 off (the picture
+/// without it, and no passes).
+pub const SMOOTH: &str = "smooth.on";
+/// The same: the most frames in the colour of a still pixel.
+pub const SMOOTH_FRAMES: &str = "smooth.frames";
+/// The same: what a still texture read adds to its level of detail.
+pub const SMOOTH_BIAS: &str = "smooth.bias";
+/// The same: how far an earlier colour may go from the colours around, in standard deviations.
+pub const SMOOTH_LIMIT: &str = "smooth.limit";
+/// The same: 1 shows the number of frames in each pixel in the place of the picture.
+pub const SMOOTH_SHOW: &str = "smooth.show";
 /// The light of a particle: 1 for each pixel, 0 as the original engine lights it (at the four
 /// corners of its quads). It starts from the setting `distant_land.per_pixel_particles`
 /// ([`Tunables::start_at`]).
@@ -280,6 +291,11 @@ mod tests {
             SHADOW_TEMPORAL,
             SHADOW_TEMPORAL_ALPHA,
             SHADOW_TEMPORAL_CLAMP,
+            SMOOTH,
+            SMOOTH_FRAMES,
+            SMOOTH_BIAS,
+            SMOOTH_LIMIT,
+            SMOOTH_SHOW,
             PARTICLES,
             SOFT_PARTICLES,
             LAMP_HAZE,
@@ -325,6 +341,14 @@ mod tests {
         assert_eq!(range(SHADOW_TEMPORAL), (1.0, 0.0, 1.0, 1.0));
         assert_eq!(range(SHADOW_TEMPORAL_ALPHA), (0.15, 0.05, 0.5, 0.01));
         assert_eq!(range(SHADOW_TEMPORAL_CLAMP), (0.25, 0.0, 1.0, 0.05));
+    }
+
+    /// The smoothing over time is an experiment: it starts off, with the values of its prototype.
+    #[test]
+    fn the_smoothing_over_time_starts_off() {
+        let tunables = Tunables::new();
+        let values = [SMOOTH, SMOOTH_FRAMES, SMOOTH_BIAS, SMOOTH_LIMIT, SMOOTH_SHOW].map(|name| tunables.get(name));
+        assert_eq!(values, [0.0, 16.0, -1.0, 1.25, 0.0]);
     }
 
     /// The lamps' haze starts at the owner's k 0.5 (D533), inside 0 to 2.

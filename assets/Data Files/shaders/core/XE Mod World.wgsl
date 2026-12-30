@@ -761,3 +761,19 @@ fn extension_finish(color: vec3f, alpha: f32, clear: f32) -> vec4f {
     }
     return out;
 }
+
+// The smoothing over time (`smoothing.rs`): the move of the texture reads of the draw. A thing that
+// moves, a draw that is not in the table, a reflection and a picture of another size have none: no
+// earlier frame smooths them.
+fn extension_texture_shift(in: VertexOut) -> vec3f {
+    let shift = frame.values[FRAME_PARTICLE_TIME].yzw;
+    if all(shift == vec3f(0.0)) || !draw_stands_still() || any(draw.clip_plane != vec4f(0.0)) {
+        return vec3f(0.0);
+    }
+    if any(abs(frame.values[FRAME_WATER_LIGHT].yz * abs(draw.pixel.xy) - 1.0) > vec2f(1e-3)) {
+        return vec3f(0.0);
+    }
+    let row = FRAME_SMOOTH_PLACE;
+    let point = draw.view * vec4f(in.world_position, 1.0);
+    return texture_shift_at(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], point, in.clip.xy, shift);
+}

@@ -170,7 +170,10 @@ fn bnoise(x: f32) -> f32 {
 override ALPHA_TO_COVERAGE: bool = false;
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-    let texel = textureSample(base_texture, base_sampler, in.coordinate);
+    // The smoothing over time: the read moves by a part of a pixel, and its level is sharper.
+    let shift = view_texture_shift(in.relative, in.position.xy);
+    let coordinate = in.coordinate - dpdx(in.coordinate) * shift.x - dpdy(in.coordinate) * shift.y;
+    let texel = textureSampleBias(base_texture, base_sampler, coordinate, shift.z);
     // The plane of the triangle, turned to the camera (the eye is at 0 in `relative`), and
     // the normal of the blade on the side that the camera sees: it changes only where the
     // camera crosses the plane of the triangle. A bent normal stays as it is.

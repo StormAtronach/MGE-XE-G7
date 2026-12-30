@@ -8,10 +8,10 @@ const PLACES: usize = 4;
 #[test]
 fn the_view_struct_has_the_size_of_its_wgsl() {
     // A matrix, twelve vectors of four numbers, the relative matrix, the debug lane
-    // and the z axis of the camera.
-    assert_eq!(size_of::<View>(), 4 * (16 + 12 * 4 + 16 + 4 + 4));
+    // the z axis of the camera, and the four rows of the smoothing over time.
+    assert_eq!(size_of::<View>(), 4 * (16 + 12 * 4 + 16 + 4 + 4 + 4 * 4));
     let view = crate::renderer::core_files::COMMON.part("view");
-    assert_eq!(view.matches(": vec4f,").count(), 14);
+    assert_eq!(view.matches(": vec4f,").count(), 18);
     // The two matrices of the struct and the parameter of `clip_with`.
     assert_eq!(view.matches(": mat4x4f,").count(), 3);
 }

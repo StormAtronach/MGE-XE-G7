@@ -2159,8 +2159,8 @@ mod gpu_tests {
             usage: wgpu::BufferUsages::VERTEX,
         });
 
-        // The view: 352 bytes (struct View of XE Common.wgsl), `relative` at 256 the identity.
-        let mut view = [0.0f32; 88];
+        // The view: 416 bytes (struct View of XE Common.wgsl), `relative` at 256 the identity.
+        let mut view = [0.0f32; 104];
         for i in 0..4 {
             view[64 + 5 * i] = 1.0;
         }

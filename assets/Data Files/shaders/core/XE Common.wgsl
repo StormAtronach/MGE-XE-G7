@@ -18,6 +18,13 @@ struct View {
     debug: vec4f,
     // The z axis of the camera of the view, for the bias of the original lights.
     camera_z: vec4f,
+    // The smoothing over time (`View::smooth`): three rows that give the pixel of a point in the
+    // picture before (`texture_shift_at`), and the move of the texture reads with their level. All 0
+    // without it.
+    smooth_x: vec4f,
+    smooth_y: vec4f,
+    smooth_w: vec4f,
+    smooth_shift: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: View;
 
@@ -44,6 +51,28 @@ fn clip_with(relative: mat4x4f, world: vec3f) -> vec4f {
 // (see `View::relative`).
 fn clip_of(world: vec3f) -> vec4f {
     return clip_with(u.relative, world);
+}
+
+// The move of the texture reads at a point less the eye (`relative`) in the pixel `pixel`: xy in
+// pixels, z what it adds to the level.
+fn view_texture_shift(relative: vec3f, pixel: vec2f) -> vec3f {
+    return texture_shift_at(u.smooth_x, u.smooth_y, u.smooth_w, vec4f(relative, 1.0), pixel, u.smooth_shift.xyz);
+}
+//! part: texture_shift
+
+// The motion on the screen, in pixels, from which the smoothing over time leaves a pixel plain.
+const SMOOTH_MOVED_MOST: f32 = 0.5;
+
+// The part of the shift `shift` of the texture reads that stays at the point `p`, which the pixel
+// `pixel` shows: all of it for a point that stays in its pixel, nothing from SMOOTH_MOVED_MOST on. The
+// dot products of the rows with `p` give the pixel of the point in the picture before.
+fn texture_shift_at(row_x: vec4f, row_y: vec4f, row_w: vec4f, p: vec4f, pixel: vec2f, shift: vec3f) -> vec3f {
+    let w = dot(row_w, p);
+    if w <= 0.0 {
+        return vec3f(0.0);
+    }
+    let moved = length(vec2f(dot(row_x, p), dot(row_y, p)) / w - pixel);
+    return shift * (1.0 - smoothstep(0.0, SMOOTH_MOVED_MOST, moved));
 }
 //! part: scattering
 

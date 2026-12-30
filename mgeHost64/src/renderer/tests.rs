@@ -2408,6 +2408,8 @@ mod set_free_tests {
             depth: None,
             before_depth: None,
             normals: None,
+            moving: None,
+            still_depth: None,
             lights: None,
         };
 
@@ -2557,6 +2559,8 @@ mod interior_start_tests {
             depth: None,
             before_depth: None,
             normals: None,
+            moving: None,
+            still_depth: None,
             lights: None,
         };
 
@@ -2659,6 +2663,8 @@ mod frame_value_tests {
                 depth: None,
                 before_depth: None,
                 normals: None,
+                moving: None,
+                still_depth: None,
                 lights: None,
             }
         }
@@ -2818,6 +2824,67 @@ mod frame_value_tests {
         let parameters = land.frame(&scene);
         assert!(parameters.blend, "the next frame has the terrain");
         assert!(before_world(&mut land, &scene), "and draws it");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The smoothing over time needs no sun's shadow: with the shadows off, and with distant land off, a
+    /// frame asks for the picture, the depth and the things that move, and its `post` writes the smoothed
+    /// picture into the target. With the tunable off, a frame asks for none of it.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_smoothing_over_time_works_without_shadows() {
+        let _one_at_a_time = crate::renderer::one_gpu_test_at_a_time();
+        let gpu = TestDevice::new();
+        let mut scene = gpu.scene();
+        let (mut land, root) = crate::renderer::tests::set_free_tests::land_with_no_data("smoothing-no-shadows");
+        land.shadows_enabled = false;
+        // A frame asks for the hello of d3d8.dll.
+        land.hello = Some("test".into());
+        let plain = land.frame(&scene);
+        assert!(!plain.moving && land.smoothing_frame.is_none());
+
+        land.tunables.command("set smooth.on 1");
+        let view = |format, usage| {
+            gpu.device
+                .counted_texture(&wgpu::TextureDescriptor {
+                    label: Some("test"),
+                    size: wgpu::Extent3d {
+                        width: 64,
+                        height: 64,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .counted_view(&Default::default())
+        };
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let picture = view(wgpu::TextureFormat::Rgba16Float, attachment);
+        let depth = view(wgpu::TextureFormat::Depth32Float, attachment);
+        let target = view(scene.target_format, attachment);
+        for frame in 1..4 {
+            scene.frame = frame;
+            (scene.picture, scene.depth) = (None, None);
+            let parameters = land.frame(&scene);
+            assert!(parameters.post && parameters.moving);
+            assert!(
+                !land.shadow_in_frame && land.temporal_frame.is_none(),
+                "no shadow in the frame"
+            );
+            let reads = land.reads(ReadingCall::Post);
+            assert!(reads.picture && reads.depth);
+            (scene.picture, scene.depth) = (Some(&picture), Some(&depth));
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            land.post(&scene, &mut encoder, &target);
+            gpu.queue.submit([encoder.finish()]);
+        }
+        let smoothing = land.smoothing.as_ref().expect("the resolves made it");
+        assert_eq!((smoothing.resolves, smoothing.resets), (3, 1));
         std::fs::remove_dir_all(&root).ok();
     }
 

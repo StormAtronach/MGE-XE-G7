@@ -137,7 +137,7 @@ pub(crate) static WORLD: CoreFile = core_file!(
 
 /// The parts that the other core files share (`XE Common.fx`): the view group, the formula of
 /// the scattering, and the fog.
-pub(crate) static COMMON: CoreFile = core_file!("XE Common.wgsl", &["view", "scattering", "fog"]);
+pub(crate) static COMMON: CoreFile = core_file!("XE Common.wgsl", &["view", "texture_shift", "scattering", "fog"]);
 
 /// Every core file.
 static FILES: [&CoreFile; 13] = [
@@ -685,7 +685,7 @@ mod tests {
         // W878: the grass past the view range of the game has the fog of the distant land.
         // W893: the light of a pixel stops at 1 (`light_within_limit`): the world, the landscape, the
         // statics and the grass.
-        assert_eq!(fnv(GRASS.text()), 0x30a0_5ff9_3181_4881);
+        assert_eq!(fnv(GRASS.text()), 0xae03_58b1_d191_b41f);
         // W874: the depth map with a comparison sampler, the PCF filter, the normal offset and
         // the depth-only casters; the grass and the water volumes read the map with the filter.
         assert_eq!(fnv(SHADOW.part("cascades")), 0x5bf8_5ac6_4870_f435);
@@ -721,10 +721,10 @@ mod tests {
         assert_eq!(fnv(CAUSTICS.part("caustics")), 0x9672_cfff_3a82_4187);
         assert_eq!(fnv(STATICS.part("set")), 0xda48_a194_f44d_ea42);
         // W841: the statics and the landscape no longer read the lamp switches (`values.w`).
-        assert_eq!(fnv(STATICS.part("statics")), 0xebc2_441e_4b2b_72fb);
+        assert_eq!(fnv(STATICS.part("statics")), 0x68cc_2dd7_a8e4_9bc5);
         // W811: the 4-texture ground blend behind land.range.y. Step 5b: one read for the squares
         // that share the own texture.
-        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0xe408_06b2_2abe_9ce2);
+        assert_eq!(fnv(LANDSCAPE.part("landscape")), 0x9e72_5123_fdeb_cd88);
         assert_eq!(fnv(SKY.part("sky")), 0xba41_e35b_24d1_f153);
         assert_eq!(fnv(SKY.part("clouds_color")), 0x39ba_a84c_0d98_ddff);
         // The constants `LIGHT_FUNCTIONS`, `TONE_CURVES` and `DRAW_SHADER` of renderer.rs (audit
@@ -734,11 +734,14 @@ mod tests {
         assert_eq!(fnv(WORLD.part("material_color")), 0xf9fc_ca4b_1e99_2990);
         assert_eq!(fnv(WORLD.part("sun_shadow_color")), 0xdf43_4f8c_ad6b_1a7b);
         assert_eq!(fnv(WORLD.part("tone")), 0x78ce_e251_3bf6_1651);
-        assert_eq!(fnv(WORLD.part("shade")), 0xaab9_57f6_bd9b_a1dd);
+        assert_eq!(fnv(WORLD.part("shade")), 0x6ec6_bbc4_2be9_29ff);
         // The z axis of the camera of each view (`camera_z`, audit C7).
-        assert_eq!(fnv(COMMON.part("view")), 0x0288_9bd5_d8f5_f3fa);
+        assert_eq!(fnv(COMMON.part("view")), 0xd9a0_6718_36c2_3e36);
         assert_eq!(fnv(COMMON.part("scattering")), 0xa495_cf96_89b8_2ccf);
         assert_eq!(fnv(COMMON.part("fog")), 0x7522_f966_3db1_99ae);
+        // The smoothing over time: the texture reads of the world, the landscape, the statics and the
+        // grass move by `texture_shift_at`, and the view has the 4 rows for it.
+        assert_eq!(fnv(COMMON.part("texture_shift")), 0x4b94_529c_f7bd_99b0);
     }
 
     #[test]

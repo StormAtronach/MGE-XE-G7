@@ -105,13 +105,17 @@ fn blended_albedo(square: vec2i, patch_uv: vec2f, ddx_atlas: vec2f, ddy_atlas: v
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     // A patch has 512 units.
-    let patch_coord = in.local / 512.0;
-    let ddx_patch = dpdx(patch_coord);
-    let ddy_patch = dpdy(patch_coord);
+    let own_coord = in.local / 512.0;
+    let ddx_patch = dpdx(own_coord);
+    let ddy_patch = dpdy(own_coord);
+    // The smoothing over time: the reads move by a part of a pixel, and their level is sharper.
+    let shift = view_texture_shift(in.world - u.eye.xyz, in.position.xy);
+    let sharper = exp2(shift.z);
+    let patch_coord = own_coord - ddx_patch * shift.x - ddy_patch * shift.y;
     let patch_uv = fract(patch_coord);
-    let ddx_atlas = ddx_patch * land.atlas.x * land.atlas_more.xy;
-    let ddy_atlas = ddy_patch * land.atlas.x * land.atlas_more.xy;
-    let far_albedo = textureSample(patch_albedo, smooth_sampler, patch_coord * land.terrain.zw).rgb;
+    let ddx_atlas = ddx_patch * sharper * land.atlas.x * land.atlas_more.xy;
+    let ddy_atlas = ddy_patch * sharper * land.atlas.x * land.atlas_more.xy;
+    let far_albedo = textureSampleBias(patch_albedo, smooth_sampler, patch_coord * land.terrain.zw, shift.z).rgb;
 
     let size = vec2i(textureDimensions(material));
     let cell = clamp(vec2i(floor(patch_coord)), vec2i(0), size - vec2i(1));

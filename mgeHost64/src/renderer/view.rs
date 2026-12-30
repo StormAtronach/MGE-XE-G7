@@ -102,6 +102,9 @@ pub struct View {
     /// goes along (`lamp_sums`). The reflection in the water has the main camera's, so a surface in
     /// it is as bright as the surface itself.
     pub camera_z: [f32; 4],
+    /// The smoothing over time ([`super::smoothing::Frame::view_rows`]): 0 without it, and in a view that
+    /// is not the picture's.
+    pub smooth: [[f32; 4]; 4],
 }
 
 /// The debug lane of a view ([`View::debug`]): x is 1 with the debug views `fog` and `glow`, and y
@@ -134,7 +137,12 @@ const IDENTITY: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1
 
 /// The code of the view group for the start of a shader: `u` and the lamps.
 pub fn wgsl() -> String {
-    format!("{}{}", COMMON.part("view"), lamp_grid::wgsl_at(1))
+    format!(
+        "{}{}{}",
+        COMMON.part("view"),
+        COMMON.part("texture_shift"),
+        lamp_grid::wgsl_at(1)
+    )
 }
 
 /// The views of their own that drew the full tier (the places that the player allows): which
