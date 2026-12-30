@@ -10,8 +10,9 @@
 //!    own that go to the GPU before the frame.
 //!
 //! A cube is drawn again only when a shape in the light of its lamp moves, comes or goes, or the
-//! lamp moves ([`nirender_wgpu::Replay::lamp_casters`]). A lamp that gets a cube is drawn in the
-//! same frame. The other changes share [`Inputs::per_frame`] cubes in a frame, the oldest first.
+//! lamp moves ([`nirender_wgpu::Replay::lamp_casters`]). A lamp that gets a cube, that moves (a
+//! carried torch) or that is close to the eye is drawn in the same frame. The other changes share
+//! [`Inputs::per_frame`] cubes in a frame, the oldest first.
 //!
 //! Every number that is a choice of the look or of the cost is a tunable (`lamps.shadows.*`).
 
@@ -68,11 +69,30 @@ pub fn put_shades(lights: &mut [LightData], world: &WorldLightSlots, on: bool, b
     }
 }
 
+/// How far a lamp moves before it counts as moved. The place of a light is a 32-bit number from the
+/// camera, so a camera that moves changes the last digits of the place of each lamp.
+const MOVED: f64 = 0.01;
+
+/// The distance between two places.
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// Whether the cube of `lamp`, last drawn with the casters `drawn` and the lamp at `place`, is drawn
+/// again: [`None`] when nothing changed, else whether it has to be in this frame. The cube of a lamp
+/// that moved is wrong at once: a wall near the lamp puts a shadow on itself.
+fn due_now(drawn: u64, place: [f64; 3], stamp: u64, lamp: &Lamp, eye: [f64; 3], close: f32) -> Option<bool> {
+    let moved = distance(place, lamp.place) > MOVED;
+    (moved || drawn != stamp).then(|| moved || distance(lamp.place, eye) <= close as f64)
+}
+
 /// The values of the tunables for a frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Inputs {
-    /// The cubes drawn again in a frame for casters that moved.
+    /// The cubes drawn again in a frame for casters that moved, of the lamps that are not close.
     pub per_frame: usize,
+    /// A lamp within this distance of the eye is drawn again at each change, beside `per_frame`.
+    pub close: f32,
     /// The seconds in which a shadow comes and goes when its lamp takes or loses a cube.
     pub fade: f32,
     /// A lamp that has a cube keeps it until another one matters this many times more.
@@ -222,8 +242,7 @@ impl LampShadows {
                     }
                     let place: [f64; 3] = core::array::from_fn(|i| light.position[i] as f64 + world.origin[i]);
                     let reach = 1.0 / light.cone[3];
-                    let distance = (0..3).map(|i| (place[i] - eye[i]).powi(2)).sum::<f64>().sqrt() as f32;
-                    let score = score(light, reach, distance);
+                    let score = score(light, reach, distance(place, eye) as f32);
                     let lamp = Lamp { place, reach, owner };
                     (score > 0.0 && reach > 2.0 * inputs.near).then_some(Candidate { slot, lamp, score })
                 })
@@ -303,19 +322,21 @@ impl LampShadows {
             .collect();
         let lamps: Vec<Lamp> = held.iter().map(|&(_, lamp)| lamp).collect();
         let stamps = replay.lamp_casters(&lamps, inputs.classes);
-        // The cubes to draw: never drawn, then those whose lamp moved, then the oldest.
-        let mut due: Vec<(u8, u32, usize, u64)> = Vec::new();
+        // The cubes to draw: first those that cannot wait, then the oldest.
+        let mut due: Vec<(bool, u32, usize, u64)> = Vec::new();
         for (&(index, lamp), &stamp) in held.iter().zip(&stamps) {
             match self.cubes[index].and_then(|cube| cube.drawn) {
-                None => due.push((0, 0, index, stamp)),
-                Some((_, place, at)) if place != lamp.place => due.push((1, at, index, stamp)),
-                Some((drawn, _, at)) if drawn != stamp => due.push((2, at, index, stamp)),
-                _ => {}
+                None => due.push((false, 0, index, stamp)),
+                Some((drawn, place, at)) => {
+                    if let Some(now) = due_now(drawn, place, stamp, &lamp, scene.eye, inputs.close) {
+                        due.push((!now, at, index, stamp));
+                    }
+                }
             }
         }
         due.sort_unstable();
-        let new = due.iter().filter(|d| d.0 == 0).count();
-        due.truncate(new + inputs.per_frame);
+        let at_once = due.iter().filter(|d| !d.0).count();
+        due.truncate(at_once + inputs.per_frame);
         self.sums.2 += 1;
         if !due.is_empty() {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -534,5 +555,21 @@ mod tests {
         assert!(many(1.1).iter().all(|c| c.slot != 99));
         assert!(many(1.5).iter().any(|c| c.slot == 99));
         assert_eq!(many(1.5).len(), 16);
+    }
+
+    /// The rounding of a place is no move, a lamp that moves cannot wait, and the casters can only
+    /// where the lamp is far from the eye.
+    #[test]
+    fn a_moved_lamp_is_drawn_at_once() {
+        let eye = [-9000.0, 0.0, 0.0];
+        let lamp = |x: f64| Lamp {
+            place: [x, 0.0, 0.0],
+            ..candidate(0, 1.0).lamp
+        };
+        let due = |stamp, x, close| due_now(7, [0.0; 3], stamp, &lamp(x), eye, close);
+        assert_eq!(due(7, 0.0005, 0.0), None);
+        assert_eq!(due(7, 0.5, 0.0), Some(true));
+        assert_eq!(due(8, 0.0, 512.0), Some(false));
+        assert_eq!(due(8, 0.0, 9500.0), Some(true));
     }
 }

@@ -111,6 +111,8 @@ pub const LAMP_SHADOW_STRENGTH: &str = "lamps.shadows.strength";
 pub const LAMP_SHADOW_SOFT: &str = "lamps.shadows.soft";
 /// The same: the lamps drawn again in a frame because something moved in their light.
 pub const LAMP_SHADOW_PER_FRAME: &str = "lamps.shadows.per_frame";
+/// The same: a lamp this near to the eye is drawn again at each change, beside those of a frame.
+pub const LAMP_SHADOW_CLOSE: &str = "lamps.shadows.close";
 /// The same: the lamps with a map, and the texels across a face of it. A change makes the maps again.
 pub const LAMP_SHADOW_LAMPS: &str = "lamps.shadows.lamps";
 pub const LAMP_SHADOW_SIZE: &str = "lamps.shadows.size";
@@ -320,6 +322,7 @@ mod tests {
             LAMP_SHADOW_STRENGTH,
             LAMP_SHADOW_SOFT,
             LAMP_SHADOW_PER_FRAME,
+            LAMP_SHADOW_CLOSE,
             LAMP_SHADOW_LAMPS,
             LAMP_SHADOW_SIZE,
             LAMP_SHADOW_READS,

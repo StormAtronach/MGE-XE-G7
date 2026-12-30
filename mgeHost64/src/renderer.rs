@@ -5996,6 +5996,7 @@ impl DistantLand {
     fn lamp_shadow_inputs(&self) -> lamp_shadows::Inputs {
         lamp_shadows::Inputs {
             per_frame: self.tunables.get(tunables::LAMP_SHADOW_PER_FRAME).round() as usize,
+            close: self.tunables.get(tunables::LAMP_SHADOW_CLOSE),
             fade: self.tunables.get(tunables::LAMP_SHADOW_FADE),
             keep: self.tunables.get(tunables::LAMP_SHADOW_KEEP),
             near: self.tunables.get(tunables::LAMP_SHADOW_NEAR),
