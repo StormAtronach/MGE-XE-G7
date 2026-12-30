@@ -270,8 +270,8 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
 
 // The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
 // direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y how
-// far its shadow has faded in, z the near plane of its faces. `surface` is the normal of the triangle itself, toward the
-// lamp or away from it: each read of the soft edge compares at the depth of that plane.
+// far its shadow has faded in. `surface` is the normal of the triangle itself, toward the lamp or
+// away from it: each read of the soft edge compares at the depth of that plane.
 // The place of a direction in the six faces of a lamp's map: the layer in z (+x, -x, +y, -y, +z,
 // -z), and the texture coordinate.
 fn lamp_face(ray: vec3f) -> vec3f {
@@ -297,7 +297,7 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
     }
     let from_lamp = p - light.position.xyz;
     let distance = length(from_lamp);
-    let near = light.direction.z;
+    let near = frame.values[FRAME_LAMP_SHADOW_STRENGTH].y;
     let far = 1.0 / light.cone.w;
     // x the softness in texels, y the reads, z the bias, w the normal offset in texels.
     let settings = frame.values[FRAME_LAMP_SHADOWS];
@@ -329,12 +329,38 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
     return mix(1.0, lit / reads, light.direction.y);
 }
 
-// The light `whole` of a pixel (diffuse and ambient) with `blocked` of it in the shadow of lamps: how
+// The part of a lamp's light that its own object lets out at `p`: the shade above it and the bowl
+// below it stop the rest (`lamp_shade.rs` of the plugin). z of the direction of a point light has the
+// degrees from straight up that are covered, 256 times those from straight down, and 65536 times
+// the size of the object, whose own parts keep their light. 0 has no shade.
+fn lamp_open(light: Light, p: vec3f) -> f32 {
+    if light.direction.z <= 0.0 || light.position.w != 1.0 {
+        return 1.0;
+    }
+    let word = u32(light.direction.z);
+    let top = f32(word & 255u);
+    let bottom = f32((word >> 8u) & 255u);
+    let size = f32(word >> 16u);
+    let ray = p - light.position.xyz;
+    let distance = max(length(ray), 0.001);
+    let angle = degrees(acos(clamp(ray.z / distance, -1.0, 1.0)));
+    let edge = max(frame.values[FRAME_LAMP_SHADOW_STRENGTH].w, 0.1);
+    var open = 1.0;
+    if top > 0.0 {
+        open = smoothstep(top - edge, top + edge, angle);
+    }
+    if bottom > 0.0 {
+        open *= smoothstep(bottom - edge, bottom + edge, 180.0 - angle);
+    }
+    return mix(1.0, open, smoothstep(size, size * 1.5 + 0.1, distance));
+}
+
+// The light `whole` of a pixel (diffuse and ambient) with `blocked` of it stopped before the pixel: how
 // much of all the light stays, beside the blocked part itself. A strength above 1 makes the shadow
 // darker than the lamp alone can: the light that stays goes down with the lamp's share of it, so the
 // shadow ends where the lamp's light ends, and nothing outside it changes.
-fn lamp_shadow_depth(whole: vec3f, blocked: vec3f) -> f32 {
-    let more = frame.values[FRAME_LAMP_SHADOW_STRENGTH].x - 1.0;
+fn lamp_shadow_depth(whole: vec3f, blocked: vec3f, strength: f32) -> f32 {
+    let more = strength - 1.0;
     let weights = vec3f(0.299, 0.587, 0.114);
     let taken = dot(blocked, weights);
     if more <= 0.0 || taken <= 0.0 {
@@ -594,9 +620,12 @@ fn extension_shade(in: VertexOut) -> vec4f {
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
     var specular = vec3f(0.0);
-    // The part of `d` that something between a lamp and the pixel stops.
+    // The part of `d` that something between a lamp and the pixel stops, and the part that the lamp's
+    // own shade stops. x how dark a shadow is, z the same for a shade.
     var blocked = vec3f(0.0);
-    let taken = clamp(frame.values[FRAME_LAMP_SHADOW_STRENGTH].x, 0.0, 1.0);
+    var shaded = vec3f(0.0);
+    let dark = frame.values[FRAME_LAMP_SHADOW_STRENGTH];
+    let taken = clamp(dark, vec4f(0.0), vec4f(1.0));
     // The sun's light of a PBR draw, apart: the sun's shadow takes it (design W755 v3.4 B).
     var sun_diffuse = vec3f(0.0);
     var sun_specular = vec3f(0.0);
@@ -667,22 +696,28 @@ fn extension_shade(in: VertexOut) -> vec4f {
             if pbr {
                 let terms = pbr_light_terms(light, surface, in.world_position);
                 var lit = 1.0;
+                var open = 1.0;
                 if any(terms.d + terms.s > vec3f(0.00001)) {
                     lit = lamp_lit(light, face, in.world_position);
+                    open = lamp_open(light, in.world_position);
                 }
                 d += terms.d;
-                blocked += terms.d * (1.0 - lit);
-                specular += terms.s * mix(1.0, lit, taken);
+                blocked += terms.d * open * (1.0 - lit);
+                shaded += terms.d * (1.0 - open);
+                specular += terms.s * mix(1.0, lit, taken.x) * mix(1.0, open, taken.z);
                 a += terms.a;
                 continue;
             }
             let terms = light_terms(light, normal, in.world_position);
             var lit = 1.0;
+            var open = 1.0;
             if any(terms.d > vec3f(0.002)) {
                 lit = lamp_lit(light, face, in.world_position);
+                open = lamp_open(light, in.world_position);
             }
             d += terms.d;
-            blocked += terms.d * (1.0 - lit);
+            blocked += terms.d * open * (1.0 - lit);
+            shaded += terms.d * (1.0 - open);
             a += terms.a;
         }
     }
@@ -692,8 +727,8 @@ fn extension_shade(in: VertexOut) -> vec4f {
         d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));
     }
     if world {
-        let stays = lamp_shadow_depth(d + a, blocked);
-        d = (d - blocked * taken) * stays;
+        let stays = lamp_shadow_depth(d + a, blocked, dark.x) * lamp_shadow_depth(d + a, shaded, dark.z);
+        d = (d - blocked * taken.x - shaded * taken.z) * stays;
         a *= stays;
         specular *= stays;
     }

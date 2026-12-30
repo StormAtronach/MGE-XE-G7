@@ -55,7 +55,8 @@ rows! {
     /// offset in texels.
     LAMP_SHADOWS = 29;
     /// x how dark the shadows of the lamps are (`lamp_shadow_depth` of the world shader): 1 takes the
-    /// light of the lamp, more takes other light too.
+    /// light of the lamp, more takes other light too. y the near plane of their maps. z how dark the
+    /// lamps' own shades are, as x (`lamp_open`), w the softness of their edges in degrees.
     LAMP_SHADOW_STRENGTH = 30;
 }
 

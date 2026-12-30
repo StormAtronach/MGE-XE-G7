@@ -126,6 +126,13 @@ pub const LAMP_SHADOW_FADE: &str = "lamps.shadows.fade";
 pub const LAMP_SHADOW_KEEP: &str = "lamps.shadows.keep";
 /// The same: what is nearer to a lamp than this casts no shadow of it.
 pub const LAMP_SHADOW_NEAR: &str = "lamps.shadows.near";
+/// How dark it is where a lamp's own object covers its light (`lamp_open` of the world shader): 0 has
+/// no shades, 1 takes the lamp's light, more takes other light too. It needs no shadow map.
+pub const LAMP_SHADES: &str = "lamps.shades";
+/// The same: 1 with the bowls and stands under the lamps, 0 with only the shades above them.
+pub const LAMP_SHADES_BELOW: &str = "lamps.shades.below";
+/// The same: the softness of the edge, in degrees.
+pub const LAMP_SHADE_SOFT: &str = "lamps.shades.soft";
 
 /// A parameter. Its label is for the sliders of the options mod: this program does not read it.
 struct Tunable {
@@ -321,6 +328,9 @@ mod tests {
             LAMP_SHADOW_FADE,
             LAMP_SHADOW_KEEP,
             LAMP_SHADOW_NEAR,
+            LAMP_SHADES,
+            LAMP_SHADES_BELOW,
+            LAMP_SHADE_SOFT,
         ] {
             let tunable = tunables
                 .list

@@ -5,7 +5,7 @@
 //!
 //! 1. [`LampShadows::choose`], from the shade of the table's lights: which lamps have a cube, and
 //!    how strong each shadow is. The pixel finds the cube in the direction of the light, which a
-//!    point light does not use: x the cube plus 1 (0: no shadow), y how far the shadow has faded in, z the near plane.
+//!    point light does not use: x the cube plus 1 (0: no shadow), y how far the shadow has faded in.
 //! 2. [`LampShadows::draw`], before the world: the cubes whose casters changed, in passes of their
 //!    own that go to the GPU before the frame.
 //!
@@ -17,7 +17,7 @@
 
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::stamps::StampKind;
-use nirender_wgpu::{Lamp, LightData, Replay, SceneView, TableCast, WorldLightSlots, wgpu};
+use nirender_wgpu::{Lamp, LightData, Replay, SceneView, TableCast, WorldLightSlot, WorldLightSlots, wgpu};
 use std::rc::Rc;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -50,6 +50,22 @@ fn face_matrix(face: usize, place: [f64; 3], near: f64, far: f64) -> [f64; 16] {
     m[14] = -dot(ahead) * scale - near * scale;
     m[15] = -dot(ahead);
     m
+}
+
+/// Puts the shade of each lamp into its light, for `lamp_open` of the world shader. A light keeps no
+/// shade from the frame before. `below`: what is under the lamp covers its light too.
+pub fn put_shades(lights: &mut [LightData], world: &WorldLightSlots, on: bool, below: bool) {
+    for light in &world.slots {
+        let mut shade = if on { light.shade } else { Default::default() };
+        if !below {
+            shade.bottom = 0;
+        }
+        if let Some(light) = lights.get_mut(light.slot as usize).filter(|light| light.position[3] == 1.0) {
+            // Whole numbers below 2^24 are exact in a float. The size alone is no shade.
+            let word = u32::from_le_bytes([shade.top, shade.bottom, shade.size, 0]);
+            light.direction[2] = if word & 0xFFFF == 0 { 0.0 } else { word as f32 };
+        }
+    }
 }
 
 /// The values of the tunables for a frame.
@@ -198,7 +214,7 @@ impl LampShadows {
             let candidates = world
                 .slots
                 .iter()
-                .filter_map(|&(slot, owner)| {
+                .filter_map(|&WorldLightSlot { slot, owner, .. }| {
                     let light = lights.get(slot as usize)?;
                     // A light with no end is not in the clusters of the world.
                     if light.position[3] != 1.0 || light.cone[3] <= 0.0 {
@@ -219,7 +235,6 @@ impl LampShadows {
             if let Some(light) = lights.get_mut(cube.slot as usize) {
                 light.direction[0] = (index + 1) as f32;
                 light.direction[1] = cube.weight;
-                light.direction[2] = inputs.near;
             }
         }
     }
@@ -406,6 +421,34 @@ impl LampShadows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shade_goes_into_a_point_light_only() {
+        let mut lights: Vec<LightData> = vec![bytemuck::Zeroable::zeroed(); 3];
+        lights[0].position[3] = 1.0;
+        lights[1].position[3] = 2.0;
+        lights[2].position[3] = 1.0;
+        lights.iter_mut().for_each(|light| light.direction[2] = 0.5);
+        let shade = |top, bottom, size| nirender_wgpu::LampShade { top, bottom, size };
+        let of = |slot, shade| WorldLightSlot { slot, owner: 0, shade };
+        let world = WorldLightSlots {
+            origin: [0.0; 3],
+            slots: vec![
+                of(0, shade(180, 177, 255)),
+                of(1, shade(1, 1, 1)),
+                of(2, shade(0, 0, 9)),
+                of(7, shade(1, 1, 1)),
+            ],
+        };
+        put_shades(&mut lights, &world, true, true);
+        let word = lights[0].direction[2] as u32;
+        assert_eq!((word & 255, (word >> 8) & 255, word >> 16), (180, 177, 255));
+        assert_eq!((lights[1].direction[2], lights[2].direction[2]), (0.5, 0.0));
+        put_shades(&mut lights, &world, true, false);
+        assert_eq!(lights[0].direction[2] as u32, 180 + (255 << 16));
+        put_shades(&mut lights, &world, false, true);
+        assert_eq!(lights[0].direction[2], 0.0);
+    }
 
     fn clip(m: &[f64; 16], p: [f64; 3]) -> [f64; 4] {
         core::array::from_fn(|j| p[0] * m[j] + p[1] * m[4 + j] + p[2] * m[8 + j] + m[12 + j])

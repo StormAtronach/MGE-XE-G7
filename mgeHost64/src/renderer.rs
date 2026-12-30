@@ -4037,7 +4037,12 @@ impl Extension for DistantLand {
         self.choose_light();
         self.start_lamp_shadows(scene);
         values[frame_slots::LAMP_SHADOWS] = self.lamp_shadow_filter();
-        values[frame_slots::LAMP_SHADOW_STRENGTH] = [self.tunables.get(tunables::LAMP_SHADOW_STRENGTH), 0.0, 0.0, 0.0];
+        values[frame_slots::LAMP_SHADOW_STRENGTH] = [
+            self.tunables.get(tunables::LAMP_SHADOW_STRENGTH),
+            self.tunables.get(tunables::LAMP_SHADOW_NEAR),
+            self.tunables.get(tunables::LAMP_SHADES),
+            self.tunables.get(tunables::LAMP_SHADE_SOFT),
+        ];
         let lamps_cast = self.lamp_shadows.is_some();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
@@ -4180,9 +4185,11 @@ impl Extension for DistantLand {
             p.shade_lights(lights, [view[2], view[6], view[10]], false);
             table.radial_fog = true;
             // A point light has no direction: the shader finds the cube of its shadow there.
-            for light in lights.iter_mut().filter(|light| light.position[3] != 3.0) {
+            for light in lights.iter_mut().filter(|light| light.position[3] == 1.0) {
                 light.direction[0] = 0.0;
             }
+            let set = |name| self.tunables.get(name) > 0.0;
+            lamp_shadows::put_shades(lights, world, set(tunables::LAMP_SHADES), set(tunables::LAMP_SHADES_BELOW));
             let inputs = self.lamp_shadow_inputs();
             if let Some(lamps) = self.lamp_shadows.as_mut() {
                 lamps.choose(self.frames_seen as u32, self.lamp_step, self.lamp_eye, lights, world, &inputs);
