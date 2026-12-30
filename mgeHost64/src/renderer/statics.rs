@@ -1272,8 +1272,8 @@ pub(super) fn packed_cell(position: [f32; 2]) -> u32 {
 /// merged static has the references of one cell and stands at the mean of their positions, so it
 /// is in that cell too, wherever its mesh reaches.
 ///
-/// The cost: a reference that the game has not drawn since its cell came (and that no map tile
-/// recorded: `map_casts.rs` of the plugin) casts no shadow until it is in view once.
+/// The cost: a reference that the read of its cell did not take (`cell_casts.rs` of the plugin:
+/// one that a script shows later) casts no shadow until it is in view once.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoadedCells {
     /// The first cell in x and y, and the cell after the last; all 0 for none.
