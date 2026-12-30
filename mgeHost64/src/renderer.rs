@@ -60,6 +60,8 @@ mod ripples;
 mod shader_check;
 mod shadow;
 mod shadow_temporal;
+#[cfg(test)]
+mod shared_structs;
 mod statics;
 mod tunables;
 mod view;

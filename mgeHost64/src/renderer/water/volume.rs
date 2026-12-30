@@ -1501,6 +1501,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_structs_of_a_surface_have_the_fields_of_their_wgsl() {
+        use crate::renderer::shared_structs::{assert_shared, wgsl_struct};
+        let text = WATER_VOLUME.part("volume");
+        assert_shared!(text, "Lighting", Lighting: sun, origin, underwater);
+        // The first fields of the crate's clusters: the surfaces do not read the others.
+        let world = nirender_wgpu::world_shader_source("", nirender_wgpu::TextureTier::A);
+        let (ours, _) = wgsl_struct(text, "Clusters");
+        assert_eq!(ours, wgsl_struct(&world, "Clusters").0[..ours.len()]);
+        // A copy of the crate's light.
+        assert_shared!(text, "Light", nirender_wgpu::LightData:
+            diffuse, ambient, position, direction, attenuation, cone);
+        assert_shared!(text, "Surface", Surface: world, tint, anchor, sky, flow, look, flags, clip, far, params);
+    }
+
+    #[test]
     fn the_markers() {
         assert!(marked(99998.0) && marked(99997.0) && marked(100000.0) && marked(104095.0));
         assert!(!marked(99999.0) && !marked(0.0) && !marked(104096.0) && !marked(10.0));

@@ -5232,3 +5232,14 @@ mod core_mod_file_tests {
         assert_eq!(read(&order), Reads::ALL);
     }
 }
+
+#[cfg(test)]
+mod land_uniforms_tests {
+    use super::super::LandUniforms;
+
+    #[test]
+    fn the_land_struct_has_the_fields_of_its_wgsl() {
+        let text = crate::renderer::core_files::LANDSCAPE.part("landscape");
+        crate::renderer::shared_structs::assert_shared!(text, "Land", LandUniforms: terrain, atlas, atlas_more, patterns, range);
+    }
+}

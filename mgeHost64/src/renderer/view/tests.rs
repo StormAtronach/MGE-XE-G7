@@ -6,14 +6,11 @@ use super::*;
 const PLACES: usize = 4;
 
 #[test]
-fn the_view_struct_has_the_size_of_its_wgsl() {
-    // A matrix, twelve vectors of four numbers, the relative matrix, the debug lane
-    // and the z axis of the camera.
-    assert_eq!(size_of::<View>(), 4 * (16 + 12 * 4 + 16 + 4 + 4));
-    let view = crate::renderer::core_files::COMMON.part("view");
-    assert_eq!(view.matches(": vec4f,").count(), 14);
-    // The two matrices of the struct and the parameter of `clip_with`.
-    assert_eq!(view.matches(": mat4x4f,").count(), 3);
+fn the_view_struct_has_the_fields_of_its_wgsl() {
+    let text = crate::renderer::core_files::COMMON.part("view");
+    crate::renderer::shared_structs::assert_shared!(text, "View", View:
+        view_projection, eye, fog_color, fog, flags, sun_direction, sun_color, ambient, sun_pos, sky, outscatter,
+        inscatter, sun_altitude, relative, debug, camera_z);
 }
 
 /// The relative matrix gives the clip position of the absolute one, computed in f64.

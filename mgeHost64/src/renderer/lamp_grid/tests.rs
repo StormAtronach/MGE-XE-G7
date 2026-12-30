@@ -659,9 +659,18 @@ fn no_lamps_make_buffers_of_one_element() {
 }
 
 #[test]
-fn the_lamp_is_64_bytes_and_the_wgsl_names_its_bindings() {
-    assert_eq!(size_of::<GpuLamp>(), 64);
-    assert_eq!(size_of::<LampValues>(), 96);
+fn the_structs_of_the_lamps_have_the_fields_of_their_wgsl() {
+    use crate::renderer::shared_structs::{assert_shared, rust_fields, wgsl_struct};
+    assert_shared!(LAMPS_WGSL, "LampValues", LampValues: grid, counts, values, haze, haze_end, motion);
+    // The shader has the two pads of a lamp as fields of their own.
+    let mut fields = rust_fields!(GpuLamp: position, end, color, flags, terms, wrap, bias, phase);
+    let pad = std::mem::offset_of!(GpuLamp, pad);
+    fields.extend([("pad1".to_string(), pad, 4), ("pad2".to_string(), pad + 4, 4)]);
+    assert_eq!(wgsl_struct(LAMPS_WGSL, "Lamp"), (fields, size_of::<GpuLamp>()));
+}
+
+#[test]
+fn the_wgsl_of_the_lamps_names_its_bindings() {
     let code = wgsl_at(1);
     assert!(code.contains("@group(0) @binding(1) var<uniform> lamp_values"));
     assert!(code.contains("@group(0) @binding(3) var<storage, read> lamp_grid"));

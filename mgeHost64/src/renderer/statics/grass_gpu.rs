@@ -755,8 +755,20 @@ impl GrassGpu {
 
 #[cfg(test)]
 mod tests {
-    /// The compute shader compiles as the device checks it, and its structs have the sizes of
-    /// the buffers.
+    /// The structs of the buffers have the fields of the shader's. The shader has the record of an item
+    /// as three rows.
+    #[test]
+    fn the_structs_of_the_cull_have_the_fields_of_their_wgsl() {
+        use super::{Item, Uniforms};
+        use crate::renderer::shared_structs::{assert_shared, rust_fields, wgsl_struct};
+        assert_shared!(super::SHADER, "Cull", Uniforms: planes, eye, range, counts);
+        let record = std::mem::offset_of!(Item, record);
+        let mut fields: Vec<_> = (0..3).map(|row| (format!("row{row}"), record + row * 16, 16)).collect();
+        fields.extend(rust_fields!(Item: radius, rank, slot, _pad as pad));
+        assert_eq!(wgsl_struct(super::SHADER, "Item"), (fields, size_of::<Item>()));
+    }
+
+    /// The compute shader compiles as the device checks it, and its draw has the size of the buffer's.
     #[test]
     fn the_cull_shader_of_the_grass_is_valid() {
         use nirender_wgpu::wgpu::naga::TypeInner;
@@ -767,8 +779,6 @@ mod tests {
                 _ => None,
             })
         };
-        assert_eq!(span("Cull"), Some(size_of::<super::Uniforms>()));
-        assert_eq!(span("Item"), Some(size_of::<super::Item>()));
         assert_eq!(span("Draw"), Some(super::DRAW as usize));
         assert!(super::SHADER.contains(&format!("RECORDS = {}u", super::RECORDS)));
         assert!(super::SHADER.contains(&format!("GROUP = {}u", super::GROUP)));

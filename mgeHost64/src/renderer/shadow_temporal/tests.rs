@@ -288,3 +288,9 @@ fn the_raw_pass_gives_the_shadow_library() {
 }
 
 mod gpu;
+
+#[test]
+fn the_resolve_struct_has_the_fields_of_its_wgsl() {
+    crate::renderer::shared_structs::assert_shared!(COMMON_SHADER, "Resolve", ResolveUniform:
+        to_previous, projection, projection_more, picture, resolve, sun);
+}

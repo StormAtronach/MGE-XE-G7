@@ -190,14 +190,9 @@ mod tests {
     }
 
     #[test]
-    fn the_water_struct_has_the_size_of_its_wgsl() {
-        // A matrix and thirteen vectors of four numbers.
-        assert_eq!(size_of::<Uniforms>(), 4 * (16 + 13 * 4));
-        let text = common();
-        let water = &text[text.find("struct Water {").unwrap()..];
-        let water = &water[..water.find('}').unwrap()];
-        assert_eq!(water.matches(": vec4f,").count(), 13);
-        assert_eq!(water.matches(": mat4x4f,").count(), 1);
+    fn the_water_struct_has_the_fields_of_its_wgsl() {
+        crate::renderer::shared_structs::assert_shared!(common(), "Water", Uniforms:
+            view, world, time, sun_pos, sun_col, sky_col, modes, projection, size, wave, mirror, land, sun_color, wind);
     }
 
     /// The text of the debug view changes the one `WATER_DEBUG` line; a text without it, or with

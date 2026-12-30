@@ -4164,6 +4164,12 @@ const STATICS_VERTEX: [wgpu::VertexAttribute; 4] =
 
 #[cfg(test)]
 mod shader_tests {
+    #[test]
+    fn the_set_struct_has_the_fields_of_its_wgsl() {
+        let text = crate::renderer::core_files::STATICS.part("set");
+        crate::renderer::shared_structs::assert_shared!(text, "Set", super::SetUniforms: range, handoff);
+    }
+
     use super::set_wgsl;
     use crate::renderer::core_files::SHADOWMAP;
 

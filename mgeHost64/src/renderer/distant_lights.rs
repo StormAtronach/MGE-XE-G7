@@ -1377,7 +1377,17 @@ pub fn night_of(sun_color: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::shared_structs::assert_shared;
     use distantland::mge_xe::lights::EXTERIOR_KEY;
+
+    #[test]
+    fn the_structs_of_the_glows_and_of_the_smoke_have_the_fields_of_their_wgsl() {
+        for text in [CULL_SHADER, SMOKE_CULL_SHADER] {
+            assert_shared!(text, "Cull", CullUniforms: planes, eye, range, counts);
+        }
+        assert_shared!(GLOW_SHADER, "Glow", GlowUniforms: range, point, screen);
+        assert_shared!(SMOKE_SHADER, "Smoke", SmokeUniforms: range, wind, clip, ash);
+    }
 
     /// A thread that ends without an answer is a failed read, once; one that has not answered
     /// yet is still to come.

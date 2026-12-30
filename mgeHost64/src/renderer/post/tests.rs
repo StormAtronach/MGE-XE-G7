@@ -876,3 +876,26 @@ fn no_last_pass_packs_data() {
         "a last pass with a form that can pack data: read it, then name it in LAST_PASS_FORMS_READ"
     );
 }
+
+/// The structs of the frame group have the fields of the shaders'. The shader has the values of the shadow
+/// ([`Receiver`]) in the struct of the world around the view itself.
+#[test]
+fn the_structs_of_the_frame_have_the_fields_of_their_wgsl() {
+    use crate::renderer::shared_structs::{assert_shared, rust_fields, wgsl_struct};
+    assert_shared!(COMMON, "Variables", Variables:
+        mview, mproj, eyevec, eyepos, sunvec, suncol, sunamb, sunpos, hdr, fogcol, fognearcol, fog_near, switches,
+        weather);
+    // A copy of the crate's light.
+    assert_shared!(COMMON, "FrameLight", nirender_wgpu::LightData:
+        diffuse, ambient, position, direction, attenuation, cone);
+    // The shader does not name the pad at the end.
+    let (fields, size) = wgsl_struct(COMMON, "FrameLightInfo");
+    assert_eq!(fields, rust_fields!(FrameLightInfo: offset, count));
+    assert_eq!(size, size_of::<FrameLightInfo>());
+
+    assert_eq!(std::mem::offset_of!(AroundValues, receiver), 0);
+    let mut fields = rust_fields!(Receiver:
+        matrices as cascades, ends, ranges, axis, filter as filter_values, texels);
+    fields.extend(rust_fields!(AroundValues: land_place, known));
+    assert_eq!(wgsl_struct(COMMON, "WorldAround"), (fields, size_of::<AroundValues>()));
+}

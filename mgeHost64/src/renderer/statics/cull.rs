@@ -1007,6 +1007,28 @@ impl Culling {
 
 #[cfg(test)]
 mod tests {
+    /// The structs of the buffers have the fields of the shader's. The shader has the three counts of
+    /// faces and the two pads of a subset as fields of their own.
+    #[test]
+    fn the_structs_of_the_cull_have_the_fields_of_their_wgsl() {
+        use crate::renderer::shared_structs::{assert_shared, wgsl_struct};
+        assert_shared!(super::SHADER, "Cull", CullUniforms: planes, eye, bands, limits, counts, loaded);
+        assert_shared!(super::SHADER, "Place", Place: center, radius, subset, tier, group, cell);
+        let (faces, pad) = (std::mem::offset_of!(Subset, faces), std::mem::offset_of!(Subset, _pad));
+        let fields = [
+            ("first_index", std::mem::offset_of!(Subset, first_index)),
+            ("base_vertex", std::mem::offset_of!(Subset, base_vertex)),
+            ("faces0", faces),
+            ("faces1", faces + 4),
+            ("faces2", faces + 8),
+            ("resident", std::mem::offset_of!(Subset, resident)),
+            ("pad0", pad),
+            ("pad1", pad + 4),
+        ]
+        .map(|(name, at)| (name.to_string(), at, 4));
+        assert_eq!(wgsl_struct(super::SHADER, "Subset"), (fields.to_vec(), size_of::<Subset>()));
+    }
+
     use super::{CullUniforms, Culling, Place, Subset, wgpu};
 
     /// The compute shader of the cull compiles as the device checks it, with the 8 storage
