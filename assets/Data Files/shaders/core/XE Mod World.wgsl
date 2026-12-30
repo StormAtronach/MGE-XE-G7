@@ -268,6 +268,67 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     return terms;
 }
 
+// The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
+// direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y the
+// strength, z the near plane of its faces. `surface` is the normal of the triangle itself, toward the
+// lamp or away from it: each read of the soft edge compares at the depth of that plane.
+// The place of a direction in the six faces of a lamp's map: the layer in z (+x, -x, +y, -y, +z,
+// -z), and the texture coordinate.
+fn lamp_face(ray: vec3f) -> vec3f {
+    let a = abs(ray);
+    if a.x >= a.y && a.x >= a.z {
+        let s = select(ray.z, -ray.z, ray.x > 0.0);
+        return vec3f(vec2f(s, -ray.y) / a.x * 0.5 + 0.5, select(1.0, 0.0, ray.x > 0.0));
+    }
+    if a.y >= a.z {
+        let t = select(-ray.z, ray.z, ray.y > 0.0);
+        return vec3f(vec2f(ray.x, t) / a.y * 0.5 + 0.5, select(3.0, 2.0, ray.y > 0.0));
+    }
+    let s = select(-ray.x, ray.x, ray.z > 0.0);
+    return vec3f(vec2f(s, -ray.y) / a.z * 0.5 + 0.5, select(5.0, 4.0, ray.z > 0.0));
+}
+fn lamp_depth(place: vec3f, near: f32, far: f32) -> f32 {
+    let z = max(max(max(place.x, place.y), place.z), near);
+    return min(far / (far - near) * (1.0 - near / z), 1.0);
+}
+fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
+    if light.direction.x < 0.5 || light.direction.y <= 0.0 || light.position.w != 1.0 || light.cone.w <= 0.0 {
+        return 1.0;
+    }
+    let from_lamp = p - light.position.xyz;
+    let distance = length(from_lamp);
+    let near = light.direction.z;
+    let far = 1.0 / light.cone.w;
+    // x the softness in texels, y the reads, z the bias, w the normal offset in texels.
+    let settings = frame.values[FRAME_LAMP_SHADOWS];
+    // The normal toward the lamp, and the size of a texel at the pixel.
+    let n = select(surface, -surface, dot(surface, from_lamp) > 0.0);
+    let texel = 2.0 * distance / f32(textureDimensions(extension_lamp_shadows).x);
+    let facing = clamp(dot(n, -from_lamp) / max(distance, 0.001), 0.0, 1.0);
+    let q = from_lamp + n * (settings.z + settings.w * texel * (3.0 - 2.0 * facing));
+    let ahead = normalize(q);
+    let side = normalize(cross(ahead, select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(ahead.z) > 0.9)));
+    let up = cross(side, ahead);
+    let radius = settings.x * 2.0 / f32(textureDimensions(extension_lamp_shadows).x);
+    let plane = dot(q, n);
+    let first_layer = (u32(light.direction.x) - 1u) * 6u;
+    let reads = max(settings.y, 1.0);
+    var lit = 0.0;
+    for (var i = 0u; i < u32(reads); i++) {
+        // A spiral of points with even spaces in the disc.
+        let r = sqrt((f32(i) + 0.5) / reads) * radius;
+        let angle = f32(i) * 2.3999632;
+        let ray = ahead + (side * cos(angle) + up * sin(angle)) * r;
+        // Where the ray meets the plane of the surface.
+        let along = dot(ray, n);
+        let reach = select(distance, clamp(plane / along, distance * 0.7, distance * 1.4), along < -0.001);
+        let depth = lamp_depth(abs(ray) * reach, near, far);
+        let face = lamp_face(ray);
+        lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, face.xy, first_layer + u32(face.z), depth);
+    }
+    return mix(1.0, lit / reads, light.direction.y);
+}
+
 // The PBR light (W755): the crate's `draw_pbr` draws, whose stage 0 has a normal map and a spec
 // map. The light is summed in linear values: a colour of the game goes to the power 2.2, and the
 // sum back to the power 1 / 2.2. The stages multiply the base texel by the shade colour in gamma
@@ -581,16 +642,28 @@ fn extension_shade(in: VertexOut) -> vec4f {
     if world {
         let view_z = (draw.view * vec4f(in.world_position, 1.0)).z;
         let cluster = world_cluster(in.clip.xy, view_z);
+        // The normal of the triangle, for the shadows of the lamps.
+        let triangle = cross(dpdx(in.world_position), dpdy(in.world_position));
+        let face = triangle / max(length(triangle), 1e-12);
         for (var i = 0u; i < cluster.y; i++) {
+            let light = world_light(cluster.x + i);
             if pbr {
-                let terms = pbr_light_terms(world_light(cluster.x + i), surface, in.world_position);
-                d += terms.d;
-                specular += terms.s;
+                let terms = pbr_light_terms(light, surface, in.world_position);
+                var lit = 1.0;
+                if any(terms.d + terms.s > vec3f(0.00001)) {
+                    lit = lamp_lit(light, face, in.world_position);
+                }
+                d += terms.d * lit;
+                specular += terms.s * lit;
                 a += terms.a;
                 continue;
             }
-            let terms = light_terms(world_light(cluster.x + i), normal, in.world_position);
-            d += terms.d;
+            let terms = light_terms(light, normal, in.world_position);
+            var lit = 1.0;
+            if any(terms.d > vec3f(0.002)) {
+                lit = lamp_lit(light, face, in.world_position);
+            }
+            d += terms.d * lit;
             a += terms.a;
         }
     }

@@ -309,3 +309,111 @@ start = 0.0
 least = 0.0
 most = 1.0
 step = 1.0
+
+[[parameter]]
+name = "lamps.shadows"
+label = "Lamp shadows"
+about = "1 on, 0 off. A trial: walls, furniture and people block the light of lamps."
+start = 0.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "lamps.shadows.strength"
+label = "Lamp shadow strength"
+about = "1 takes all of the lamp's light, 0 none."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 0.05
+
+[[parameter]]
+name = "lamps.shadows.soft"
+label = "Lamp shadow edge"
+about = "More is softer."
+start = 2.5
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "lamps.shadows.per_frame"
+label = "Lamp shadow updates"
+about = "Lamps drawn again in a frame. More follows moving people better, but costs more."
+start = 2.0
+least = 1.0
+most = 16.0
+step = 1.0
+
+[[parameter]]
+name = "lamps.shadows.lamps"
+label = "Lamps with a shadow"
+about = "The most lamps that cast shadows at the same time. More takes more graphics memory."
+start = 16.0
+least = 1.0
+most = 32.0
+step = 1.0
+
+[[parameter]]
+name = "lamps.shadows.size"
+label = "Lamp shadow detail"
+about = "The size of the shadow maps. Twice the size takes four times the graphics memory."
+start = 512.0
+least = 128.0
+most = 1024.0
+step = 128.0
+
+[[parameter]]
+name = "lamps.shadows.reads"
+label = "Lamp shadow reads"
+about = "More makes the edge smoother, but costs more."
+start = 8.0
+least = 1.0
+most = 32.0
+step = 1.0
+
+[[parameter]]
+name = "lamps.shadows.bias"
+label = "Lamp shadow bias"
+about = "Raise it when lit surfaces show stripes or dots. Too much moves the shadow away from its object."
+start = 0.5
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "lamps.shadows.normal_offset"
+label = "Lamp shadow normal offset"
+about = "The same in steps of the shadow map: it grows with the distance from the lamp."
+start = 1.0
+least = 0.0
+most = 6.0
+step = 0.25
+
+[[parameter]]
+name = "lamps.shadows.fade"
+label = "Lamp shadow fade"
+about = "The seconds in which a shadow comes and goes when its lamp is chosen or dropped."
+start = 0.5
+least = 0.0
+most = 4.0
+step = 0.1
+
+[[parameter]]
+name = "lamps.shadows.keep"
+label = "Lamp shadow hold"
+about = "How much more another lamp must matter to take the place of one with a shadow."
+start = 1.25
+least = 1.0
+most = 4.0
+step = 0.05
+
+[[parameter]]
+name = "lamps.shadows.near"
+label = "Lamp shadow start"
+about = "What is nearer to the lamp than this casts no shadow."
+start = 4.0
+least = 0.5
+most = 64.0
+step = 0.5

@@ -1,0 +1,497 @@
+//! The shadows of the lamps (a trial, off at the start: the tunable `lamps.shadows`): walls,
+//! furniture and people stop the light of the game's own point lights.
+//!
+//! The lamps that matter most to the camera get a cube of depths each. In a frame:
+//!
+//! 1. [`LampShadows::choose`], from the shade of the table's lights: which lamps have a cube, and
+//!    how strong each shadow is. The pixel finds the cube in the direction of the light, which a
+//!    point light does not use: x the cube plus 1 (0: no shadow), y the strength, z the near plane.
+//! 2. [`LampShadows::draw`], before the world: the cubes whose casters changed, in passes of their
+//!    own that go to the GPU before the frame.
+//!
+//! A cube is drawn again only when a shape in the light of its lamp moves, comes or goes, or the
+//! lamp moves ([`nirender_wgpu::Replay::lamp_casters`]). A lamp that gets a cube is drawn in the
+//! same frame. The other changes share [`Inputs::per_frame`] cubes in a frame, the oldest first.
+//!
+//! Every number that is a choice of the look or of the cost is a tunable (`lamps.shadows.*`).
+
+use nirender_wgpu::objects::{Create, CreateView};
+use nirender_wgpu::stamps::StampKind;
+use nirender_wgpu::{Lamp, LightData, Replay, SceneView, TableCast, WorldLightSlots, wgpu};
+use std::rc::Rc;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The faces in the order of the layers of a cube (+x, -x, +y, -y, +z, -z): the directions of the
+/// face's right, its up and its middle, as a cube texture has them. `lamp_face` of the world shader
+/// has the same rule. No cube texture: an array of them is not in what the renderer asks of a device.
+const FACES: [[[f64; 3]; 3]; 6] = [
+    [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+    [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
+];
+
+/// The matrix from the world to the clip space of a face, with the layout of Direct3D.
+fn face_matrix(face: usize, place: [f64; 3], near: f64, far: f64) -> [f64; 16] {
+    let [right, up, ahead] = FACES[face];
+    let scale = far / (far - near);
+    let dot = |axis: [f64; 3]| (0..3).map(|i| axis[i] * place[i]).sum::<f64>();
+    let mut m = [0.0; 16];
+    for i in 0..3 {
+        m[i * 4] = right[i];
+        m[i * 4 + 1] = up[i];
+        m[i * 4 + 2] = ahead[i] * scale;
+        m[i * 4 + 3] = ahead[i];
+    }
+    m[12] = -dot(right);
+    m[13] = -dot(up);
+    m[14] = -dot(ahead) * scale - near * scale;
+    m[15] = -dot(ahead);
+    m
+}
+
+/// The values of the tunables for a frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Inputs {
+    /// How much of the light a shadow takes, 0 to 1.
+    pub strength: f32,
+    /// The cubes drawn again in a frame for casters that moved.
+    pub per_frame: usize,
+    /// The seconds in which a shadow comes and goes when its lamp takes or loses a cube.
+    pub fade: f32,
+    /// A lamp that has a cube keeps it until another one matters this many times more.
+    pub keep: f32,
+    /// The near plane of a face, in world units: what is nearer to the lamp casts nothing.
+    pub near: f32,
+    /// The classes that cast.
+    pub classes: u32,
+}
+
+/// A cube and the lamp that has it.
+#[derive(Clone, Copy, Debug)]
+struct Cube {
+    /// The index of the light in the table.
+    slot: u32,
+    lamp: Lamp,
+    /// How far the shadow is faded in.
+    weight: f32,
+    /// The lamp is among the chosen ones of this frame. Without it the shadow fades out.
+    wanted: bool,
+    /// The casters and the place of the last drawing, and its frame.
+    drawn: Option<(u64, [f64; 3], u32)>,
+}
+
+pub struct LampShadows {
+    cubes: Vec<Option<Cube>>,
+    /// The texels across a face.
+    size: u32,
+    /// The near plane that the cubes were drawn with.
+    near: Option<f32>,
+    map: wgpu::Texture,
+    pub map_view: Rc<wgpu::TextureView>,
+    cast: wgpu::Texture,
+    cast_view: wgpu::TextureView,
+    /// The frame of the last choice: a second shade of the table in a frame takes the same one.
+    chosen: Option<u32>,
+    /// The cubes drawn since the last line of the log, their casters, and the frames.
+    sums: (u32, u64, u32),
+}
+
+/// A light of the world that can have a cube.
+#[derive(Clone, Copy, Debug)]
+struct Candidate {
+    slot: u32,
+    lamp: Lamp,
+    score: f32,
+}
+
+/// The lamps for `most` cubes: the best by score, where a lamp that has one counts `keep` times.
+fn best(mut candidates: Vec<Candidate>, most: usize, keep: f32, has: impl Fn(u32) -> bool) -> Vec<Candidate> {
+    for candidate in &mut candidates {
+        if has(candidate.slot) {
+            candidate.score *= keep;
+        }
+    }
+    candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.slot.cmp(&b.slot)));
+    candidates.truncate(most);
+    candidates
+}
+
+/// How much a lamp matters: how large its light is as the camera sees it, times its brightness.
+/// 1 or more times the brightness: the camera is in the light.
+fn score(light: &LightData, reach: f32, distance: f32) -> f32 {
+    let brightness = light.diffuse[0].max(light.diffuse[1]).max(light.diffuse[2]);
+    brightness * reach / distance.max(reach * 0.25)
+}
+
+impl LampShadows {
+    /// True when the maps are for `lamps` lamps with faces of `size` texels.
+    pub fn fits(&self, lamps: usize, size: u32) -> bool {
+        self.cubes.len() == lamps && self.size == size
+    }
+
+    pub fn new(device: &wgpu::Device, lamps: usize, size: u32) -> LampShadows {
+        let texture = |label, usage, layers| {
+            device.counted_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size,
+                    height: size,
+                    depth_or_array_layers: layers,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        // A pass cannot write a texture that the frame's group reads, so a face is drawn into
+        // `cast` and copied, as the sun's shadow map is.
+        let map = texture(
+            "lamp shadows",
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            6 * lamps as u32,
+        );
+        let cast = texture(
+            "lamp shadow cast",
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            1,
+        );
+        let map_view = Rc::new(map.counted_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        }));
+        let cast_view = cast.counted_view(&Default::default());
+        println!("lamp shadows: on, {lamps} lamps with 6 faces of {size} texels");
+        LampShadows {
+            cubes: vec![None; lamps],
+            size,
+            near: None,
+            map,
+            map_view,
+            cast,
+            cast_view,
+            chosen: None,
+            sums: (0, 0, 0),
+        }
+    }
+
+    /// Chooses the lamps of the frame, and writes the cube of each into its light. `lights` are
+    /// the table's after the extension's shade.
+    pub fn choose(
+        &mut self,
+        frame: u32,
+        seconds: f32,
+        eye: [f64; 3],
+        lights: &mut [LightData],
+        world: &WorldLightSlots,
+        inputs: &Inputs,
+    ) {
+        if self.chosen != Some(frame) {
+            self.chosen = Some(frame);
+            if self.near.replace(inputs.near) != Some(inputs.near) {
+                self.cubes.iter_mut().flatten().for_each(|cube| cube.drawn = None);
+            }
+            let candidates = world
+                .slots
+                .iter()
+                .filter_map(|&(slot, owner)| {
+                    let light = lights.get(slot as usize)?;
+                    // A light with no end is not in the clusters of the world.
+                    if light.position[3] != 1.0 || light.cone[3] <= 0.0 {
+                        return None;
+                    }
+                    let place: [f64; 3] = core::array::from_fn(|i| light.position[i] as f64 + world.origin[i]);
+                    let reach = 1.0 / light.cone[3];
+                    let distance = (0..3).map(|i| (place[i] - eye[i]).powi(2)).sum::<f64>().sqrt() as f32;
+                    let score = score(light, reach, distance);
+                    let lamp = Lamp { place, reach, owner };
+                    (score > 0.0 && reach > 2.0 * inputs.near).then_some(Candidate { slot, lamp, score })
+                })
+                .collect();
+            self.take(candidates, seconds, inputs);
+        }
+        for (index, cube) in self.cubes.iter().enumerate() {
+            let Some(cube) = cube else { continue };
+            if let Some(light) = lights.get_mut(cube.slot as usize) {
+                light.direction[0] = (index + 1) as f32;
+                light.direction[1] = inputs.strength * cube.weight;
+                light.direction[2] = inputs.near;
+            }
+        }
+    }
+
+    /// Gives the cubes to the best of `candidates`, and moves the fades on.
+    fn take(&mut self, candidates: Vec<Candidate>, seconds: f32, inputs: &Inputs) {
+        let step = (seconds / inputs.fade.max(1e-3)).clamp(0.0, 1.0);
+        // At an arrival no shadow fades in: the cell is there with its shadows at once.
+        let arrival = !self
+            .cubes
+            .iter()
+            .flatten()
+            .any(|cube| candidates.iter().any(|c| c.slot == cube.slot));
+        // A lamp that went out takes its shadow with it.
+        for cube in &mut self.cubes {
+            if cube.is_some_and(|cube| !candidates.iter().any(|c| c.slot == cube.slot)) {
+                *cube = None;
+            }
+        }
+        let cubes = &self.cubes;
+        let best = best(candidates, cubes.len(), inputs.keep, |slot| {
+            cubes.iter().flatten().any(|cube| cube.slot == slot && cube.wanted)
+        });
+        for cube in self.cubes.iter_mut().flatten() {
+            cube.wanted = false;
+        }
+        for c in &best {
+            if let Some(cube) = self.cubes.iter_mut().flatten().find(|cube| cube.slot == c.slot) {
+                cube.wanted = true;
+                cube.lamp = c.lamp;
+            }
+        }
+        for place in &mut self.cubes {
+            if let Some(cube) = place {
+                cube.weight = (cube.weight + if cube.wanted { step } else { -step }).clamp(0.0, 1.0);
+                if !cube.wanted && cube.weight <= 0.0 {
+                    *place = None;
+                }
+            }
+        }
+        // A lamp with no free cube waits until one has faded out.
+        for c in &best {
+            if self.cubes.iter().flatten().any(|cube| cube.slot == c.slot) {
+                continue;
+            }
+            let Some(free) = self.cubes.iter_mut().find(|cube| cube.is_none()) else {
+                break;
+            };
+            *free = Some(Cube {
+                slot: c.slot,
+                lamp: c.lamp,
+                weight: if arrival { 1.0 } else { 0.0 },
+                wanted: true,
+                drawn: None,
+            });
+        }
+    }
+
+    /// Draws the cubes whose casters changed.
+    pub fn draw(&mut self, scene: &SceneView, replay: &mut dyn Replay, frame: u32, inputs: &Inputs) {
+        let held: Vec<(usize, Lamp)> = self
+            .cubes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, cube)| cube.map(|cube| (i, cube.lamp)))
+            .collect();
+        let lamps: Vec<Lamp> = held.iter().map(|&(_, lamp)| lamp).collect();
+        let stamps = replay.lamp_casters(&lamps, inputs.classes);
+        // The cubes to draw: never drawn, then those whose lamp moved, then the oldest.
+        let mut due: Vec<(u8, u32, usize, u64)> = Vec::new();
+        for (&(index, lamp), &stamp) in held.iter().zip(&stamps) {
+            match self.cubes[index].and_then(|cube| cube.drawn) {
+                None => due.push((0, 0, index, stamp)),
+                Some((_, place, at)) if place != lamp.place => due.push((1, at, index, stamp)),
+                Some((drawn, _, at)) if drawn != stamp => due.push((2, at, index, stamp)),
+                _ => {}
+            }
+        }
+        due.sort_unstable();
+        let new = due.iter().filter(|d| d.0 == 0).count();
+        due.truncate(new + inputs.per_frame);
+        self.sums.2 += 1;
+        if !due.is_empty() {
+            let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("lamp shadows"),
+            });
+            let at = scene.commands.stamps().begin(&mut encoder, "lamp shadows", StampKind::Before);
+            for &(_, _, index, stamp) in &due {
+                let Some(lamp) = self.cubes[index].map(|cube| cube.lamp) else {
+                    continue;
+                };
+                let mut complete = true;
+                for face in 0..6 {
+                    let count = self.draw_face(&mut encoder, scene, replay, index, face, &lamp, inputs);
+                    complete &= !count.no_slot;
+                    self.sums.1 += count.casters as u64;
+                }
+                if let Some(cube) = self.cubes[index].as_mut().filter(|_| complete) {
+                    cube.drawn = Some((stamp, lamp.place, frame));
+                }
+                self.sums.0 += 1;
+            }
+            scene.commands.stamps().end(&mut encoder, at);
+            scene.commands.defer(encoder.finish());
+        }
+        if self.sums.2 >= 600 {
+            let (cubes, casters, frames) = std::mem::take(&mut self.sums);
+            println!(
+                "lamp shadows: {} lamps, {:.2} cubes drawn in a frame, {:.0} casters in a cube",
+                held.len(),
+                cubes as f64 / frames as f64,
+                casters as f64 / cubes.max(1) as f64
+            );
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_face(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &SceneView,
+        replay: &mut dyn Replay,
+        index: usize,
+        face: usize,
+        lamp: &Lamp,
+        inputs: &Inputs,
+    ) -> nirender_wgpu::CastCount {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("lamp shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.cast_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        let count = replay.cast_table(
+            &mut pass,
+            &TableCast {
+                view_projection: face_matrix(face, lamp.place, inputs.near as f64, lamp.reach as f64),
+                depth_format: FORMAT,
+                unclipped_depth: false,
+                toward_sun: 0.0,
+                // The bias is the receiver's, in the shader.
+                depth_bias: wgpu::DepthBiasState::default(),
+                classes: inputs.classes,
+                eye: scene.eye,
+                actor_distance: f32::MAX,
+                cascade: 100 + (index * 6 + face) as u32,
+                lamp: Some(*lamp),
+            },
+        );
+        drop(pass);
+        encoder.copy_texture_to_texture(
+            self.cast.as_image_copy(),
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.map,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: (index * 6 + face) as u32,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: self.size,
+                height: self.size,
+                depth_or_array_layers: 1,
+            },
+        );
+        count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(m: &[f64; 16], p: [f64; 3]) -> [f64; 4] {
+        core::array::from_fn(|j| p[0] * m[j] + p[1] * m[4 + j] + p[2] * m[8 + j] + m[12 + j])
+    }
+
+    /// The face and the place in it (0 to 1, down) of a direction, by the rule of a cube texture
+    /// (the table of the WebGPU, Vulkan and Direct3D specifications), as `lamp_face` of the shader.
+    fn cube_place(r: [f64; 3]) -> (usize, f64, f64) {
+        let a = r.map(f64::abs);
+        let (face, s, t, m) = if a[0] >= a[1] && a[0] >= a[2] {
+            if r[0] > 0.0 {
+                (0, -r[2], -r[1], a[0])
+            } else {
+                (1, r[2], -r[1], a[0])
+            }
+        } else if a[1] >= a[2] {
+            if r[1] > 0.0 {
+                (2, r[0], r[2], a[1])
+            } else {
+                (3, r[0], -r[2], a[1])
+            }
+        } else if r[2] > 0.0 {
+            (4, r[0], -r[1], a[2])
+        } else {
+            (5, -r[0], -r[1], a[2])
+        };
+        (face, (s / m + 1.0) / 2.0, (t / m + 1.0) / 2.0)
+    }
+
+    /// A point goes to the texel where the shader looks for it, on each face.
+    #[test]
+    fn a_face_draws_where_the_cube_reads() {
+        let place = [1000.0, -2000.0, 300.0];
+        for r in [
+            [50.0, 20.0, -10.0],
+            [-50.0, 20.0, -10.0],
+            [12.0, 60.0, 25.0],
+            [12.0, -60.0, 25.0],
+            [-8.0, 14.0, 90.0],
+            [-8.0, 14.0, -90.0],
+        ] {
+            let (face, u, v) = cube_place(r);
+            let c = clip(
+                &face_matrix(face, place, 4.0, 500.0),
+                core::array::from_fn(|i| place[i] + r[i]),
+            );
+            let (x, y) = (c[0] / c[3], c[1] / c[3]);
+            assert!((x * 0.5 + 0.5 - u).abs() < 1e-9, "face {face}: {x} for u {u}");
+            assert!((0.5 - y * 0.5 - v).abs() < 1e-9, "face {face}: {y} for v {v}");
+        }
+    }
+
+    /// The depth is 0 at the near plane and 1 at the end of the light.
+    #[test]
+    fn the_depth_goes_from_the_near_plane_to_the_reach() {
+        let m = face_matrix(4, [0.0; 3], 4.0, 500.0);
+        for (z, depth) in [(4.0, 0.0), (500.0, 1.0)] {
+            let c = clip(&m, [0.0, 0.0, z]);
+            assert!((c[2] / c[3] - depth).abs() < 1e-9);
+        }
+    }
+
+    fn candidate(slot: u32, score: f32) -> Candidate {
+        Candidate {
+            slot,
+            lamp: Lamp {
+                place: [0.0; 3],
+                reach: 100.0,
+                owner: 0,
+            },
+            score,
+        }
+    }
+
+    /// A lamp keeps its cube against one that matters only a little more.
+    #[test]
+    fn a_lamp_keeps_its_cube() {
+        let many = |last: f32| {
+            let mut list: Vec<_> = (0..16).map(|slot| candidate(slot, 1.0)).collect();
+            list.push(candidate(99, last));
+            best(list, 16, 1.25, |slot| slot != 99)
+        };
+        assert!(many(1.1).iter().all(|c| c.slot != 99));
+        assert!(many(1.5).iter().any(|c| c.slot == 99));
+        assert_eq!(many(1.5).len(), 16);
+    }
+}

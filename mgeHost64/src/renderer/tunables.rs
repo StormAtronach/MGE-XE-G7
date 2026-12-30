@@ -102,6 +102,31 @@ pub const PARTICLES: &str = "lights.particles";
 /// setting `render.soft_particles` off.
 pub const SOFT_PARTICLES: &str = "lights.particles.soft";
 
+/// The shadows of the game's lamps (`lamp_shadows.rs`): 1 on, 0 off (the picture without them, no
+/// maps and no passes).
+pub const LAMP_SHADOWS: &str = "lamps.shadows";
+/// The same: how much of a lamp's light its shadow takes.
+pub const LAMP_SHADOW_STRENGTH: &str = "lamps.shadows.strength";
+/// The same: the softness of the edge, in texels of a map.
+pub const LAMP_SHADOW_SOFT: &str = "lamps.shadows.soft";
+/// The same: the lamps drawn again in a frame because something moved in their light.
+pub const LAMP_SHADOW_PER_FRAME: &str = "lamps.shadows.per_frame";
+/// The same: the lamps with a map, and the texels across a face of it. A change makes the maps again.
+pub const LAMP_SHADOW_LAMPS: &str = "lamps.shadows.lamps";
+pub const LAMP_SHADOW_SIZE: &str = "lamps.shadows.size";
+/// The same: the reads of a map for each pixel and lamp.
+pub const LAMP_SHADOW_READS: &str = "lamps.shadows.reads";
+/// The same: how far a pixel moves toward the lamp before the read, in world units, and in texels
+/// of the map.
+pub const LAMP_SHADOW_BIAS: &str = "lamps.shadows.bias";
+pub const LAMP_SHADOW_NORMAL_OFFSET: &str = "lamps.shadows.normal_offset";
+/// The same: the seconds in which a shadow comes and goes when its lamp gets or loses a map, and
+/// how many times more another lamp must matter to take the map of one that has it.
+pub const LAMP_SHADOW_FADE: &str = "lamps.shadows.fade";
+pub const LAMP_SHADOW_KEEP: &str = "lamps.shadows.keep";
+/// The same: what is nearer to a lamp than this casts no shadow of it.
+pub const LAMP_SHADOW_NEAR: &str = "lamps.shadows.near";
+
 /// A parameter. Its label is for the sliders of the options mod: this program does not read it.
 struct Tunable {
     name: String,
@@ -284,6 +309,18 @@ mod tests {
             SOFT_PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,
+            LAMP_SHADOWS,
+            LAMP_SHADOW_STRENGTH,
+            LAMP_SHADOW_SOFT,
+            LAMP_SHADOW_PER_FRAME,
+            LAMP_SHADOW_LAMPS,
+            LAMP_SHADOW_SIZE,
+            LAMP_SHADOW_READS,
+            LAMP_SHADOW_BIAS,
+            LAMP_SHADOW_NORMAL_OFFSET,
+            LAMP_SHADOW_FADE,
+            LAMP_SHADOW_KEEP,
+            LAMP_SHADOW_NEAR,
         ] {
             let tunable = tunables
                 .list

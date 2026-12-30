@@ -5,7 +5,7 @@
 //!
 //! [`super::shadow::Shadow::frame_values`] writes the shadow's rows,
 //! [`super::shadow_temporal::ReceiverValues::write_rows`] the rows of the shadow's history, the renderer
-//! the others (`DistantLand::frame`). Rows 29 to 31 are free.
+//! the others (`DistantLand::frame`). Rows 30 and 31 are free.
 
 /// The rows, as constants and in [`NAMED`], from one list.
 macro_rules! rows {
@@ -50,6 +50,10 @@ rows! {
     /// Rows 25 to 28: the matrix from the view space of the game in this frame to the clip place
     /// on the screen of the history's frame, the rows of Direct3D.
     SHADOW_HISTORY = 25;
+    /// How a pixel reads the maps of the lamps (`lamp_shadows.rs`, `lamp_lit` of the world shader):
+    /// x the softness of the edge in texels, y the reads, z the bias in world units, w the normal
+    /// offset in texels.
+    LAMP_SHADOWS = 29;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -103,12 +107,13 @@ mod tests {
                 SHADOW_RANGES,
                 SHADOW_TEMPORAL,
                 SHADOW_TEXELS,
-                SHADOW_HISTORY
+                SHADOW_HISTORY,
+                LAMP_SHADOWS
             ],
-            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29]
         );
         let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [29, 30, 31]);
+        assert_eq!(free, [30, 31]);
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its
