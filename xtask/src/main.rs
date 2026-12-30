@@ -795,7 +795,7 @@ fn copy_readme(root: &Path, dest: &Path) {
 /// The folder of the archive with the docs and the shader packs (W328, the owner's D1372
 /// points 1 and 7). Each file keeps its repo path below it, so that the relative links
 /// between the docs work there as on GitHub. The name is unique in a shared Morrowind folder.
-const DOCS_FOLDER: &str = "MGE XE docs";
+const DOCS_FOLDER: &str = "Numidium docs";
 
 /// The docs of [`DOCS_FOLDER`], as repo paths. Their relative links name only each other and
 /// the files of the packs: the test `the_folder_docs_link_only_inside_the_folder` checks it.
@@ -1105,11 +1105,11 @@ mod tests {
         let text = "[a](docs/core-mods.md) [b](https://x.org/y.md) [c](#top) [d](../RENDERER.md#the-switches)";
         assert_eq!(
             rebase_links(text, "README.md"),
-            "[a](MGE%20XE%20docs/docs/core-mods.md) [b](https://x.org/y.md) [c](#top) [d](MGE%20XE%20docs/RENDERER.md#the-switches)"
+            "[a](Numidium%20docs/docs/core-mods.md) [b](https://x.org/y.md) [c](#top) [d](Numidium%20docs/RENDERER.md#the-switches)"
         );
         assert_eq!(
             rebase_links("[e](../docs/core-mods.md)", "mgeHost64/POST_SHADERS.md"),
-            "[e](MGE%20XE%20docs/docs/core-mods.md)"
+            "[e](Numidium%20docs/docs/core-mods.md)"
         );
         assert_eq!(
             link_path("ports/README.md", "../docs/shader-mod-reference.md"),
@@ -1140,7 +1140,7 @@ mod tests {
     }
 
     /// The docs folder of a stage holds the docs and every file of every pack, below
-    /// `MGE XE docs`, and not the git file of the packs folder.
+    /// `Numidium docs`, and not the git file of the packs folder.
     #[test]
     fn the_docs_folder_holds_the_docs_and_the_packs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

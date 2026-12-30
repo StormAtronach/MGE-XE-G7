@@ -77,7 +77,7 @@ This section gives the checks behind them.
   the log names it. Three shaders of this build are new: `Bloom`, `SSAO S_A` and
   `Depth of Field S_A`; name them in the chain like the others.
 - Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo,
-  and of `MGE XE docs/ports` in the archive) holds the `.wgsl` files that port a mod's
+  and of `Numidium docs/ports` in the archive) holds the `.wgsl` files that port a mod's
   shaders. The player's install of the packs is in
   `nirender docs\docs\INSTALL.md`, "Shader packs":
   <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#shader-packs>.
