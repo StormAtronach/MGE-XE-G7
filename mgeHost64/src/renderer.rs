@@ -4037,6 +4037,7 @@ impl Extension for DistantLand {
         self.choose_light();
         self.start_lamp_shadows(scene);
         values[frame_slots::LAMP_SHADOWS] = self.lamp_shadow_filter();
+        values[frame_slots::LAMP_SHADOW_STRENGTH] = [self.tunables.get(tunables::LAMP_SHADOW_STRENGTH), 0.0, 0.0, 0.0];
         let lamps_cast = self.lamp_shadows.is_some();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
@@ -5987,7 +5988,6 @@ impl DistantLand {
 
     fn lamp_shadow_inputs(&self) -> lamp_shadows::Inputs {
         lamp_shadows::Inputs {
-            strength: self.tunables.get(tunables::LAMP_SHADOW_STRENGTH),
             per_frame: self.tunables.get(tunables::LAMP_SHADOW_PER_FRAME).round() as usize,
             fade: self.tunables.get(tunables::LAMP_SHADOW_FADE),
             keep: self.tunables.get(tunables::LAMP_SHADOW_KEEP),

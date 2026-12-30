@@ -5,7 +5,7 @@
 //!
 //! 1. [`LampShadows::choose`], from the shade of the table's lights: which lamps have a cube, and
 //!    how strong each shadow is. The pixel finds the cube in the direction of the light, which a
-//!    point light does not use: x the cube plus 1 (0: no shadow), y the strength, z the near plane.
+//!    point light does not use: x the cube plus 1 (0: no shadow), y how far the shadow has faded in, z the near plane.
 //! 2. [`LampShadows::draw`], before the world: the cubes whose casters changed, in passes of their
 //!    own that go to the GPU before the frame.
 //!
@@ -55,8 +55,6 @@ fn face_matrix(face: usize, place: [f64; 3], near: f64, far: f64) -> [f64; 16] {
 /// The values of the tunables for a frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Inputs {
-    /// How much of the light a shadow takes, 0 to 1.
-    pub strength: f32,
     /// The cubes drawn again in a frame for casters that moved.
     pub per_frame: usize,
     /// The seconds in which a shadow comes and goes when its lamp takes or loses a cube.
@@ -220,7 +218,7 @@ impl LampShadows {
             let Some(cube) = cube else { continue };
             if let Some(light) = lights.get_mut(cube.slot as usize) {
                 light.direction[0] = (index + 1) as f32;
-                light.direction[1] = inputs.strength * cube.weight;
+                light.direction[1] = cube.weight;
                 light.direction[2] = inputs.near;
             }
         }

@@ -54,6 +54,9 @@ rows! {
     /// x the softness of the edge in texels, y the reads, z the bias in world units, w the normal
     /// offset in texels.
     LAMP_SHADOWS = 29;
+    /// x how dark the shadows of the lamps are (`lamp_shadow_depth` of the world shader): 1 takes the
+    /// light of the lamp, more takes other light too.
+    LAMP_SHADOW_STRENGTH = 30;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -108,12 +111,13 @@ mod tests {
                 SHADOW_TEMPORAL,
                 SHADOW_TEXELS,
                 SHADOW_HISTORY,
-                LAMP_SHADOWS
+                LAMP_SHADOWS,
+                LAMP_SHADOW_STRENGTH
             ],
-            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29, 30]
         );
         let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [30, 31]);
+        assert_eq!(free, [31]);
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its

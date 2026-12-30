@@ -269,8 +269,8 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
 }
 
 // The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
-// direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y the
-// strength, z the near plane of its faces. `surface` is the normal of the triangle itself, toward the
+// direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y how
+// far its shadow has faded in, z the near plane of its faces. `surface` is the normal of the triangle itself, toward the
 // lamp or away from it: each read of the soft edge compares at the depth of that plane.
 // The place of a direction in the six faces of a lamp's map: the layer in z (+x, -x, +y, -y, +z,
 // -z), and the texture coordinate.
@@ -327,6 +327,20 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
         lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, face.xy, first_layer + u32(face.z), depth);
     }
     return mix(1.0, lit / reads, light.direction.y);
+}
+
+// The light `whole` of a pixel (diffuse and ambient) with `blocked` of it in the shadow of lamps: how
+// much of all the light stays, beside the blocked part itself. A strength above 1 makes the shadow
+// darker than the lamp alone can: the light that stays goes down with the lamp's share of it, so the
+// shadow ends where the lamp's light ends, and nothing outside it changes.
+fn lamp_shadow_depth(whole: vec3f, blocked: vec3f) -> f32 {
+    let more = frame.values[FRAME_LAMP_SHADOW_STRENGTH].x - 1.0;
+    let weights = vec3f(0.299, 0.587, 0.114);
+    let taken = dot(blocked, weights);
+    if more <= 0.0 || taken <= 0.0 {
+        return 1.0;
+    }
+    return pow(clamp(1.0 - taken / max(dot(whole, weights), 0.0001), 0.0, 1.0), more);
 }
 
 // The PBR light (W755): the crate's `draw_pbr` draws, whose stage 0 has a normal map and a spec
@@ -580,6 +594,9 @@ fn extension_shade(in: VertexOut) -> vec4f {
     var d = vec3f(0.0);
     var a = draw.scene_ambient.rgb;
     var specular = vec3f(0.0);
+    // The part of `d` that something between a lamp and the pixel stops.
+    var blocked = vec3f(0.0);
+    let taken = clamp(frame.values[FRAME_LAMP_SHADOW_STRENGTH].x, 0.0, 1.0);
     // The sun's light of a PBR draw, apart: the sun's shadow takes it (design W755 v3.4 B).
     var sun_diffuse = vec3f(0.0);
     var sun_specular = vec3f(0.0);
@@ -653,8 +670,9 @@ fn extension_shade(in: VertexOut) -> vec4f {
                 if any(terms.d + terms.s > vec3f(0.00001)) {
                     lit = lamp_lit(light, face, in.world_position);
                 }
-                d += terms.d * lit;
-                specular += terms.s * lit;
+                d += terms.d;
+                blocked += terms.d * (1.0 - lit);
+                specular += terms.s * mix(1.0, lit, taken);
                 a += terms.a;
                 continue;
             }
@@ -663,7 +681,8 @@ fn extension_shade(in: VertexOut) -> vec4f {
             if any(terms.d > vec3f(0.002)) {
                 lit = lamp_lit(light, face, in.world_position);
             }
-            d += terms.d * lit;
+            d += terms.d;
+            blocked += terms.d * (1.0 - lit);
             a += terms.a;
         }
     }
@@ -671,6 +690,12 @@ fn extension_shade(in: VertexOut) -> vec4f {
         // In the sun's shadow only the ambient light and the other lights stay: the test of the
         // cascades alone, with the fade of the shadow in the fog. A PBR draw gets no overlay.
         d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));
+    }
+    if world {
+        let stays = lamp_shadow_depth(d + a, blocked);
+        d = (d - blocked * taken) * stays;
+        a *= stays;
+        specular *= stays;
     }
     if DEBUG_VIEW == VIEW_LIGHTS {
         light_term = d + a;
