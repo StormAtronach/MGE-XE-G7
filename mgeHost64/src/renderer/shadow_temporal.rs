@@ -342,35 +342,6 @@ fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
     let plane = min(depth + dot(shadow_plane_slope, uv - shadow_plane_uv), 1.0);
     return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, cascade, plane);
 }
-fn shadow_texel() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].w;
-}
-fn shadow_kernel() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].z;
-}
-fn shadow_normal_offset() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].y;
-}
-fn shadow_receiver_bias() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].x;
-}
-fn shadow_texel_size(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_TEXELS][cascade];
-}
-fn shadow_depth_range(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_RANGES][cascade];
-}
-fn shadow_slice_end(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_ENDS][cascade];
-}
-fn shadow_band() -> f32 {
-    return frame.values[FRAME_SHADOW_SUN].w;
-}
-fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
-    let row = select(FRAME_SHADOW_CASCADES_01 + 4u * cascade, FRAME_SHADOW_CASCADES_23 + 4u * (cascade - 2u), cascade >= 2u);
-    let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
-    return vec3f(s.xy, s.z / s.w);
-}
 // This pass makes the history: it reads none.
 fn shadow_history(p: vec4f, own: f32) -> f32 {
     return own;
@@ -489,12 +460,13 @@ const RESOLVE_SHADER: &str = "
 ";
 
 /// The text of pass A: the frame rows, the depth's functions, the common part, the pass, and the
-/// shadow's part `cascades`.
+/// shadow's parts `frame_rows` and `cascades`.
 pub fn raw_source() -> String {
     format!(
-        "{}{}{COMMON_SHADER}{RAW_SHADER}{}",
+        "{}{}{COMMON_SHADER}{RAW_SHADER}{}{}",
         frame_slots::wgsl(),
         nirender_wgpu::depth::wgsl(),
+        SHADOW.part("frame_rows"),
         SHADOW.part("cascades")
     )
 }

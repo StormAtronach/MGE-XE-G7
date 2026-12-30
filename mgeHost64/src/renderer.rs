@@ -1944,15 +1944,16 @@ fn core_mod_file(root: &Path, folder: Option<&Path>, relative: &str) -> Option<V
 fn draw_shader_text(draw_hooks: &str, particle_hooks: Option<&str>) -> String {
     let rows = frame_slots::wgsl();
     let (tone, shade) = (tone_curves(), draw_shade());
+    let shadow = core_files::SHADOW.part("frame_rows");
     // A lighting file that says so has the constant in its hooks.
     let alpha = match draw_hooks.contains(core_mods::SHADE_CHANGES_ALPHA) {
         true => "",
         false => "const MGE_XE_SHADE_KEEPS_ALPHA: bool = true;\n",
     };
     match particle_hooks {
-        None => format!("{alpha}{rows}{tone}{shade}{draw_hooks}"),
+        None => format!("{alpha}{rows}{tone}{shade}{shadow}{draw_hooks}"),
         Some(hooks) => format!(
-            "{alpha}{rows}{tone}{shade}{draw_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
+            "{alpha}{rows}{tone}{shade}{shadow}{draw_hooks}{PARTICLE_LIBRARY_BODIES}{hooks}\nfn extension_particle_color(p: ParticlePixel) -> vec4f {{ return particle_color(p); }}\n"
         ),
     }
 }

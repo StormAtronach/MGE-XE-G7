@@ -242,3 +242,41 @@ fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
     let s = shadow_receiver.cascades[cascade] * p;
     return vec3f(s.xy, s.z / s.w);
 }
+//! part: frame_rows
+
+// The library of the shadow hooks (`core_mods.rs`) from the rows FRAME_SHADOW_* of the frame, for a
+// shader that has its points in the view space: the draws of the game, and the pass that makes the
+// history of the shadow (`shadow_temporal.rs`). Each has its own `shadow_map_compare` and
+// `shadow_history`.
+fn shadow_texel() -> f32 {
+    return frame.values[FRAME_SHADOW_FILTER].w;
+}
+fn shadow_kernel() -> f32 {
+    return frame.values[FRAME_SHADOW_FILTER].z;
+}
+fn shadow_normal_offset() -> f32 {
+    return frame.values[FRAME_SHADOW_FILTER].y;
+}
+fn shadow_receiver_bias() -> f32 {
+    return frame.values[FRAME_SHADOW_FILTER].x;
+}
+fn shadow_texel_size(cascade: u32) -> f32 {
+    return frame.values[FRAME_SHADOW_TEXELS][cascade];
+}
+fn shadow_depth_range(cascade: u32) -> f32 {
+    return frame.values[FRAME_SHADOW_RANGES][cascade];
+}
+fn shadow_slice_end(cascade: u32) -> f32 {
+    return frame.values[FRAME_SHADOW_ENDS][cascade];
+}
+fn shadow_band() -> f32 {
+    return frame.values[FRAME_SHADOW_SUN].w;
+}
+// The point `p` in the view space of the draw, in a cascade: the matrices of cascades 0 and 1
+// are in the four rows each from FRAME_SHADOW_CASCADES_01, those of cascades 2 and 3 from
+// FRAME_SHADOW_CASCADES_23.
+fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
+    let row = select(FRAME_SHADOW_CASCADES_01 + 4u * cascade, FRAME_SHADOW_CASCADES_23 + 4u * (cascade - 2u), cascade >= 2u);
+    let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
+    return vec3f(s.xy, s.z / s.w);
+}

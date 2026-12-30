@@ -70,8 +70,10 @@ pub(crate) static GRASS: CoreFile = core_file!("XE Mod Grass.wgsl", &[]);
 
 /// The built-in of the shadow hook `shadow_filter` (the filter of `XE Mod Shadow.fx`), and the
 /// shadow of the cascades that each home of the shadow hooks gets (`cascades`, not a hook), and
-/// the values and the library of a home that has its points less the eye (`receiver`).
-pub(crate) static SHADOW: CoreFile = core_file!("XE Mod Shadow.wgsl", &["shadow_filter", "cascades", "receiver"]);
+/// the values and the library of a home that has its points less the eye (`receiver`), and the library of
+/// a home that has them in the view space (`frame_rows`).
+pub(crate) static SHADOW: CoreFile =
+    core_file!("XE Mod Shadow.wgsl", &["shadow_filter", "cascades", "receiver", "frame_rows"]);
 
 /// The shadow map (`XE Shadowmap.fx`): the casters of the land and of the distant statics.
 pub(crate) static SHADOWMAP: CoreFile = core_file!("XE Shadowmap.wgsl", &["land", "statics"]);

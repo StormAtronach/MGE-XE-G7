@@ -190,38 +190,6 @@ fn shadow_map_compare(cascade: u32, uv: vec2f, depth: f32) -> f32 {
     let plane = min(depth + dot(shadow_plane_slope, uv - shadow_plane_uv), 1.0);
     return textureSampleCompareLevel(extension_shadow_map, extension_shadow_sampler, uv, cascade, plane);
 }
-fn shadow_texel() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].w;
-}
-fn shadow_kernel() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].z;
-}
-fn shadow_normal_offset() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].y;
-}
-fn shadow_receiver_bias() -> f32 {
-    return frame.values[FRAME_SHADOW_FILTER].x;
-}
-fn shadow_texel_size(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_TEXELS][cascade];
-}
-fn shadow_depth_range(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_RANGES][cascade];
-}
-fn shadow_slice_end(cascade: u32) -> f32 {
-    return frame.values[FRAME_SHADOW_ENDS][cascade];
-}
-fn shadow_band() -> f32 {
-    return frame.values[FRAME_SHADOW_SUN].w;
-}
-// The point `p` in the view space of the draw, in a cascade: the matrices of cascades 0 and 1
-// are in the four rows each from FRAME_SHADOW_CASCADES_01, those of cascades 2 and 3 from
-// FRAME_SHADOW_CASCADES_23.
-fn shadow_place(cascade: u32, p: vec4f) -> vec3f {
-    let row = select(FRAME_SHADOW_CASCADES_01 + 4u * cascade, FRAME_SHADOW_CASCADES_23 + 4u * (cascade - 2u), cascade >= 2u);
-    let s = mat4x4f(frame.values[row], frame.values[row + 1u], frame.values[row + 2u], frame.values[row + 3u]) * p;
-    return vec3f(s.xy, s.z / s.w);
-}
 // The temporal history of the sun's shadow (`shadow_temporal.rs`) at the point `p` of the view
 // space of the draw: `extension_texture` is the history of the frame before, the row
 // FRAME_SHADOW_TEMPORAL has x 1 when it serves this frame, y the clamp and z the tolerance of the
