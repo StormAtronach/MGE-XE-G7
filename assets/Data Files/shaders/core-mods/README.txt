@@ -12,4 +12,4 @@ The shadow map has four cascades. The hook of "XE Mod Shadow.wgsl" is "shadow_fi
 
 The old Direct3D 9 files do not work here. Do not copy "XE Mod" .fx files into this folder: the renderer does not run an .fx file. nirender-host.log names each such file that the renderer knows and that has no .wgsl file of the same name.
 
-For post shaders (the effects in shaders/XEshaders), see "MGE XE Post Shaders Readme.md" in the Morrowind folder.
+For post shaders (the effects in shaders/XEshaders), see "Numidium Post Shaders Readme.md" in the Morrowind folder.

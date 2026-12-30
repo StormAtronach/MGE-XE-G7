@@ -759,9 +759,9 @@ fn check_build_id_in(exe: &Path, id: &str) -> Result<(), String> {
 /// other mods, so each name is unique. The player docs of the renderer ship from
 /// nirender-plugin (its release.py), not from here.
 const SHIPPED_DOCS: [(&str, &str); 3] = [
-    ("README.md", "MGE XE Readme.md"),
-    ("RENDERER.md", "MGE XE Renderer Reference.md"),
-    ("mgeHost64/POST_SHADERS.md", "MGE XE Post Shaders Readme.md"),
+    ("README.md", "Numidium Readme.md"),
+    ("RENDERER.md", "Numidium Renderer Reference.md"),
+    ("mgeHost64/POST_SHADERS.md", "Numidium Post Shaders Readme.md"),
 ];
 
 /// The repo paths of the shipped docs that `root` does not have.

@@ -115,7 +115,7 @@ with no distant land and no Numidium graphics. To do so, close the game, start `
 and tick "Disable Numidium in-game" on the page "Game and help", under
 "Fix a problem". How to install and use it, its known issues and
 how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
-or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `MGE XE Renderer Reference.md` is the
+or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `Numidium Renderer Reference.md` is the
 reference for developers and mod authors.
 
 A recommended mod for the post shader Point Glow: [Improved Lights for All Shaders](https://www.nexusmods.com/morrowind/mods/51463)

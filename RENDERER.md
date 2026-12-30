@@ -73,7 +73,7 @@ This section gives the checks behind them.
 - The picture of the game as the game draws it, with Numidium's distant land, statics,
   grass, water, shadows and sky, and the post shader chain of `mgeXE.toml`.
 - Every post shader runs from its `.wgsl` file in `Data Files/shaders/XEshaders` (see
-  `MGE XE Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
+  `Numidium Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
   the log names it. Three shaders of this build are new: `Bloom`, `SSAO S_A` and
   `Depth of Field S_A`; name them in the chain like the others.
 - Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo,
