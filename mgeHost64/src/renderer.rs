@@ -4299,16 +4299,15 @@ impl Extension for DistantLand {
         ))
     }
 
-    /// What the host still makes, before `after_frame` and `messages` of the same frame: ARRIVED
-    /// waits for it (W640 part 3).
+    /// What the host still makes, before `after_frame` and `messages` of the same frame: the line of
+    /// ARRIVED names it.
     fn host_readiness(&mut self, ready: &HostReadiness) {
         self.readiness = *ready;
     }
 
     /// The events of the distant land for MGE XE (`distantLandReady` of its Lua), at the end
     /// of a frame: [`LOADED`] one time when the data of the session is loaded; [`ARRIVED`] after a
-    /// game load or a jump when the statics near the camera are there and the host has made its
-    /// list of stage pipelines ([`arrival`]). A wait needs two world frames: the
+    /// game load or a jump when the statics near the camera are there ([`arrival`]). A wait needs two world frames: the
     /// first one asks for the statics of the new place.
     fn messages(&mut self) -> Vec<(u32, Vec<u8>)> {
         let statics_loaded = self.statics.as_ref().is_none_or(|statics| statics.load_ended());
@@ -4331,13 +4330,11 @@ impl Extension for DistantLand {
             loaded: self.loading.is_none() && statics_loaded,
             frames,
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
-            settled_for: Duration::ZERO,
             ready: self.readiness,
         });
         if let (Some((since, frames)), Some(mut facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
-            facts.settled_for = self.arrival_times.settled_for(since, now);
             if !facts.loaded {
                 // The wait counts from the end of the load of the data.
                 self.arrival = Some((now, frames));
