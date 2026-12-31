@@ -85,8 +85,8 @@ pub(super) const ARRIVAL: &str = "an arrival of distant statics";
 pub(super) const POOLS_RESERVED: &str = "the pools of distant statics reserved";
 use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -180,11 +180,16 @@ impl ArrivalCounts {
 /// The work of one frame for subsets that arrive from the reader thread.
 const ARRIVALS_IN_FRAME: usize = 24;
 const ARRIVAL_BYTES_IN_FRAME: usize = 16 << 20;
-/// The same work of a frame of a wait ([`Statics::prefetch`]), with no limit for the count: no
-/// frame of play waits for it, and the loading bar shows only some 20 frames in a second, so the
-/// limit of play held the first load outside for 2.5 s. The bytes hold down the memory of the
-/// uploads that one submit takes.
-const WAIT_BYTES_IN_FRAME: usize = 64 << 20;
+/// The threads that read the subsets from their files. One read 266 MB in 0.4 s, which was most of
+/// the wait of a load in Balmora.
+const READERS: usize = 4;
+/// The time that a frame of a wait ([`Statics::prefetch`]) works on the arrivals. The engine draws
+/// its loading bar each 50 ms at most (`ui_updateLoadingBar`, 0x5DEF50), and the game waits
+/// meanwhile, so a limit for each frame, as in play, would leave most of the wait without work.
+const WAIT_WORK: Duration = Duration::from_millis(45);
+/// The bytes of the arrivals that one submit of a wait takes: they hold down the memory of the
+/// uploads.
+const WAIT_BYTES_IN_SUBMIT: usize = 64 << 20;
 /// The cap of the merged subsets from the memory budget, as `DistantLand` of the IPC host
 /// mode of old made it: the margin is an eighth of the budget, from 256 MB to 1 GB; a new sample
 /// each half second; the cap goes down at the fourth lower sample in a row.
@@ -902,12 +907,16 @@ impl Arrival {
 /// Reads the vertices and the indexes of the subsets that the renderer asks for. The indexes
 /// of a merged subset come out with the triangles of the very far tier first, then those of
 /// the far tier, then the rest. A subset that cannot be read gets an answer too
-/// ([`Arrival::unreadable`]): every request is answered.
-fn reader(catalog: Arc<Catalog>, requests: Receiver<u32>, arrivals: Sender<Arrival>) {
+/// ([`Arrival::unreadable`]): every request is answered. [`READERS`] threads run it on the same
+/// requests, so the arrivals can come in another order than the requests.
+fn reader(catalog: Arc<Catalog>, requests: Arc<Mutex<Receiver<u32>>>, arrivals: Sender<Arrival>) {
     // A shard that could not be opened is remembered as None: its subsets are answered
     // without another try.
     let mut files: HashMap<u16, Option<File>> = HashMap::new();
-    for subset in requests {
+    loop {
+        // The guard goes before the read. The other threads wait for it or for the next request.
+        let next = requests.lock().unwrap_or_else(PoisonError::into_inner).recv();
+        let Ok(subset) = next else { return };
         let Some(arrival) = read_subset(&catalog, &mut files, subset) else {
             if arrivals.send(Arrival::unreadable(subset)).is_err() {
                 return;
@@ -1539,9 +1548,9 @@ pub struct Statics {
     /// The margin of the requested ring, in whole cells beyond the draw distance
     /// ([`Statics::ring`]).
     margin_cells: f32,
-    /// The arrivals are those of a wait on the loading screen: they do not count as arrivals
-    /// in play.
-    prefetching: bool,
+    /// The arrivals are those of a wait on the loading screen, which works on them until this
+    /// time ([`WAIT_WORK`]): they do not count as arrivals in play.
+    prefetch_until: Option<Instant>,
     /// The first change of the distant statics since the last [`Statics::take_change`]: one of
     /// [`ARRIVAL`] and [`POOLS_RESERVED`].
     change: Option<&'static str>,
@@ -1698,7 +1707,7 @@ impl Statics {
             grass_hash: nirender_wgpu::switches::on("MGE_XE_GRASS_HASH") == Some(true),
             clock: Instant::now(),
             margin_cells: RING_MARGIN_CELLS,
-            prefetching: false,
+            prefetch_until: None,
             change: None,
             grass_frames: 0,
             grass_drawn: 0,
@@ -1791,7 +1800,7 @@ impl Statics {
     pub fn finish_load_now(&mut self, scene: &SceneView) {
         self.finish_load(scene);
         while self.making.is_some() {
-            thread::sleep(std::time::Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
             self.finish_load(scene);
         }
     }
@@ -2523,8 +2532,11 @@ impl Statics {
         self.gpu = Some(gpu);
         let (request_sender, request_receiver) = channel();
         let (arrival_sender, arrival_receiver) = channel();
-        let for_reader = catalog.clone();
-        thread::spawn(move || reader(for_reader, request_receiver, arrival_sender));
+        let request_receiver = Arc::new(Mutex::new(request_receiver));
+        for _ in 0..READERS {
+            let (catalog, requests, arrivals) = (catalog.clone(), request_receiver.clone(), arrival_sender.clone());
+            thread::spawn(move || reader(catalog, requests, arrivals));
+        }
         self.requests = Some(request_sender);
         self.arrivals = Some(arrival_receiver);
         self.catalog = Some(catalog);
@@ -2549,9 +2561,9 @@ impl Statics {
     /// Makes the buffers of the subsets that the reader thread has ready, for a part of a frame.
     fn take_arrivals(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, eye: [f32; 3]) {
         let Some(arrivals) = self.arrivals.as_ref() else { return };
-        let (most, most_bytes) = match self.prefetching {
-            true => (usize::MAX, WAIT_BYTES_IN_FRAME),
-            false => (ARRIVALS_IN_FRAME, ARRIVAL_BYTES_IN_FRAME),
+        let (most, most_bytes) = match self.prefetch_until {
+            Some(_) => (usize::MAX, WAIT_BYTES_IN_SUBMIT),
+            None => (ARRIVALS_IN_FRAME, ARRIVAL_BYTES_IN_FRAME),
         };
         let (mut count, mut bytes) = (0, 0);
         // The places of the merged subsets that arrived in play, counted after the loop.
@@ -2564,7 +2576,19 @@ impl Statics {
                 if self.requested.is_empty() {
                     break;
                 }
-                arrivals.recv_timeout(std::time::Duration::from_secs(5)).ok()
+                arrivals.recv_timeout(Duration::from_secs(5)).ok()
+            } else if let Some(until) = self.prefetch_until {
+                if self.requested.is_empty() {
+                    break;
+                }
+                match arrivals.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(arrival) => Some(arrival),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        reader_ended = true;
+                        None
+                    }
+                }
             } else {
                 match arrivals.try_recv() {
                     Ok(arrival) => Some(arrival),
@@ -2680,7 +2704,7 @@ impl Statics {
             {
                 self.merged_bytes += size;
                 self.most_merged = self.most_merged.max(self.merged_bytes);
-                if !self.prefetching {
+                if self.prefetch_until.is_none() {
                     in_play.push(index);
                     self.play_again += again as u64;
                 }
@@ -3217,15 +3241,23 @@ impl Statics {
         // Wanted first, so that the first frame of the wait asks for all of the place.
         self.want_near(&catalog, eye);
         self.admit_merged(&catalog, eye);
-        self.prefetching = true;
         let started = Instant::now();
-        self.take_arrivals(scene.device, scene.queue, eye);
+        let until = started + WAIT_WORK;
+        self.prefetch_until = Some(until);
+        loop {
+            self.take_arrivals(scene.device, scene.queue, eye);
+            if self.failed || self.requested.is_empty() || Instant::now() >= until {
+                break;
+            }
+            // The bytes of one submit are taken: the GPU copies them while the next ones come.
+            nirender_wgpu::gpu::submit(scene.queue, []);
+        }
         let seconds = started.elapsed().as_secs_f64();
         if let Some(wait) = self.wait.as_mut() {
             wait.upload_seconds += seconds;
             wait.longest_upload = wait.longest_upload.max(seconds);
         }
-        self.prefetching = false;
+        self.prefetch_until = None;
     }
 
     /// The work of the wait on the loading screen that ends, as a text for the log, and the
@@ -5115,7 +5147,8 @@ mod reader_tests {
         let (requests, request_receiver) = channel();
         let (arrival_sender, arrivals) = channel();
         let catalog = Arc::new(catalog_of_a_missing_shard());
-        let thread = std::thread::spawn(move || reader(catalog, request_receiver, arrival_sender));
+        let thread =
+            std::thread::spawn(move || reader(catalog, Arc::new(std::sync::Mutex::new(request_receiver)), arrival_sender));
         requests.send(0).unwrap();
         drop(requests);
         let arrival = arrivals

@@ -112,9 +112,10 @@ as the distance grows.
 The same ordinary static stands in many places, so all those of a world space come to the GPU when the
 player enters it.
 
-A merged static belongs to one cell. A reader thread streams them as the camera moves, and
-`take_arrivals` puts a limited amount on the GPU in one frame. A frame of a loading screen takes more
-(`WAIT_BYTES_IN_FRAME`), since no player sees it stop. `StaticsResidency` says how long they stay:
+A merged static belongs to one cell. A few reader threads (`READERS`) stream them as the camera moves, and
+`take_arrivals` puts a limited amount on the GPU in one frame. While a load waits for them, it works
+through each frame of the loading bar instead (`WAIT_WORK`), because the engine draws that bar every
+50 ms at most. `StaticsResidency` says how long they stay:
 
 - `Auto` keeps them until a memory limit. `trim_resident` then drops the ones that were not wanted
   for the longest time.
