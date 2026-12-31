@@ -85,8 +85,8 @@ pub(super) const ARRIVAL: &str = "an arrival of distant statics";
 pub(super) const POOLS_RESERVED: &str = "the pools of distant statics reserved";
 use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -113,6 +113,9 @@ use grass::{
     GrassPipelines, GrassPlace, GrassSet, GrassUniforms, make_grass_group,
 };
 pub use grass::{GrassFrame, GrassShadow};
+
+/// The change of a frame beside the making of the GPU objects ([`Statics::take_change`]).
+const MAKING: &str = "the GPU objects of the distant statics";
 
 /// The bytes of a vertex and of a triangle in a file.
 const VERTEX: usize = STATIC_VERTEX_STRIDE;
@@ -177,6 +180,16 @@ impl ArrivalCounts {
 /// The work of one frame for subsets that arrive from the reader thread.
 const ARRIVALS_IN_FRAME: usize = 24;
 const ARRIVAL_BYTES_IN_FRAME: usize = 16 << 20;
+/// The threads that read the subsets from their files. One read 266 MB in 0.4 s, which was most of
+/// the wait of a load in Balmora.
+const READERS: usize = 4;
+/// The time that a frame of a wait ([`Statics::prefetch`]) works on the arrivals. The engine draws
+/// its loading bar each 50 ms at most (`ui_updateLoadingBar`, 0x5DEF50), and the game waits
+/// meanwhile, so a limit for each frame, as in play, would leave most of the wait without work.
+const WAIT_WORK: Duration = Duration::from_millis(45);
+/// The bytes of the arrivals that one submit of a wait takes: they hold down the memory of the
+/// uploads.
+const WAIT_BYTES_IN_SUBMIT: usize = 64 << 20;
 /// The cap of the merged subsets from the memory budget, as `DistantLand` of the IPC host
 /// mode of old made it: the margin is an eighth of the budget, from 256 MB to 1 GB; a new sample
 /// each half second; the cap goes down at the fourth lower sample in a row.
@@ -894,12 +907,16 @@ impl Arrival {
 /// Reads the vertices and the indexes of the subsets that the renderer asks for. The indexes
 /// of a merged subset come out with the triangles of the very far tier first, then those of
 /// the far tier, then the rest. A subset that cannot be read gets an answer too
-/// ([`Arrival::unreadable`]): every request is answered.
-fn reader(catalog: Arc<Catalog>, requests: Receiver<u32>, arrivals: Sender<Arrival>) {
+/// ([`Arrival::unreadable`]): every request is answered. [`READERS`] threads run it on the same
+/// requests, so the arrivals can come in another order than the requests.
+fn reader(catalog: Arc<Catalog>, requests: Arc<Mutex<Receiver<u32>>>, arrivals: Sender<Arrival>) {
     // A shard that could not be opened is remembered as None: its subsets are answered
     // without another try.
     let mut files: HashMap<u16, Option<File>> = HashMap::new();
-    for subset in requests {
+    loop {
+        // The guard goes before the read. The other threads wait for it or for the next request.
+        let next = requests.lock().unwrap_or_else(PoisonError::into_inner).recv();
+        let Ok(subset) = next else { return };
         let Some(arrival) = read_subset(&catalog, &mut files, subset) else {
             if arrivals.send(Arrival::unreadable(subset)).is_err() {
                 return;
@@ -1112,6 +1129,65 @@ struct Loaded {
     textures: Vec<Option<Vec<u8>>>,
 }
 
+/// What the pipelines and the textures of the statics take of a frame ([`SceneView`]), as values of
+/// their own: a thread can hold it.
+#[derive(Clone)]
+struct Target {
+    device: wgpu::Device,
+    queue: nirender_wgpu::queue::Queue,
+    target_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    samples: u32,
+    tone_at_end: bool,
+}
+
+impl Target {
+    fn of(scene: &SceneView) -> Target {
+        Target {
+            device: scene.device.clone(),
+            queue: scene.queue.clone(),
+            target_format: scene.target_format,
+            depth_format: scene.depth_format,
+            samples: scene.samples,
+            tone_at_end: scene.tone_at_end,
+        }
+    }
+
+    /// As [`SceneView::multisample`].
+    fn multisample(&self, alpha_to_coverage: bool) -> wgpu::MultisampleState {
+        wgpu::MultisampleState {
+            count: self.samples,
+            mask: !0,
+            alpha_to_coverage_enabled: alpha_to_coverage && self.samples > 1,
+        }
+    }
+
+    /// As [`nirender_wgpu::keeps_above_1_constant`].
+    fn keeps_above_1(&self) -> (&'static str, f64) {
+        (nirender_wgpu::KEEPS_ABOVE_1, f64::from(u8::from(self.tone_at_end)))
+    }
+}
+
+/// The GPU objects of the catalog, in the making on a thread of their own ([`Statics::start_making`]).
+/// A drop waits for the end of the thread: a program that ends in the middle of a build with the
+/// hooks of a core mod would leave its build marker, and the next start would not use the mod.
+struct Making {
+    catalog: Arc<Catalog>,
+    made: Receiver<Gpu>,
+    thread: Option<thread::JoinHandle<()>>,
+    /// The hooks of the core mods or the tone changed after the start: the pipelines are made
+    /// again when the objects are taken.
+    is_old: bool,
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// The answer of a loader thread that a test sends when it wants: [`Statics::with_late_catalog`].
 #[cfg(test)]
 pub struct LateCatalog {
@@ -1196,10 +1272,10 @@ struct Gpu {
     grass_gpu: Option<grass_gpu::GrassGpu>,
     /// The map of one texel at depth 1 that stands for the shadow map in the group of a view of
     /// its own (`nirender_wgpu::no_shadow_map`).
-    grass_no_shadow: std::rc::Rc<wgpu::TextureView>,
+    grass_no_shadow: wgpu::TextureView,
     /// The history of one texel that stands for the shadow's temporal history in a group of a
     /// frame without one (`shadow_temporal::no_history`).
-    grass_no_history: std::rc::Rc<wgpu::TextureView>,
+    grass_no_history: wgpu::TextureView,
     /// The groups of the main view's grass, with the shadow map and the history that each binds:
     /// the map of one texel and no history until the first frame with them. The history goes
     /// from one of its two textures to the other in each frame (`shadow_temporal.rs`), so the
@@ -1380,6 +1456,8 @@ pub struct Statics {
     /// (`core_mods.rs`).
     core_mods: super::core_mods::Shared,
     loading: Option<Receiver<Result<Loaded, CatalogError>>>,
+    /// The GPU objects of a catalog that came, until a frame takes them.
+    making: Option<Making>,
     catalog: Option<Arc<Catalog>>,
     gpu: Option<Gpu>,
     requests: Option<Sender<u32>>,
@@ -1470,9 +1548,9 @@ pub struct Statics {
     /// The margin of the requested ring, in whole cells beyond the draw distance
     /// ([`Statics::ring`]).
     margin_cells: f32,
-    /// The arrivals are those of a wait on the loading screen: they do not count as arrivals
-    /// in play.
-    prefetching: bool,
+    /// The arrivals are those of a wait on the loading screen, which works on them until this
+    /// time ([`WAIT_WORK`]): they do not count as arrivals in play.
+    prefetch_until: Option<Instant>,
     /// The first change of the distant statics since the last [`Statics::take_change`]: one of
     /// [`ARRIVAL`] and [`POOLS_RESERVED`].
     change: Option<&'static str>,
@@ -1575,6 +1653,7 @@ impl Statics {
             loaded: LoadedCells::default(),
             core_mods: super::core_mods::Shared::built_in(),
             loading: Some(receiver),
+            making: None,
             catalog: None,
             gpu: None,
             #[cfg(test)]
@@ -1628,7 +1707,7 @@ impl Statics {
             grass_hash: nirender_wgpu::switches::on("MGE_XE_GRASS_HASH") == Some(true),
             clock: Instant::now(),
             margin_cells: RING_MARGIN_CELLS,
-            prefetching: false,
+            prefetch_until: None,
             change: None,
             grass_frames: 0,
             grass_drawn: 0,
@@ -1714,6 +1793,16 @@ impl Statics {
             textures: vec![None],
         };
         (statics, LateCatalog { sender, loaded })
+    }
+
+    /// [`Statics::finish_load`] until the GPU objects are there.
+    #[cfg(test)]
+    pub fn finish_load_now(&mut self, scene: &SceneView) {
+        self.finish_load(scene);
+        while self.making.is_some() {
+            thread::sleep(Duration::from_millis(5));
+            self.finish_load(scene);
+        }
     }
 
     /// Prints the work of the draws for each call of each set since the last report, and
@@ -1863,15 +1952,15 @@ impl Statics {
         self.grass_parts = GrassParts::default();
     }
 
-    /// The catalog and its textures are on their way, and a frame will take them: their GPU
-    /// objects ([`Statics::finish_load`]) are then one long step of the frame thread, which the
-    /// watchdog's allowance must cover (`Extension::loading`). Not with the statics off: then
-    /// only a wait on a load takes them, and the allowance stays as it was.
+    /// The catalog, its textures or their GPU objects are on their way, and a frame will take
+    /// them ([`Statics::finish_load`]): the watchdog's allowance covers that frame
+    /// (`Extension::loading`). Not with the statics off: then only a wait on a load takes them, and
+    /// the allowance stays as it was.
     pub fn loading(&self) -> bool {
-        self.loading.is_some() && self.settings.statics
+        (self.loading.is_some() || self.making.is_some()) && self.settings.statics
     }
 
-    /// The catalog is loaded.
+    /// The catalog is loaded, and its GPU objects are there.
     pub fn loaded(&self) -> bool {
         self.loading.is_none() && self.catalog.is_some()
     }
@@ -2320,11 +2409,19 @@ impl Statics {
         }
     }
 
-    /// Takes the catalog when the loader thread is done, and makes its GPU objects. Once a
-    /// frame in any cell ([`DistantLand::frame`](super::DistantLand)), and in the statics' own
-    /// frame work and wait; a call after the catalog is taken does nothing. Needs the view
-    /// layout of [`Statics::set_views`] first.
+    /// Takes the catalog when the loader thread is done, has its GPU objects made on a thread, and
+    /// takes these when they are there. Once a frame in any cell
+    /// ([`DistantLand::frame`](super::DistantLand)), in the frames of the main menu, and in the
+    /// statics' own frame work and wait; a call after the objects are taken does nothing. Needs the
+    /// view layout of [`Statics::set_views`] first.
     pub fn finish_load(&mut self, scene: &SceneView) {
+        self.start_making(scene);
+        self.take_made(scene);
+    }
+
+    /// Starts the making of the GPU objects when the catalog is there: 0.7 s of textures and
+    /// pipelines on the owner's laptop, during which the frames go on. A replay makes them at once.
+    fn start_making(&mut self, scene: &SceneView) {
         let Some(view_layout) = self.view_layout.clone() else { return };
         let Some(result) = self.take_catalog() else { return };
         let loaded = match result {
@@ -2379,13 +2476,67 @@ impl Statics {
         }
         self.device = Some(scene.device.clone());
         self.queue = Some(scene.queue.clone());
-        self.gpu = Some(super::timed("the distant statics' GPU objects", || {
-            make_gpu(scene, &loaded, &view_layout, self.alpha_to_coverage, &self.core_mods)
-        }));
+        let target = Target::of(scene);
+        let alpha_to_coverage = self.alpha_to_coverage;
+        if self.synchronous {
+            let gpu = super::timed("the distant statics' GPU objects", || {
+                make_gpu(&target, &loaded, &view_layout, alpha_to_coverage, &self.core_mods)
+            });
+            self.take_on(catalog, gpu);
+            return;
+        }
+        let core_mods = self.core_mods.clone();
+        let (sender, made) = channel();
+        let thread = thread::spawn(move || {
+            let started = Instant::now();
+            let gpu = make_gpu(&target, &loaded, &view_layout, alpha_to_coverage, &core_mods);
+            println!(
+                "distant statics: the GPU objects made on a thread in {:.3} s",
+                started.elapsed().as_secs_f64()
+            );
+            let _ = sender.send(gpu);
+        });
+        self.making = Some(Making {
+            catalog,
+            made,
+            thread: Some(thread),
+            is_old: false,
+        });
+    }
+
+    /// Takes the GPU objects from their thread when they are there. A thread that ended without
+    /// them (a panic) is a failed load, as in [`Statics::take_catalog`].
+    fn take_made(&mut self, scene: &SceneView) {
+        let Some(making) = self.making.as_ref() else { return };
+        let made = match making.made.try_recv() {
+            Ok(gpu) => Some(gpu),
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let (catalog, is_old) = (making.catalog.clone(), making.is_old);
+        self.making = None;
+        let Some(gpu) = made else {
+            println!("distant statics: off: the thread of the GPU objects ended without them");
+            self.failed = true;
+            return;
+        };
+        self.change = Some(MAKING);
+        self.take_on(catalog, gpu);
+        if is_old {
+            self.reload_pipelines(scene);
+        }
+    }
+
+    /// The catalog and its GPU objects are there: the statics can stream and draw from now.
+    fn take_on(&mut self, catalog: Arc<Catalog>, gpu: Gpu) {
+        self.gpu = Some(gpu);
         let (request_sender, request_receiver) = channel();
         let (arrival_sender, arrival_receiver) = channel();
-        let for_reader = catalog.clone();
-        thread::spawn(move || reader(for_reader, request_receiver, arrival_sender));
+        let request_receiver = Arc::new(Mutex::new(request_receiver));
+        for _ in 0..READERS {
+            let (catalog, requests, arrivals) = (catalog.clone(), request_receiver.clone(), arrival_sender.clone());
+            thread::spawn(move || reader(catalog, requests, arrivals));
+        }
         self.requests = Some(request_sender);
         self.arrivals = Some(arrival_receiver);
         self.catalog = Some(catalog);
@@ -2400,25 +2551,44 @@ impl Statics {
     /// The first change of the distant statics since the last call: subsets that came from the
     /// reader thread, or pools reserved for the subsets of a world space. The frame of the
     /// change has new content, as a frame with a new record has: it can make buffers.
+    ///
+    /// Each frame beside the making of the GPU objects is such a frame too: the count of the objects
+    /// is one for all threads.
     pub fn take_change(&mut self) -> Option<&'static str> {
-        self.change.take()
+        self.change.take().or(self.making.is_some().then_some(MAKING))
     }
 
     /// Makes the buffers of the subsets that the reader thread has ready, for a part of a frame.
     fn take_arrivals(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, eye: [f32; 3]) {
         let Some(arrivals) = self.arrivals.as_ref() else { return };
+        let (most, most_bytes) = match self.prefetch_until {
+            Some(_) => (usize::MAX, WAIT_BYTES_IN_SUBMIT),
+            None => (ARRIVALS_IN_FRAME, ARRIVAL_BYTES_IN_FRAME),
+        };
         let (mut count, mut bytes) = (0, 0);
         // The places of the merged subsets that arrived in play, counted after the loop.
         let mut in_play = Vec::new();
         let mut reader_ended = false;
-        while self.synchronous || (count < ARRIVALS_IN_FRAME && bytes < ARRIVAL_BYTES_IN_FRAME) {
+        while self.synchronous || (count < most && bytes < most_bytes) {
             // Synchronous: all that was asked for comes now; every request is answered, so
             // the limit of time covers a dead reader thread only.
             let arrival = if self.synchronous {
                 if self.requested.is_empty() {
                     break;
                 }
-                arrivals.recv_timeout(std::time::Duration::from_secs(5)).ok()
+                arrivals.recv_timeout(Duration::from_secs(5)).ok()
+            } else if let Some(until) = self.prefetch_until {
+                if self.requested.is_empty() {
+                    break;
+                }
+                match arrivals.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(arrival) => Some(arrival),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        reader_ended = true;
+                        None
+                    }
+                }
             } else {
                 match arrivals.try_recv() {
                     Ok(arrival) => Some(arrival),
@@ -2534,7 +2704,7 @@ impl Statics {
             {
                 self.merged_bytes += size;
                 self.most_merged = self.most_merged.max(self.merged_bytes);
-                if !self.prefetching {
+                if self.prefetch_until.is_none() {
                     in_play.push(index);
                     self.play_again += again as u64;
                 }
@@ -3068,17 +3238,26 @@ impl Statics {
         wait.frames += 1;
         self.set_world(world);
         let Some(catalog) = self.catalog.clone() else { return };
+        // Wanted first, so that the first frame of the wait asks for all of the place.
+        self.want_near(&catalog, eye);
         self.admit_merged(&catalog, eye);
-        self.prefetching = true;
         let started = Instant::now();
-        self.take_arrivals(scene.device, scene.queue, eye);
+        let until = started + WAIT_WORK;
+        self.prefetch_until = Some(until);
+        loop {
+            self.take_arrivals(scene.device, scene.queue, eye);
+            if self.failed || self.requested.is_empty() || Instant::now() >= until {
+                break;
+            }
+            // The bytes of one submit are taken: the GPU copies them while the next ones come.
+            nirender_wgpu::gpu::submit(scene.queue, []);
+        }
         let seconds = started.elapsed().as_secs_f64();
         if let Some(wait) = self.wait.as_mut() {
             wait.upload_seconds += seconds;
             wait.longest_upload = wait.longest_upload.max(seconds);
         }
-        self.prefetching = false;
-        self.want_near(&catalog, eye);
+        self.prefetch_until = None;
     }
 
     /// The work of the wait on the loading screen that ends, as a text for the log, and the
@@ -3608,13 +3787,13 @@ fn archive_textures(folder: &Path, names: &[String], textures: &mut [Option<Vec<
 }
 
 fn make_gpu(
-    scene: &SceneView,
+    target: &Target,
     loaded: &Loaded,
     view_layout: &wgpu::BindGroupLayout,
     alpha_to_coverage: bool,
     core_mods: &super::core_mods::Shared,
 ) -> Gpu {
-    let device = scene.device;
+    let device = &target.device;
     let catalog = &loaded.catalog;
     let make_uniforms = || {
         device.counted_buffer(&wgpu::BufferDescriptor {
@@ -3707,7 +3886,7 @@ fn make_gpu(
     // A texture that is not there, or that this program does not read, is white.
     let white = device
         .counted_texture_with_data(
-            scene.queue,
+            &target.queue,
             &wgpu::TextureDescriptor {
                 label: Some("distant statics, no texture"),
                 size: wgpu::Extent3d {
@@ -3730,7 +3909,7 @@ fn make_gpu(
     let mut missing = Vec::new();
     let mut texture_views = Vec::with_capacity(catalog.textures.len());
     for (name, bytes) in catalog.textures.iter().zip(&loaded.textures) {
-        let view = match bytes.as_ref().map(|bytes| dds_texture(scene, name, bytes)) {
+        let view = match bytes.as_ref().map(|bytes| dds_texture(device, &target.queue, name, bytes)) {
             Some(Ok(view)) => view,
             Some(Err(problem)) => {
                 missing.push(problem);
@@ -3780,7 +3959,7 @@ fn make_gpu(
         device,
         super::core_mods::STATICS_HOME,
         super::core_mods::ModFile::Lighting,
-        |hooks| statics_pipelines(scene, &pipeline_layout, alpha_to_coverage, hooks),
+        |hooks| statics_pipelines(target, &pipeline_layout, alpha_to_coverage, hooks),
     );
     let vertex = STATICS_VERTEX;
     let place = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
@@ -3948,8 +4127,8 @@ fn make_gpu(
     // same for the shadow's history.
     let grass_shadow_sampler = nirender_wgpu::shadow_compare_sampler(device);
     let grass_history_sampler = super::shadow_temporal::history_sampler(device);
-    let no_shadow = nirender_wgpu::no_shadow_map(device, scene.queue);
-    let no_history = super::shadow_temporal::no_history(device);
+    let no_shadow = wgpu::TextureView::clone(&nirender_wgpu::no_shadow_map(device, &target.queue));
+    let no_history = wgpu::TextureView::clone(&super::shadow_temporal::no_history(device));
     let grass_group = GrassGroup {
         group: make_grass_group(
             device,
@@ -3974,7 +4153,7 @@ fn make_gpu(
         lines: grass_pipeline_lines,
         picture: grass_picture_pipeline,
     } = core_mods.first_build_of(device, super::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
-        GrassPipelines::new(scene, &grass_pipeline_layout, alpha_to_coverage, hooks)
+        GrassPipelines::new(target, &grass_pipeline_layout, alpha_to_coverage, hooks)
     });
     let grass_records = device.counted_buffer(&wgpu::BufferDescriptor {
         label: Some("grass, the places of a frame"),
@@ -3994,7 +4173,7 @@ fn make_gpu(
         set_layout: layout,
         palettes,
         set_sampler: sampler.clone(),
-        samples: scene.samples,
+        samples: target.samples,
         textures,
         texture_views,
         instances,
@@ -4022,13 +4201,13 @@ fn make_gpu(
 
 /// The pipelines of the distant statics with `lighting_hooks`, in `layout`.
 fn statics_pipelines(
-    scene: &SceneView,
+    target: &Target,
     layout: &wgpu::PipelineLayout,
     alpha_to_coverage: bool,
     lighting_hooks: &str,
 ) -> StaticsPipelines {
     let source = shader_source(lighting_hooks);
-    let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = target.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("distant statics"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
@@ -4036,12 +4215,12 @@ fn statics_pipelines(
                          polygon_mode: wgpu::PolygonMode,
                          multisample: wgpu::MultisampleState,
                          write_mask: wgpu::ColorWrites| {
-        statics_pipeline(scene, &module, layout, cull, polygon_mode, multisample, write_mask)
+        statics_pipeline(target, &module, layout, cull, polygon_mode, multisample, write_mask)
     };
     let fill = make_pipeline(
         wgpu::Face::Back,
         wgpu::PolygonMode::Fill,
-        scene.multisample(alpha_to_coverage),
+        target.multisample(alpha_to_coverage),
         wgpu::ColorWrites::COLOR,
     );
     let mirror = make_pipeline(
@@ -4059,12 +4238,12 @@ fn statics_pipelines(
     );
     // The same as lines, for a frame in which the game draws in wireframe (see
     // `SceneView::wireframe`); a device without the line mode draws them filled then.
-    let line_mode = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+    let line_mode = target.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
     let lines = line_mode.then(|| {
         make_pipeline(
             wgpu::Face::Back,
             wgpu::PolygonMode::Line,
-            scene.multisample(alpha_to_coverage),
+            target.multisample(alpha_to_coverage),
             wgpu::ColorWrites::COLOR,
         )
     });
@@ -4090,7 +4269,7 @@ fn statics_pipelines(
 /// to coverage of `multisample`; the alpha of the back buffer stays 1, as a target of the game
 /// without alpha gives). The mirror of the water is a texture of this program, with one sample.
 fn statics_pipeline(
-    scene: &SceneView,
+    target: &Target,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     cull: wgpu::Face,
@@ -4100,7 +4279,7 @@ fn statics_pipeline(
 ) -> wgpu::RenderPipeline {
     let vertex = STATICS_VERTEX;
     let place = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
-    scene.device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    target.device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("distant statics"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -4129,7 +4308,7 @@ fn statics_pipeline(
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
-            format: scene.depth_format,
+            format: target.depth_format,
             depth_write_enabled: Some(true),
             depth_compare: Some(nirender_wgpu::depth::compare(wgpu::CompareFunction::LessEqual)),
             stencil: Default::default(),
@@ -4142,12 +4321,12 @@ fn statics_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[
                     ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
-                    nirender_wgpu::keeps_above_1_constant(scene),
+                    target.keeps_above_1(),
                 ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
-                format: scene.target_format,
+                format: target.target_format,
                 blend: None,
                 write_mask,
             })],
@@ -4968,7 +5147,8 @@ mod reader_tests {
         let (requests, request_receiver) = channel();
         let (arrival_sender, arrivals) = channel();
         let catalog = Arc::new(catalog_of_a_missing_shard());
-        let thread = std::thread::spawn(move || reader(catalog, request_receiver, arrival_sender));
+        let thread =
+            std::thread::spawn(move || reader(catalog, Arc::new(std::sync::Mutex::new(request_receiver)), arrival_sender));
         requests.send(0).unwrap();
         drop(requests);
         let arrival = arrivals

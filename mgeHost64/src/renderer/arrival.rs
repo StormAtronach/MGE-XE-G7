@@ -1,18 +1,17 @@
 //! The ARRIVED of the distant land after a game load or a teleport (W640 part 3; the Architect's
 //! design `designs/w634-load-readiness-2026-11-24.md`, section 5). d3d8.dll holds the game's
 //! loading screen until ARRIVED. It goes when the load of the data has ended, two world frames of
-//! the wait have passed, the distant statics near the camera are settled, and the host has made what
-//! it still makes for the frames to come ([`HostReadiness`]: the stage pipelines of its list). The
-//! list holds the wait for [`LIST_WAIT`] after the statics at most: without its pipelines the
-//! picture is the same and only slower to draw. One bound holds for all: the limit, counted from the end of the load of the data. The line of the
-//! ARRIVED names the time of each condition, or the conditions not met at the limit.
+//! the wait have passed, and the distant statics near the camera are settled. One bound holds for
+//! all: the limit, counted from the end of the load of the data.
+//!
+//! What the host still makes for the frames to come ([`HostReadiness`]: the stage pipelines of its
+//! list) does not hold the wait: without them the picture is the same and only slower to draw. The
+//! line of the ARRIVED names it with the time of the statics, so that a log shows a load that ended
+//! before its pipelines.
 
 use std::time::{Duration, Instant};
 
 use nirender_wgpu::HostReadiness;
-
-/// The most time that the list's pipelines hold a wait after the statics are settled.
-pub const LIST_WAIT: Duration = Duration::from_secs(1);
 
 /// The facts of a wait at the end of a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -23,9 +22,7 @@ pub struct Facts {
     pub frames: u32,
     /// The distant statics near the camera are there.
     pub settled: bool,
-    /// The time since they are there and the data is loaded ([`Times::settled_for`]).
-    pub settled_for: Duration,
-    /// What the host still makes.
+    /// What the host still makes, for the line of the ARRIVED.
     pub ready: HostReadiness,
 }
 
@@ -41,7 +38,7 @@ impl Facts {
 pub enum Decision {
     /// Not yet: a condition is not met, and the limit is not reached.
     Wait,
-    /// Every condition is met, or only the list is left and its time is over ([`LIST_WAIT`]).
+    /// Every condition is met.
     Arrived,
     /// The limit is reached with a condition not met: ARRIVED goes anyway.
     AtTheLimit,
@@ -52,7 +49,7 @@ pub fn decide(facts: &Facts, waited: Duration, limit: Duration) -> Decision {
     if !facts.loaded || facts.frames < 2 {
         return Decision::Wait;
     }
-    if facts.settled && (facts.list_made() || facts.settled_for >= LIST_WAIT) {
+    if facts.settled {
         Decision::Arrived
     } else if waited >= limit {
         Decision::AtTheLimit
@@ -80,13 +77,6 @@ impl Times {
                 false => *time = None,
             }
         }
-    }
-
-    /// The time at `now` since the statics are settled, counted from `since` (the end of the load of
-    /// the data) at the earliest; 0 when they are not.
-    pub fn settled_for(&self, since: Instant, now: Instant) -> Duration {
-        self.statics
-            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at.max(since)))
     }
 
     /// The line of the ARRIVED at `now` for the wait that counts from `since` (the end of the load
@@ -126,7 +116,6 @@ mod tests {
             loaded: true,
             frames: 2,
             settled,
-            settled_for: Duration::ZERO,
             ready: HostReadiness { list_jobs },
         }
     }
@@ -137,53 +126,38 @@ mod tests {
         assert_eq!(decide(&facts(true, 0), Duration::ZERO, LIMIT), Decision::Arrived);
     }
 
-    /// The list's pipelines left hold the wait for [`LIST_WAIT`] after the statics, and no longer.
+    /// The list's pipelines left do not hold the wait, and its line names them.
     #[test]
-    fn the_list_left_holds_the_wait_for_its_own_time() {
-        let left_after = |settled_for| Facts {
-            settled_for,
-            ..facts(true, 37)
-        };
-        let waited = Duration::from_secs(3);
-        let short = LIST_WAIT - Duration::from_millis(1);
-        assert_eq!(decide(&left_after(short), waited, LIMIT), Decision::Wait);
-        assert_eq!(decide(&left_after(LIST_WAIT), waited, LIMIT), Decision::Arrived);
-    }
-
-    /// The time of the statics counts from the end of the load of the data, and starts again when they
-    /// are not settled any more.
-    #[test]
-    fn the_time_of_the_statics_starts_with_the_loaded_data() {
-        let since = Instant::now() + Duration::from_secs(5);
-        let now = since + Duration::from_millis(700);
+    fn the_list_left_does_not_hold_the_wait() {
+        let left = facts(true, 37);
+        assert_eq!(decide(&left, Duration::ZERO, LIMIT), Decision::Arrived);
+        let since = Instant::now();
         let mut times = Times::default();
-        assert_eq!(times.settled_for(since, now), Duration::ZERO);
-        times.note(since - Duration::from_secs(2), &facts(true, 37));
-        assert_eq!(times.settled_for(since, now), Duration::from_millis(700));
-        times.note(since, &facts(false, 37));
-        times.note(since + Duration::from_millis(500), &facts(true, 37));
-        assert_eq!(times.settled_for(since, now), Duration::from_millis(200));
+        times.note(since, &left);
+        assert_eq!(
+            times.line(since, since + Duration::from_millis(60), 1, Decision::Arrived, &left),
+            "distant land: ready (arrived) in 0.06 s, wait 1; the statics at 0.00 s, the list: not met (37 pipelines left)"
+        );
     }
 
     /// At the limit, ARRIVED goes with the conditions not met, and the line names them.
     #[test]
     fn at_the_limit_the_wait_arrives_and_names_what_is_not_met() {
-        let state = facts(true, 37);
+        let state = facts(false, 37);
         assert_eq!(decide(&state, LIMIT, LIMIT), Decision::AtTheLimit);
         let since = Instant::now();
         let mut times = Times::default();
         times.note(since + Duration::from_millis(5340), &state);
         assert_eq!(
             times.line(since, since + LIMIT, 1, Decision::AtTheLimit, &state),
-            "distant land: ready (arrived) in 10.00 s, wait 1, at the limit; the statics at 5.34 s, the list: not met (37 pipelines left)"
+            "distant land: ready (arrived) in 10.00 s, wait 1, at the limit; the statics: not met, the list: not met (37 pipelines left)"
         );
     }
 
-    /// With nothing left in the host from the start, the wait is as before W640 part 3: the statics
-    /// and the two frames, and the limit for statics not settled. The load of the data and the second
-    /// frame come first, as before.
+    /// The wait is for the statics and the two frames, with the limit for statics not settled. The
+    /// load of the data and the second frame come first.
     #[test]
-    fn with_nothing_left_in_the_host_the_wait_is_as_before() {
+    fn the_wait_is_for_the_data_two_frames_and_the_statics() {
         assert_eq!(decide(&facts(true, 0), Duration::from_secs(3), LIMIT), Decision::Arrived);
         assert_eq!(decide(&facts(false, 0), Duration::from_secs(3), LIMIT), Decision::Wait);
         assert_eq!(decide(&facts(false, 0), LIMIT, LIMIT), Decision::AtTheLimit);

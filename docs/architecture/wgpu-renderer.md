@@ -82,7 +82,7 @@ reads it at each frame end and calls `MGE_StreamMessage(id, data, length)` of `d
 
 | Id | Message | Sent |
 | --- | --- | --- |
-| 1 | distant land: version 1, reason 1 loaded / 2 arrived, the serial of the wait it answers (0 none) | `LOADED` once; `ARRIVED` after a game load or a jump of more than 2 cells, when `Statics::settled` and the host's `HostReadiness` has no job of the list left (`renderer/arrival.rs`; or after 10 s) |
+| 1 | distant land: version 1, reason 1 loaded / 2 arrived, the serial of the wait it answers (0 none) | `LOADED` once; `ARRIVED` after a game load or a jump of more than 2 cells, when `Statics::settled` (`renderer/arrival.rs`; or after 10 s). The pipelines that the host still makes do not hold it: the uber-shader draws their objects with the same look |
 
 The wait of a game load (`Deviceless::sendGameLoadPlace`, W648 (b)): at MWSE's native event
 3, in the engine's load, the game sends record 10 with the loaded place. The engine has not
@@ -96,8 +96,11 @@ again, with no wait, only when the place is not the one of event 3. A move in pl
 a travel, Recall, coc) sends record 10 and does not wait, as in MGE XE G7. The frames of the
 loading bar have no world: the crate calls `Extension::after_frame(scene)` at the end of each
 live frame, and there the helper finishes its loads and streams the statics near the place
-(`Statics::prefetch`). A frame with no place (the main menu) finishes only the start check
-and the terrain's load, so the terrain is on the GPU before the first game load. The game
+(`Statics::prefetch`). A frame with no place (the main menu) finishes the start check and the
+loads of the terrain and of the statics, so both are on the GPU before the first game load. A
+thread makes the GPU objects of the statics (`Statics::start_making`), so the menu goes on
+meanwhile. A save loaded before they are there waits for the rest of them. The statics ask for no
+subset before the wait gives them their world space. The game
 holds its load only with `distant_land.wait_on_load` (on for a new file since 2026-11-17, the
 owner's D581). Without it the helper's wait is open in world frames:
 `statics report` counts the subsets that arrive in it apart ("arrivals during a wait").

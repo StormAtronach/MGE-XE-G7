@@ -12,7 +12,7 @@ use nirender_wgpu::objects::Create;
 use nirender_wgpu::wgpu;
 
 use super::{
-    FAILED, Geometry, GrassParts, Resident, STATICS_VERTEX, Statics, VERTEX, World, cells_around, grass_gpu, hidden,
+    FAILED, Geometry, GrassParts, Resident, STATICS_VERTEX, Statics, Target, VERTEX, World, cells_around, grass_gpu, hidden,
     world_matrix,
 };
 use crate::renderer::core_files::{COMMON, GRASS, SHADOW};
@@ -619,8 +619,8 @@ pub struct GrassShadow {
 /// A group of the main view's grass and the shadow map and the history that it binds.
 pub(super) struct GrassGroup {
     pub(super) group: wgpu::BindGroup,
-    pub(super) map: std::rc::Rc<wgpu::TextureView>,
-    pub(super) history: std::rc::Rc<wgpu::TextureView>,
+    pub(super) map: wgpu::TextureView,
+    pub(super) history: wgpu::TextureView,
 }
 
 /// The groups of the main view's grass that are kept: the two histories with the map, and one
@@ -700,20 +700,20 @@ impl GrassPipelines {
     /// The pipelines of the grass shader with `hooks` (the texts of [`GRASS_UNITS`]), in
     /// `layout`.
     pub(super) fn new(
-        scene: &SceneView,
+        target: &Target,
         layout: &wgpu::PipelineLayout,
         alpha_to_coverage: bool,
         hooks: &[String],
     ) -> GrassPipelines {
-        let lines = scene.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        let lines = target.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
         let source = grass_source(&hooks[..2].concat(), &hooks[2]);
-        let module = scene.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = target.device.counted_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("grass"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let make = |polygon_mode: wgpu::PolygonMode, multisample: wgpu::MultisampleState| {
             grass_pipeline_of(
-                scene,
+                target,
                 layout,
                 &module,
                 &STATICS_VERTEX,
@@ -723,8 +723,8 @@ impl GrassPipelines {
             )
         };
         GrassPipelines {
-            fill: make(wgpu::PolygonMode::Fill, scene.multisample(alpha_to_coverage)),
-            lines: lines.then(|| make(wgpu::PolygonMode::Line, scene.multisample(alpha_to_coverage))),
+            fill: make(wgpu::PolygonMode::Fill, target.multisample(alpha_to_coverage)),
+            lines: lines.then(|| make(wgpu::PolygonMode::Line, target.multisample(alpha_to_coverage))),
             picture: make(wgpu::PolygonMode::Fill, Default::default()),
         }
     }
@@ -745,7 +745,7 @@ const COVERS_GLOW: wgpu::BlendState = wgpu::BlendState {
 /// A pipeline of the grass: `module`, the vertices and the places of the blades, and
 /// `polygon_mode` and `multisample`.
 fn grass_pipeline_of(
-    scene: &SceneView,
+    target: &Target,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     vertex: &[wgpu::VertexAttribute],
@@ -753,7 +753,7 @@ fn grass_pipeline_of(
     polygon_mode: wgpu::PolygonMode,
     multisample: wgpu::MultisampleState,
 ) -> wgpu::RenderPipeline {
-    scene.device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    target.device.counted_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("grass"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -780,7 +780,7 @@ fn grass_pipeline_of(
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
-            format: scene.depth_format,
+            format: target.depth_format,
             depth_write_enabled: Some(true),
             depth_compare: Some(nirender_wgpu::depth::compare(wgpu::CompareFunction::LessEqual)),
             stencil: Default::default(),
@@ -794,12 +794,12 @@ fn grass_pipeline_of(
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[
                     ("ALPHA_TO_COVERAGE", multisample.alpha_to_coverage_enabled as u32 as f64),
-                    nirender_wgpu::keeps_above_1_constant(scene),
+                    target.keeps_above_1(),
                 ],
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
-                format: scene.target_format,
+                format: target.target_format,
                 blend: Some(COVERS_GLOW),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -887,25 +887,30 @@ impl Statics {
     /// Makes the pipelines of the statics and of the grass again with the hooks of the session
     /// now, after a reload of the core mods (`mge.reloadDistantLand`, W426). The guard is that of
     /// the first build: a file that fails on the device is dropped for its built-in hooks. Before
-    /// the GPU objects of the statics are there it does nothing: their build takes the hooks of
-    /// the session then.
+    /// the GPU objects of the statics are there it makes nothing: their build takes the hooks of
+    /// the session then, and a build that already runs on its thread is followed by this one
+    /// ([`Statics::finish_load`]).
     pub fn reload_pipelines(&mut self, scene: &SceneView) {
+        if let Some(making) = self.making.as_mut() {
+            making.is_old = true;
+        }
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
+        let target = &Target::of(scene);
         let alpha_to_coverage = self.alpha_to_coverage;
         let layout = &gpu.pipeline_layout;
         gpu.pipelines = self.core_mods.first_build(
             scene.device,
             crate::renderer::core_mods::STATICS_HOME,
             crate::renderer::core_mods::ModFile::Lighting,
-            |hooks| super::statics_pipelines(scene, layout, alpha_to_coverage, hooks),
+            |hooks| super::statics_pipelines(target, layout, alpha_to_coverage, hooks),
         );
         let layout = &gpu.grass_pipeline_layout;
         let pipelines =
             self.core_mods
                 .first_build_of(scene.device, crate::renderer::core_mods::GRASS_HOME, &GRASS_UNITS, |hooks| {
-                    GrassPipelines::new(scene, layout, alpha_to_coverage, hooks)
+                    GrassPipelines::new(target, layout, alpha_to_coverage, hooks)
                 });
         gpu.grass_pipeline = pipelines.fill;
         gpu.grass_pipeline_lines = pipelines.lines;
@@ -1003,10 +1008,11 @@ impl Statics {
         if let (Some(gpu), true) = (self.gpu.as_mut(), main) {
             main_group = gpu.grass_groups.len() - 1;
             if let Some(shadow) = frame.shadow.as_ref() {
-                let history = history.map_or(&gpu.grass_no_history, |history| &history.history).clone();
-                let found = gpu.grass_groups.iter().position(|kept| {
-                    std::rc::Rc::ptr_eq(&kept.map, &shadow.map) && std::rc::Rc::ptr_eq(&kept.history, &history)
-                });
+                let history = history.map_or(&gpu.grass_no_history, |history| &*history.history).clone();
+                let found = gpu
+                    .grass_groups
+                    .iter()
+                    .position(|kept| kept.map == *shadow.map && kept.history == history);
                 main_group = match found {
                     Some(index) => index,
                     None => {
@@ -1023,7 +1029,7 @@ impl Statics {
                         }
                         gpu.grass_groups.push(GrassGroup {
                             group,
-                            map: shadow.map.clone(),
+                            map: wgpu::TextureView::clone(&shadow.map),
                             history,
                         });
                         gpu.grass_groups.len() - 1
