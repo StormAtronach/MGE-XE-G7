@@ -113,7 +113,7 @@ Lua of MGE XE (`MGE XE Options/events.lua`) takes them through the FFI export
 - Instance flags from the environment (`with_env`: `WGPU_VALIDATION`, `WGPU_DEBUG`, ...).
   Adapter: high performance, compatible with the surface. Backend: `[runtime]
   renderer_backend` (`auto`, `vulkan`, `dx12`).
-- Features: `TEXTURE_COMPRESSION_BC` always. Only when the adapter has them:
+- Features: `TEXTURE_COMPRESSION_BC` and `IMMEDIATES` (64 bytes, the view of a cast) always. Only when the adapter has them:
   `POLYGON_MODE_LINE` (wireframe pipelines), `TIMESTAMP_QUERY` and
   `TIMESTAMP_QUERY_INSIDE_ENCODERS` (GPU times), `INDIRECT_FIRST_INSTANCE` and
   `MULTI_DRAW_INDIRECT_COUNT` (GPU culling of the distant statics; without them the CPU
@@ -262,8 +262,9 @@ The host asks for a new game pass after every copy, target change or extension p
 ## 4. Pipelines and bind groups
 
 Group 0 changes least and the last group changes most, within each pipeline. No pipeline has
-an empty group, an automatic layout or immediate (push) constants. "Rate" is how often the
-bound group object changes. V = vertex, F = fragment, C = compute.
+an empty group or an automatic layout. Only the casts of the table use immediates (push constants),
+for the matrix of a view: a change of group 0 makes wgpu check the texture arrays of group 1 again.
+"Rate" is how often the bound group object changes. V = vertex, F = fragment, C = compute.
 
 ### 4.1 Host: the game's draws (`nirender_wgpu`)
 
@@ -279,7 +280,7 @@ pool (16 MB); the draw names its first index. Since 2026-10-16 (plan 0.5 entries
 
 | Group | Layout | Bindings | Rate |
 | --- | --- | --- | --- |
-| 0 | extension frame | 0 uniform `FrameParameters` (512 B), 1 texture (the extension's texture, or white), 2 sampler, 3 uniform cluster grid, 4-5 storage cluster table and indexes, 6 storage lights of the frame, 7 storage bone palette (V), 8 storage records of the draws (`array<Draw>`, VF), 9 storage light indexes of the retained instances, 10 uniform `Scene` of a view (256 B, a dynamic offset: every set of group 0 passes one), 11 storage lights of the retained instances, 16 depth array `extension_shadow_map` (the shadow map, or a 1 x 1 map of depth 1), 17 comparison sampler `extension_shadow_sampler` (linear, clamp, LessEqual), 18 depth `far_land_depth` (the saved depth of the distant land of the frame before, or a 1 x 1 stand-in; only `fs_past_far` reads it) | frame |
+| 0 | extension frame | 0 uniform `FrameParameters` (512 B), 1 texture (the extension's texture, or white), 2 sampler, 3 uniform cluster grid, 4-5 storage cluster table and indexes, 6 storage lights of the frame, 7 storage bone palette (V), 8 storage records of the draws (`array<Draw>`, VF), 9 storage light indexes of the retained instances, 10 uniform `Scene` of a view (256 B, a dynamic offset: every set of group 0 passes one), 11 storage lights of the retained instances, 16 depth array `extension_shadow_map` (the shadow map, or a 1 x 1 map of depth 1), 17 comparison sampler `extension_shadow_sampler` (linear, clamp, LessEqual), 18 depth `far_land_depth` (the saved depth of the distant land of the frame before, or a 1 x 1 stand-in; only `fs_past_far` reads it), 20 depth array `extension_point_light_shadows` (a layer of six faces for each point light with a shadow, or a 1 x 1 map of depth 1) | frame |
 | 1 | draw texture arrays, tier A (an adapter with binding arrays) | 0 `binding_array<texture_2d>` of the frame's textures (the room of `runtime.renderer_texture_slots`: 16320 at most when automatic; the pinned textures of the retained instances and the frame's own share it, 256 stay the frame's; a texture pinned after the frame's start draws from a slot of the frame for that frame, nirender 82142ba), 1 `binding_array<sampler>` (64) (F); a stage reads by the slots in its record | pass (a variant for a pass into a rendered texture of the game; a small group for the sky and the interface) |
 | 1 | draw textures, tier C (an adapter without binding arrays; since nirender b364cfb; `MGE_XE_TEXTURE_TIER=a\|c` forces a tier) | 0-5 texture, 6-11 sampler of the draw's set (F), in the world shader of tier C (`request::texture_access_wgsl`) | draw: each draw, table call and replayed draw binds the group of its set (`Renderer::stage_group`); the groups are kept by set in the renderer and dropped when one of their textures changes its view or goes |
 

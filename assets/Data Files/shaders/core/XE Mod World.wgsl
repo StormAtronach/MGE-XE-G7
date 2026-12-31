@@ -284,9 +284,9 @@ fn lamp_face(ray: vec3f) -> vec3f {
     return vec3f(vec2f(s, -ray.y) / a.z * 0.5 + 0.5, select(5.0, 4.0, ray.z > 0.0));
 }
 // The texels across a face, and the corner of a face in the layer of its lamp: three faces in a row,
-// two rows (`face_area` of `lamp_shadows.rs`).
+// two rows (`face_area` of `point_light_shadows.rs`).
 fn lamp_face_size() -> f32 {
-    return f32(textureDimensions(extension_lamp_shadows).x / 3u);
+    return f32(textureDimensions(extension_point_light_shadows).x / 3u);
 }
 fn lamp_corner(face: f32, size: f32) -> vec2f {
     let number = u32(face);
@@ -301,7 +301,7 @@ fn lamp_caster(ray: vec3f, layer: u32, near: f32, far: f32) -> f32 {
     let face = lamp_face(ray);
     let size = lamp_face_size();
     let texel = vec2i(clamp(face.xy * size, vec2f(0.0), vec2f(size - 1.0)) + lamp_corner(face.z, size));
-    let depth = textureLoad(extension_lamp_shadows, texel, layer, 0);
+    let depth = textureLoad(extension_point_light_shadows, texel, layer, 0);
     let z = near / max(1.0 - depth * (far - near) / far, near / far);
     let a = abs(ray);
     return z * length(ray) / max(max(a.x, a.y), a.z);
@@ -336,7 +336,7 @@ fn lamp_reach(rays: LampRays, ray: vec3f) -> f32 {
 // From the pixel, a lamp of radius `size` covers a disc of this radius at a caster at the distance b:
 // size * (1 / b - 1 / distance). Only a caster inside its own disc stops light here.
 fn lamp_edge(rays: LampRays, least: f32, layer: u32, near: f32, far: f32) -> vec2f {
-    let edge = frame.values[FRAME_LAMP_SHADOW_EDGE];
+    let edge = frame.values[FRAME_POINT_LIGHT_SHADOW_EDGE];
     let widest = max(edge.y, least);
     let reads = max(edge.z, 1.0);
     var before = 0.0;
@@ -359,7 +359,7 @@ fn lamp_edge(rays: LampRays, least: f32, layer: u32, near: f32, far: f32) -> vec
     // With no caster in its own disc the least edge is read: the search can miss a thin one.
     return vec2f(before / f32(u32(reads)), select(least, sum / max(found, 1.0), found > 0.0));
 }
-// The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
+// The part of a lamp's light that reaches the pixel (`point_light_shadows.rs`): 1 with no shadow. The
 // direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y how
 // far its shadow has faded in. `surface` is the normal of the triangle itself, toward the lamp or
 // away from it: each read of the soft edge compares at the depth of that plane.
@@ -369,10 +369,10 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
     }
     let from_lamp = p - light.position.xyz;
     let distance = length(from_lamp);
-    let near = frame.values[FRAME_LAMP_SHADOW_STRENGTH].y;
+    let near = frame.values[FRAME_POINT_LIGHT_SHADOW_STRENGTH].y;
     let far = 1.0 / light.cone.w;
     // x the softness in texels, y the reads, z the bias, w the normal offset in texels.
-    let settings = frame.values[FRAME_LAMP_SHADOWS];
+    let settings = frame.values[FRAME_POINT_LIGHT_SHADOWS];
     // The normal toward the lamp, and the size of a texel at the pixel.
     let n = select(surface, -surface, dot(surface, from_lamp) > 0.0);
     let size = lamp_face_size();
@@ -384,7 +384,7 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
     let layer = u32(light.direction.x) - 1u;
     var rays = LampRays(ahead, side, cross(side, ahead), n, dot(q, n), distance, 0.0);
     var radius = settings.x * 2.0 / size;
-    if frame.values[FRAME_LAMP_SHADOW_EDGE].x > 0.0 {
+    if frame.values[FRAME_POINT_LIGHT_SHADOW_EDGE].x > 0.0 {
         // Interleaved gradient noise.
         rays.turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
         let edge = lamp_edge(rays, radius, layer, near, far);
@@ -402,7 +402,7 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
         let face = lamp_face(ray);
         // Half a texel from the rim: the filter must not read the face beside it.
         let place = clamp(face.xy * size, vec2f(0.5), vec2f(size - 0.5)) + lamp_corner(face.z, size);
-        lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, place / (size * vec2f(3.0, 2.0)), layer, depth);
+        lit += textureSampleCompareLevel(extension_point_light_shadows, extension_shadow_sampler, place / (size * vec2f(3.0, 2.0)), layer, depth);
     }
     return mix(1.0, lit / reads, light.direction.y);
 }
@@ -422,7 +422,7 @@ fn lamp_open(light: Light, p: vec3f) -> f32 {
     let ray = p - light.position.xyz;
     let distance = max(length(ray), 0.001);
     let angle = degrees(acos(clamp(ray.z / distance, -1.0, 1.0)));
-    let edge = max(frame.values[FRAME_LAMP_SHADOW_STRENGTH].w, 0.1);
+    let edge = max(frame.values[FRAME_POINT_LIGHT_SHADOW_STRENGTH].w, 0.1);
     var open = 1.0;
     if top > 0.0 {
         open = smoothstep(top - edge, top + edge, angle);
@@ -437,7 +437,7 @@ fn lamp_open(light: Light, p: vec3f) -> f32 {
 // much of all the light stays, beside the blocked part itself. A strength above 1 makes the shadow
 // darker than the lamp alone can: the light that stays goes down with the lamp's share of it, so the
 // shadow ends where the lamp's light ends, and nothing outside it changes.
-fn lamp_shadow_depth(whole: vec3f, blocked: vec3f, strength: f32) -> f32 {
+fn point_light_shadow_depth(whole: vec3f, blocked: vec3f, strength: f32) -> f32 {
     let more = strength - 1.0;
     let weights = vec3f(0.299, 0.587, 0.114);
     let taken = dot(blocked, weights);
@@ -702,7 +702,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
     // own shade stops. x how dark a shadow is, z the same for a shade.
     var blocked = vec3f(0.0);
     var shaded = vec3f(0.0);
-    let dark = frame.values[FRAME_LAMP_SHADOW_STRENGTH];
+    let dark = frame.values[FRAME_POINT_LIGHT_SHADOW_STRENGTH];
     let taken = clamp(dark, vec4f(0.0), vec4f(1.0));
     // The sun's light of a PBR draw, apart: the sun's shadow takes it (design W755 v3.4 B).
     var sun_diffuse = vec3f(0.0);
@@ -805,7 +805,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
         d += sun_diffuse * (1.0 - shadow_map_v * shadow_fog_fade(pixel_clear(in.fog)));
     }
     if world {
-        let stays = lamp_shadow_depth(d + a, blocked, dark.x) * lamp_shadow_depth(d + a, shaded, dark.z);
+        let stays = point_light_shadow_depth(d + a, blocked, dark.x) * point_light_shadow_depth(d + a, shaded, dark.z);
         d = (d - blocked * taken.x - shaded * taken.z) * stays;
         a *= stays;
         specular *= stays;

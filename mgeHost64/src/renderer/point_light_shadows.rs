@@ -1,12 +1,12 @@
-//! The shadows of the lamps (a trial, off at the start: the tunable `lamps.shadows`): walls,
-//! furniture and people stop the light of the game's own point lights.
+//! The shadows of the game's own point lights (the tunable `point_lights.shadows`, off at the start):
+//! walls, furniture and people stop their light. Below, a lamp is a point light of any object.
 //!
 //! The lamps that matter most to the camera get a cube of depths each. In a frame:
 //!
-//! 1. [`LampShadows::choose`], from the shade of the table's lights: which lamps have a cube, and
+//! 1. [`PointLightShadows::choose`], from the shade of the table's lights: which lamps have a cube, and
 //!    how strong each shadow is. The pixel finds the cube in the direction of the light, which a
 //!    point light does not use: x the cube plus 1 (0: no shadow), y how far the shadow has faded in.
-//! 2. [`LampShadows::draw`], before the world: the cubes whose casters changed, in passes of their
+//! 2. [`PointLightShadows::draw`], before the world: the cubes whose casters changed, in passes of their
 //!    own that go to the GPU before the frame.
 //!
 //! A cube is drawn again only when a shape in the light of its lamp moves, comes or goes, or the
@@ -14,7 +14,7 @@
 //! carried torch) or that is close to the eye is drawn in the same frame. The other changes share
 //! [`Inputs::per_frame`] cubes in a frame, the oldest first.
 //!
-//! Every number that is a choice of the look or of the cost is a tunable (`lamps.shadows.*`).
+//! Every number that is a choice of the look or of the cost is a tunable (`point_lights.shadows.*`).
 
 use nirender_wgpu::objects::{Create, CreateView};
 use nirender_wgpu::stamps::StampKind;
@@ -126,7 +126,7 @@ struct Cube {
     drawn: Option<(u64, [f64; 3], u32)>,
 }
 
-pub struct LampShadows {
+pub struct PointLightShadows {
     cubes: Vec<Option<Cube>>,
     /// The texels across a face.
     size: u32,
@@ -169,13 +169,13 @@ fn score(light: &LightData, reach: f32, distance: f32) -> f32 {
     brightness * reach / distance.max(reach * 0.25)
 }
 
-impl LampShadows {
+impl PointLightShadows {
     /// True when the maps are for `lamps` lamps with faces of `size` texels.
     pub fn fits(&self, lamps: usize, size: u32) -> bool {
         self.cubes.len() == lamps && self.size == size
     }
 
-    pub fn new(device: &wgpu::Device, lamps: usize, size: u32) -> LampShadows {
+    pub fn new(device: &wgpu::Device, lamps: usize, size: u32) -> PointLightShadows {
         let texture = |label, usage, layers| {
             device.counted_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -196,12 +196,12 @@ impl LampShadows {
         // A pass cannot write a texture that the frame's group reads, so a cube is drawn into
         // `cast` and copied, as the sun's shadow map is.
         let map = texture(
-            "lamp shadows",
+            "point light shadows",
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             lamps as u32,
         );
         let cast = texture(
-            "lamp shadow cast",
+            "point light shadow cast",
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             1,
         );
@@ -210,8 +210,8 @@ impl LampShadows {
             ..Default::default()
         }));
         let cast_view = cast.counted_view(&Default::default());
-        println!("lamp shadows: on, {lamps} lamps with 6 faces of {size} texels");
-        LampShadows {
+        println!("point light shadows: on, {lamps} lamps with 6 faces of {size} texels");
+        PointLightShadows {
             cubes: vec![None; lamps],
             size,
             near: None,
@@ -349,9 +349,12 @@ impl LampShadows {
         self.sums.2 += 1;
         if !due.is_empty() {
             let mut encoder = scene.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("lamp shadows"),
+                label: Some("point light shadows"),
             });
-            let at = scene.commands.stamps().begin(&mut encoder, "lamp shadows", StampKind::Before);
+            let at = scene
+                .commands
+                .stamps()
+                .begin(&mut encoder, "point light shadows", StampKind::Before);
             for &(_, _, index, stamp) in &due {
                 let Some(lamp) = self.cubes[index].map(|cube| cube.lamp) else {
                     continue;
@@ -369,7 +372,7 @@ impl LampShadows {
         if self.sums.2 >= 600 {
             let (cubes, casters, frames) = std::mem::take(&mut self.sums);
             println!(
-                "lamp shadows: {} lamps, {:.2} cubes drawn in a frame, {:.0} casters in a cube",
+                "point light shadows: {} lamps, {:.2} cubes drawn in a frame, {:.0} casters in a cube",
                 held.len(),
                 cubes as f64 / frames as f64,
                 casters as f64 / cubes.max(1) as f64
@@ -389,7 +392,7 @@ impl LampShadows {
     ) -> nirender_wgpu::CastCount {
         let mut pass = encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("lamp shadow"),
+                label: Some("point light shadow"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.cast_view,
