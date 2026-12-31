@@ -2421,6 +2421,11 @@ mod set_free_tests {
         statics.set_views(&views);
         late.arrive();
         statics.finish_load(&scene);
+        assert!(statics.loading() && !statics.loaded(), "the GPU objects are made on a thread");
+        // A change of the hooks or the tone beside the making: the pipelines are made again.
+        statics.reload_pipelines(&scene);
+        statics.finish_load_now(&scene);
+        assert!(statics.loaded() && !statics.loading());
         land.statics = Some(statics);
         let before = land.views_live_bytes();
         assert_eq!(before, 0, "no spare: the main view's own sets are not counted");
@@ -2579,9 +2584,12 @@ mod interior_start_tests {
 
         late.arrive();
         land.frame(&scene);
+        assert!(!land.distant_cell, "the GPU objects of the catalog are in the making");
+        land.statics.as_mut().unwrap().finish_load_now(&scene);
+        land.frame(&scene);
         assert!(
             land.distant_cell,
-            "the frame after the catalog came takes it, and the interior cell is a distant cell"
+            "the frame after the GPU objects came has them, and the interior cell is a distant cell"
         );
 
         // Another interior cell, not in the data, is not one.

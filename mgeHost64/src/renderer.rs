@@ -2926,8 +2926,13 @@ fn dds_layout(name: &str, dds: &[u8], limit: u32) -> Result<DdsLayout, String> {
 }
 
 /// Makes a texture from the bytes of a DDS file ([`dds_layout`]).
-fn dds_texture(scene: &SceneView, name: &str, dds: &[u8]) -> Result<wgpu::TextureView, String> {
-    let limit = scene.device.limits().max_texture_dimension_2d;
+fn dds_texture(
+    device: &wgpu::Device,
+    queue: &nirender_wgpu::queue::Queue,
+    name: &str,
+    dds: &[u8],
+) -> Result<wgpu::TextureView, String> {
+    let limit = device.limits().max_texture_dimension_2d;
     let layout = dds_layout(name, dds, limit)?;
     if layout.skipped != 0 {
         println!(
@@ -2935,8 +2940,8 @@ fn dds_texture(scene: &SceneView, name: &str, dds: &[u8]) -> Result<wgpu::Textur
             layout.width, layout.height, layout.skipped
         );
     }
-    let texture = scene.device.counted_texture_with_data(
-        scene.queue,
+    let texture = device.counted_texture_with_data(
+        queue,
         &wgpu::TextureDescriptor {
             label: Some(name),
             size: wgpu::Extent3d {
@@ -2983,7 +2988,7 @@ fn tga_pixels(name: &str, tga: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 /// The texture of a post shader: a DDS file, or a TGA file by its name.
 fn image_texture(scene: &SceneView, name: &str, bytes: &[u8]) -> Result<wgpu::TextureView, String> {
     if !name.to_ascii_lowercase().ends_with(".tga") {
-        return dds_texture(scene, name, bytes);
+        return dds_texture(scene.device, scene.queue, name, bytes);
     }
     let (width, height, pixels) = tga_pixels(name, bytes)?;
     let texture = scene.device.counted_texture_with_data(
@@ -3147,11 +3152,26 @@ fn make_gpu(
 ) -> Result<Gpu, String> {
     let device = scene.device;
     let textures = [
-        dds_texture(scene, TERRAIN_ATLAS_FILE_NAME, &loaded.atlas)?,
-        dds_texture(scene, TERRAIN_MATERIAL_FILE_NAME, &loaded.material)?,
-        dds_texture(scene, TERRAIN_MATERIAL_FLAGS_FILE_NAME, &loaded.material_flags)?,
-        dds_texture(scene, TERRAIN_PATCH_ALBEDO_FILE_NAME, &loaded.patch_albedo)?,
-        dds_texture(scene, TERRAIN_BLEND_PATTERNS_FILE_NAME, &loaded.blend_patterns)?,
+        dds_texture(scene.device, scene.queue, TERRAIN_ATLAS_FILE_NAME, &loaded.atlas)?,
+        dds_texture(scene.device, scene.queue, TERRAIN_MATERIAL_FILE_NAME, &loaded.material)?,
+        dds_texture(
+            scene.device,
+            scene.queue,
+            TERRAIN_MATERIAL_FLAGS_FILE_NAME,
+            &loaded.material_flags,
+        )?,
+        dds_texture(
+            scene.device,
+            scene.queue,
+            TERRAIN_PATCH_ALBEDO_FILE_NAME,
+            &loaded.patch_albedo,
+        )?,
+        dds_texture(
+            scene.device,
+            scene.queue,
+            TERRAIN_BLEND_PATTERNS_FILE_NAME,
+            &loaded.blend_patterns,
+        )?,
     ];
     let sampler = device.counted_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
@@ -4332,7 +4352,7 @@ impl Extension for DistantLand {
             settled: self.statics.as_ref().is_none_or(|statics| statics.settled()),
             ready: self.readiness,
         });
-        if let (Some((since, frames)), Some(mut facts)) = (self.arrival, facts) {
+        if let (Some((since, frames)), Some(facts)) = (self.arrival, facts) {
             let now = Instant::now();
             self.arrival_times.note(now, &facts);
             if !facts.loaded {
@@ -4358,9 +4378,10 @@ impl Extension for DistantLand {
     /// In a frame with no world (the loading screen of a wait), the statics stream for the
     /// place of the wait; each frame counts for the wait. In a frame with no wait (the main
     /// menu before the first game load), only the work that needs no place: the end of the
-    /// start check, which starts the statics and the distant lights, and the terrain's GPU
-    /// objects. Each of the two does its work one time. The statics' catalog is taken in the
-    /// wait, after [`DistantLand::poll_lights`] gave the statics their view layout (W648 (b)).
+    /// start check, which starts the statics and the distant lights, the terrain's GPU objects,
+    /// and those of the statics, after [`DistantLand::poll_lights`] gave them their view layout.
+    /// Each of them does its work one time. The statics ask for no subset before a wait or a
+    /// frame gives them their world space (W648 (b)).
     fn after_frame(&mut self, scene: &SceneView) {
         // The host calls this in every frame, also under a menu and in the loading bar, where
         // `before_world` returns before its own test of a lost device.
@@ -4385,6 +4406,14 @@ impl Extension for DistantLand {
         let Some((world, eye)) = self.prefetch.clone() else {
             self.finish_generation();
             self.finish_load(scene);
+            // The statics' GPU objects come in the main menu too, so that the first load of a
+            // session does not wait for them.
+            if !self.synchronous && self.statics.as_ref().is_some_and(|statics| statics.loading()) {
+                self.poll_lights(scene);
+                if let Some(statics) = self.statics.as_mut() {
+                    statics.finish_load(scene);
+                }
+            }
             return;
         };
         // At the first load of a session the data comes in a frame with no world: the loads
