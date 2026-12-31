@@ -102,6 +102,47 @@ pub const PARTICLES: &str = "lights.particles";
 /// setting `render.soft_particles` off.
 pub const SOFT_PARTICLES: &str = "lights.particles.soft";
 
+/// The shadows of the game's point lights (`point_light_shadows.rs`) and the lampshades: 1 on, 0 off
+/// (the light of the game, no maps and no passes).
+pub const POINT_LIGHT_SHADOWS: &str = "point_lights.shadows";
+/// The same: how much of a lamp's light its shadow takes.
+pub const POINT_LIGHT_SHADOW_STRENGTH: &str = "point_lights.shadows.strength";
+/// The same: the least softness of the edge, in texels of a map.
+pub const POINT_LIGHT_SHADOW_SOFT: &str = "point_lights.shadows.soft";
+/// The same: the radius of the light of a lamp, in world units: the edge gets softer away from the
+/// caster. 0 keeps the least softness everywhere.
+pub const POINT_LIGHT_SHADOW_LIGHT_SIZE: &str = "point_lights.shadows.light_size";
+/// The same: the widest edge, in degrees from the lamp, and the reads that look for the caster.
+pub const POINT_LIGHT_SHADOW_WIDEST: &str = "point_lights.shadows.widest";
+pub const POINT_LIGHT_SHADOW_SEARCH: &str = "point_lights.shadows.search";
+/// The same: the lamps drawn again in a frame because something moved in their light.
+pub const POINT_LIGHT_SHADOW_PER_FRAME: &str = "point_lights.shadows.per_frame";
+/// The same: a lamp this near to the eye is drawn again at each change, beside those of a frame.
+pub const POINT_LIGHT_SHADOW_CLOSE: &str = "point_lights.shadows.close";
+/// The same: the lamps with a map, and the texels across a face of it. A change makes the maps again.
+pub const POINT_LIGHT_SHADOW_LIGHTS: &str = "point_lights.shadows.lights";
+pub const POINT_LIGHT_SHADOW_SIZE: &str = "point_lights.shadows.size";
+/// The same: the reads of a map for each pixel and lamp.
+pub const POINT_LIGHT_SHADOW_READS: &str = "point_lights.shadows.reads";
+/// The same: how far a pixel moves toward the lamp before the read, in world units, and in texels
+/// of the map.
+pub const POINT_LIGHT_SHADOW_BIAS: &str = "point_lights.shadows.bias";
+pub const POINT_LIGHT_SHADOW_NORMAL_OFFSET: &str = "point_lights.shadows.normal_offset";
+/// The same: the seconds in which a shadow comes and goes when its lamp gets or loses a map, and
+/// how many times more another lamp must matter to take the map of one that has it.
+pub const POINT_LIGHT_SHADOW_FADE: &str = "point_lights.shadows.fade";
+pub const POINT_LIGHT_SHADOW_KEEP: &str = "point_lights.shadows.keep";
+/// The same: what is nearer to a lamp than this casts no shadow of it.
+pub const POINT_LIGHT_SHADOW_NEAR: &str = "point_lights.shadows.near";
+/// How dark it is where a lamp's own object covers its light (`lamp_open` of the world shader): 0 has
+/// no shades, 1 takes the lamp's light, more takes other light too. It needs no shadow map, but
+/// [`POINT_LIGHT_SHADOWS`] is the one switch for all that stands in the light.
+pub const LAMP_SHADES: &str = "point_lights.shadows.shades";
+/// The same: 1 with the bowls and stands under the lamps, 0 with only the shades above them.
+pub const LAMP_SHADES_BELOW: &str = "point_lights.shadows.shades_below";
+/// The same: the softness of the edge, in degrees.
+pub const LAMP_SHADE_SOFT: &str = "point_lights.shadows.shades_soft";
+
 /// A parameter. Its label is for the sliders of the options mod: this program does not read it.
 struct Tunable {
     name: String,
@@ -284,6 +325,25 @@ mod tests {
             SOFT_PARTICLES,
             LAMP_HAZE,
             LAMP_FLICKER,
+            POINT_LIGHT_SHADOWS,
+            POINT_LIGHT_SHADOW_STRENGTH,
+            POINT_LIGHT_SHADOW_SOFT,
+            POINT_LIGHT_SHADOW_LIGHT_SIZE,
+            POINT_LIGHT_SHADOW_WIDEST,
+            POINT_LIGHT_SHADOW_SEARCH,
+            POINT_LIGHT_SHADOW_PER_FRAME,
+            POINT_LIGHT_SHADOW_CLOSE,
+            POINT_LIGHT_SHADOW_LIGHTS,
+            POINT_LIGHT_SHADOW_SIZE,
+            POINT_LIGHT_SHADOW_READS,
+            POINT_LIGHT_SHADOW_BIAS,
+            POINT_LIGHT_SHADOW_NORMAL_OFFSET,
+            POINT_LIGHT_SHADOW_FADE,
+            POINT_LIGHT_SHADOW_KEEP,
+            POINT_LIGHT_SHADOW_NEAR,
+            LAMP_SHADES,
+            LAMP_SHADES_BELOW,
+            LAMP_SHADE_SOFT,
         ] {
             let tunable = tunables
                 .list

@@ -55,6 +55,7 @@ mod land_height;
 mod live_parts;
 mod lua_shapes;
 mod menu_keep;
+mod point_light_shadows;
 mod post;
 mod ripples;
 mod shader_check;
@@ -1582,6 +1583,12 @@ pub struct DistantLand {
     grass_distance: f32,
     /// The table's casts into the cascades in the session (W437), for the line at the end.
     table_casts: shadow::TableCasts,
+    /// The shadows of the point lights (the tunable `point_lights.shadows`), [`None`] while they are off.
+    point_light_shadows: Option<point_light_shadows::PointLightShadows>,
+    /// The camera, the time since the last frame and the time of this one, for them.
+    lamp_eye: [f64; 3],
+    lamp_step: f32,
+    lamp_clock: Instant,
     /// The cast switches changed: the next shadow map writes its casters in a line
     /// ([`CastersLine`]).
     casters_to_report: bool,
@@ -2390,6 +2397,10 @@ impl DistantLand {
             actor_distance: 0.0,
             grass_distance: 1.0,
             table_casts: shadow::TableCasts::default(),
+            point_light_shadows: None,
+            lamp_eye: [0.0; 3],
+            lamp_step: 0.0,
+            lamp_clock: Instant::now(),
             casters_to_report: false,
             shadow_resolution: settings.shadows.map_resolution,
             anisotropy: document.settings().graphics.anisotropy.runtime_value() as u16,
@@ -4024,6 +4035,21 @@ impl Extension for DistantLand {
         }
         let history_texture = receivers.map(|receivers| receivers.history.clone());
         self.choose_light();
+        self.start_point_light_shadows(scene);
+        values[frame_slots::POINT_LIGHT_SHADOWS] = self.point_light_shadow_filter();
+        values[frame_slots::POINT_LIGHT_SHADOW_STRENGTH] = [
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_STRENGTH),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_NEAR),
+            self.tunables.get(tunables::LAMP_SHADES),
+            self.tunables.get(tunables::LAMP_SHADE_SOFT),
+        ];
+        values[frame_slots::POINT_LIGHT_SHADOW_EDGE] = [
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_LIGHT_SIZE),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_WIDEST).to_radians().tan(),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_SEARCH).round(),
+            0.0,
+        ];
+        let lamps_cast = self.point_light_shadows.is_some();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);
         // The answers of the frame, after its objects are made; the parameters are made from them.
@@ -4050,6 +4076,7 @@ impl Extension for DistantLand {
             values,
             texture: history_texture,
             shadow_map,
+            point_light_shadows: self.point_light_shadows.as_ref().map(|lamps| lamps.map_view.clone()),
             // A global mode tones the picture at the end of each frame, with the chain or without.
             // The shadow's history makes its resolve there.
             post: post
@@ -4079,11 +4106,17 @@ impl Extension for DistantLand {
             // Where the plugin follows what is out of the view for the shadow map.
             shadow_reach: if self.shadow_in_frame {
                 shadow::MOVE_REACH.max(self.actor_distance)
+            } else if lamps_cast {
+                shadow::MOVE_REACH
             } else {
                 0.0
             },
             shadow_sweep,
-            actor_shadow_distance: actor_shadow_distance(self.shadow_in_frame, self.shadow_casters, self.actor_distance),
+            actor_shadow_distance: actor_shadow_distance(
+                self.shadow_in_frame || lamps_cast,
+                self.shadow_casters,
+                self.actor_distance,
+            ),
             full_tier_max: Some(self.full_tier_max),
             debug_view: self.debug_view.frame_id(self.shadow_in_frame),
             debug_lines: self.debug_view.lines,
@@ -4137,7 +4170,13 @@ impl Extension for DistantLand {
         DrawLights::WithWorld
     }
 
-    fn shade_table(&mut self, view: &[f32; 16], lights: &mut [LightData], kinds: &[DrawFacts; 8]) -> TableShade {
+    fn shade_table(
+        &mut self,
+        view: &[f32; 16],
+        lights: &mut [LightData],
+        kinds: &[DrawFacts; 8],
+        world: &nirender_wgpu::WorldLightSlots,
+    ) -> TableShade {
         // The table's draws are of the world (CLASS_OBJECT), never of the sky.
         let mut table = TableShade {
             flags: kinds.map(|facts| self.shade_flags(&facts)),
@@ -4151,6 +4190,18 @@ impl Extension for DistantLand {
         if let Some(p) = self.shade {
             p.shade_lights(lights, [view[2], view[6], view[10]], false);
             table.radial_fog = true;
+            // A point light has no direction: the shader finds the cube of its shadow there.
+            for light in lights.iter_mut().filter(|light| light.position[3] == 1.0) {
+                light.direction[0] = 0.0;
+            }
+            let set = |name| self.tunables.get(name) > 0.0;
+            // One switch for all that stands in the light: without the shadows no lampshade.
+            let shades = self.point_light_shadows.is_some() && set(tunables::LAMP_SHADES);
+            point_light_shadows::put_shades(lights, world, shades, set(tunables::LAMP_SHADES_BELOW));
+            let inputs = self.point_light_shadow_inputs();
+            if let Some(lamps) = self.point_light_shadows.as_mut() {
+                lamps.choose(self.frames_seen as u32, self.lamp_step, self.lamp_eye, lights, world, &inputs);
+            }
         }
         table
     }
@@ -4672,6 +4723,10 @@ impl Extension for DistantLand {
             Self::note_world_skipped(self.shadow_in_frame, part::UNDER_MENU, true);
             return false;
         }
+        let inputs = self.point_light_shadow_inputs();
+        if let Some(lamps) = self.point_light_shadows.as_mut() {
+            lamps.draw(scene, replay, self.frames_seen as u32, &inputs);
+        }
         self.near_fog = None;
         self.write_game_view(scene);
         if std::mem::take(&mut self.lose_device) {
@@ -4909,6 +4964,7 @@ impl Extension for DistantLand {
                         eye: scene.eye,
                         actor_distance: self.actor_distance,
                         cascade: cascade as u32,
+                        lamp: None,
                     };
                     let count = replay.cast_table(&mut pass, &cast);
                     self.table_casts.note(cascade, &count);
@@ -5913,6 +5969,46 @@ impl DistantLand {
         match self.answers {
             FrameAnswers::UnderMenu => Some(part::UNDER_MENU),
             FrameAnswers::World(answers) => answers.sea_caustics,
+        }
+    }
+
+    /// The shadows of the lamps for the frame: their maps are made when the tunable goes on, and
+    /// dropped when it goes off. They need the light of each pixel, with its end.
+    fn start_point_light_shadows(&mut self, scene: &SceneView) {
+        self.lamp_eye = scene.eye;
+        let now = Instant::now();
+        self.lamp_step = (now - self.lamp_clock).as_secs_f32();
+        self.lamp_clock = now;
+        let on = self.tunables.get(tunables::POINT_LIGHT_SHADOWS) >= 0.5 && self.shade.is_some();
+        if !on {
+            self.point_light_shadows = None;
+            return;
+        }
+        let lamps = self.tunables.get(tunables::POINT_LIGHT_SHADOW_LIGHTS).round() as usize;
+        let size = self.tunables.get(tunables::POINT_LIGHT_SHADOW_SIZE).round() as u32;
+        if !self.point_light_shadows.as_ref().is_some_and(|held| held.fits(lamps, size)) {
+            self.point_light_shadows = Some(point_light_shadows::PointLightShadows::new(scene.device, lamps, size));
+        }
+    }
+
+    /// The row [`frame_slots::POINT_LIGHT_SHADOWS`].
+    fn point_light_shadow_filter(&self) -> [f32; 4] {
+        [
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_SOFT),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_READS).round(),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_BIAS),
+            self.tunables.get(tunables::POINT_LIGHT_SHADOW_NORMAL_OFFSET),
+        ]
+    }
+
+    fn point_light_shadow_inputs(&self) -> point_light_shadows::Inputs {
+        point_light_shadows::Inputs {
+            per_frame: self.tunables.get(tunables::POINT_LIGHT_SHADOW_PER_FRAME).round() as usize,
+            close: self.tunables.get(tunables::POINT_LIGHT_SHADOW_CLOSE),
+            fade: self.tunables.get(tunables::POINT_LIGHT_SHADOW_FADE),
+            keep: self.tunables.get(tunables::POINT_LIGHT_SHADOW_KEEP),
+            near: self.tunables.get(tunables::POINT_LIGHT_SHADOW_NEAR),
+            classes: table_cast_classes(SHADOW_CASTS_ALL),
         }
     }
 

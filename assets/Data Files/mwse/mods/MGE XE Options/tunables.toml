@@ -309,3 +309,174 @@ start = 0.0
 least = 0.0
 most = 1.0
 step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows"
+label = "Point light shadows"
+about = "1 on, 0 off. Walls, people and a lamp's own shade block the light of lamps, candles and torches."
+start = 0.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.strength"
+label = "Point light shadow strength"
+about = "0 none, 1 takes all of the lamp's light. More takes other light too, only in the shadow."
+start = 4.0
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "point_lights.shadows.soft"
+label = "Point light shadow edge"
+about = "The least width of the edge, in steps of the shadow map. More is softer."
+start = 2.5
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "point_lights.shadows.light_size"
+label = "Point light size"
+about = "Shadows get softer away from their object, more with a larger light. 0 off. In game units."
+start = 6.0
+least = 0.0
+most = 32.0
+step = 0.5
+
+[[parameter]]
+name = "point_lights.shadows.widest"
+label = "Widest point light shadow edge"
+about = "In degrees as the lamp sees it. More is softer close to the lamp, but shows more grain."
+start = 6.0
+least = 1.0
+most = 20.0
+step = 0.5
+
+[[parameter]]
+name = "point_lights.shadows.search"
+label = "Point light shadow edge search"
+about = "The reads that find how soft an edge is. More is steadier, but costs more."
+start = 8.0
+least = 1.0
+most = 32.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.per_frame"
+label = "Point light shadow updates"
+about = "Other lamps drawn again in a frame. More follows moving people better, but costs more."
+start = 2.0
+least = 1.0
+most = 16.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.close"
+label = "Point light shadows, full updates within"
+about = "Lamps this near to the camera are drawn again in each frame. More costs more. In game units."
+start = 512.0
+least = 0.0
+most = 4096.0
+step = 64.0
+
+[[parameter]]
+name = "point_lights.shadows.lights"
+label = "Point lights with a shadow"
+about = "The most lights that cast shadows at the same time. More takes more graphics memory."
+start = 16.0
+least = 1.0
+most = 32.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.size"
+label = "Point light shadow detail"
+about = "The size of the shadow maps. Twice the size takes four times the graphics memory."
+start = 512.0
+least = 128.0
+most = 1024.0
+step = 128.0
+
+[[parameter]]
+name = "point_lights.shadows.reads"
+label = "Point light shadow reads"
+about = "More makes the edge smoother, but costs more."
+start = 16.0
+least = 1.0
+most = 32.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.bias"
+label = "Point light shadow bias"
+about = "Raise it when lit surfaces show stripes or dots. Too much moves the shadow away from its object."
+start = 0.5
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "point_lights.shadows.normal_offset"
+label = "Point light shadow normal offset"
+about = "The same in steps of the shadow map: it grows with the distance from the lamp."
+start = 1.0
+least = 0.0
+most = 6.0
+step = 0.25
+
+[[parameter]]
+name = "point_lights.shadows.fade"
+label = "Point light shadow fade"
+about = "The seconds in which a shadow comes and goes when its lamp is chosen or dropped."
+start = 0.5
+least = 0.0
+most = 4.0
+step = 0.1
+
+[[parameter]]
+name = "point_lights.shadows.keep"
+label = "Point light shadow hold"
+about = "How much more another lamp must matter to take the place of one with a shadow."
+start = 1.25
+least = 1.0
+most = 4.0
+step = 0.05
+
+[[parameter]]
+name = "point_lights.shadows.near"
+label = "Point light shadow start"
+about = "What is nearer to the lamp than this casts no shadow."
+start = 4.0
+least = 0.5
+most = 64.0
+step = 0.5
+
+[[parameter]]
+name = "point_lights.shadows.shades"
+label = "Lampshades"
+about = "With the shadows on, 1 stops the light that a lamp's own shade or bowl covers. More is darker. 0 off."
+start = 1.0
+least = 0.0
+most = 8.0
+step = 0.25
+
+[[parameter]]
+name = "point_lights.shadows.shades_below"
+label = "Shade below a lamp"
+about = "1: the bowl or stand under a lamp shades the floor. 0: only the shade above it counts."
+start = 1.0
+least = 0.0
+most = 1.0
+step = 1.0
+
+[[parameter]]
+name = "point_lights.shadows.shades_soft"
+label = "Lampshade edge"
+about = "In degrees. More is softer."
+start = 8.0
+least = 0.5
+most = 45.0
+step = 0.5

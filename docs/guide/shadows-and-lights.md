@@ -1,15 +1,16 @@
 # Shadows and lights
 
 The engine of Morrowind has no shadow from the sun on the land, and its lights end a few cells from
-the player. MGE XE adds both. This page covers four parts of the renderer:
+the player. MGE XE adds both. This page covers five parts of the renderer:
 
 - the shadow map of the sun, and its cascades
 - the shadow history, which keeps the edges of the shadows calm
+- the shadows of the point lights near the camera, and the lampshades
 - the lamps of the distant land
 - the fog, and the light that the air adds to it
 
-The game's own lights near the camera are not here. They belong to the crate `nirender_wgpu` in the
-repository nirender-plugin.
+The light of the game's own point lights near the camera is not here. It belongs to the crate
+`nirender_wgpu` in the repository nirender-plugin.
 
 ## The shadow map
 
@@ -91,6 +92,33 @@ a frame with no resolve, at an arrival, and when the eye jumps. `Reset` names th
 
 Water volumes do not use the history. They blend over the picture and are not in its depth.
 
+## The shadows of the point lights
+
+A point light of the game shines through walls and people. With the tunable `point_lights.shadows` at
+1, they and the lamp's own shade stop its light. It is off at the start, because it costs processor and GPU time in rooms with
+many lamps.
+
+A point light shines in all directions, so its shadow map has six faces, one for each side of a cube.
+`PointLightShadows` keeps one layer for each light, with the faces side by side in it.
+
+- `choose` picks the lights that matter most to the camera, 16 at the start. A light that comes or
+  goes fades its shadow.
+- `draw` draws a map again only when a shape in the light moves, comes, or goes, or when the light
+  moves. The lights within `point_lights.shadows.close` of the camera are drawn at once. The others
+  wait for their turn.
+- `lamp_lit` in `XE Mod World.wgsl` reads the map. The edge gets softer away from the object that
+  casts the shadow.
+
+The object that holds a light casts no shadow from it. Else a lantern would darken its whole room, and
+a carried torch would be hidden by the hand.
+
+The lampshades fill that gap. The plugin looks at the model of the lamp and sends how much of the light
+its shade and its bowl cover. `lamp_open` takes that part away, with no read of a map. The same switch
+turns them on, and `point_lights.shadows.shades` says how dark they are.
+
+The ambient light has no shadow, so the shadows are weak in a room where it is strong. For this reason
+`point_lights.shadows.strength` starts above 1, which takes some of the other light too.
+
 ## The lamps of the distant land
 
 At night a far town is lit by its lamps. The generator writes each lamp of the exterior cells to
@@ -153,6 +181,8 @@ nirender.tune("reset shadow.far_every")
   `resolve_shadow`, `before_world`
 - [XE Mod Shadow.wgsl](<../../assets/Data Files/shaders/core/XE Mod Shadow.wgsl>):
   `shadow_of_cascades`, `shadow_history_take`
+- [point_light_shadows.rs](../../mgeHost64/src/renderer/point_light_shadows.rs): `PointLightShadows`,
+  `put_shades`
 - [lamp_grid.rs](../../mgeHost64/src/renderer/lamp_grid.rs): `LampGrid`, `LampBuilder`,
   `LampRebuilds`, `darkness_gate`
 - [lamp_values.rs](../../mgeHost64/src/renderer/lamp_values.rs): `LightSettings`, `LightRecords`

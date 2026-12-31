@@ -5,7 +5,7 @@
 //!
 //! [`super::shadow::Shadow::frame_values`] writes the shadow's rows,
 //! [`super::shadow_temporal::ReceiverValues::write_rows`] the rows of the shadow's history, the renderer
-//! the others (`DistantLand::frame`). Rows 29 to 31 are free.
+//! the others (`DistantLand::frame`). No row is free.
 
 /// The rows, as constants and in [`NAMED`], from one list.
 macro_rules! rows {
@@ -50,6 +50,18 @@ rows! {
     /// Rows 25 to 28: the matrix from the view space of the game in this frame to the clip place
     /// on the screen of the history's frame, the rows of Direct3D.
     SHADOW_HISTORY = 25;
+    /// How a pixel reads the maps of the lamps (`point_light_shadows.rs`, `lamp_lit` of the world shader):
+    /// x the softness of the edge in texels, y the reads, z the bias in world units, w the normal
+    /// offset in texels.
+    POINT_LIGHT_SHADOWS = 29;
+    /// x how dark the shadows of the lamps are (`point_light_shadow_depth` of the world shader): 1 takes the
+    /// light of the lamp, more takes other light too. y the near plane of their maps. z how dark the
+    /// lamps' own shades are, as x (`lamp_open`), w the softness of their edges in degrees.
+    POINT_LIGHT_SHADOW_STRENGTH = 30;
+    /// The soft edge of the lamps' shadows (`lamp_edge` of the world shader): x the radius of a lamp
+    /// in world units (0: each edge has the least softness), y the widest edge as a tangent from the
+    /// lamp, z the reads that look for the caster. w is free.
+    POINT_LIGHT_SHADOW_EDGE = 31;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -103,12 +115,15 @@ mod tests {
                 SHADOW_RANGES,
                 SHADOW_TEMPORAL,
                 SHADOW_TEXELS,
-                SHADOW_HISTORY
+                SHADOW_HISTORY,
+                POINT_LIGHT_SHADOWS,
+                POINT_LIGHT_SHADOW_STRENGTH,
+                POINT_LIGHT_SHADOW_EDGE
             ],
-            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29, 30, 31]
         );
         let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [29, 30, 31]);
+        assert!(free.is_empty(), "{free:?}");
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its
