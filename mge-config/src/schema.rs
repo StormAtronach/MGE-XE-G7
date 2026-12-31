@@ -351,7 +351,7 @@ impl Default for GraphicsSettings {
             anti_aliasing: AntiAliasing::None,
             vsync: VSync::Immediate,
             borderless: true,
-            minimize_on_alt_tab: false,
+            minimize_on_alt_tab: true,
             anisotropy: Anisotropy::X8,
             sky_map_filter: SkyMapFilter::Area,
             transparency_antialiasing: true,

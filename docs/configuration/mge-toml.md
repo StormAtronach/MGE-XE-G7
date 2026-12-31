@@ -239,7 +239,7 @@ Groundcover are the core mod `XE Mod Grass.wgsl` of the pack
 `ports/Remiros Groundcover - wgpu shaders` (docs/core-mods.md). A file that still has them
 loads, and they are ignored; the GUI's "clear unknown entries" removes them.
 
-- `graphics.minimize_on_alt_tab` (default `false`): a fullscreen or borderless game goes to the
+- `graphics.minimize_on_alt_tab` (default `true`): a fullscreen or borderless game goes to the
   taskbar when another program becomes active. When it is off, the game stays visible behind the
   other program. A window with a frame never minimizes by itself. The game reads this setting at
   its start.
