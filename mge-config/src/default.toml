@@ -11,6 +11,8 @@ anti_aliasing = "none"
 vsync = "immediate"
 # Remove the window border and title bar in windowed mode.
 borderless = true
+# Minimize a fullscreen or borderless game when you switch to another program.
+minimize_on_alt_tab = false
 # Anisotropic texture filtering. Accepts off, x2, x4, x8, or x16.
 anisotropy = "x8"
 # How the wgpu renderer reads the moons' and the sun glare's textures: "engine" or "area".

@@ -103,6 +103,7 @@ the same mapping ten times.
 | `[Global Graphics] Antialiasing Level` | `graphics.anti_aliasing` |
 | `[Global Graphics] VWait` | `graphics.vsync` |
 | `[Global Graphics] Borderless Window` | `graphics.borderless` |
+| (new, no INI key) | `graphics.minimize_on_alt_tab` |
 | `[Render State] Anisotropic Filtering Level` | `graphics.anisotropy` |
 | `[Render State] Transparency Antialiasing` | `graphics.transparency_antialiasing` |
 | `[Render State] Horizontal Screen FOV` | `render.fov` |
@@ -237,6 +238,11 @@ The three keys `distant_land.grass.soft_end`, `distant_land.grass.vertex_color_s
 Groundcover are the core mod `XE Mod Grass.wgsl` of the pack
 `ports/Remiros Groundcover - wgpu shaders` (docs/core-mods.md). A file that still has them
 loads, and they are ignored; the GUI's "clear unknown entries" removes them.
+
+- `graphics.minimize_on_alt_tab` (default `false`): a fullscreen or borderless game goes to the
+  taskbar when another program becomes active. When it is off, the game stays visible behind the
+  other program. A window with a frame never minimizes by itself. The game reads this setting at
+  its start.
 
 - `graphics.sky_map_filter` (default `"area"`): how the wgpu renderer reads the sky's maps
   that the game gives a bilinear filter with no filter between levels: the maps of the

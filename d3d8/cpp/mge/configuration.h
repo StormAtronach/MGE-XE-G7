@@ -83,6 +83,7 @@ typedef unsigned char BYTE;
 struct ConfigurationStruct {
     DWORD MGEFlags;
     bool Borderless;
+    bool MinimizeOnAltTab;
     float ScreenFOV;
     BYTE SSFormat;
     BYTE SSSuffix;

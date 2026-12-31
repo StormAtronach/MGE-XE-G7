@@ -43,6 +43,7 @@ const iniSetting iniSettings[] = {
     BIT(Configuration.MGEFlags, USE_FFESHADER_BIT, "distant_land.per_pixel_lighting", 0),
 
     NUM(Configuration.Borderless, t_bool, "graphics.borderless", DONT_SAVE),
+    NUM(Configuration.MinimizeOnAltTab, t_bool, "graphics.minimize_on_alt_tab", DONT_SAVE),
     NUM(Configuration.ScreenFOV, t_float, "render.fov", 0),
     BIT(
         Configuration.MGEFlags,

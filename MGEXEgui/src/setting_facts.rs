@@ -59,6 +59,8 @@ pub const FACTS: &[Fact] = &[
     setting("Morrowind.ini [Application] Fullscreen", Gui),
     // d3d8 mwinitpatch.cpp:18-24 (setupBorderlessWindow, from patchWgpu).
     setting("graphics.borderless", Gui),
+    // d3d8 main.cpp (createStreamedD3D), for the plugin's window procedure.
+    setting("graphics.minimize_on_alt_tab", Gui),
     // d3d8 mwinitpatch.cpp:19-20, with a borderless window.
     setting("render.window_align_x", Gui),
     setting("render.window_align_y", Gui),

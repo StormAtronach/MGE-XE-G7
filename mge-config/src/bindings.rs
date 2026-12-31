@@ -120,6 +120,7 @@ impl Settings {
             "graphics.anti_aliasing" => self.graphics.anti_aliasing.runtime_value().into(),
             "graphics.vsync" => self.graphics.vsync.runtime_value().into(),
             "graphics.borderless" => bool_number(self.graphics.borderless),
+            "graphics.minimize_on_alt_tab" => bool_number(self.graphics.minimize_on_alt_tab),
             "graphics.anisotropy" => self.graphics.anisotropy.runtime_value().into(),
             "graphics.transparency_antialiasing" => bool_number(self.graphics.transparency_antialiasing),
             "render.fov" => self.render.fov.into(),
@@ -225,6 +226,7 @@ impl Settings {
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
             }
             "graphics.borderless" => self.graphics.borderless = number_bool(value, path)?,
+            "graphics.minimize_on_alt_tab" => self.graphics.minimize_on_alt_tab = number_bool(value, path)?,
             "graphics.anisotropy" => {
                 self.graphics.anisotropy = Anisotropy::from_runtime(integer::<u8>(value, path)?)
                     .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?

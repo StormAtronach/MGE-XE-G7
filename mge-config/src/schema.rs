@@ -337,6 +337,8 @@ pub struct GraphicsSettings {
     pub anti_aliasing: AntiAliasing,
     pub vsync: VSync,
     pub borderless: bool,
+    /// A game without a window frame goes to the taskbar when the player switches to another program.
+    pub minimize_on_alt_tab: bool,
     pub anisotropy: Anisotropy,
     /// How the wgpu renderer reads the sky's bilinear maps: the moons, the glare (W632).
     pub sky_map_filter: SkyMapFilter,
@@ -349,6 +351,7 @@ impl Default for GraphicsSettings {
             anti_aliasing: AntiAliasing::None,
             vsync: VSync::Immediate,
             borderless: true,
+            minimize_on_alt_tab: false,
             anisotropy: Anisotropy::X8,
             sky_map_filter: SkyMapFilter::Area,
             transparency_antialiasing: true,

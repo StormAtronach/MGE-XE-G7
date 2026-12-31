@@ -235,6 +235,12 @@ static void* createStreamedD3D(UINT version) {
     viewOptionsExport = (UINT (__cdecl *)(UINT, void*, UINT, UINT))GetProcAddress(plugin, "nirender_view_options");
     viewOptionsGetExport = (UINT (__cdecl *)(UINT, void*, UINT*))GetProcAddress(plugin, "nirender_view_options_get");
     placeBorderlessExport = (UINT (__cdecl *)(void*, UINT, UINT, int, int))GetProcAddress(plugin, "nirender_place_borderless");
+    // The plugin has the window procedure of the game's window.
+    typedef void (__cdecl * MinimizeProc) (UINT);
+    MinimizeProc minimizeOnAltTab = (MinimizeProc)GetProcAddress(plugin, "nirender_minimize_on_alt_tab");
+    if (minimizeOnAltTab) {
+        minimizeOnAltTab(Configuration.MinimizeOnAltTab ? 1 : 0);
+    }
     // The build id of the plugin, for the log. A plugin without the export has no handshake:
     // the game goes on with its device, and the helper refuses its stream (no stream format
     // in the HEADER) with one box and the exit code 10. No Direct3D 9 fallback:

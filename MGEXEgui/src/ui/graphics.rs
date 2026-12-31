@@ -158,6 +158,12 @@ fn screen_rows(
             ui.add_enabled_ui(registry.windowed, |ui| window_location(ui, &mut settings.render));
         },
     );
+    ui.add_enabled_ui(mode != WindowMode::Framed, |ui| {
+        tooltip(
+            ui.checkbox(&mut settings.graphics.minimize_on_alt_tab, t!("graphics.display.minimize")),
+            t!("graphics.display.minimize_tip"),
+        );
+    });
 }
 
 /// The height of a row's control.

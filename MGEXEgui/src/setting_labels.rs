@@ -76,6 +76,7 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     row("graphics.anisotropy", "graphics.display.anisotropic_filtering", SETTINGS),
     row("graphics.vsync", "graphics.display.vsync", SETTINGS),
     row("graphics.borderless", "graphics.display.borderless", SETTINGS),
+    row("graphics.minimize_on_alt_tab", "graphics.display.minimize", SETTINGS),
     row("render.window_align_x", "setting.window_x", SETTINGS),
     row("render.window_align_y", "setting.window_y", SETTINGS),
     row("render.fps_counter", "graphics.renderer.display_fps", SETTINGS),
