@@ -4043,6 +4043,12 @@ impl Extension for DistantLand {
             self.tunables.get(tunables::LAMP_SHADES),
             self.tunables.get(tunables::LAMP_SHADE_SOFT),
         ];
+        values[frame_slots::LAMP_SHADOW_EDGE] = [
+            self.tunables.get(tunables::LAMP_SHADOW_LAMP_SIZE),
+            self.tunables.get(tunables::LAMP_SHADOW_WIDEST).to_radians().tan(),
+            self.tunables.get(tunables::LAMP_SHADOW_SEARCH).round(),
+            0.0,
+        ];
         let lamps_cast = self.lamp_shadows.is_some();
         values[frame_slots::WATER_LIGHT][0] = self.tunables.get(tunables::WATER_LIGHT_COLOUR);
         values[frame_slots::PARTICLE_TIME][0] = game_time(self.environment, self.started);

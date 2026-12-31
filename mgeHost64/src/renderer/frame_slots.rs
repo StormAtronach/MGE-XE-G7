@@ -5,7 +5,7 @@
 //!
 //! [`super::shadow::Shadow::frame_values`] writes the shadow's rows,
 //! [`super::shadow_temporal::ReceiverValues::write_rows`] the rows of the shadow's history, the renderer
-//! the others (`DistantLand::frame`). Rows 30 and 31 are free.
+//! the others (`DistantLand::frame`). No row is free.
 
 /// The rows, as constants and in [`NAMED`], from one list.
 macro_rules! rows {
@@ -58,6 +58,10 @@ rows! {
     /// light of the lamp, more takes other light too. y the near plane of their maps. z how dark the
     /// lamps' own shades are, as x (`lamp_open`), w the softness of their edges in degrees.
     LAMP_SHADOW_STRENGTH = 30;
+    /// The soft edge of the lamps' shadows (`lamp_edge` of the world shader): x the radius of a lamp
+    /// in world units (0: each edge has the least softness), y the widest edge as a tangent from the
+    /// lamp, z the reads that look for the caster. w is free.
+    LAMP_SHADOW_EDGE = 31;
 }
 
 /// The first row of each cascade's matrix: rows 8 to 12 keep the places they had before the
@@ -113,12 +117,13 @@ mod tests {
                 SHADOW_TEXELS,
                 SHADOW_HISTORY,
                 LAMP_SHADOWS,
-                LAMP_SHADOW_STRENGTH
+                LAMP_SHADOW_STRENGTH,
+                LAMP_SHADOW_EDGE
             ],
-            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29, 30]
+            [8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 29, 30, 31]
         );
         let free: Vec<usize> = (0..32).filter(|&row| taken[row].is_none()).collect();
-        assert_eq!(free, [31]);
+        assert!(free.is_empty(), "{free:?}");
     }
 
     /// The WGSL of `shadow_place` takes the first row of each cascade from the two names: its

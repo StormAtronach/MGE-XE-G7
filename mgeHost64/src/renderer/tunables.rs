@@ -107,8 +107,14 @@ pub const SOFT_PARTICLES: &str = "lights.particles.soft";
 pub const LAMP_SHADOWS: &str = "lamps.shadows";
 /// The same: how much of a lamp's light its shadow takes.
 pub const LAMP_SHADOW_STRENGTH: &str = "lamps.shadows.strength";
-/// The same: the softness of the edge, in texels of a map.
+/// The same: the least softness of the edge, in texels of a map.
 pub const LAMP_SHADOW_SOFT: &str = "lamps.shadows.soft";
+/// The same: the radius of the light of a lamp, in world units: the edge gets softer away from the
+/// caster. 0 keeps the least softness everywhere.
+pub const LAMP_SHADOW_LAMP_SIZE: &str = "lamps.shadows.lamp_size";
+/// The same: the widest edge, in degrees from the lamp, and the reads that look for the caster.
+pub const LAMP_SHADOW_WIDEST: &str = "lamps.shadows.widest";
+pub const LAMP_SHADOW_SEARCH: &str = "lamps.shadows.search";
 /// The same: the lamps drawn again in a frame because something moved in their light.
 pub const LAMP_SHADOW_PER_FRAME: &str = "lamps.shadows.per_frame";
 /// The same: a lamp this near to the eye is drawn again at each change, beside those of a frame.
@@ -321,6 +327,9 @@ mod tests {
             LAMP_SHADOWS,
             LAMP_SHADOW_STRENGTH,
             LAMP_SHADOW_SOFT,
+            LAMP_SHADOW_LAMP_SIZE,
+            LAMP_SHADOW_WIDEST,
+            LAMP_SHADOW_SEARCH,
             LAMP_SHADOW_PER_FRAME,
             LAMP_SHADOW_CLOSE,
             LAMP_SHADOW_LAMPS,

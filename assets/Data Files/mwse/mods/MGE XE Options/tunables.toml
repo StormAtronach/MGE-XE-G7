@@ -331,11 +331,38 @@ step = 0.25
 [[parameter]]
 name = "lamps.shadows.soft"
 label = "Lamp shadow edge"
-about = "More is softer."
+about = "The least width of the edge, in steps of the shadow map. More is softer."
 start = 2.5
 least = 0.0
 most = 8.0
 step = 0.25
+
+[[parameter]]
+name = "lamps.shadows.lamp_size"
+label = "Lamp size"
+about = "Shadows get softer away from their object, more with a larger lamp. 0 off. In game units."
+start = 6.0
+least = 0.0
+most = 32.0
+step = 0.5
+
+[[parameter]]
+name = "lamps.shadows.widest"
+label = "Widest lamp shadow edge"
+about = "In degrees as the lamp sees it. More is softer close to the lamp, but shows more grain."
+start = 6.0
+least = 1.0
+most = 20.0
+step = 0.5
+
+[[parameter]]
+name = "lamps.shadows.search"
+label = "Lamp shadow edge search"
+about = "The reads that find how soft an edge is. More is steadier, but costs more."
+start = 8.0
+least = 1.0
+most = 32.0
+step = 1.0
 
 [[parameter]]
 name = "lamps.shadows.per_frame"
@@ -377,7 +404,7 @@ step = 128.0
 name = "lamps.shadows.reads"
 label = "Lamp shadow reads"
 about = "More makes the edge smoother, but costs more."
-start = 8.0
+start = 16.0
 least = 1.0
 most = 32.0
 step = 1.0

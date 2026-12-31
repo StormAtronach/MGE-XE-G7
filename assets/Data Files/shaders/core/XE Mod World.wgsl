@@ -268,10 +268,6 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     return terms;
 }
 
-// The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
-// direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y how
-// far its shadow has faded in. `surface` is the normal of the triangle itself, toward the lamp or
-// away from it: each read of the soft edge compares at the depth of that plane.
 // The place of a direction in the six faces of a lamp's map: the layer in z (+x, -x, +y, -y, +z,
 // -z), and the texture coordinate.
 fn lamp_face(ray: vec3f) -> vec3f {
@@ -291,7 +287,74 @@ fn lamp_depth(place: vec3f, near: f32, far: f32) -> f32 {
     let z = max(max(max(place.x, place.y), place.z), near);
     return min(far / (far - near) * (1.0 - near / z), 1.0);
 }
-fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
+// The distance from the lamp of what the map holds in the direction `ray`: `lamp_depth` turned round.
+fn lamp_caster(ray: vec3f, first_layer: u32, near: f32, far: f32) -> f32 {
+    let face = lamp_face(ray);
+    let size = vec2f(textureDimensions(extension_lamp_shadows));
+    let texel = vec2i(clamp(face.xy * size, vec2f(0.0), size - 1.0));
+    let depth = textureLoad(extension_lamp_shadows, texel, first_layer + u32(face.z), 0);
+    let z = near / max(1.0 - depth * (far - near) / far, near / far);
+    let a = abs(ray);
+    return z * length(ray) / max(max(a.x, a.y), a.z);
+}
+// The rays of a soft edge: a spiral with even spaces in a disc around the direction from the lamp,
+// turned by another angle in each pixel, so that few reads make a fine grain and no bands.
+struct LampRays {
+    ahead: vec3f,
+    side: vec3f,
+    up: vec3f,
+    // The normal of the surface toward the lamp, and its distance along it.
+    normal: vec3f,
+    plane: f32,
+    distance: f32,
+    turn: f32,
+}
+// The offset of read `i` of `reads` in the disc of radius 1.
+fn lamp_spiral(i: u32, reads: f32, turn: f32) -> vec2f {
+    let angle = f32(i) * 2.3999632 + turn;
+    return vec2f(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / reads);
+}
+fn lamp_ray(rays: LampRays, offset: vec2f) -> vec3f {
+    return rays.ahead + rays.side * offset.x + rays.up * offset.y;
+}
+// How far along `ray` the surface is.
+fn lamp_reach(rays: LampRays, ray: vec3f) -> f32 {
+    let along = dot(ray, rays.normal);
+    return select(rays.distance, clamp(rays.plane / along, rays.distance * 0.7, rays.distance * 1.4), along < -0.001);
+}
+// Looks for what stands before the lamp, in the widest disc that an edge can have: x the share of
+// the reads that found something, y the radius of the edge at the pixel, as a tangent from the lamp.
+// From the pixel, a lamp of radius `size` covers a disc of this radius at a caster at the distance b:
+// size * (1 / b - 1 / distance). Only a caster inside its own disc stops light here.
+fn lamp_edge(rays: LampRays, least: f32, first_layer: u32, near: f32, far: f32) -> vec2f {
+    let edge = frame.values[FRAME_LAMP_SHADOW_EDGE];
+    let widest = max(edge.y, least);
+    let reads = max(edge.z, 1.0);
+    var before = 0.0;
+    var sum = 0.0;
+    var found = 0.0;
+    for (var i = 0u; i < u32(reads); i++) {
+        let offset = lamp_spiral(i, reads, rays.turn) * widest;
+        let ray = lamp_ray(rays, offset);
+        let caster = lamp_caster(ray, first_layer, near, far);
+        if caster >= lamp_reach(rays, ray) * length(ray) {
+            continue;
+        }
+        before += 1.0;
+        let radius = clamp(edge.x * (1.0 / caster - 1.0 / rays.distance), least, widest);
+        if length(offset) <= radius {
+            sum += radius;
+            found += 1.0;
+        }
+    }
+    // With no caster in its own disc the least edge is read: the search can miss a thin one.
+    return vec2f(before / f32(u32(reads)), select(least, sum / max(found, 1.0), found > 0.0));
+}
+// The part of a lamp's light that reaches the pixel (`lamp_shadows.rs`): 1 with no shadow. The
+// direction of a point light names the cube of its shadow map: x the cube plus 1 (0: none), y how
+// far its shadow has faded in. `surface` is the normal of the triangle itself, toward the lamp or
+// away from it: each read of the soft edge compares at the depth of that plane.
+fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
     if light.direction.x < 0.5 || light.direction.y <= 0.0 || light.position.w != 1.0 || light.cone.w <= 0.0 {
         return 1.0;
     }
@@ -308,21 +371,24 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f) -> f32 {
     let q = from_lamp + n * (settings.z + settings.w * texel * (3.0 - 2.0 * facing));
     let ahead = normalize(q);
     let side = normalize(cross(ahead, select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(ahead.z) > 0.9)));
-    let up = cross(side, ahead);
-    let radius = settings.x * 2.0 / f32(textureDimensions(extension_lamp_shadows).x);
-    let plane = dot(q, n);
     let first_layer = (u32(light.direction.x) - 1u) * 6u;
+    var rays = LampRays(ahead, side, cross(side, ahead), n, dot(q, n), distance, 0.0);
+    var radius = settings.x * 2.0 / f32(textureDimensions(extension_lamp_shadows).x);
+    if frame.values[FRAME_LAMP_SHADOW_EDGE].x > 0.0 {
+        // Interleaved gradient noise.
+        rays.turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
+        let edge = lamp_edge(rays, radius, first_layer, near, far);
+        // All light or all dark round the pixel: no edge to read. This is most of the picture.
+        if edge.x <= 0.0 || edge.x >= 1.0 {
+            return mix(1.0, 1.0 - edge.x, light.direction.y);
+        }
+        radius = edge.y;
+    }
     let reads = max(settings.y, 1.0);
     var lit = 0.0;
     for (var i = 0u; i < u32(reads); i++) {
-        // A spiral of points with even spaces in the disc.
-        let r = sqrt((f32(i) + 0.5) / reads) * radius;
-        let angle = f32(i) * 2.3999632;
-        let ray = ahead + (side * cos(angle) + up * sin(angle)) * r;
-        // Where the ray meets the plane of the surface.
-        let along = dot(ray, n);
-        let reach = select(distance, clamp(plane / along, distance * 0.7, distance * 1.4), along < -0.001);
-        let depth = lamp_depth(abs(ray) * reach, near, far);
+        let ray = lamp_ray(rays, lamp_spiral(i, reads, rays.turn) * radius);
+        let depth = lamp_depth(abs(ray) * lamp_reach(rays, ray), near, far);
         let face = lamp_face(ray);
         lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, face.xy, first_layer + u32(face.z), depth);
     }
@@ -698,7 +764,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
                 var lit = 1.0;
                 var open = 1.0;
                 if any(terms.d + terms.s > vec3f(0.00001)) {
-                    lit = lamp_lit(light, face, in.world_position);
+                    lit = lamp_lit(light, face, in.world_position, in.clip.xy);
                     open = lamp_open(light, in.world_position);
                 }
                 d += terms.d;
@@ -712,7 +778,7 @@ fn extension_shade(in: VertexOut) -> vec4f {
             var lit = 1.0;
             var open = 1.0;
             if any(terms.d > vec3f(0.002)) {
-                lit = lamp_lit(light, face, in.world_position);
+                lit = lamp_lit(light, face, in.world_position, in.clip.xy);
                 open = lamp_open(light, in.world_position);
             }
             d += terms.d;
