@@ -34,6 +34,15 @@ const FACES: [[[f64; 3]; 3]; 6] = [
     [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
 ];
 
+/// The rectangle of a face in the layer of its lamp (x, y, width, height), for faces of `size`
+/// texels: three faces in a row, two rows. `lamp_corner` of the world shader has the same rule. A
+/// lamp has one layer, so that its six faces are one pass: wgpu's work for a pass is most of the
+/// processor time of these shadows.
+fn face_area(face: usize, size: u32) -> [u32; 4] {
+    let face = face as u32;
+    [face % 3 * size, face / 3 * size, size, size]
+}
+
 /// The matrix from the world to the clip space of a face, with the layout of Direct3D.
 fn face_matrix(face: usize, place: [f64; 3], near: f64, far: f64) -> [f64; 16] {
     let [right, up, ahead] = FACES[face];
@@ -171,8 +180,8 @@ impl LampShadows {
             device.counted_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
-                    width: size,
-                    height: size,
+                    width: 3 * size,
+                    height: 2 * size,
                     depth_or_array_layers: layers,
                 },
                 mip_level_count: 1,
@@ -184,12 +193,12 @@ impl LampShadows {
                 texture_binding_view_dimension: None,
             })
         };
-        // A pass cannot write a texture that the frame's group reads, so a face is drawn into
+        // A pass cannot write a texture that the frame's group reads, so a cube is drawn into
         // `cast` and copied, as the sun's shadow map is.
         let map = texture(
             "lamp shadows",
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            6 * lamps as u32,
+            lamps as u32,
         );
         let cast = texture(
             "lamp shadow cast",
@@ -347,13 +356,9 @@ impl LampShadows {
                 let Some(lamp) = self.cubes[index].map(|cube| cube.lamp) else {
                     continue;
                 };
-                let mut complete = true;
-                for face in 0..6 {
-                    let count = self.draw_face(&mut encoder, scene, replay, index, face, &lamp, inputs);
-                    complete &= !count.no_slot;
-                    self.sums.1 += count.casters as u64;
-                }
-                if let Some(cube) = self.cubes[index].as_mut().filter(|_| complete) {
+                let count = self.draw_cube(&mut encoder, scene, replay, index, &lamp, inputs);
+                self.sums.1 += count.casters as u64;
+                if let Some(cube) = self.cubes[index].as_mut().filter(|_| !count.no_slot) {
                     cube.drawn = Some((stamp, lamp.place, frame));
                 }
                 self.sums.0 += 1;
@@ -372,14 +377,13 @@ impl LampShadows {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_face(
+    /// Draws the six faces of the cube `index` in one pass.
+    fn draw_cube(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &SceneView,
         replay: &mut dyn Replay,
         index: usize,
-        face: usize,
         lamp: &Lamp,
         inputs: &Inputs,
     ) -> nirender_wgpu::CastCount {
@@ -400,9 +404,8 @@ impl LampShadows {
                 multiview_mask: None,
             })
             .forget_lifetime();
-        let count = replay.cast_table(
-            &mut pass,
-            &TableCast {
+        let faces: [_; 6] = core::array::from_fn(|face| {
+            let cast = TableCast {
                 view_projection: face_matrix(face, lamp.place, inputs.near as f64, lamp.reach as f64),
                 depth_format: FORMAT,
                 unclipped_depth: false,
@@ -414,8 +417,10 @@ impl LampShadows {
                 actor_distance: f32::MAX,
                 cascade: 100 + (index * 6 + face) as u32,
                 lamp: Some(*lamp),
-            },
-        );
+            };
+            (cast, face_area(face, self.size))
+        });
+        let count = replay.cast_table_views(&mut pass, &faces);
         drop(pass);
         encoder.copy_texture_to_texture(
             self.cast.as_image_copy(),
@@ -425,13 +430,13 @@ impl LampShadows {
                 origin: wgpu::Origin3d {
                     x: 0,
                     y: 0,
-                    z: (index * 6 + face) as u32,
+                    z: index as u32,
                 },
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::Extent3d {
-                width: self.size,
-                height: self.size,
+                width: 3 * self.size,
+                height: 2 * self.size,
                 depth_or_array_layers: 1,
             },
         );
@@ -520,6 +525,22 @@ mod tests {
             assert!((x * 0.5 + 0.5 - u).abs() < 1e-9, "face {face}: {x} for u {u}");
             assert!((0.5 - y * 0.5 - v).abs() < 1e-9, "face {face}: {y} for v {v}");
         }
+    }
+
+    /// The faces fill the layer of a lamp and none covers another one.
+    #[test]
+    fn the_faces_fill_the_layer() {
+        let mut texels = vec![0; 3 * 2 * 16];
+        for face in 0..6 {
+            let [x, y, width, height] = face_area(face, 4);
+            for row in y..y + height {
+                for column in x..x + width {
+                    texels[(row * 12 + column) as usize] += 1;
+                }
+            }
+        }
+        assert!(texels.iter().all(|&n| n == 1));
+        assert_eq!((face_area(2, 4), face_area(4, 4)), ([8, 0, 4, 4], [4, 4, 4, 4]));
     }
 
     /// The depth is 0 at the near plane and 1 at the end of the light.

@@ -268,8 +268,8 @@ fn light_terms(light: Light, normal: vec3f, p: vec3f) -> LightTerms {
     return terms;
 }
 
-// The place of a direction in the six faces of a lamp's map: the layer in z (+x, -x, +y, -y, +z,
-// -z), and the texture coordinate.
+// The place of a direction in the six faces of a lamp's map: the face in z (+x, -x, +y, -y, +z,
+// -z), and the texture coordinate in it.
 fn lamp_face(ray: vec3f) -> vec3f {
     let a = abs(ray);
     if a.x >= a.y && a.x >= a.z {
@@ -283,16 +283,25 @@ fn lamp_face(ray: vec3f) -> vec3f {
     let s = select(-ray.x, ray.x, ray.z > 0.0);
     return vec3f(vec2f(s, -ray.y) / a.z * 0.5 + 0.5, select(5.0, 4.0, ray.z > 0.0));
 }
+// The texels across a face, and the corner of a face in the layer of its lamp: three faces in a row,
+// two rows (`face_area` of `lamp_shadows.rs`).
+fn lamp_face_size() -> f32 {
+    return f32(textureDimensions(extension_lamp_shadows).x / 3u);
+}
+fn lamp_corner(face: f32, size: f32) -> vec2f {
+    let number = u32(face);
+    return vec2f(f32(number % 3u), f32(number / 3u)) * size;
+}
 fn lamp_depth(place: vec3f, near: f32, far: f32) -> f32 {
     let z = max(max(max(place.x, place.y), place.z), near);
     return min(far / (far - near) * (1.0 - near / z), 1.0);
 }
 // The distance from the lamp of what the map holds in the direction `ray`: `lamp_depth` turned round.
-fn lamp_caster(ray: vec3f, first_layer: u32, near: f32, far: f32) -> f32 {
+fn lamp_caster(ray: vec3f, layer: u32, near: f32, far: f32) -> f32 {
     let face = lamp_face(ray);
-    let size = vec2f(textureDimensions(extension_lamp_shadows));
-    let texel = vec2i(clamp(face.xy * size, vec2f(0.0), size - 1.0));
-    let depth = textureLoad(extension_lamp_shadows, texel, first_layer + u32(face.z), 0);
+    let size = lamp_face_size();
+    let texel = vec2i(clamp(face.xy * size, vec2f(0.0), vec2f(size - 1.0)) + lamp_corner(face.z, size));
+    let depth = textureLoad(extension_lamp_shadows, texel, layer, 0);
     let z = near / max(1.0 - depth * (far - near) / far, near / far);
     let a = abs(ray);
     return z * length(ray) / max(max(a.x, a.y), a.z);
@@ -326,7 +335,7 @@ fn lamp_reach(rays: LampRays, ray: vec3f) -> f32 {
 // the reads that found something, y the radius of the edge at the pixel, as a tangent from the lamp.
 // From the pixel, a lamp of radius `size` covers a disc of this radius at a caster at the distance b:
 // size * (1 / b - 1 / distance). Only a caster inside its own disc stops light here.
-fn lamp_edge(rays: LampRays, least: f32, first_layer: u32, near: f32, far: f32) -> vec2f {
+fn lamp_edge(rays: LampRays, least: f32, layer: u32, near: f32, far: f32) -> vec2f {
     let edge = frame.values[FRAME_LAMP_SHADOW_EDGE];
     let widest = max(edge.y, least);
     let reads = max(edge.z, 1.0);
@@ -336,7 +345,7 @@ fn lamp_edge(rays: LampRays, least: f32, first_layer: u32, near: f32, far: f32) 
     for (var i = 0u; i < u32(reads); i++) {
         let offset = lamp_spiral(i, reads, rays.turn) * widest;
         let ray = lamp_ray(rays, offset);
-        let caster = lamp_caster(ray, first_layer, near, far);
+        let caster = lamp_caster(ray, layer, near, far);
         if caster >= lamp_reach(rays, ray) * length(ray) {
             continue;
         }
@@ -366,18 +375,19 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
     let settings = frame.values[FRAME_LAMP_SHADOWS];
     // The normal toward the lamp, and the size of a texel at the pixel.
     let n = select(surface, -surface, dot(surface, from_lamp) > 0.0);
-    let texel = 2.0 * distance / f32(textureDimensions(extension_lamp_shadows).x);
+    let size = lamp_face_size();
+    let texel = 2.0 * distance / size;
     let facing = clamp(dot(n, -from_lamp) / max(distance, 0.001), 0.0, 1.0);
     let q = from_lamp + n * (settings.z + settings.w * texel * (3.0 - 2.0 * facing));
     let ahead = normalize(q);
     let side = normalize(cross(ahead, select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(ahead.z) > 0.9)));
-    let first_layer = (u32(light.direction.x) - 1u) * 6u;
+    let layer = u32(light.direction.x) - 1u;
     var rays = LampRays(ahead, side, cross(side, ahead), n, dot(q, n), distance, 0.0);
-    var radius = settings.x * 2.0 / f32(textureDimensions(extension_lamp_shadows).x);
+    var radius = settings.x * 2.0 / size;
     if frame.values[FRAME_LAMP_SHADOW_EDGE].x > 0.0 {
         // Interleaved gradient noise.
         rays.turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
-        let edge = lamp_edge(rays, radius, first_layer, near, far);
+        let edge = lamp_edge(rays, radius, layer, near, far);
         // All light or all dark round the pixel: no edge to read. This is most of the picture.
         if edge.x <= 0.0 || edge.x >= 1.0 {
             return mix(1.0, 1.0 - edge.x, light.direction.y);
@@ -390,7 +400,9 @@ fn lamp_lit(light: Light, surface: vec3f, p: vec3f, pixel: vec2f) -> f32 {
         let ray = lamp_ray(rays, lamp_spiral(i, reads, rays.turn) * radius);
         let depth = lamp_depth(abs(ray) * lamp_reach(rays, ray), near, far);
         let face = lamp_face(ray);
-        lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, face.xy, first_layer + u32(face.z), depth);
+        // Half a texel from the rim: the filter must not read the face beside it.
+        let place = clamp(face.xy * size, vec2f(0.5), vec2f(size - 0.5)) + lamp_corner(face.z, size);
+        lit += textureSampleCompareLevel(extension_lamp_shadows, extension_shadow_sampler, place / (size * vec2f(3.0, 2.0)), layer, depth);
     }
     return mix(1.0, lit / reads, light.direction.y);
 }
