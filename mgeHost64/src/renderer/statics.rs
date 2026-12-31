@@ -180,6 +180,11 @@ const ARRIVAL_BYTES_IN_FRAME: usize = 16 << 20;
 /// The cap of the merged subsets from the memory budget, as `DistantLand` of the IPC host
 /// mode of old made it: the margin is an eighth of the budget, from 256 MB to 1 GB; a new sample
 /// each half second; the cap goes down at the fourth lower sample in a row.
+/// The same work of a frame of a wait ([`Statics::prefetch`]), with no limit for the count: no
+/// frame of play waits for it, and the loading bar shows only some 20 frames in a second, so the
+/// limit of play held the first load outside for 2.5 s. The bytes hold down the memory of the
+/// uploads that one submit takes.
+const WAIT_BYTES_IN_FRAME: usize = 64 << 20;
 const HEADROOM_LEAST: u64 = 256 << 20;
 const HEADROOM_MOST: u64 = 1 << 30;
 const BUDGET_SAMPLE: Duration = Duration::from_millis(500);
@@ -2411,7 +2416,7 @@ impl Statics {
         // The places of the merged subsets that arrived in play, counted after the loop.
         let mut in_play = Vec::new();
         let mut reader_ended = false;
-        while self.synchronous || (count < ARRIVALS_IN_FRAME && bytes < ARRIVAL_BYTES_IN_FRAME) {
+        while self.synchronous || (count < most && bytes < most_bytes) {
             // Synchronous: all that was asked for comes now; every request is answered, so
             // the limit of time covers a dead reader thread only.
             let arrival = if self.synchronous {
@@ -2544,6 +2549,10 @@ impl Statics {
         }
         for index in in_play {
             self.count_arrival(index, eye);
+        let (most, most_bytes) = match self.prefetching {
+            true => (usize::MAX, WAIT_BYTES_IN_FRAME),
+            false => (ARRIVALS_IN_FRAME, ARRIVAL_BYTES_IN_FRAME),
+        };
         }
         if reader_ended {
             self.reader_ended();
@@ -3129,7 +3138,6 @@ impl Statics {
         if !catalog.worlds.contains_key(&self.world) {
             return Err(NO_WORLD);
         }
-        self.want_near(&catalog, eye);
         let retain = self.ring() + CELL;
         // With "auto" and "all" the merged subsets stay until the high mark (`trim_resident`).
         if self.frames % 30 == 0 && self.residency != StaticsResidency::Near {
@@ -3205,6 +3213,8 @@ impl Statics {
         pass.set_pipeline(if shadow {
             &gpu.shadow_pipeline
         } else if scene.wireframe {
+        // Wanted first, so that the first frame of the wait asks for all of the place.
+        self.want_near(&catalog, eye);
             lines.as_ref().unwrap_or(fill)
         } else {
             fill
