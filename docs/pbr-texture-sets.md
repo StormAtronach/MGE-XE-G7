@@ -27,7 +27,6 @@ set needs much more memory of the graphics card.
 | blue | ambient occlusion | not used |
 | alpha | not used | not used |
 
-Some older mods have `_spec` files that hold the colour of the shine and are not PBR maps. The
-renderer sees this from their colours and leaves these textures as they are without PBR.
-`mgeXE.log` names them. A few PBR maps, mostly of leaves with large empty parts, are taken for old
-ones and also keep the light of the game.
+Some mods have `_spec` files that are not PBR maps. They hold the colour of the shine, which is what
+OpenMW itself uses the name for. The renderer sees this from their colours and leaves these textures
+as they are without PBR. `mgeXE.log` names them.
