@@ -17,7 +17,7 @@ use crate::model::{
     DistantStatic, StaticMeshContext, StaticMeshSimplifierConfig, Subset, SubterrainCull, SubterrainCuller,
     update_bounds_with_context,
 };
-use crate::usage::{DistantReference, SourceId, StableRefKey, UsageInfo};
+use crate::usage::{DistantReference, ObjectHolder, SourceId, StableRefKey, UsageInfo};
 use distantland_foundation::record_key::StaticRecordKey;
 
 /// Log2 spacing between adjacent LOD-ladder error levels (0.5 = a ratio of sqrt(2)).
@@ -221,6 +221,7 @@ fn merge_subsets(
     component_center: Vec3,
     component_radius: f32,
     classification: StaticType,
+    member: u32,
     mut culler: Option<&mut SubterrainCuller<'_>>,
 ) {
     for subset in source_subsets {
@@ -250,6 +251,7 @@ fn merge_subsets(
             component_center,
             component_radius,
             classification,
+            member,
         );
     }
 }
@@ -276,6 +278,8 @@ impl CellFilter {
 /// Usage mutation and geometry construction can run separately for owner-partial builds.
 pub struct MergePlan<'a> {
     groups: Vec<MergeGroup<'a>>,
+    /// The exterior references that are not grass, merged or not.
+    objects: Vec<StableRefKey>,
 }
 
 impl MergePlan<'_> {
@@ -330,13 +334,23 @@ pub fn plan_exterior_merge_groups<'a>(
     // Exterior entries must remain borrowed for the whole planning pass: per-cell bags hold
     // `&DistantReference` for AABB/BVH work and only clone when materializing multi-member groups.
     let Some(exterior) = usage_info.exterior_references() else {
-        return MergePlan { groups: Vec::new() };
+        return MergePlan {
+            groups: Vec::new(),
+            objects: Vec::new(),
+        };
     };
 
     let mut cells: HashMap<(i32, i32), Vec<(StableRefKey, &DistantReference<'a>)>> =
         HashMap::with_capacity((ref_count / 8).max(16));
 
+    let mut objects = Vec::new();
     for (key, reference) in exterior {
+        if distant_statics
+            .get(reference.id.as_ref())
+            .is_some_and(|ds| ds.static_type != StaticType::StaticGrass)
+        {
+            objects.push(*key);
+        }
         if reference.vis_index != 0 {
             continue;
         }
@@ -410,7 +424,10 @@ pub fn plan_exterior_merge_groups<'a>(
     };
     all_groups.sort_unstable_by_key(|group| (group.cell_x, group.cell_y, group.group_idx));
 
-    MergePlan { groups: all_groups }
+    MergePlan {
+        groups: all_groups,
+        objects,
+    }
 }
 
 /// Applies a merge plan's effect on the usage table: removes each group's member references and
@@ -444,12 +461,27 @@ pub fn apply_merge_usage(plan: &MergePlan<'_>, usage_info: &mut UsageInfo<'_>) {
 
     let synthetic_source = SourceId::synthetic();
     let mut next_index = usage_info.next_reference_index(synthetic_source);
-    for insert in insertions {
-        usage_info
-            .exterior_references_mut()
-            .insert(StableRefKey::synthetic(next_index), insert);
+    let mut holders: Vec<ObjectHolder> = plan
+        .objects
+        .iter()
+        .filter(|key| !removals.contains(*key))
+        .map(|&key| ObjectHolder {
+            reference: key,
+            holder: key,
+            member: None,
+        })
+        .collect();
+    for (group, insert) in plan.groups.iter().zip(insertions) {
+        let holder = StableRefKey::synthetic(next_index);
+        holders.extend((0..).zip(&group.members).map(|(member, (key, _))| ObjectHolder {
+            reference: *key,
+            holder,
+            member: Some(member),
+        }));
+        usage_info.exterior_references_mut().insert(holder, insert);
         next_index += 1;
     }
+    usage_info.object_holders = holders;
 }
 
 /// Number of merge groups whose geometry is built before it is handed to `emit` and released.
@@ -774,7 +806,7 @@ fn build_merge_batches<E>(
                     merged_static.max_scale = 1.0;
 
                     for opaque in [true, false] {
-                        for reference in &group_references {
+                        for (member, reference) in (0..).zip(&group_references) {
                             let key = member_lod_key(reference, group_error);
                             let source_static = distant_statics.get(key.0).unwrap();
                             let source = &source_static.subsets;
@@ -790,6 +822,7 @@ fn build_merge_batches<E>(
                                 component_center,
                                 source_static.bounding_sphere.radius * reference.scale,
                                 source_static.static_type,
+                                member,
                                 culler.as_mut(),
                             );
                         }

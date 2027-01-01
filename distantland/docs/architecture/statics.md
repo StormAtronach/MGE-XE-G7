@@ -369,8 +369,8 @@ Two layered configuration sources, merged into one `StaticOverrides` by `Overrid
   MGE-XE default classifier set is a test asset
   ([tests/assets](../../tests/assets)).
 - **Plugin `-metadata.toml`** ([crates/statics/src/metadata.rs](../../crates/statics/src/metadata.rs)): mods
-  ship `<Plugin>-metadata.toml` next to their plugin; only files for *active* plugins are read,
-  and only the `[tools.mge-xe.distantland]` table is consumed (include/exclude objects,
+  ship `<Plugin>-metadata.toml` next to their plugin, or `<Mod>-metadata.toml` in the data folder
+  for a mod without a plugin. The file of a plugin that is not active is left out, and only the `[tools.mge-xe.distantland]` table is consumed (include/exclude objects,
   include/exclude interiors, structured per-mesh static entries, dynamic-vis groups). Parse
   errors are fail-soft (warn and skip). These merge *after* all `.ovr` sources, in load order,
   so mod-shipped directives override the legacy layer. IDs and cell names are case-insensitive;

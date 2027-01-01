@@ -46,7 +46,7 @@ fn subset(texture: &str, seed: u8, with_component: bool) -> PackedSubset {
             triangle_count: 1,
             radius: 12.5,
             classification: StaticType::StaticTree as u8,
-            reserved: [0; 3],
+            member_bytes: ComponentRecord::member_bytes(0x01_02_03),
         }]
     } else {
         Vec::new()
@@ -389,7 +389,6 @@ fn flags_and_component_semantics_are_validated() {
         |component| component.radius = f32::NAN,
         |component| component.radius = -1.0,
         |component| component.classification = 99,
-        |component| component.reserved[0] = 1,
     ];
     for mutation in mutations {
         let mut bytes = original.clone();

@@ -37,12 +37,34 @@ fn discovery_returns_existing_files_in_plugin_order() {
     let c = dir.path().join("C.esp");
     let a_meta = dir.path().join("A-metadata.toml");
     let b_meta = dir.path().join("B-metadata.toml");
-    fs::write(&a_meta, "").unwrap();
-    fs::write(&b_meta, "").unwrap();
+    for file in [&a, &b, &c, &a_meta, &b_meta] {
+        fs::write(file, "").unwrap();
+    }
 
-    let found = discover_plugin_metadata(&[b, a, c]);
+    let found = discover_metadata(&[dir.path().to_owned()], &[b, a, c]);
 
     assert_eq!(found, vec![b_meta, a_meta]);
+}
+
+#[test]
+fn discovery_takes_mods_without_a_plugin_and_leaves_out_inactive_plugins() {
+    let base = tempfile::tempdir().unwrap();
+    let later = tempfile::tempdir().unwrap();
+    let write = |dir: &tempfile::TempDir, name: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, "").unwrap();
+        path
+    };
+    let active = write(&base, "Active.esp");
+    let active_meta = write(&base, "Active-metadata.toml");
+    write(&base, "Inactive.esp");
+    write(&base, "inactive-metadata.toml");
+    write(&base, "Script-metadata.toml");
+    let script_meta = write(&later, "script-metadata.toml");
+
+    let found = discover_metadata(&[base.path().to_owned(), later.path().to_owned()], &[active]);
+
+    assert_eq!(found, vec![script_meta, active_meta]);
 }
 
 #[test]
@@ -536,4 +558,15 @@ fn a_later_mesh_entry_replaces_the_look_line_with_the_whole_entry() {
     let overrides = builder.finish();
     assert_eq!(overrides.mesh_overrides["x\\pond.nif"].water, Some(true));
     assert_eq!(overrides.mesh_overrides["x\\pond.nif"].water_look, None);
+}
+
+#[test]
+fn addable_meshes_are_mesh_keys() {
+    let overrides = parse_and_apply(
+        "[tools.mge-xe.distantland]\naddable_meshes = [\"Meshes/Ashfall/Tent.NIF\", \"ashfall\\\\tent.nif\", \"\"]\n",
+    );
+    assert_eq!(
+        overrides.addable_meshes.into_iter().collect::<Vec<_>>(),
+        ["ashfall\\tent.nif"]
+    );
 }

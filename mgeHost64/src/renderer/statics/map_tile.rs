@@ -59,9 +59,7 @@ impl Statics {
     /// Brings the subsets over `cell` of the exterior to the GPU, with a wait ([`TILE_WAIT`]).
     /// A merged subset comes only when it fits under the cap.
     pub fn load_over_cell(&mut self, scene: &SceneView, cell: [i32; 2]) {
-        let (Some(catalog), Some(requests)) = (self.catalog.clone(), self.requests.clone()) else {
-            return;
-        };
+        let Some(catalog) = self.catalog.clone() else { return };
         if self.failed || !self.settings.statics || self.gpu.is_none() {
             return;
         }
@@ -77,8 +75,7 @@ impl Statics {
                 merged += catalog.subsets[subset as usize].bytes();
             }
             if merged <= self.merged_cap && self.may_ask(subset) {
-                self.requested.insert(subset);
-                let _ = requests.send(subset);
+                self.ask(subset);
             }
         }
         let coming = |statics: &Statics| wanted.iter().any(|subset| statics.requested.contains(subset));

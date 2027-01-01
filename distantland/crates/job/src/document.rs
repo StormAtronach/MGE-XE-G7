@@ -343,7 +343,7 @@ const SETTINGS_KEY_COMMENTS: &[(&str, &str)] = &[
     ("override_files", "Override .ovr, .txt, or TOML files applied in order."),
     (
         "use_plugin_metadata",
-        "Load mod-provided -metadata.toml files for active plugins.",
+        "Load the -metadata.toml files of the installed mods, except those of inactive plugins.",
     ),
     ("include_activators", "Include activator objects in distant statics."),
     (

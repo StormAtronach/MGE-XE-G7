@@ -50,17 +50,21 @@ pub fn create_distant_statics_with_identities(
             .mesh_scale_maximums
             .par_iter()
             .map(|(rel_path, max_scale)| {
-                let extraction = DistantStatic::from_nif_with_identity(
+                let addable = usage.addable_meshes.contains(rel_path);
+                let mut extraction = DistantStatic::from_nif_with_identity(
                     rel_path,
                     vfs,
                     *max_scale,
-                    min_radius,
+                    if addable { 0.0 } else { min_radius },
                     usage.door_meshes.contains(rel_path),
                     door_size_multiplier,
                     usage.forced_meshes.contains(rel_path),
                     usage.lamp_meshes.contains(rel_path),
                     overrides,
                 );
+                if addable && let Some(distant_static) = extraction.distant_static.as_mut() {
+                    distant_static.kept_whatever_size = true;
+                }
                 (rel_path.to_string(), extraction)
             })
             .collect::<Vec<_>>();
@@ -568,7 +572,7 @@ impl DistantStatic {
         this.static_type = static_type;
         this.max_scale = max_scale;
         this.is_door = is_door;
-        this.kept_as_lamp = kept_as_lamp;
+        this.kept_whatever_size = kept_as_lamp;
         this.water_rules = water.is_some();
         this.subsets = subsets;
         this.update_bounds();

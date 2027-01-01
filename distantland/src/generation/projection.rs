@@ -367,6 +367,8 @@ pub(crate) struct OverrideStateProjection {
     pub(crate) dynamic_visibility: DynamicVisibilityProjection,
     /// Names that mark water meshes. They enter the fingerprint of a water mesh alone.
     pub(crate) water_names: WaterNames,
+    /// Meshes that a mod adds while the game runs.
+    pub(crate) addable_meshes: BTreeSet<String>,
 }
 
 impl From<&StaticOverrides> for OverrideStateProjection {
@@ -389,6 +391,7 @@ impl From<&StaticOverrides> for OverrideStateProjection {
                 .collect(),
             dynamic_visibility: DynamicVisibilityProjection::from(value),
             water_names: value.water_names.clone(),
+            addable_meshes: value.addable_meshes.clone(),
         }
     }
 }

@@ -52,6 +52,7 @@ use facts::{FrameFacts, LightFacts, ScatteringNumbers, ViewFacts, sky_scattering
 mod lamp_grid;
 mod lamp_values;
 mod land_height;
+mod layer;
 mod live_parts;
 mod lua_shapes;
 mod map_tile;
@@ -526,6 +527,9 @@ const WEATHER_ID: u32 = 16;
 /// (`Deviceless::mapTileSource`), not kept: version 1, the cell in x and y, and the height of the
 /// sea. See [`map_tile`].
 const MAP_TILE_ID: u32 = 17;
+/// The layer of the loaded save on the distant land (`MGE_DistantLandLayerSet`), kept as the looks
+/// of the water are: see [`layer`].
+const LAYER_ID: u32 = 18;
 /// The version of each extension record that its reader takes, by id: the one home of these
 /// versions (Environment and Settings have theirs in their `impl` blocks). A record of another
 /// version needs its version word only, and its reader drops it. A change of a version here, of a
@@ -544,6 +548,7 @@ const RECORD_VERSIONS: &[(u32, u32)] = &[
     (RELOAD_ID, 1),
     (WEATHER_ID, 1),
     (MAP_TILE_ID, 1),
+    (LAYER_ID, 1),
 ];
 
 /// The version of the record of `id` in [`RECORD_VERSIONS`]; [`None`] for an id that is not in it.
@@ -569,7 +574,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 9;
+const EXTENSION_FORMAT: u32 = 10;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -592,6 +597,7 @@ fn changing_record_name(id: u32) -> Option<&'static str> {
         RELOAD_ID => Some("extension record reload"),
         DEBUG_SHAPES_ID => Some("extension record debug shapes"),
         MAP_TILE_ID => Some("extension record map tile"),
+        LAYER_ID => Some("extension record layer of the save"),
         _ => Some("extension record of an unknown id"),
     }
 }
@@ -791,6 +797,8 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
         WEATHER_ID => Weather::BYTES,
         // The version, the cell and the sea.
         MAP_TILE_ID => 16,
+        // The version and the length of the text, then the text.
+        LAYER_ID => sum(&[layer::HEAD, word(4)]),
         // The whole record of its version 1; another version needs its version word only.
         DEBUG_SHAPES_ID => nirender_wgpu::debug_shapes_format::needed(bytes),
         _ => return None,
@@ -831,6 +839,7 @@ fn extension_name(id: u32) -> &'static str {
         DEBUG_SHAPES_ID => "debug shapes",
         WEATHER_ID => "weather",
         MAP_TILE_ID => "map tile",
+        LAYER_ID => "layer of the save",
         _ => "unknown",
     }
 }
@@ -1760,6 +1769,8 @@ pub struct DistantLand {
     reload_wanted: bool,
     /// The bytes of the last record of the vis groups, for statics that start after it.
     vis_groups: Vec<u8>,
+    /// The layer of the loaded save on the distant land ([`LAYER_ID`]).
+    layer: layer::Layer,
     /// The wave texture's file, for the water and the post shaders: read at the first need.
     waves: water::WaveFile,
     /// Why distant land is off when its data did not load (e.g. a data version that this
@@ -2503,6 +2514,7 @@ impl DistantLand {
             reloads_seen: 0,
             reload_wanted: false,
             vis_groups: Vec::new(),
+            layer: Default::default(),
             waves: water::WaveFile::NotTried,
             problem: None,
             started: Instant::now(),
@@ -2591,9 +2603,12 @@ impl DistantLand {
         }
         if let Some(folder) = folder.filter(|folder| version_problem(folder).is_none()) {
             let document = ConfigDocument::open(self.root.join(FILE_NAME));
-            self.lights = Some(distant_lights::DistantLights::start(&folder));
+            let mut lights = distant_lights::DistantLights::start(&folder);
+            lights.set_layer(&self.layer);
+            self.lights = Some(lights);
             let mut statics = statics::Statics::start(&document, folder, &self.core_mods);
             statics.set_groups(&self.vis_groups);
+            statics.set_layer(&self.layer);
             statics.set_places(self.tier_views.places());
             self.statics = Some(statics);
         }
@@ -2677,7 +2692,7 @@ impl DistantLand {
             Some(lamp_grid::Finished::HandOver(made)) => {
                 let new_buffers = binding.set(scene.device, scene.queue, &made.grid);
                 if let (Some(lights), Some(block)) = (self.lights.as_mut(), block.as_ref()) {
-                    lights.set_points(scene.queue, block, &made.points);
+                    lights.set_points(scene.device, scene.queue, block, &made.points);
                 }
                 if made.not_found != 0 {
                     println!(
@@ -4595,6 +4610,25 @@ impl Extension for DistantLand {
                 self.map_tile_sea = sea;
                 cell
             });
+            return;
+        }
+        if id == LAYER_ID {
+            match layer::Layer::read(bytes) {
+                Ok(new) => {
+                    // A capture file and the stream start with the kept record again.
+                    if self.layer != new {
+                        println!("{}", new.describe());
+                        self.layer = new;
+                        if let Some(statics) = self.statics.as_mut() {
+                            statics.set_layer(&self.layer);
+                        }
+                        if let Some(lights) = self.lights.as_mut() {
+                            lights.set_layer(&self.layer);
+                        }
+                    }
+                }
+                Err(problem) => println!("extension record {id} (layer of the save): {problem}: not read"),
+            }
             return;
         }
         if id == WEATHER_ID {

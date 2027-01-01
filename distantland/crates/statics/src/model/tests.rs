@@ -412,12 +412,12 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
     };
 
     let lit = extract("lit.nif", 150.0, true).expect("a lamp with its glass is kept");
-    assert!(lit.kept_as_lamp);
+    assert!(lit.kept_whatever_size);
     assert_eq!(lit.subsets.len(), 2);
     assert!(passes_static_min_radius(&lit, 150.0, 1.0));
 
     let billboard = extract("billboard.nif", 150.0, true).expect("a lamp with its glass under a billboard is kept");
-    assert!(billboard.kept_as_lamp);
+    assert!(billboard.kept_whatever_size);
     assert_eq!(billboard.subsets.len(), 2, "the billboard is drawn as fixed geometry");
 
     assert!(extract("lit.nif", 150.0, false).is_none(), "not a lamp: the size limit");
@@ -425,7 +425,7 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
 
     // Over the size limit, the mesh is kept as before, not by the lamp rule.
     let large = extract("lit.nif", 0.0, true).expect("over the size limit");
-    assert!(!large.kept_as_lamp);
+    assert!(!large.kept_whatever_size);
 }
 
 /// The glow radius: the bound of the drawn glowing parts, also under a billboard; 0 for none and
@@ -790,8 +790,8 @@ fn merged_subset_bounds_use_component_spheres() {
         triangles: vec![[0, 1, 2], [3, 4, 5]],
         ..Subset::default()
     };
-    subset.push_component(0, 1, Vec3::ZERO, 4.0, StaticType::StaticAuto);
-    subset.push_component(1, 1, Vec3::new(10.0, 0.0, 0.0), 2.0, StaticType::StaticAuto);
+    subset.push_component(0, 1, Vec3::ZERO, 4.0, StaticType::StaticAuto, 0);
+    subset.push_component(1, 1, Vec3::new(10.0, 0.0, 0.0), 2.0, StaticType::StaticAuto, 1);
 
     let mut scratch = vec![[123.0, 456.0, 789.0]];
     let mut sphere_scratch = BoundingSphereScratch::new();
@@ -1118,6 +1118,7 @@ fn merge_lod_from_borrowed_source_matches_cloning_and_leaves_source_intact() {
             center: Vec3::new(1.0, 2.0, 3.0),
             radius: 4.0,
             classification: StaticType::StaticAuto,
+            member: 0,
         },
         MergedComponent {
             first_triangle: half,
@@ -1125,6 +1126,7 @@ fn merge_lod_from_borrowed_source_matches_cloning_and_leaves_source_intact() {
             center: Vec3::new(4.0, 5.0, 6.0),
             radius: 7.0,
             classification: StaticType::StaticBuilding,
+            member: 1,
         },
     ];
 

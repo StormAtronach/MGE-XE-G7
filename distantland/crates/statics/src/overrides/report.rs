@@ -16,7 +16,7 @@ use crate::usage::{StaticOverride, StaticOverrides};
 pub enum SourceKind {
     /// A list that the settings name, the `.ovr` files of the `mge3` folder, or override text.
     GlobalList,
-    /// The `-metadata.toml` of an active plugin.
+    /// The `-metadata.toml` of a mod.
     PluginMetadata,
 }
 

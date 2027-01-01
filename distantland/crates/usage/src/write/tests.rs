@@ -265,3 +265,53 @@ fn interior_cell_name_containing_a_nul_is_rejected_rather_than_truncated() {
 
     assert!(format!("{error:#}").contains("NUL"), "{error:#}");
 }
+
+/// The table names the place of each object that has one, and the declared meshes. The world space
+/// of the declared meshes is not written.
+#[test]
+fn objects_name_their_place_and_declared_meshes_are_listed() {
+    use crate::info::ObjectHolder;
+    use crate::mge_xe::usage_data::deserialize_usage_data;
+
+    let mut usage = usage_info_with_references();
+    usage.use_test_reference_source();
+    usage.declare_addable_meshes(["mesh_b.nif", "not_made.nif"]);
+    let merged = StableRefKey::test(1);
+    usage.object_holders = vec![
+        ObjectHolder {
+            reference: StableRefKey::test(8),
+            holder: merged,
+            member: Some(4),
+        },
+        ObjectHolder {
+            reference: StableRefKey::test(1),
+            holder: merged,
+            member: None,
+        },
+        // Its place is not among the written ones.
+        ObjectHolder {
+            reference: StableRefKey::test(9),
+            holder: StableRefKey::test(9),
+            member: None,
+        },
+    ];
+
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
+    let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
+    let data = deserialize_usage_data(&bytes).unwrap();
+
+    assert_eq!(data.interiors.len(), 1);
+    assert_eq!(data.objects.parts.len(), 2);
+    let whole = data.objects.parts_of(b"test.esp", 1);
+    assert_eq!((whole[0].member, whole[0].place), (WHOLE_PLACE, 0));
+    let part = data.objects.parts_of(b"test.esp", 8);
+    assert_eq!((part[0].member, part[0].place), (4, 0));
+    assert!(data.objects.parts_of(b"test.esp", 9).is_empty());
+    assert_eq!(
+        data.objects.meshes,
+        vec![AddableMesh {
+            name: "mesh_b.nif".into(),
+            id: 1
+        }]
+    );
+}

@@ -53,10 +53,10 @@ pub(crate) fn passes_min_radius(
     scaled_cutoff_radius(radius, static_type, is_door, scale, door_size_multiplier) >= min_radius
 }
 
-/// Returns whether a static's effective cutoff radius meets the configured minimum. A lamp that
-/// the extraction kept for its glowing part passes whatever its size.
+/// Returns whether a static's effective cutoff radius meets the configured minimum. A static
+/// that the extraction kept whatever its size passes.
 pub fn passes_static_min_radius(distant_static: &DistantStatic, min_radius: f32, door_size_multiplier: f32) -> bool {
-    distant_static.kept_as_lamp
+    distant_static.kept_whatever_size
         || passes_min_radius(
             distant_static.bounding_sphere.radius,
             distant_static.static_type,
@@ -275,6 +275,8 @@ pub struct MergedComponent {
     pub radius: f32,
     /// Source static classification exactly as authored for the source static.
     pub classification: StaticType,
+    /// The number of the source reference among the members of its merge group.
+    pub member: u32,
 }
 
 /// Returns whether `components` exactly tile `triangle_count` triangles.
@@ -317,9 +319,9 @@ pub struct DistantStatic {
     pub max_scale: f32,
     /// Whether this static is a door (DOOR record), eligible for the door-size multiplier.
     pub is_door: bool,
-    /// The static is a lamp's mesh with a glowing part that is under the size limit: the lamp
-    /// rule keeps it.
-    pub kept_as_lamp: bool,
+    /// The static is under the size limit and kept: a lamp's mesh with a glowing part, or a mesh
+    /// that a mod declared in `addable_meshes`.
+    pub kept_whatever_size: bool,
     /// Whether the water rules chose the shapes of this static: the mesh is water by its names
     /// or by its mesh override. True also for a water mesh that keeps its own look.
     pub water_rules: bool,
@@ -553,6 +555,7 @@ impl Subset {
         center: Vec3,
         radius: f32,
         classification: StaticType,
+        member: u32,
     ) {
         if triangle_count == 0 {
             return;
@@ -573,6 +576,7 @@ impl Subset {
             && previous.center == center
             && previous.radius.to_bits() == radius.to_bits()
             && previous.classification == classification
+            && previous.member == member
         {
             previous.triangle_count += triangle_count;
             return;
@@ -584,6 +588,7 @@ impl Subset {
             center,
             radius,
             classification,
+            member,
         });
     }
 
@@ -595,6 +600,7 @@ impl Subset {
                 component.center,
                 component.radius,
                 component.classification,
+                component.member,
             );
         }
     }

@@ -285,6 +285,22 @@ impl LightRecord {
     }
 }
 
+/// The name of the world space with one place for each mesh that a mod declared in
+/// `addable_meshes`. A declared mesh goes through the same steps as a placed one. The file lists
+/// these meshes in its object table and has no such world space. No cell of the game has this
+/// name, because a cell name holds no control characters.
+pub const ADDABLE_MESHES: &str = "\u{1}addable meshes";
+
+/// Which place holds the geometry of a reference after the merge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectHolder {
+    pub reference: StableRefKey,
+    /// The place: the reference itself, or that of a merged mesh.
+    pub holder: StableRefKey,
+    /// For a merged mesh, the number of the reference among its members.
+    pub member: Option<u32>,
+}
+
 /// Global repository of collected object and placement data from plugins.
 #[derive(Default, Clone)]
 pub struct UsageInfo<'a> {
@@ -305,6 +321,8 @@ pub struct UsageInfo<'a> {
     /// The meshes of the light records that light ([`LightRecord::lights`]) and that a reference
     /// places: the lamps. A lamp's mesh with a glowing part passes the size limit.
     pub lamp_meshes: HashSet<&'a str>,
+    /// The meshes that a mod declared in `addable_meshes`. They pass the size limit.
+    pub addable_meshes: HashSet<&'a str>,
     /// The maximum scale at which each mesh is found in the world.
     pub mesh_scale_maximums: HashMap<&'a str, f32>,
     /// Placed references mapped by their cell identifier. Exterior references are under [`EXTERIOR_CELL`].
@@ -332,6 +350,8 @@ pub struct UsageInfo<'a> {
     /// Load-order-wide for the same reason as `disable_scripts`, and more so: the arrow form is
     /// inherently cross-plugin.
     pub(super) disable_targets: HashSet<UString>,
+    /// Where the geometry of each exterior reference that is not grass is, filled by the merge.
+    pub object_holders: Vec<ObjectHolder>,
     /// What the two disable rules actually did, for the generation report.
     pub script_disable: ScriptDisableReport,
     /// Set once [`UsageInfo::release_post_fingerprint_fields`] has run.
@@ -361,11 +381,33 @@ impl<'a> UsageInfo<'a> {
 
     /// Resolves a run-local source handle to its normalized plugin filename.
     pub fn reference_source_name(&self, source: SourceId) -> Option<&str> {
-        // A released table returns `None` for every handle. The one caller that swallows that,
-        // `reference_source_label`'s `unwrap_or("<synthetic>")`, would collapse every merge-unit
-        // sort key onto one string and silently shift fingerprints.
-        debug_assert!(!self.released, "reference source lookup after post-fingerprint release");
         self.reference_sources.name(source)
+    }
+
+    /// Adds one place for each mesh that a mod declared, in the world space [`ADDABLE_MESHES`].
+    pub fn declare_addable_meshes(&mut self, meshes: impl IntoIterator<Item = &'a str>) {
+        let places: References<'a> = meshes
+            .into_iter()
+            .enumerate()
+            .map(|(index, mesh)| {
+                let scale = self.mesh_scale_maximums.entry(mesh).or_insert(1.0);
+                *scale = scale.max(1.0);
+                self.addable_meshes.insert(mesh);
+                let place = DistantReference {
+                    id: Cow::Borrowed(mesh),
+                    deleted: false,
+                    translation: Vec3::ZERO,
+                    rotation: Vec3::ZERO,
+                    scale: 1.0,
+                    vis_index: 0,
+                    persistent: false,
+                };
+                (StableRefKey::synthetic(index as u32), place)
+            })
+            .collect();
+        if !places.is_empty() {
+            self.cells.insert(ADDABLE_MESHES.to_owned(), places);
+        }
     }
 
     /// Incorporates data from another plugin's `UsageInfo`.
@@ -425,8 +467,8 @@ impl<'a> UsageInfo<'a> {
 
     /// Releases metadata that is dead after the static-state fingerprint has been built.
     ///
-    /// The value intentionally enters a post-fingerprint phase: only `cells` and
-    /// `terrain_cells` retain their collected data for downstream generation and publication.
+    /// The value intentionally enters a post-fingerprint phase: only `cells`, `terrain_cells` and
+    /// the source names retain their collected data for downstream generation and publication.
     /// Methods that read the released fields carry a debug assertion against `released`, since
     /// each of them would otherwise return empty data rather than fail.
     ///
@@ -436,11 +478,11 @@ impl<'a> UsageInfo<'a> {
     pub fn release_post_fingerprint_fields(&mut self) {
         debug_assert!(!self.released, "usage information released twice");
         self.released = true;
-        drop(std::mem::take(&mut self.reference_sources));
         drop(std::mem::take(&mut self.objects));
         drop(std::mem::take(&mut self.forced_meshes));
         drop(std::mem::take(&mut self.door_meshes));
         drop(std::mem::take(&mut self.lamp_meshes));
+        drop(std::mem::take(&mut self.addable_meshes));
         drop(std::mem::take(&mut self.mesh_scale_maximums));
         drop(std::mem::take(&mut self.interior_metadata));
         drop(std::mem::take(&mut self.disable_scripts));

@@ -13,6 +13,7 @@ fn write_payload(
     exterior: &[UsageDataReference],
     interiors: &[Interior],
     min_static_size: f32,
+    objects: &ObjectTable,
 ) -> Vec<u8> {
     let mut writer = Writer::new(vec![]);
     writer.save(&num_meshes).unwrap();
@@ -25,6 +26,7 @@ fn write_payload(
     }
     writer.save(&0u32).unwrap(); // zero reference count terminates the interior list
     writer.save(&min_static_size).unwrap();
+    writer.save(objects).unwrap();
     writer.cursor.into_inner()
 }
 
@@ -55,7 +57,25 @@ fn usage_data_parses_the_written_layout() {
         }],
     }];
 
-    let bytes = write_payload(2, &vis_groups, &exterior, &interiors, 256.0);
+    let part = |source, index, member| ObjectPart {
+        source,
+        index,
+        place: 0,
+        member,
+    };
+    let objects = ObjectTable {
+        sources: vec!["morrowind.esm".into(), "mod.esp".into()],
+        parts: vec![part(0, 5, WHOLE_PLACE), part(1, 5, 0), part(1, 9, 1)],
+        meshes: vec![AddableMesh {
+            name: "tent.nif".into(),
+            id: 1,
+        }],
+    };
+    assert_eq!(objects.parts_of(b"mod.esp", 5), &objects.parts[1..2]);
+    assert_eq!(objects.parts_of(b"mod.esp", 6), &[]);
+    assert_eq!(objects.parts_of(b"other.esp", 5), &[]);
+
+    let bytes = write_payload(2, &vis_groups, &exterior, &interiors, 256.0, &objects);
     let parsed = deserialize_usage_data(&bytes).unwrap();
 
     assert_eq!(
@@ -66,13 +86,14 @@ fn usage_data_parses_the_written_layout() {
             exterior,
             interiors,
             min_static_size: 256.0,
+            objects,
         }
     );
 }
 
 #[test]
 fn usage_data_rejects_trailing_bytes() {
-    let mut bytes = write_payload(0, &[], &[], &[], 0.0);
+    let mut bytes = write_payload(0, &[], &[], &[], 0.0, &ObjectTable::default());
     bytes.push(0);
 
     let error = deserialize_usage_data(&bytes).unwrap_err();
