@@ -20,9 +20,8 @@ there:
   Depth of Field S_A is off by default.
 
 The shaders of mods come in shader packs. A pack is a small mod `<Mod> - wgpu shaders` with the
-`.wgsl` files of the mod's shaders (the folders of `ports/` in the repository, and of
-`Numidium docs/ports` in the archive), installed after
-the mod. A mod without its pack runs no shader on wgpu: the log names each one that is skipped.
+`.wgsl` files of the mod's shaders (the folders of `ports/` in the repository),
+installed after the mod. A mod without its pack runs no shader on wgpu: the log names each one that is skipped.
 A mod's file with the name of a stock shader (the Sunshafts of the STEP Shaders Compilation and
 of Watch the Skies, the Eye Adaptation (HDR) of STEP, Krokantor's Underwater
 Effects) has a `.wgsl` file of that name in the mod's pack: the pack must be after Numidium in the
@@ -117,8 +116,7 @@ each picture in 8 bits and has no dither.
 
 ## What a shader has
 
-`docs/shader-mod-reference.md` (in the repository, and in the folder `Numidium docs` of the
-archive) lists in short form what a shader can read.
+[`docs/shader-mod-reference.md`](../docs/shader-mod-reference.md) lists in short form what a shader can read.
 
 The renderer puts a common part before the file. A shader does not declare these:
 

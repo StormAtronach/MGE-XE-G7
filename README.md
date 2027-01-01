@@ -114,8 +114,8 @@ wgpu instead of Direct3D. The archive includes the plugin. You can play without 
 with no distant land and no Numidium graphics. To do so, close the game, start `MGEXEgui.exe`,
 and tick "Disable Numidium in-game" on the page "Game and help", under
 "Fix a problem". How to install and use it, its known issues and
-how to report a problem are in the nirender docs: `nirender docs\README.md` in the archive,
-or <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. `Numidium Renderer Reference.md` is the
+how to report a problem are in the nirender docs:
+<https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>. [`RENDERER.md`](RENDERER.md) is the
 reference for developers and mod authors.
 
 A recommended mod for the post shader Point Glow: [Improved Lights for All Shaders](https://www.nexusmods.com/morrowind/mods/51463)
@@ -161,7 +161,7 @@ This build does not include `d3d9.dll`, the custom build of DXVK that older MGE 
 releases required, and the wgpu renderer does not need it.
 
 The install steps of the test archive with the wgpu renderer (its name ends in
-`-nirender-v<version>`) are in `nirender docs\docs\INSTALL.md` in the archive, or
+`-nirender-v<version>`) are in the nirender docs:
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md>.
 
 After installing run `MGEXEgui.exe` from the Morrowind folder:
@@ -196,9 +196,8 @@ post-process shader compiled.
 
 Delete `d3d8.dll`, `d3d9.dll` (if present), `dinput8.dll`, `MGEXEgui.exe`,
 `numidium.exe`, `mgeXE.toml`, `mge3\MGE XE Default Statics Classifiers.toml`,
-the `Numidium docs` folder and `Data Files\distantland`. The test archive with
-the wgpu renderer has more files: "Uninstall" in
-`nirender docs\docs\INSTALL.md` lists them, or
+and `Data Files\distantland`. The test archive with
+the wgpu renderer has more files. "Uninstall" in the nirender docs lists them:
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#uninstall>.
 
 ## Credits

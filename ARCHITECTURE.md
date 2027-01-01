@@ -416,7 +416,7 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | [`README.md`](README.md) | User-facing overview and install instructions. |
 | [`BUILD.md`](BUILD.md) | Prerequisites, targets, profiles, packaging, deployment. Source of truth for building. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes. |
-| [`RENDERER.md`](RENDERER.md) | The wgpu renderer for developers and mod authors: the checks at the start, the `mgeXE.toml` keys, the mod API, known issues, the debug tools and the switches. It ships as `Numidium Renderer Reference.md`. |
+| [`RENDERER.md`](RENDERER.md) | The wgpu renderer for developers and mod authors: the checks at the start, the `mgeXE.toml` keys, the mod API, known issues, the debug tools and the switches. |
 | `ARCHITECTURE.md` | This reference. |
 
 ### Runtime deep-dives ([`docs/architecture/`](docs/architecture/))

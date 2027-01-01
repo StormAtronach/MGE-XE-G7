@@ -2,7 +2,7 @@
 
 This file is the reference for developers and mod authors: the checks at the start, the
 `mgeXE.toml` keys, the mod API, the debug tools and the switches. The player's install,
-settings and help are in the nirender docs: `nirender docs\README.md` in the archive, or
+settings and help are in the nirender docs:
 <https://github.com/StormAtronach/nirender-plugin/blob/master/README.md>.
 
 This build of Numidium has a new renderer. With it, the game draws nothing with
@@ -19,14 +19,12 @@ It is a test build. Read the known issues before you report one.
 
 ## Requirements
 
-The player's list is in the nirender docs (`nirender docs\README.md`, "Before you install").
-The message boxes of the start, and what a player does, are in
-`nirender docs\docs\TROUBLESHOOTING.md`, "Message boxes at the start":
+The player's list is in the nirender docs, "Before you install" (the URL is at the top of this file).
+The message boxes of the start, and what a player does, are in "Message boxes at the start":
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/TROUBLESHOOTING.md#message-boxes-at-the-start>.
 This section gives the checks behind them.
 
-- The hardware and Windows needs: `nirender docs\README.md`, "Before you install" (the URL
-  is at the top of this file).
+- The hardware and Windows needs: "Before you install" in the nirender docs.
 - MWSE 2.1 with the native ABI for DLL modules. Public MWSE does not have it yet, so this
   test build ships an `MWSE.dll` in its Morrowind folder. With an MWSE.dll without the ABI
   the renderer is not used for the session: the game runs as without Numidium, on its own
@@ -73,13 +71,12 @@ This section gives the checks behind them.
 - The picture of the game as the game draws it, with Numidium's distant land, statics,
   grass, water, shadows and sky, and the post shader chain of `mgeXE.toml`.
 - Every post shader runs from its `.wgsl` file in `Data Files/shaders/XEshaders` (see
-  `Numidium Post Shaders Readme.md`); a name of the chain with no `.wgsl` file is skipped, and
+  [`POST_SHADERS.md`](mgeHost64/POST_SHADERS.md)); a name of the chain with no `.wgsl` file is skipped, and
   the log names it. Three shaders of this build are new: `Bloom`, `SSAO S_A` and
   `Depth of Field S_A`; name them in the chain like the others.
-- Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this repo,
-  and of `Numidium docs/ports` in the archive) holds the `.wgsl` files that port a mod's
-  shaders. The player's install of the packs is in
-  `nirender docs\docs\INSTALL.md`, "Shader packs":
+- Shader packs: a small mod `<Mod> - wgpu shaders` (the folders of `ports/` in this
+  repo, not in the archive) holds the `.wgsl` files that port a mod's
+  shaders. The player's install of the packs is in "Shader packs":
   <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/INSTALL.md#shader-packs>.
 - Multisampling as MGE XE on Direct3D 9 had it: the "Anti-aliasing" level of the Numidium
   settings (`graphics.anti_aliasing`) gives the samples of each pixel of the world, and
@@ -230,18 +227,16 @@ This section gives the checks behind them.
 
 ## Licenses
 
-Each part of the archive, with its license. The texts are in the archive:
-`COPYING-GPL-2.0.txt` (the GNU General Public License, version 2),
-`THIRD-PARTY-NOTICES.txt` (the crates inside the programs), and True Water's own two files. `SOURCES.txt` names the source repository and the commit of each part: the complete
+Each part of the archive, with its license. The texts are in the archive, in
+`Numidium Licenses.txt`. It also names the source repository and the commit of each part: the complete
 source of every program here is public at those commits.
 
 | Part | License |
 | --- | --- |
-| MGE XE G7: `d3d8.dll`, `dinput8.dll`, `MGEXEgui.exe`, the MGE XE part of `numidium.exe`, the shaders, the textures, the meshes, `XE Sky Variations.esp`, the MGE XE Options mod | GNU General Public License, version 2 |
+| MGE XE G7: `d3d8.dll`, `dinput8.dll`, `MGEXEgui.exe`, the MGE XE part of `numidium.exe`, the shaders, the textures, the meshes, the MGE XE Options mod | GNU General Public License, version 2 |
 | `MWSE.dll` (a build of our fork of MWSE, with the part the renderer needs) | GNU General Public License, version 2 |
 | nirender: `Data Files\MWSE\lib\akulakhan.dll`, `Data Files\MWSE\mods\nirender`, and the host crate inside `numidium.exe` | GNU General Public License, version 2 |
-| True Water: `Data Files\MWSE\lib\watervolumes.dll`, `Data Files\MWSE\mods\waterVolumes`, the `meshes\wv*` folders, `Water Volumes Kit.esm` | MIT for the mod's files; `watervolumes.dll` under the GNU General Public License, version 2, since it is built with the code of MWSE (its readme and license files say so) |
-| The Rust crates inside `numidium.exe`, `MGEXEgui.exe`, `d3d8.dll` and `dinput8.dll` | each under its own license, named in `THIRD-PARTY-NOTICES.txt` with its text |
+| The Rust crates inside `numidium.exe`, `MGEXEgui.exe`, `d3d8.dll` and `dinput8.dll` | each under its own license, named in `Numidium Licenses.txt` with its text |
 
 ## Known issues
 
@@ -287,8 +282,7 @@ Differences from MGE XE on Direct3D 9 that are by design, not issues:
 
 ## The debug overlay
 
-Press F10 in the game. The player's view of the panel is in
-`nirender docs\docs\TROUBLESHOOTING.md`, "The frame rate drops after hours of play":
+Press F10 in the game. The player's view of the panel is in "The frame rate drops after hours of play":
 <https://github.com/StormAtronach/nirender-plugin/blob/master/docs/TROUBLESHOOTING.md#the-frame-rate-drops-after-hours-of-play>.
 
 For a developer, the line `picture` splits the age of the picture into the frame of the game,

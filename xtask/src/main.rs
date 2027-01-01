@@ -368,7 +368,6 @@ fn cmd_build(root: &Path, mode: BuildMode) {
     // next to the binaries. mirror_dir only rewrites files that actually changed.
     mirror_dir(&root.join("assets"), &out_dir);
     stamp_core_files(root, &out_dir, &helper_build_id());
-    copy_readme(root, &out_dir);
     // The nirender plugin, when its release build is there (dist builds it).
     if collect_plugin(root, &out_dir, false) {
         println!("nirender plugin collected from {}", plugin_dir(root).display());
@@ -527,8 +526,7 @@ fn cmd_dist(root: &Path, mode: BuildMode) {
         "The core files of the release: {} with the build line of {id}, equal to the repo's; numidium.exe has the id",
         wgsl_files(&staging.join(CORE_FOLDER)).len()
     );
-    copy_readme(root, &staging);
-    copy_docs_folder(root, &staging);
+    leave_out_what_the_game_does_not_need(&staging);
     // The wgpu renderer needs the nirender plugin: the archive carries it.
     if !collect_plugin(root, &staging, true) {
         eprintln!(
@@ -617,8 +615,6 @@ fn cmd_deploy(root: &Path, mode: BuildMode, morrowind_dir: Option<PathBuf>) {
 
     mirror_dir(&root.join("assets"), &morrowind);
     stamp_core_files(root, &morrowind, &helper_build_id());
-    copy_readme(root, &morrowind);
-    copy_docs_folder(root, &morrowind);
 
     println!("Deployed to {}", morrowind.display());
 }
@@ -754,240 +750,21 @@ fn check_build_id_in(exe: &Path, id: &str) -> Result<(), String> {
     }
 }
 
-/// The docs that ship next to the binaries: each repo path and its shipped name. The
-/// destination is a shared Morrowind directory where a bare README.md would collide with
-/// other mods, so each name is unique. The player docs of the renderer ship from
-/// nirender-plugin (its release.py), not from here.
-const SHIPPED_DOCS: [(&str, &str); 3] = [
-    ("README.md", "Numidium Readme.md"),
-    ("RENDERER.md", "Numidium Renderer Reference.md"),
-    ("mgeHost64/POST_SHADERS.md", "Numidium Post Shaders Readme.md"),
+/// The files of `assets` that stay out of the release: the game and the renderer run without them.
+/// The sky plugin is a mod of its own, and does nothing until a player turns it on.
+const NOT_SHIPPED: [&str; 4] = [
+    "Data Files/XE Sky Variations.esp",
+    "Data Files/shaders/core/README.txt",
+    "Data Files/shaders/core-mods/README.txt",
+    "Data Files/shaders/XEshaders/README.txt",
 ];
 
-/// The repo paths of the shipped docs that `root` does not have.
-fn missing_docs(root: &Path) -> Vec<&'static str> {
-    SHIPPED_DOCS
-        .iter()
-        .map(|&(name, _)| name)
-        .filter(|name| !root.join(name).is_file())
-        .collect()
-}
-
-/// Copies the shipped docs into `dest`. A missing doc stops the build: an archive without
-/// it would still pack, and nothing else would notice the loss. Each root copy gets its
-/// relative links made to name the files of [`DOCS_FOLDER`] ([`rebase_links`]).
-fn copy_readme(root: &Path, dest: &Path) {
-    let missing = missing_docs(root);
-    if !missing.is_empty() {
-        eprintln!(
-            "error: the docs that ship are missing in {}: {}",
-            root.display(),
-            missing.join(", ")
-        );
-        process::exit(1);
+/// Removes [`NOT_SHIPPED`] from the staging folder. A file that is not there stops the release, so
+/// that a new name in `assets` does not bring a file back without notice.
+fn leave_out_what_the_game_does_not_need(staging: &Path) {
+    for name in NOT_SHIPPED {
+        fs::remove_file(staging.join(name)).unwrap_or_else(|e| panic!("failed to leave out {name}: {e}"));
     }
-    for (name, shipped) in SHIPPED_DOCS {
-        let text = fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("failed to read {name}: {e}"));
-        fs::write(dest.join(shipped), rebase_links(&text, name)).unwrap();
-    }
-}
-
-/// The folder of the archive with the docs and the shader packs (W328, the owner's D1372
-/// points 1 and 7). Each file keeps its repo path below it, so that the relative links
-/// between the docs work there as on GitHub. The name is unique in a shared Morrowind folder.
-const DOCS_FOLDER: &str = "Numidium docs";
-
-/// The docs of [`DOCS_FOLDER`], as repo paths. Their relative links name only each other and
-/// the files of the packs: the test `the_folder_docs_link_only_inside_the_folder` checks it.
-const FOLDER_DOCS: [&str; 7] = [
-    "README.md",
-    "RENDERER.md",
-    "mgeHost64/POST_SHADERS.md",
-    "docs/shader-mod-reference.md",
-    "docs/core-mods.md",
-    "docs/water-shaders.md",
-    "ports/README.md",
-];
-
-/// The shader packs of the repo: one folder `<Mod> - wgpu shaders` for each pack, laid out as
-/// `Data Files`. They go into [`DOCS_FOLDER`], never into `Data Files`: packs of two versions
-/// of one mod give the same files, and a player installs the one pack of the mod that is on.
-const PACKS: &str = "ports";
-const PACK_SUFFIX: &str = " - wgpu shaders";
-/// The licence and the credits of the packs (the owner's D1374), in the packs folder.
-const PACKS_LICENSE: &str = "LICENSE-shader-packs.txt";
-const PACKS_CREDITS: &str = "CREDITS.txt";
-/// The file of the packs folder that is for git only.
-const PACKS_GIT_FILE: &str = ".gitattributes";
-
-/// The pack folders of `root`, sorted by name.
-fn pack_folders(root: &Path) -> Vec<String> {
-    let mut packs: Vec<String> = fs::read_dir(root.join(PACKS))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    packs.sort();
-    packs
-}
-
-/// What is wrong with the credits of the packs: a pack with no line `<pack>: ...`, and a line
-/// that names a pack that is not there.
-fn credits_problems(credits: &str, packs: &[String]) -> Vec<String> {
-    let credited: Vec<&str> = credits
-        .lines()
-        .filter_map(|line| line.split_once(": ").map(|(name, _)| name))
-        .filter(|name| name.ends_with(PACK_SUFFIX))
-        .collect();
-    let mut problems: Vec<String> = packs
-        .iter()
-        .filter(|pack| !credited.contains(&pack.as_str()))
-        .map(|pack| format!("{PACKS_CREDITS} has no line for the pack {pack}"))
-        .collect();
-    problems.extend(
-        credited
-            .iter()
-            .filter(|name| !packs.iter().any(|pack| pack == *name))
-            .map(|name| format!("{PACKS_CREDITS} names {name}, which is not a pack of {PACKS}/")),
-    );
-    problems
-}
-
-/// The files below `folder`, as paths with `/` relative to it, sorted. Every subfolder is
-/// walked.
-fn files_below(folder: &Path) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut folders = vec![folder.to_path_buf()];
-    while let Some(next) = folders.pop() {
-        for path in fs::read_dir(&next).into_iter().flatten().flatten().map(|entry| entry.path()) {
-            if path.is_dir() {
-                folders.push(path);
-            } else if let Ok(inside) = path.strip_prefix(folder) {
-                found.push(inside.to_string_lossy().replace('\\', "/"));
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
-/// The docs of [`FOLDER_DOCS`] and the files of the packs folder (without [`PACKS_GIT_FILE`])
-/// into [`DOCS_FOLDER`] of `dest`, each with its repo path. A missing doc, a missing licence
-/// of the packs, or credits that do not match the packs stop the build.
-fn copy_docs_folder(root: &Path, dest: &Path) {
-    let mut problems: Vec<String> = FOLDER_DOCS
-        .iter()
-        .filter(|name| !root.join(name).is_file())
-        .map(|name| format!("the doc {name} is missing"))
-        .collect();
-    if !root.join(PACKS).join(PACKS_LICENSE).is_file() {
-        problems.push(format!("{PACKS}/{PACKS_LICENSE} is missing"));
-    }
-    let packs = pack_folders(root);
-    match fs::read_to_string(root.join(PACKS).join(PACKS_CREDITS)) {
-        Ok(credits) => problems.extend(credits_problems(&credits, &packs)),
-        Err(e) => problems.push(format!("{PACKS}/{PACKS_CREDITS}: {e}")),
-    }
-    if !problems.is_empty() {
-        eprintln!("error: the folder {DOCS_FOLDER} of the release: {}", problems.join("; "));
-        process::exit(1);
-    }
-
-    let folder = dest.join(DOCS_FOLDER);
-    let pack_files: Vec<String> = files_below(&root.join(PACKS))
-        .into_iter()
-        .filter(|path| path != PACKS_GIT_FILE)
-        .map(|path| format!("{PACKS}/{path}"))
-        .collect();
-    for name in FOLDER_DOCS
-        .iter()
-        .map(|name| name.to_string())
-        .chain(pack_files.iter().cloned())
-    {
-        let target = folder.join(&name);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::copy(root.join(&name), &target).unwrap_or_else(|e| panic!("failed to copy {name}: {e}"));
-    }
-    println!(
-        "{DOCS_FOLDER}: {} docs, and {} packs in {} files of {PACKS}/",
-        FOLDER_DOCS.len(),
-        packs.len(),
-        pack_files.len()
-    );
-}
-
-/// The relative link targets of a Markdown text: the text between `](` and `)`, without a
-/// URL, a bare anchor or a title. Only the link test reads the targets.
-#[cfg(test)]
-fn relative_links(text: &str) -> Vec<&str> {
-    let mut links = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("](") {
-        let after = &rest[at + 2..];
-        let end = after.find(')').unwrap_or(after.len());
-        let target = &after[..end];
-        if is_relative_link(target) {
-            links.push(target);
-        }
-        rest = &after[end..];
-    }
-    links
-}
-
-fn is_relative_link(target: &str) -> bool {
-    !target.is_empty()
-        && !target.starts_with('#')
-        && !target.contains("://")
-        && !target.starts_with("mailto:")
-        && !target.contains(' ')
-}
-
-/// The repo path that the relative link `target` of the doc at the repo path `doc` names,
-/// without its anchor; `%20` is a space.
-fn link_path(doc: &str, target: &str) -> String {
-    let path = target.split('#').next().unwrap_or("").replace("%20", " ");
-    let mut parts: Vec<&str> = doc
-        .rsplit_once('/')
-        .map(|(dir, _)| dir.split('/').collect())
-        .unwrap_or_default();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    parts.join("/")
-}
-
-/// `text` of the doc at the repo path `doc`, for its copy at the archive's root: each relative
-/// link names the file in [`DOCS_FOLDER`], since the links were written for the repo's folders.
-fn rebase_links(text: &str, doc: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("](") {
-        let (before, after) = rest.split_at(at + 2);
-        out.push_str(before);
-        let end = after.find(')').unwrap_or(after.len());
-        let target = &after[..end];
-        if is_relative_link(target) {
-            let anchor = target.find('#').map(|at| &target[at..]).unwrap_or("");
-            out.push_str(&format!(
-                "{}/{}{anchor}",
-                DOCS_FOLDER.replace(' ', "%20"),
-                link_path(doc, target).replace(' ', "%20")
-            ));
-        } else {
-            out.push_str(target);
-        }
-        rest = &after[end..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// Copy files from src into dest, creating subdirectories as needed.
@@ -1063,58 +840,65 @@ fn should_copy(src: &Path, dest: &Path) -> bool {
 mod tests {
     use super::*;
 
-    /// The repo has every shipped doc, and a folder without them names each one.
-    #[test]
-    fn a_missing_shipped_doc_is_named() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        assert!(missing_docs(root).is_empty(), "the repo lacks {:?}", missing_docs(root));
+    /// The shader packs of the repo: one folder `<Mod> - wgpu shaders` for each pack. They are not in
+    /// the release: a player takes the pack of a mod from the repository.
+    const PACKS: &str = "ports";
+    const PACK_SUFFIX: &str = " - wgpu shaders";
+    const PACKS_LICENSE: &str = "LICENSE-shader-packs.txt";
+    const PACKS_CREDITS: &str = "CREDITS.txt";
 
-        let empty = env::temp_dir().join(format!("xtask-docs-{}", process::id()));
-        fs::create_dir_all(&empty).unwrap();
-        assert_eq!(
-            missing_docs(&empty),
-            ["README.md", "RENDERER.md", "mgeHost64/POST_SHADERS.md"]
-        );
-        fs::remove_dir_all(&empty).unwrap();
+    /// The pack folders of `root`, sorted by name.
+    fn pack_folders(root: &Path) -> Vec<String> {
+        let mut packs: Vec<String> = fs::read_dir(root.join(PACKS))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        packs.sort();
+        packs
     }
 
-    /// Each relative link of a doc of the docs folder names a doc of the folder or a file of the
-    /// packs, so that no link of the folder is broken in the archive (W328).
+    /// What is wrong with the credits of the packs: a pack with no line `<pack>: ...`, and a line
+    /// that names a pack that is not there.
+    fn credits_problems(credits: &str, packs: &[String]) -> Vec<String> {
+        let credited: Vec<&str> = credits
+            .lines()
+            .filter_map(|line| line.split_once(": ").map(|(name, _)| name))
+            .filter(|name| name.ends_with(PACK_SUFFIX))
+            .collect();
+        let mut problems: Vec<String> = packs
+            .iter()
+            .filter(|pack| !credited.contains(&pack.as_str()))
+            .map(|pack| format!("{PACKS_CREDITS} has no line for the pack {pack}"))
+            .collect();
+        problems.extend(
+            credited
+                .iter()
+                .filter(|name| !packs.iter().any(|pack| pack == *name))
+                .map(|name| format!("{PACKS_CREDITS} names {name}, which is not a pack of {PACKS}/")),
+        );
+        problems
+    }
+
+    /// Each file that stays out of the release is in `assets`, and only those go.
     #[test]
-    fn the_folder_docs_link_only_inside_the_folder() {
+    fn the_files_that_stay_out_are_in_the_assets() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut outside = Vec::new();
-        for doc in FOLDER_DOCS {
-            let text = fs::read_to_string(root.join(doc)).unwrap();
-            for target in relative_links(&text) {
-                let path = link_path(doc, target);
-                let inside =
-                    FOLDER_DOCS.contains(&path.as_str()) || (path.starts_with("ports/") && root.join(&path).exists());
-                if !inside {
-                    outside.push(format!("{doc}: {target}"));
-                }
-            }
+        let stage = env::temp_dir().join(format!("xtask-left-out-{}", process::id()));
+        for name in NOT_SHIPPED {
+            assert!(root.join("assets").join(name).is_file(), "{name}");
+            let path = stage.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "x").unwrap();
         }
-        assert!(outside.is_empty(), "links out of {DOCS_FOLDER}: {outside:?}");
-    }
-
-    /// The root copies name the files of the docs folder; URLs, anchors and the anchor of a link
-    /// stay.
-    #[test]
-    fn a_root_copy_links_into_the_docs_folder() {
-        let text = "[a](docs/core-mods.md) [b](https://x.org/y.md) [c](#top) [d](../RENDERER.md#the-switches)";
-        assert_eq!(
-            rebase_links(text, "README.md"),
-            "[a](Numidium%20docs/docs/core-mods.md) [b](https://x.org/y.md) [c](#top) [d](Numidium%20docs/RENDERER.md#the-switches)"
-        );
-        assert_eq!(
-            rebase_links("[e](../docs/core-mods.md)", "mgeHost64/POST_SHADERS.md"),
-            "[e](Numidium%20docs/docs/core-mods.md)"
-        );
-        assert_eq!(
-            link_path("ports/README.md", "../docs/shader-mod-reference.md"),
-            "docs/shader-mod-reference.md"
-        );
+        let shader = stage.join("Data Files/shaders/core/XE Sky.wgsl");
+        fs::write(&shader, "x").unwrap();
+        leave_out_what_the_game_does_not_need(&stage);
+        assert!(NOT_SHIPPED.iter().all(|name| !stage.join(name).exists()));
+        assert!(shader.is_file());
+        fs::remove_dir_all(&stage).unwrap();
     }
 
     /// The credits name each pack of the repo and no other; a missing line, and a line that
@@ -1139,32 +923,6 @@ mod tests {
         );
     }
 
-    /// The docs folder of a stage holds the docs and every file of every pack, below
-    /// `Numidium docs`, and not the git file of the packs folder.
-    #[test]
-    fn the_docs_folder_holds_the_docs_and_the_packs() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let dest = env::temp_dir().join(format!("xtask-docs-folder-{}", process::id()));
-        if dest.exists() {
-            fs::remove_dir_all(&dest).unwrap();
-        }
-        copy_docs_folder(root, &dest);
-        let staged = files_below(&dest);
-        for doc in FOLDER_DOCS {
-            assert!(staged.contains(&format!("{DOCS_FOLDER}/{doc}")), "{doc}");
-        }
-        for path in files_below(&root.join(PACKS)).iter().filter(|path| *path != PACKS_GIT_FILE) {
-            assert!(staged.contains(&format!("{DOCS_FOLDER}/{PACKS}/{path}")), "{path}");
-        }
-        assert!(
-            staged.iter().all(|path| path.starts_with(&format!("{DOCS_FOLDER}/"))),
-            "{staged:?}"
-        );
-        assert!(!staged.iter().any(|path| path.ends_with(PACKS_GIT_FILE)));
-        fs::remove_dir_all(&dest).unwrap();
-    }
-
-    /// Only `--max-perf` gives the DLLs' build a feature.
     #[test]
     fn only_max_perf_has_a_feature() {
         assert_eq!(BuildMode::Dev.dll_feature(), None);
