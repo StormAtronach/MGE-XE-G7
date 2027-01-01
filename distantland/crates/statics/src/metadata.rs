@@ -1,8 +1,8 @@
 //! Discovers MWSE-convention `-metadata.toml` files and parses distant-land directives.
 //!
-//! Discovered plugin metadata is fail-soft; explicitly configured TOML sources are strict.
+//! Discovered metadata is fail-soft; explicitly configured TOML sources are strict.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,25 +14,42 @@ use uncased::Uncased;
 
 use crate::mge_xe::distant_statics::StaticType;
 use crate::nif::{look_line_without_prefix, water_look_fault};
-use crate::vfs::normalize_mesh_override_key;
+use crate::vfs::{has_plugin_extension, normalize_mesh_override_key};
 use distantland_foundation::identity::FileIdentity;
 use tracing::{info, warn};
 
 use super::overrides::{DynamicVisKind, MAX_RANGES, OverridesBuilder, StaticOverride, WaterNames};
 
+/// The end of the file name of a metadata file, as MWSE looks for it.
+const METADATA_SUFFIX: &str = "-metadata.toml";
+
 /// Returns the plugin-adjacent `-metadata.toml` path.
 pub fn plugin_metadata_path(plugin: &Path) -> PathBuf {
     let stem = plugin.file_stem().unwrap_or(plugin.as_os_str());
-    plugin.with_file_name(format!("{}-metadata.toml", stem.to_string_lossy()))
+    plugin.with_file_name(format!("{}{METADATA_SUFFIX}", stem.to_string_lossy()))
 }
 
-/// Returns existing metadata files in plugin order.
-pub fn discover_plugin_metadata(plugins: &[PathBuf]) -> Vec<PathBuf> {
-    plugins
-        .iter()
-        .map(|plugin| plugin_metadata_path(plugin))
-        .filter(|path| path.is_file())
-        .collect()
+/// Returns the metadata files of the installed mods: first those of mods without a plugin, by name, then
+/// those of `active_plugins`, in their order. The file of a plugin that is not active is left out.
+pub fn discover_metadata(data_dirs: &[PathBuf], active_plugins: &[PathBuf]) -> Vec<PathBuf> {
+    let mut plugin_stems = HashSet::new();
+    let mut by_mod = BTreeMap::new();
+    for entry in data_dirs.iter().filter_map(|dir| fs::read_dir(dir).ok()).flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if let Some(stem) = name.strip_suffix(METADATA_SUFFIX) {
+            // The file of a later data directory replaces an earlier one.
+            by_mod.insert(stem.to_owned(), path);
+        } else if has_plugin_extension(&path)
+            && let Some(stem) = path.file_stem()
+        {
+            plugin_stems.insert(stem.to_string_lossy().to_lowercase());
+        }
+    }
+    by_mod.retain(|stem, _| !plugin_stems.contains(stem));
+
+    let of_plugins = active_plugins.iter().map(|plugin| plugin_metadata_path(plugin));
+    by_mod.into_values().chain(of_plugins.filter(|path| path.is_file())).collect()
 }
 
 /// Reads and applies plugin metadata, retaining each readable file's identity.
@@ -162,6 +179,8 @@ struct DistantLandMetadata {
     dynamic_visibility: Vec<DynamicVisibilityEntry>,
     /// Names that mark water meshes.
     water: Option<WaterSection>,
+    /// Meshes that the mod adds to the distant land while the game runs.
+    addable_meshes: Vec<String>,
 }
 
 /// The newest `water.version` this generator reads.
@@ -246,6 +265,13 @@ impl DistantLandMetadata {
 
         if let Some(names) = self.water.as_ref().and_then(|water| water.to_names(&source)) {
             builder.set_water_names(names);
+        }
+
+        for mesh in &self.addable_meshes {
+            let key = normalize_mesh_override_key(mesh);
+            if !key.is_empty() {
+                builder.insert_addable_mesh(key.into_owned());
+            }
         }
     }
 }

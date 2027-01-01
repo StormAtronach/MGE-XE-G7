@@ -282,7 +282,7 @@ distantland\terrain_patch_albedo.dds         BC1+mips averaged per-patch albedo
 distantland\terrain_blend_patterns.dds       RGBA8 atlas of distinct 5×5 blend-alpha patterns
 distantland\generation_report.toml           optional advisory observability record of the run
 distantland\statics\usage.data               static usage table + dynamic vis groups + interiors
-distantland\statics\static_meshes_000..127   fixed packed static-mesh shards (XESTAT07 v7)
+distantland\statics\static_meshes_000..127   fixed packed static-mesh shards (XESTAT08 v8)
 distantland\statics\textures\_mge_xe_atlas*.dds        opaque atlas pages
 distantland\statics\textures\_mge_xe_atlas_alpha*.dds  alpha atlas pages
 distantland\.writer.lock                     exclusive-writer/shared-reader ownership

@@ -52,6 +52,17 @@ and STEP Shaders Compilation. Two packs give `shaders/core-mods/XE Mod Sky.wgsl`
 and the older Watch the Skies. Install one pack of a mod at a time, the pack of the version of
 the mod that is on.
 
+## Ports for the distant land
+
+`Ashfall - distant land` has no shaders. Its Lua script shows the tents, campfires and other things
+that the player places with Ashfall in the distant land, and hides the trees that the player fells.
+It uses the module `distantLand` ([mwse-api.md](../docs/architecture/mwse-api.md)). Install it beside
+Ashfall. Its metadata file adds 31 meshes to the distant land, so Numidium makes the distant land
+again at the next start.
+
+It does not show the covers that the player attaches to a tent. If the player placed a campfire over
+one of the game's own before installing this port, the distant land shows both.
+
 ## The settings of the packs
 
 If no mod controls a post shader of a pack, the player can adjust it like a stock shader. The line

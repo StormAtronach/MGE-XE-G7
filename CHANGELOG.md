@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Mods can change the distant land while the game runs: the new Lua module `distantLand` hides
+  objects, and adds objects, lights, smoke and ground without grass. The save keeps the changes; see
+  `docs/architecture/mwse-api.md`. Distant land must be generated again.
+- `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
+
 ### Fixed
 
 - Fixed a regression that caused billboard shapes to be ignored when generating distant statics.

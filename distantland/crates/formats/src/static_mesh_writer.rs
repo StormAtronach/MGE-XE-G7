@@ -45,8 +45,8 @@ fn valid_component_classification(classification: u8) -> bool {
 /// Validates that one subset's wire-format component records tile its triangle buffer.
 ///
 /// This is the packed-side counterpart to the statics model's pre-packing partition check. It
-/// additionally gates the two properties that only become expressible once packed: a
-/// classification byte inside the valid range and zeroed reserved bytes.
+/// also checks the property that only becomes expressible once packed: a
+/// classification byte inside the valid range.
 ///
 /// An empty component list means the subset carries no provenance and renders at all tiers, so the
 /// tiling rule does not apply to it.
@@ -79,9 +79,6 @@ fn validate_component_records(components: &[ComponentRecord], triangle_count: u3
         }
         if !valid_component_classification(component.classification) {
             bail!("component classification is invalid for merged static provenance");
-        }
-        if component.reserved != [0; 3] {
-            bail!("component reserved bytes must be zero");
         }
     }
     if expected_first_triangle != triangle_count {

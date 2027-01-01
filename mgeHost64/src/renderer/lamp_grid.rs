@@ -62,13 +62,16 @@ pub struct SourceLamp {
     pub color: [u8; 3],
     /// The flags of the light record.
     pub flags: u32,
-    /// The index of its light record in [`FileLamps::record_ids`].
+    /// The index of its light record in [`FileLamps::record_ids`], or [`NO_RECORD`].
     pub record: u32,
     /// The record has a model: without one, nothing glows.
     pub has_mesh: bool,
     /// The radius of the glowing parts of the record's model; 0 when not known.
     pub glow_radius: f32,
 }
+
+/// The [`SourceLamp::record`] of a lamp that the layer of a save adds: its values are its own.
+pub const NO_RECORD: u32 = u32::MAX;
 
 /// The lamps of the lights file's exterior block, and the ids of their light records.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -301,6 +304,10 @@ impl FileLamps {
         let mut not_found = 0;
         let mut lamps = Vec::with_capacity(self.lamps.len());
         for lamp in &self.lamps {
+            if lamp.record == NO_RECORD {
+                lamps.push(*lamp);
+                continue;
+            }
             let Some(game) = self.record_ids.get(lamp.record as usize).and_then(|id| records.get(id)) else {
                 not_found += 1;
                 lamps.push(*lamp);

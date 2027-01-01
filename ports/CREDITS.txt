@@ -4,6 +4,7 @@ Each pack is for use with its mod. If you made one of these mods or shaders and 
 
 Each line names the pack, the mod, its authors, the authors of its shaders where they differ, and its page on Nexus Mods (nexusmods.com/morrowind/mods/<id>). "Its page" means that no file on our side names the author: the mod's page does.
 
+Ashfall - distant land: Ashfall, by Merlord. Nexus Mods 49057. The script is our own code.
 Ashfall - wgpu shaders: Ashfall, by Merlord. Nexus Mods 49057.
 CRT Shader - wgpu shaders: CRT Shader; its page names the authors, and the shader comes from one made for the Windows Terminal. Nexus Mods 54602.
 Darker Nights - wgpu shaders: the shader "Darker Nights", a file of MGE XE v0.20.0 that MGE XE removed. Its file names no author.

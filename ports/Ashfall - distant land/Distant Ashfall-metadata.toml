@@ -1,0 +1,42 @@
+[package]
+name = "Distant Ashfall"
+description = "Shows the tents, structures and fires of Ashfall in the distant land of Numidium."
+
+[tools.mwse]
+lua-mod = "numidium.distantAshfall"
+
+# main.lua reads this list too: it adds only these meshes.
+[tools.mge-xe.distantland]
+addable_meshes = [
+    'ashfall\tent_ashl_nb.nif',
+    'ashfall\tent_canv_r_nb.nif',
+    'ashfall\tent\tent_ashl.nif',
+    'ashfall\tent\tent_base.nif',
+    'ashfall\tent\tent_imp.nif',
+    'ashfall\tent\tent_leather.nif',
+    'ashfall\tent\tent_quality.nif',
+    'ashfall\clay\brick_shed.nif',
+    'ashfall\clay\brickwall_01.nif',
+    'ashfall\clay\kiln_01.nif',
+    'ashfall\craft\awning_lg_01.nif',
+    'ashfall\craft\awning_sm_01.nif',
+    'ashfall\craft\doorway_01.nif',
+    'ashfall\craft\fence_01.nif',
+    'ashfall\craft\floor_01.nif',
+    'ashfall\craft\lean_to_01.nif',
+    'ashfall\craft\overhang_01.nif',
+    'ashfall\craft\platform_01.nif',
+    'ashfall\craft\roof_01.nif',
+    'ashfall\craft\roof_02.nif',
+    'ashfall\craft\screen_fab.nif',
+    'ashfall\craft\screen_leth.nif',
+    'ashfall\craft\steps_lrg_01.nif',
+    'ashfall\craft\steps_lrg_02.nif',
+    'ashfall\craft\steps_sm_01.nif',
+    'ashfall\craft\tan_rack.nif',
+    'ashfall\craft\target.nif',
+    'ashfall\craft\torch_large.nif',
+    'ashfall\craft\wall_wood.nif',
+    'ashfall\craft\window_01.nif',
+    'ashfall\craft\workbench_01.nif',
+]

@@ -500,7 +500,7 @@ fn validate_static_shard_metadata(distantland_dir: &Path, state: &CommittedState
         let path = path::resolve_relative(distantland_dir, &artifact.relative_path);
         let mut file = File::open(&path).map_err(|error| StateError::ArtifactIo(format!("{}: {error}", path.display())))?;
 
-        // `static_count` sits at byte 32 of the XESTAT07 header.
+        // `static_count` sits at byte 32 of the XESTAT08 header.
         let mut count_bytes = [0_u8; 4];
         file.seek(SeekFrom::Start(32))
             .and_then(|_| file.read_exact(&mut count_bytes))

@@ -101,8 +101,8 @@ pub struct GenerationSettings {
     /// Files are opened as provided. Relative paths use the process current directory unless
     /// `resolve_generation_job_paths` is applied after loading.
     pub override_files: Vec<PathBuf>,
-    /// Enables automatic discovery of mod-shipped `-metadata.toml` files for active
-    /// plugins. Discovered `[tools.mge-xe.distantland]` directives merge after
+    /// Enables automatic discovery of mod-shipped `-metadata.toml` files, except
+    /// those of inactive plugins. Discovered `[tools.mge-xe.distantland]` directives merge after
     /// `override_files`, in load order.
     pub use_plugin_metadata: bool,
     /// Includes activator records in distant-static generation.

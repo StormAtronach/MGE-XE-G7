@@ -859,6 +859,7 @@ fn merge_subsets_tests_and_appends_the_full_bound_union() {
         Vec3::ZERO,
         1.0,
         StaticType::StaticTree,
+        0,
         None,
     );
 
@@ -896,6 +897,7 @@ fn merge_subsets_reuses_earlier_compatible_subset_when_tail_cannot_accept() {
         Vec3::ZERO,
         1.0,
         StaticType::StaticTree,
+        0,
         None,
     );
     assert_eq!(merged.len(), 1);
@@ -913,6 +915,7 @@ fn merge_subsets_reuses_earlier_compatible_subset_when_tail_cannot_accept() {
         Vec3::ZERO,
         1.0,
         StaticType::StaticTree,
+        0,
         None,
     );
     assert_eq!(merged.len(), 2, "source_1 must open bin 1");
@@ -933,6 +936,7 @@ fn merge_subsets_reuses_earlier_compatible_subset_when_tail_cannot_accept() {
         Vec3::ZERO,
         1.0,
         StaticType::StaticTree,
+        0,
         None,
     );
 
@@ -1145,5 +1149,48 @@ fn test_vfs() -> crate::Vfs {
         active_plugins: vec![],
         archives: vec![],
         maps: crate::vfs::directory_map::DirectoryMaps::default(),
+    }
+}
+
+/// A game finds the triangles of one reference by its number among the members, so the component of
+/// that number must be the one at its place.
+#[test]
+fn each_holder_names_the_component_of_its_reference() {
+    let mut source = make_grid_static(400.0, 90.0, 1.0);
+    source.bounding_sphere.center = [30.0, -20.0, 45.0].into();
+    let mut statics = DistantStatics::default();
+    statics.insert("a.nif".to_string(), source);
+
+    let mut usage: UsageInfo<'static> = UsageInfo::default();
+    for index in 0..3u32 {
+        let mut member = reference("a.nif", Vec3::new(1000.0 + 900.0 * index as f32, 2000.0, 50.0));
+        member.rotation = Vec3::new(0.1, 0.2, index as f32);
+        member.scale = 1.0 + index as f32 * 0.25;
+        usage.exterior_references_mut().insert(StableRefKey::test(index), member);
+    }
+    // In a cell of its own, so it stays a place.
+    usage
+        .exterior_references_mut()
+        .insert(StableRefKey::test(7), reference("a.nif", Vec3::new(90000.0, 0.0, 0.0)));
+
+    merge_exterior_references(&mut statics, &mut usage, StaticMeshSimplifierConfig::default(), 8192.0);
+
+    assert_eq!(usage.object_holders.len(), 4);
+    for object in &usage.object_holders {
+        let holder = &usage.exterior_references().unwrap()[&object.holder];
+        let Some(member) = object.member else {
+            assert_eq!(object.reference, StableRefKey::test(7));
+            assert_eq!(object.holder, object.reference);
+            continue;
+        };
+        let merged = &statics[holder.id.as_ref()];
+        let components = &merged.subsets[0].components;
+        let component = components.iter().find(|component| component.member == member).unwrap();
+        // The places are 900 units apart, and the sphere is 58 units from its place.
+        let place = 1000.0 + 900.0 * object.reference.index() as f32;
+        assert!(
+            (component.center.x + holder.translation.x - place).abs() < 200.0,
+            "{object:?}"
+        );
     }
 }

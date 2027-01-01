@@ -23,7 +23,7 @@ use crate::generation::identity::ContentIdentityCollector;
 use crate::generation::{GenerationJob, OutputPaths};
 use crate::statics::OverrideReport;
 use crate::statics::ReportLevel;
-use crate::statics::metadata::discover_plugin_metadata;
+use crate::statics::metadata::discover_metadata;
 use crate::vfs::directory_map::{AssetMap, UNREADABLE};
 use crate::vfs::{NormalizedStr, VfsLoadOptions, hash_file, resolve_selected_plugins};
 
@@ -48,7 +48,7 @@ fn input_files(job: &GenerationJob, vfs: &Vfs) -> Result<Vec<PathBuf>> {
         files.extend(job.settings.override_files.iter().cloned());
     }
     if job.settings.use_plugin_metadata {
-        files.extend(discover_plugin_metadata(vfs.active_plugins()));
+        files.extend(discover_metadata(vfs.data_dirs(), vfs.active_plugins()));
     }
     Ok(files)
 }

@@ -866,7 +866,7 @@ mod tests {
         let credited: Vec<&str> = credits
             .lines()
             .filter_map(|line| line.split_once(": ").map(|(name, _)| name))
-            .filter(|name| name.ends_with(PACK_SUFFIX))
+            .filter(|name| name.ends_with(PACK_SUFFIX) || packs.iter().any(|pack| pack == name))
             .collect();
         let mut problems: Vec<String> = packs
             .iter()

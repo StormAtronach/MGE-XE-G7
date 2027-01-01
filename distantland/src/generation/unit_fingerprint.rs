@@ -100,10 +100,10 @@ pub(crate) fn build_static_state(
                 if distant_static.water_rules {
                     write_water_names(&mut writer, &projections.overrides.water_names);
                 }
-                // Written for a lamp that the lamp rule keeps alone, so that the fingerprint of
+                // Written for a mesh that is kept whatever its size alone, so that the fingerprint of
                 // every other mesh stays what it was. The bounds and the subsets above are of
                 // the kept mesh, so a mesh that the rule now keeps is made again.
-                if distant_static.kept_as_lamp {
+                if distant_static.kept_whatever_size {
                     writer.write_str("kept_as_lamp");
                 }
             }
@@ -378,8 +378,8 @@ fn build_texture_units(
 
 fn fingerprint_statics_global(projections: &Projections, usage: &UsageInfo<'_>) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
-    // v4: dedicated grass placements carry their interior cell name.
-    writer.write_str("statics_global_v4");
+    // v4: dedicated grass placements carry their interior cell name. v5: the addable meshes.
+    writer.write_str("statics_global_v5");
     writer.write_u64(projections.interiors.len() as u64);
     for (key, value) in &projections.interiors {
         writer.write_str(key);
@@ -399,6 +399,10 @@ fn fingerprint_statics_global(projections: &Projections, usage: &UsageInfo<'_>) 
     for (key, value) in &projections.overrides.interiors {
         writer.write_str(key);
         writer.write_bool(*value);
+    }
+    writer.write_u64(projections.overrides.addable_meshes.len() as u64);
+    for mesh in &projections.overrides.addable_meshes {
+        writer.write_str(mesh);
     }
     projections.overrides.dynamic_visibility.write_canonical(&mut writer);
     projections.settings.write_canonical(&mut writer);

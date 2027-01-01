@@ -59,6 +59,106 @@ pub struct Interior {
     pub references: Vec<UsageDataReference>,
 }
 
+/// The [`ObjectPart::member`] of an object that is a place of its own.
+pub const WHOLE_PLACE: u32 = u32::MAX;
+
+/// Where the geometry of one reference of a plugin is among the exterior places.
+///
+/// A reference is named by its plugin and its number there, so the name does not depend on the
+/// load order. The parts are sorted by both.
+#[repr(C)]
+#[derive(LoadSave, Clone, Copy, Debug, PartialEq)]
+pub struct ObjectPart {
+    /// Index into [`ObjectTable::sources`].
+    pub source: u32,
+    /// The number of the reference in its plugin.
+    pub index: u32,
+    /// The number of the place among [`UsageData::exterior`].
+    pub place: u32,
+    /// [`WHOLE_PLACE`], or for a place of a merged mesh, the number of the reference among its
+    /// members: [`ComponentRecord::member`](crate::distant_statics::ComponentRecord::member).
+    pub member: u32,
+}
+
+/// A mesh that a mod declared for the objects that it adds while the game runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddableMesh {
+    /// The normalized name of the mesh.
+    pub name: BString,
+    /// The number of its static, as [`UsageDataReference::id`].
+    pub id: u32,
+}
+
+/// What a running game needs to change single objects of the distant land.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObjectTable {
+    /// The file names of the plugins, in lower case.
+    pub sources: Vec<BString>,
+    /// The exterior references that are not grass.
+    pub parts: Vec<ObjectPart>,
+    /// The meshes that can be added.
+    pub meshes: Vec<AddableMesh>,
+}
+
+impl ObjectTable {
+    /// The parts of the reference `index` of the plugin `source` (in lower case).
+    pub fn parts_of(&self, source: &[u8], index: u32) -> &[ObjectPart] {
+        let Some(source) = self.sources.iter().position(|name| **name == *source) else {
+            return &[];
+        };
+        let key = (source as u32, index);
+        let first = self.parts.partition_point(|part| (part.source, part.index) < key);
+        let count = self.parts[first..].partition_point(|part| (part.source, part.index) == key);
+        &self.parts[first..first + count]
+    }
+}
+
+fn load_name(stream: &mut Reader<'_>) -> io::Result<BString> {
+    let length: u32 = stream.load()?;
+    let bytes: Vec<u8> = stream.load_seq(length)?;
+    Ok(bytes.into())
+}
+
+fn save_name(stream: &mut Writer, name: &[u8]) -> io::Result<()> {
+    stream.save(&(name.len() as u32))?;
+    stream.save_seq(name)
+}
+
+impl Load for ObjectTable {
+    fn load(stream: &mut Reader<'_>) -> io::Result<Self> {
+        let source_count: u32 = stream.load()?;
+        let sources = (0..source_count).map(|_| load_name(stream)).collect::<io::Result<_>>()?;
+        let parts = stream.load()?;
+        let mesh_count: u32 = stream.load()?;
+        let meshes = (0..mesh_count)
+            .map(|_| {
+                Ok(AddableMesh {
+                    name: load_name(stream)?,
+                    id: stream.load()?,
+                })
+            })
+            .collect::<io::Result<_>>()?;
+        Ok(Self { sources, parts, meshes })
+    }
+}
+
+impl Save for ObjectTable {
+    fn save(&self, stream: &mut Writer) -> io::Result<()> {
+        stream.save(&(self.sources.len() as u32))?;
+        for name in &self.sources {
+            save_name(stream, name)?;
+        }
+        stream.save(&(self.parts.len() as u32))?;
+        stream.save_seq(&self.parts)?;
+        stream.save(&(self.meshes.len() as u32))?;
+        for mesh in &self.meshes {
+            save_name(stream, &mesh.name)?;
+            stream.save(&mesh.id)?;
+        }
+        Ok(())
+    }
+}
+
 /// Top-level MGE-XE `usage.data` file container.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageData {
@@ -70,8 +170,10 @@ pub struct UsageData {
     pub exterior: Vec<UsageDataReference>,
     /// Interior references grouped by cell.
     pub interiors: Vec<Interior>,
-    /// Minimum static size recorded in the file trailer.
+    /// Minimum static size, after the places.
     pub min_static_size: f32,
+    /// Which reference each object is from, and the meshes that can be added.
+    pub objects: ObjectTable,
 }
 
 impl Load for DynamicVisGroup {
@@ -125,12 +227,14 @@ impl Load for UsageData {
             interiors.push(Interior { name, references });
         }
         let min_static_size = stream.load()?;
+        let objects = stream.load()?;
         Ok(Self {
             num_meshes,
             vis_groups,
             exterior,
             interiors,
             min_static_size,
+            objects,
         })
     }
 }

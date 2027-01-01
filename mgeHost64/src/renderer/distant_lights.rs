@@ -46,8 +46,11 @@ use nirender_wgpu::pass_report::Skip;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
-use super::lamp_grid::{FileLamps, SourceLamp};
-use distantland::mge_xe::lights::{Key, LIGHT_LAMP_SIZE, LIGHTS_FILE_NAME, LightBlock, parse_lights};
+use super::lamp_grid::{FileLamps, NO_RECORD, SourceLamp};
+use super::layer::Layer;
+use distantland::mge_xe::lights::{
+    EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LIGHT_SMOKE_SIZE, LIGHTS_FILE_NAME, LightBlock, SmokeSource, parse_lights,
+};
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
 
@@ -92,6 +95,8 @@ struct LightsFile {
     smoke_ranges: BTreeMap<Key, SourceRange>,
     /// The lamps of each block, for their light on the distant land and statics.
     lamps: BTreeMap<Key, Arc<FileLamps>>,
+    /// The smoke sources of the exterior, for the layer of a save.
+    exterior_smoke: Vec<SmokeSource>,
 }
 
 /// The sources of one block in the buffer of every block's sources: the first and their number.
@@ -171,7 +176,9 @@ fn read(path: &Path) -> Result<LightsFile, String> {
             .iter()
             .map(|block| (block.key.clone(), block.smoke_bytes(), block.smoke.len() as u32)),
     );
+    let exterior_smoke = lights.block(&EXTERIOR_KEY).map_or_else(Vec::new, |block| block.smoke.clone());
     Ok(LightsFile {
+        exterior_smoke,
         source_count: ranges.values().map(|range| range.count).sum(),
         sources,
         ranges,
@@ -191,6 +198,69 @@ fn read(path: &Path) -> Result<LightsFile, String> {
             })
             .collect(),
     })
+}
+
+/// How far the light of a lamp can be from the place of its reference: the light node of a model.
+const LIGHT_NODE_REACH: f32 = 256.0;
+
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|axis| (a[axis] - b[axis]).powi(2)).sum::<f32>().sqrt()
+}
+
+/// The lamps of the exterior with the layer of the save: without the lamp nearest to each light
+/// that the layer hides, and with the lights that it adds.
+fn layered_lamps(file: &FileLamps, layer: &Layer) -> FileLamps {
+    let mut lamps = file.lamps.clone();
+    for place in layer.hide.iter().filter_map(|object| object.light) {
+        let nearest = (0..lamps.len())
+            .filter(|&at| lamps[at].record != NO_RECORD)
+            .map(|at| (distance(lamps[at].position, place), at))
+            .filter(|(distance, _)| *distance <= LIGHT_NODE_REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, at)) = nearest {
+            lamps.remove(at);
+        }
+    }
+    lamps.extend(
+        layer
+            .lights
+            .iter()
+            .filter(|light| light.radius > 0.0)
+            .map(|light| SourceLamp {
+                position: light.at,
+                radius: light.radius,
+                color: light.color.map(|value| value.round() as u8),
+                flags: light.flags,
+                record: NO_RECORD,
+                has_mesh: true,
+                glow_radius: 0.0,
+            }),
+    );
+    FileLamps {
+        lamps,
+        record_ids: file.record_ids.clone(),
+    }
+}
+
+/// The bytes of the smoke sources of the exterior with the layer of the save. The smoke of a
+/// reference is at its place.
+fn layered_smoke(file: &[SmokeSource], layer: &Layer) -> Vec<u8> {
+    let hidden = |source: &&SmokeSource| {
+        let places = layer.hide.iter().filter_map(|object| object.light);
+        places.into_iter().any(|place| distance(place, source.position) < 1.0)
+    };
+    let own = file.iter().filter(|source| !hidden(source)).copied();
+    let added = layer.smoke.iter().map(|smoke| SmokeSource {
+        position: smoke.at,
+        strength: smoke.strength,
+    });
+    own.chain(added)
+        .flat_map(|source| {
+            let [x, y, z] = source.position;
+            [x, y, z, source.strength].map(f32::to_le_bytes)
+        })
+        .flatten()
+        .collect()
 }
 
 const CULL_SHADER: &str = "
@@ -695,6 +765,14 @@ impl Kind {
         }
     }
 
+    /// The bytes of a source.
+    fn source_size(self) -> usize {
+        match self {
+            Kind::Points => LIGHT_LAMP_SIZE,
+            Kind::Smoke => LIGHT_SMOKE_SIZE,
+        }
+    }
+
     /// The bytes of the values of a draw: group 1, binding 0.
     fn values_size(self) -> usize {
         match self {
@@ -759,6 +837,8 @@ struct Sprites {
     sources: u32,
     /// The place of each block's sources in `source_buffer`.
     ranges: BTreeMap<Key, SourceRange>,
+    /// The sources that the place of each block has room for.
+    rooms: BTreeMap<Key, u32>,
 }
 
 /// The bytes of the buffers of one set of `kind` for `sources` sources.
@@ -837,6 +917,43 @@ impl Sprites {
             values,
             bytes: set_bytes(self.sources, self.kind),
         }
+    }
+
+    /// Gives the block `block` other sources. When there are more than its place has room for, the
+    /// block moves behind the others in a larger buffer.
+    fn set_sources(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, block: &Key, sources: &[u8]) {
+        let size = self.kind.source_size();
+        let count = (sources.len() / size) as u32;
+        let room = self.rooms.get(block).copied().unwrap_or(0);
+        if count > room {
+            let end = self.source_buffer.size();
+            let room = count.next_power_of_two();
+            let larger = device.counted_buffer(&wgpu::BufferDescriptor {
+                label: Some(self.kind.labels().sources),
+                size: end + u64::from(room) * size as u64,
+                usage: self.source_buffer.usage(),
+                mapped_at_creation: false,
+            });
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some(self.kind.labels().sources),
+            });
+            encoder.copy_buffer_to_buffer(&self.source_buffer, 0, &larger, 0, end);
+            nirender_wgpu::gpu::submit(queue, [encoder.finish()]);
+            self.source_buffer = larger;
+            let first = (end / size as u64) as u32;
+            self.ranges.insert(block.clone(), SourceRange { first, count });
+            self.rooms.insert(block.clone(), room);
+            // The sets name the buffer, and their lists have room for the largest block.
+            self.sources = self.sources.max(room);
+            for set in 0..self.sets.len() {
+                if self.sets[set].is_some() {
+                    self.sets[set] = Some(self.make_set(device));
+                }
+            }
+        }
+        let Some(range) = self.ranges.get_mut(block) else { return };
+        range.count = count;
+        queue.write_buffer(&self.source_buffer, u64::from(range.first) * size as u64, sources);
     }
 
     /// Makes the buffers of the set `set` when they are not there. Returns the bytes that this
@@ -932,12 +1049,17 @@ pub enum SpriteFrame {
 
 pub struct DistantLights {
     loading: Option<Receiver<Result<LightsFile, String>>>,
-    /// The points of light, when the file has lamps.
+    /// The points of light, once the file is read.
     glows: Option<Sprites>,
-    /// The smoke, when the file has smoke sources.
+    /// The smoke, once the file is read.
     smoke: Option<Sprites>,
-    /// The lamps of the file's blocks, once the file is read.
+    /// The lamps of the file's blocks, once the file is read, with the layer of the save.
     file_lamps: Option<BTreeMap<Key, Arc<FileLamps>>>,
+    /// The lamps and the smoke of the exterior without the layer of the save.
+    exterior: (Arc<FileLamps>, Vec<SmokeSource>),
+    /// The layer of the loaded save, and whether the lamps and the smoke still wait for it.
+    layer: Layer,
+    layer_waits: bool,
 }
 
 impl DistantLights {
@@ -958,6 +1080,9 @@ impl DistantLights {
             glows: Some(make_sprites(scene, Kind::Points, &bytes, &ranges, view_layout)),
             smoke: None,
             file_lamps: None,
+            exterior: Default::default(),
+            layer: Layer::default(),
+            layer_waits: false,
         }
     }
 
@@ -973,7 +1098,32 @@ impl DistantLights {
             glows: None,
             smoke: None,
             file_lamps: None,
+            exterior: Default::default(),
+            layer: Layer::default(),
+            layer_waits: false,
         }
+    }
+
+    /// The layer of the loaded save: its lights and smoke, and the lights that it hides. It counts
+    /// from the next [`DistantLights::poll`] on, or from the one that takes the file.
+    pub fn set_layer(&mut self, layer: &Layer) {
+        self.layer = layer.clone();
+        self.layer_waits = true;
+    }
+
+    /// Puts a new layer into the lamps and the smoke of the exterior. True when there was one.
+    fn apply_layer(&mut self, scene: &SceneView) -> bool {
+        let Some(lamps) = self.file_lamps.as_mut().filter(|_| self.layer_waits) else {
+            return false;
+        };
+        self.layer_waits = false;
+        let (file_lamps, file_smoke) = &self.exterior;
+        lamps.insert(EXTERIOR_KEY, Arc::new(layered_lamps(file_lamps, &self.layer)));
+        if let Some(smoke) = self.smoke.as_mut() {
+            let sources = layered_smoke(file_smoke, &self.layer);
+            smoke.set_sources(scene.device, scene.queue, &EXTERIOR_KEY, &sources);
+        }
+        true
     }
 
     /// The answer of the thread that reads the file, once it is there. A thread that ended
@@ -999,11 +1149,11 @@ impl DistantLights {
     }
 
     /// Takes the file when it has been read: the glows, whose pipeline takes the view group of
-    /// `view_layout`, and the lamps ([`DistantLights::file_lamps`]). True when this call took a
-    /// file.
+    /// `view_layout`, and the lamps ([`DistantLights::file_lamps`]); then a new layer of the save.
+    /// True when the lamps are others than before.
     pub fn poll(&mut self, scene: &SceneView, view_layout: &wgpu::BindGroupLayout, synchronous: bool) -> bool {
         let Some(result) = self.take_file(synchronous) else {
-            return false;
+            return self.apply_layer(scene);
         };
         let file = match result {
             Ok(file) => file,
@@ -1022,17 +1172,17 @@ impl DistantLights {
             file.smoke_count,
             file.smoke_ranges.len()
         );
-        if file.source_count > 0 {
-            self.glows = Some(super::timed("the distant lights' pipeline", || {
-                make_sprites(scene, Kind::Points, &file.sources, &file.ranges, view_layout)
-            }));
-        }
-        if file.smoke_count > 0 {
-            self.smoke = Some(super::timed("the distant smoke's pipeline", || {
-                make_sprites(scene, Kind::Smoke, &file.smoke, &file.smoke_ranges, view_layout)
-            }));
-        }
+        // Both, also for a file without one of them: a save can add lights and smoke.
+        self.glows = Some(super::timed("the distant lights' pipeline", || {
+            make_sprites(scene, Kind::Points, &file.sources, &file.ranges, view_layout)
+        }));
+        self.smoke = Some(super::timed("the distant smoke's pipeline", || {
+            make_sprites(scene, Kind::Smoke, &file.smoke, &file.smoke_ranges, view_layout)
+        }));
+        let lamps = file.lamps.get(&EXTERIOR_KEY).cloned().unwrap_or_default();
+        self.exterior = (lamps, file.exterior_smoke);
         self.file_lamps = Some(file.lamps);
+        self.apply_layer(scene);
         true
     }
 
@@ -1046,13 +1196,11 @@ impl DistantLights {
 
     /// Takes the points of the block `block` with the values of the game's light records
     /// ([`super::lamp_grid::MadeLamps::points`]): the points of the same lamps as the light on the
-    /// ground (audit C3). They go to the place of the block's points in the buffer; a record
-    /// only takes lamps away, so there are never more of them than the file has.
-    pub fn set_points(&mut self, queue: &nirender_wgpu::queue::Queue, block: &Key, points: &[u8]) {
-        let Some(glows) = self.glows.as_mut() else { return };
-        let Some(range) = glows.ranges.get_mut(block) else { return };
-        range.count = (points.len() / LIGHT_LAMP_SIZE) as u32;
-        queue.write_buffer(&glows.source_buffer, u64::from(range.first) * LIGHT_LAMP_SIZE as u64, points);
+    /// ground (audit C3). A record takes lamps away, and the layer of a save can add some.
+    pub fn set_points(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, block: &Key, points: &[u8]) {
+        if let Some(glows) = self.glows.as_mut() {
+            glows.set_sources(device, queue, block, points);
+        }
     }
 
     /// The lamps of the file's blocks, by the key of the block; [`None`] until the file is read.
@@ -1102,7 +1250,10 @@ impl DistantLights {
 
     /// True when the file has smoke sources in `block`.
     pub fn has_smoke_in(&self, block: &Key) -> bool {
-        self.smoke.as_ref().is_some_and(|smoke| smoke.ranges.contains_key(block))
+        self.smoke
+            .as_ref()
+            .and_then(|smoke| smoke.ranges.get(block))
+            .is_some_and(|range| range.count > 0)
     }
 
     /// True when the file has glows or smoke: a view of its own can have a set.
@@ -1188,10 +1339,11 @@ fn make_sprites(
 ) -> Sprites {
     let device = scene.device;
     let labels = kind.labels();
+    let none = [0u8; LIGHT_LAMP_SIZE];
     let source_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(labels.sources),
-        contents: sources,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        contents: if sources.is_empty() { &none } else { sources },
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
     });
     let entry = |binding: u32, stage: wgpu::ShaderStages, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
         binding,
@@ -1260,6 +1412,7 @@ fn make_sprites(
         sets: Vec::new(),
         sources: ranges.values().map(|range| range.count).max().unwrap_or(0),
         ranges: ranges.clone(),
+        rooms: ranges.iter().map(|(key, range)| (key.clone(), range.count)).collect(),
     };
     let main = sprites.make_set(device);
     sprites.sets.push(Some(main));
@@ -1378,6 +1531,9 @@ mod tests {
             glows: None,
             smoke: None,
             file_lamps: None,
+            exterior: Default::default(),
+            layer: Layer::default(),
+            layer_waits: false,
         };
         assert!(lights.take_file(false).is_none());
         assert!(lights.loading.is_some());

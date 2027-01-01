@@ -302,3 +302,56 @@ its helper ([wgpu-renderer.md](wgpu-renderer.md), "Messages").
 `MGE XE Options/events.lua` polls `MGE_DistantLandReadyNext` at `enterFrame` and triggers the
 event, so it needs that mod. A "loaded" before a mod registers its handler is not given
 again. The event is not an MWSE event: it has no entry in the MWSE documentation.
+
+## Changes of the distant land by a mod (distantLand)
+
+The Lua module `distantLand` (`mwse/lib/distantLand.lua`) lets a mod change single objects of the
+distant land in the exterior while the game runs:
+
+```lua
+local distantLand = include("distantLand")
+if distantLand then
+    distantLand.hide(reference)   -- false for a reference that no plugin has
+    distantLand.show(reference)
+
+    local handle = distantLand.add({
+        position = reference.position,
+        orientation = reference.orientation,       -- no turn without it
+        scale = reference.scale,                   -- 1 without it
+        mesh = "ashfall\\tent\\tent_base.nif",
+        light = { radius = 512, color = { 255, 150, 40 } },
+        smoke = true,                              -- or a strength from 0 to 1
+        clearGrass = 300,                          -- the radius of a circle without grass
+    })
+    distantLand.remove(handle)    -- false for a handle that the save does not have
+end
+```
+
+`include` gives nil with a renderer that does not have this. Call the functions once for each
+change, and only while a game is loaded. Every field of `add` except `position` is optional: a light
+without a mesh is allowed.
+
+**The mesh.** The files of the distant land must have the mesh already. A mod names its meshes with
+`addable_meshes` in its metadata file ([mod-metadata-guide.md](../mod-metadata-guide.md)), and the
+distant land is made again at the next start.
+
+**The save.** The module keeps the changes in `tes3.player.data.distantLand` and sends all of them
+to the renderer after each change and each load. The files of the distant land never change. So each
+save has its own changes, and a save without any shows the distant land as it is in the files.
+
+**The name of a reference** is the file name of the plugin that made it and its number there, so a
+new load order does not break a save.
+
+**How it is drawn.** Lua sends the changes of a frame together at the start of the next frame
+(`MGE_DistantLandLayerSet`). The renderer's own program applies them. For an added object it makes
+the new buffers on a thread of its own and draws the old state until they are there.
+
+Limits:
+
+- Only the exterior has changes. Interiors with distant statics do not.
+- Water in an added mesh is not drawn.
+- The changes of a mod that the player removes stay in the save, because nothing calls `remove` any
+  more.
+- An object that the generator left out (too small, or buried) cannot be hidden or shown.
+
+The port [Ashfall - distant land](../../ports/Ashfall%20-%20distant%20land) is an example.

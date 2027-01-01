@@ -156,7 +156,7 @@ mod tests {
         }
         assert_eq!(parts.len(), format_numbers().len() + ArtifactKind::ALL.len());
         assert!(
-            parts.contains(&"MGE_DL_VERSION=23") && parts.contains(&"ArtifactKind.Lights=8"),
+            parts.contains(&"MGE_DL_VERSION=24") && parts.contains(&"ArtifactKind.Lights=8"),
             "{text}"
         );
 
