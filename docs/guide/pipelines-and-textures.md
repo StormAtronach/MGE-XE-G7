@@ -88,7 +88,7 @@ Before the solid shapes of the table, a depth pass draws the same shapes with no
 `choose_samples` cuts the setting to a count that the adapter supports for the colour and the depth. With more than one sample:
 
 - The game's passes draw into multisampled targets, and each pass resolves its colour into the back buffer at its end.
-- wgpu does not resolve a depth, so `Multisample` has a pass that takes the nearest sample of each pixel.
+- wgpu does not resolve a depth, so `DepthCopy` draws the nearest sample of each pixel into a texture with one sample. It also makes the copies without antialiasing.
 - The post shaders write the back buffer. `Multisample` then loads it into the multisampled target again, so that the interface can draw on top.
 
 ## The normals pass

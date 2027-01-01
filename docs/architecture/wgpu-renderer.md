@@ -145,9 +145,9 @@ Lua of MGE XE (`MGE XE Options/events.lua`) takes them through the FFI export
   (`resolve_target`). Every pipeline that draws into that pass takes
   `SceneView::multisample` (`PipelineKey::samples` for the game's draws); a texture of the
   game or of the extension keeps one sample (`RetainedView::samples`, `ReplayView::samples`).
-  The readers of the depth get a resolve into a texture with one sample, the nearest sample
-  of each pixel, as the depth resolve of DXVK on the Direct3D 9 path (`multisample.rs`,
-  `Player::copy_depth`). After `Extension::post` wrote the back buffer, the renderer loads it
+  The readers of the depth get a copy with one sample, the nearest sample of each pixel, as the
+  depth resolve of DXVK on the Direct3D 9 path. It is a draw without antialiasing too, because a
+  texture copy of this depth format is slow (`depth_copy.rs`, `Player::copy_depth`). After `Extension::post` wrote the back buffer, the renderer loads it
   into the multisampled colour (`Player::load_color`) for the draws of the interface. The
   grass and the distant statics of the frame draw with alpha to coverage when
   `graphics.transparency_antialiasing` is on, and write no alpha into the back buffer.
