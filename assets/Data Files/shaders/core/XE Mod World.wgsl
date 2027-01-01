@@ -460,17 +460,25 @@ fn pbr_gamma(c: vec3f) -> vec3f {
 }
 
 // The surface of a PBR pixel: the normal from the normal map, the direction to the camera, the
-// colour of the reflection at a right angle (0.04 for a surface that is not metal, the base
-// colour for a metal), the GGX alpha (the spec map's roughness squared), the metal part and the
-// ambient occlusion.
+// colour of the reflection at a right angle and at a flat one, the GGX alpha (the spec map's
+// roughness squared), the metal part, and the parts of the diffuse and the ambient light that the
+// surface shows.
 struct PbrSurface {
     n: vec3f,
     v: vec3f,
     f0: vec3f,
+    f90: vec3f,
     alpha: f32,
     metal: f32,
-    occlusion: f32,
+    diffuse: f32,
+    ambient: f32,
 }
+// The maps with a roughness: the reflection is 0.04 for a surface that is not metal and the base
+// colour for a metal, which has no diffuse light. The occlusion takes from the ambient light only.
+//
+// The maps with a smoothness were painted for zesterer's shaders, where a smooth surface swaps its
+// diffuse light for a white reflection, as strong as the base texture is bright. With another
+// formula the highlights of these sets are weak, or grey on a dark texture.
 fn pbr_surface(normal: vec3f, p: vec3f) -> PbrSurface {
     let maps = pbr_spec();
     let metal = clamp(maps.r, 0.0, 1.0);
@@ -483,14 +491,23 @@ fn pbr_surface(normal: vec3f, p: vec3f) -> PbrSurface {
     let to_camera = eye - p;
     // A smaller alpha gives a highlight of one pixel from a point light.
     let roughness = clamp(maps.g, 0.0, 1.0);
-    return PbrSurface(
-        pbr_normal(normal),
-        normalize(to_camera + vec3f(0.0, 0.0, 1e-20)),
-        mix(vec3f(0.04), base, metal),
-        max(roughness * roughness, 0.02),
-        metal,
-        clamp(maps.b, 0.0, 1.0),
-    );
+    let alpha = max(roughness * roughness, 0.02);
+    let n = pbr_normal(normal);
+    let v = normalize(to_camera + vec3f(0.0, 0.0, 1e-20));
+    let dull = 1.0 - metal;
+    if pbr_smoothness() {
+        let strength = vec3f((1.0 - alpha) * pbr_texture_brightness(pbr_base().rgb));
+        return PbrSurface(n, v, strength, strength, alpha, metal, dull * alpha, 1.0);
+    }
+    let occlusion = clamp(maps.b, 0.0, 1.0);
+    return PbrSurface(n, v, mix(vec3f(0.04), base, metal), vec3f(1.0), alpha, metal, dull, dull * occlusion);
+}
+
+// How strong the reflection of a set with a smoothness is for the colour of its base texture, in
+// gamma values: the brightest channel, with the dark values lifted.
+fn pbr_texture_brightness(color: vec3f) -> f32 {
+    let brightest = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
+    return 1.2 * (1.0 - pow(1.0 - brightest, 1.5));
 }
 
 // The specular reflection of one light of direction `l`, for the light that reaches the surface
@@ -510,7 +527,7 @@ fn pbr_reflection(s: PbrSurface, l: vec3f) -> vec3f {
     let facets = a2 / max(spread * spread, 1e-8);
     let k = s.alpha * 0.5;
     let shadows = (n_l / (n_l * (1.0 - k) + k)) * (n_v / (n_v * (1.0 - k) + k));
-    let fresnel = s.f0 + (vec3f(1.0) - s.f0) * pow(1.0 - v_h, 5.0);
+    let fresnel = s.f0 + (s.f90 - s.f0) * pow(1.0 - v_h, 5.0);
     return fresnel * (facets * shadows / max(4.0 * n_l * n_v, 1e-4));
 }
 
@@ -576,7 +593,13 @@ fn pbr_light_terms(light: Light, s: PbrSurface, p: vec3f) -> PbrTerms {
     let specular_weight = select(1.0, mix(0.5, 1.0, s.metal), bright);
     let n_l = clamp(dot(s.n, l), 0.0, 1.0);
     terms.d = (n_l + flat_part) * radiance;
-    terms.s = n_l * radiance * pbr_reflection(s, l) * specular_weight;
+    let reflection = n_l * pbr_reflection(s, l);
+    if pbr_smoothness() {
+        // The sets with a smoothness expect this light in gamma values.
+        terms.s = radiance * pbr_linear(reflection);
+    } else {
+        terms.s = radiance * reflection * specular_weight;
+    }
     return terms;
 }
 
@@ -815,10 +838,8 @@ fn extension_shade(in: VertexOut) -> vec4f {
         light_term_set = true;
     }
     if pbr {
-        // The metal part has no diffuse light; the occlusion takes from the ambient light only.
         // The stages multiply the result by the base texel, so it is in gamma values.
-        let diffuse_part = 1.0 - surface.metal;
-        var lit = pbr_material_color(d * diffuse_part, a * surface.occlusion * diffuse_part, in.vertex_color);
+        var lit = pbr_material_color(d * surface.diffuse, a * surface.ambient, in.vertex_color);
         // The bright light of `distant_land.pbr_lights` goes above 1 by design.
         if (draw.counts.w & PBR_BRIGHT_BIT) == 0u {
             lit = vec4f(light_within_limit(lit.rgb), lit.a);

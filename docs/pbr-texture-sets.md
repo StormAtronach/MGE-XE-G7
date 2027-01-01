@@ -27,6 +27,14 @@ set needs much more memory of the graphics card.
 | blue | ambient occlusion | not used |
 | alpha | not used | not used |
 
+The setting also picks how the surface is lit, because the sets are painted for different shaders:
+
+- `roughness`: a metal reflects in its own colour, and other surfaces reflect 4 % of the light that
+  meets them head-on.
+- `smoothness`: as in zesterer's shaders, a smooth surface reflects strongly and in white, and shows
+  less of its own colour. The reflection is weaker where the base texture is dark. Only the textures
+  of the set get this look. The colours and the light of the rest of the scene stay those of the game.
+
 Some mods have `_spec` files that are not PBR maps. They hold the colour of the shine, which is what
 OpenMW itself uses the name for. The renderer sees this from their colours and leaves these textures
 as they are without PBR. `mgeXE.log` names them.
