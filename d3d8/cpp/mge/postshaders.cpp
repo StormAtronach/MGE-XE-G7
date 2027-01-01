@@ -1,8 +1,8 @@
 
 #include "proxydx/d3d8header.h"
+#include "mwse/mwsenative.h"
 #include "support/log.h"
 #include "configuration.h"
-#include "mwpatches.h"
 #include "postshaders.h"
 #include "session.h"
 #include "../mge_config_ffi.h"
@@ -116,9 +116,9 @@ void PostShaders::initShaderChainPlaceholders() {
     orderShaders();
     LOG::logline("-- Shader chain indicates HDR %s", (Configuration.MGEFlags & USE_HDR) ? "On" : "Off");
 
-    // The engine's glare off, as on Direct3D 9; on this path through MWSE's request.
+    // The engine's glare off, through MWSE's request.
     if (Configuration.MGEFlags & NO_MW_SUNGLARE) {
-        MWPatches::disableSunglare();
+        MwseNative::requestSunGlareOff();
         LOG::logline("-- Shader chain replaces standard Morrowind sun glare");
     }
 }

@@ -12,6 +12,7 @@
 #include "mgebridge.h"
 #include "mge/api.h"
 #include "mwsenative.h"
+#include "support/log.h"
 #include "support/winheader.h"
 
 
@@ -20,41 +21,11 @@ struct TES3MACHINE;
 typedef TES3MACHINE* (*MWSEGetVM_t)();
 typedef bool (*MGEInterface_t)(api::MGEAPI*);
 typedef bool (*MWSEAddInstruction_t)(OPCODE, mwseInstruction*);
-typedef bool (__thiscall* addInstruction_t)(TES3MACHINE*, OPCODE, mwseInstruction*);
 
 static TES3MACHINE* vm;
-static addInstruction_t memberAddInstr;
 // True after init gave MWSE the mge API through MGEInterface, until toPlainGame withdraws it.
 static bool apiLinked = false;
 
-
-// Perform MSVC thiscall vm->AddInstruction(op, instr) (MWSE 0.9.4a specific)
-static bool MWSE94aAddInstruction(OPCODE op, mwseInstruction* instr) {
-    return memberAddInstr(vm, op, instr);
-}
-
-// Bug: MWSE dynamically creates patch functions using memory allocated on the heap,
-// where memory pages are not normally executable.
-// Fix: Read MWSE structures and set executable flag on patch functions. (MWSE 0.9.4a specific)
-static void fixMWSE94Problems(HMODULE dll) {
-    // BreakpointData struct from MWSE source/Breakpoint.cpp
-    // Dynamic allocated code is pointed to by overwritten
-    struct BreakpointData {
-        void* addr;
-        DWORD len;
-        void* overwritten, *func;
-        bool active;
-    };
-    const int num_bps = 9;
-
-    BreakpointData* bpData = reinterpret_cast<BreakpointData*>((char*)(dll) + 0x56900);
-    for (int i = 0; i != num_bps; ++i, ++bpData) {
-        void* patch = bpData->overwritten;
-        DWORD trueLen = bpData->len + 7, oldProtect;
-
-        VirtualProtect(patch, trueLen, PAGE_EXECUTE_READWRITE, &oldProtect);
-    }
-}
 
 void MWSE_MGEPlugin::toPlainGame() {
     if (!apiLinked) {
@@ -78,21 +49,12 @@ void MWSE_MGEPlugin::init(HMODULE dll) {
         apiLinked = MGEInterface(api::api);
     }
 
-    if (MWSEGetVM && MWSEAddInstruction) {
-        // Newer, extensible MWSE version
-        vm = MWSEGetVM();
-    } else {
-        // Assume MWSE 0.9.4a, as packaged
-        // Hackery; steal MWSE 0.9.4a VM global pointer and VM::AddInstruction member function
-        vm = *reinterpret_cast<TES3MACHINE**>((char*)(dll) + 0x595cc);
-        memberAddInstr = reinterpret_cast<addInstruction_t>((char*)(dll) + 0x38950);
-
-        // Substitute static function for missing extension function
-        MWSEAddInstruction = MWSE94aAddInstruction;
-
-        // Fix access violations in MWSE
-        fixMWSE94Problems(dll);
+    // An MWSE with the native ABI has both.
+    if (!MWSEGetVM || !MWSEAddInstruction) {
+        LOG::logline("!! MWSE.dll does not export MWSEGetVM and MWSEAddInstruction: the script functions of MGE XE are off");
+        return;
     }
+    vm = MWSEGetVM();
 
     // New script functions
     MWSEAddInstruction(0x3a00, new mwseGetGS(*vm));

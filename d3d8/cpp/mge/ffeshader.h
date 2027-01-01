@@ -20,7 +20,7 @@ class FixedFunctionShader {
 public:
 
     // The radius the engine attaches a light to objects within, given its record
-    // radius. Installed by MWPatches::patchLightAttachRadius.
+    // radius. MWSE calls it (MwseNative::claimLightAttachRadius).
     static int __cdecl lightAttachRadius(const NI::PointLight* light, int radius);
 
     // The distance at which a light's fade reaches zero, or 0 when it does not

@@ -13,7 +13,7 @@ binary.
 | `d3d8/cpp/tes3/nitypes.h` | `NI::` NetImmerse layouts, including the owning `NI::Pointer<T>` |
 | `d3d8/cpp/tes3/tes3addresses.h` | Every absolute address, grouped by kind |
 | `d3d8/cpp/mge/mwbridge.*` | Engine-state access, loading-bar calls |
-| `d3d8/cpp/mge/mwpatches.*` | Fixed-address executable patches and their callbacks/trampolines |
+| `d3d8/cpp/mwse/mwsenative.*` | The client of MWSE's native ABI: each hook of the engine is MWSE's |
 | `d3d8/cpp/mge/mwtextureloader.*` | NetImmerse DDS/BC7 hooks |
 
 ## Where addresses live
@@ -81,8 +81,8 @@ Values in the specular power still mark the surfaces of water volumes, and mods 
 in `d3d8/cpp/mwse/funcphysics.cpp` use `vmGetTargetRef()` without a null check, where `RayTest`
 in the same file guards. Unreachable from well-formed MWSE scripts, crashes on a malformed one.
 
-`MWPatches::VirtualMemWriteAccessor` (`mwpatches.h`) is the shared RAII wrapper that flips page
-protection to `PAGE_EXECUTE_READWRITE` and restores it in the destructor.
+`d3d8.dll` writes no engine code and changes no page protection. A hook of the engine is an event,
+an override or a request of MWSE (`mwsenative.h`, `MWSENativeApi.h`).
 
 ## Frustum member names
 

@@ -105,9 +105,9 @@ A radius that cannot be found is 0, and that light does not fade.
 - The renderer fades a light out between 0.75 R and R, where R is the radius times
   `distant_land.per_pixel_light_fade_radius` (radius at least 16; R at most 8192). An object that
   is attached only at the record radius would get or lose a light that still shows. So
-  `MWPatches::patchLightAttachRadius` gives the six calls the radius R + 160
+  `MwseNative::claimLightAttachRadius` gives the six calls the radius R + 160
   (`FixedFunctionShader::lightAttachRadius`): two steps of 64 units, for an actor and a light that
-  both move, and one frame of fast movement [code]. MWSE does the change when it has the request.
+  both move, and one frame of fast movement [code]. MWSE makes the change.
 - The wider radius acts only on attachments that are made after it is on.
 
 ### How many lights a node takes

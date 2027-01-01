@@ -1,8 +1,8 @@
 #include "mge/mwtextureloader.h"
-#include "mge/mwpatches.h"
 #include "mge/bc7format.h"
 #include "mge/configuration.h"
 #include "mge/session.h"
+#include "mwse/mwsenative.h"
 #include "support/log.h"
 #include "tes3/nitypes.h"
 
@@ -11,10 +11,6 @@
 
 
 namespace MWTextureLoader {
-
-using MWPatches::VirtualMemWriteAccessor;
-using MWPatches::write_byte;
-using MWPatches::write_ptr;
 
 //-----------------------------------------------------------------------------
 
@@ -37,7 +33,7 @@ static bool readExact(NI::File* file, void* data, unsigned int length) {
     return file->vtbl->read(file, data, length) == length;
 }
 
-static bool __fastcall patchDDSReaderDecodeHeader(
+static bool __fastcall decodeHeader(
     NI::DDSReader* reader,
     void*,
     NI::File* file,
@@ -129,7 +125,7 @@ static bool __fastcall patchDDSReaderDecodeHeader(
     return true;
 }
 
-static NI::PixelData* __fastcall patchDDSReaderReadFile(
+static NI::PixelData* __fastcall readFile(
     NI::DDSReader* reader,
     void*,
     NI::File* file,
@@ -143,13 +139,8 @@ static NI::PixelData* __fastcall patchDDSReaderReadFile(
     return result;
 }
 
-void patchDDSReader() {
-    // NI::DDSReader is reached only through these two adjacent .rdata vtable slots.
-    constexpr DWORD readFileSlot = 0x751328;
-    constexpr DWORD decodeHeaderSlot = 0x75132C;
-    VirtualMemWriteAccessor vw4(reinterpret_cast<void*>(readFileSlot), 2 * sizeof(void*), PAGE_READWRITE);
-    write_ptr(readFileSlot, reinterpret_cast<void*>(patchDDSReaderReadFile));
-    write_ptr(decodeHeaderSlot, reinterpret_cast<void*>(patchDDSReaderDecodeHeader));
+void claimDDSReader() {
+    MwseNative::claimDDSReader(reinterpret_cast<void*>(&readFile), reinterpret_cast<void*>(&decodeHeader));
 }
 
 } // namespace MWTextureLoader

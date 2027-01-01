@@ -19,7 +19,6 @@
 #include "postshaders.h"
 #include "session.h"
 #include "waterlook.h"
-#include "mwpatches.h"
 #include "statusoverlay.h"
 #include "support/log.h"
 #include "userhud.h"
@@ -722,7 +721,9 @@ namespace Deviceless {
         static bool hooked = false;
         if (!hooked && Configuration.PerPixelLightFade) {
             hooked = true;
-            MWPatches::patchLightAttachRadius(&FixedFunctionShader::lightAttachRadius);
+            if (MwseNative::claimLightAttachRadius(&FixedFunctionShader::lightAttachRadius)) {
+                LOG::logline("-- Light attach radius follows the per-pixel light fade (through MWSE)");
+            }
         }
     }
 

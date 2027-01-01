@@ -2,7 +2,6 @@
 #include "mge/mwinitpatch.h"
 #include "mge/configuration.h"
 #include "mge/mwbridge.h"
-#include "mge/mwpatches.h"
 #include "mge/mwtextureloader.h"
 #include "mwse/mwsenative.h"
 #include "support/log.h"
@@ -30,20 +29,18 @@ static void setupBorderlessWindow() {
 void MWInitPatch::patchWgpuStart() {
     // Before the frame timer's claim in patchWgpu: the clock reads its start here.
     HighResolutionTimer::init();
-    // The reader of BC7 DDS textures (the owner's D17: listed in the hook plan for a later move
-    // into an MWSE request). The game has no Direct3D device here, and the game code loads
-    // the textures: no texture loader patch.
-    MWTextureLoader::patchDDSReader();
+    // The reader of BC7 DDS textures, before the game reads its first texture.
+    MWTextureLoader::claimDDSReader();
 }
 
 void MWInitPatch::patchEarlyEngineChanges() {
     if (Configuration.MGEFlags & SKIP_INTRO) {
         // Disable intro movies on initialization as the logo appears before game init
-        MWPatches::disableIntroMovies();
+        MwseNative::requestIntroMoviesSkipped();
     }
 
-    // Patches certain calls to timeGetTime to redirect to a better time.
-    MWPatches::patchFrameTimer(&HighResolutionTimer::getMilliseconds);
+    // Our clock in place of timeGetTime in the frame timer and the music.
+    MwseNative::claimFrameTimer(&HighResolutionTimer::getMilliseconds);
 }
 
 void MWInitPatch::patchWgpu() {

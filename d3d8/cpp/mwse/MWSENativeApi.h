@@ -178,10 +178,35 @@ typedef struct MwseNativeFrameStartedV1 {
 	uint32_t menuMode;
 } MwseNativeFrameStartedV1;
 
+// The engine destroys a `NiCamera`: 0x6CC510 `NiCamera::dtor` at its one caller, the deleting
+// destructor of the virtual table (0x6CC4F0). It fires before the engine function, so the camera is
+// still whole. An address that the engine uses again is another camera: a module that keeps facts by
+// the address drops them here. The thread that lets go of the last reference: a listener must be
+// safe on the main thread and on the engine's cell worker. Latest subscribe: none.
+#define MWSE_NATIVE_EVENT_CAMERA_DESTROYED 9u
+typedef struct MwseNativeCameraDestroyedV1 {
+	uint32_t structSize;
+	// The `NiCamera`.
+	void* camera;
+} MwseNativeCameraDestroyedV1;
+
+// The engine destroys a `NiRenderedTexture`: 0x6DC5A0 `NiRenderedTexture::dtor` at its one caller,
+// the deleting destructor of the virtual table (0x6DC580). Before the engine function, and on the
+// threads of MWSE_NATIVE_EVENT_CAMERA_DESTROYED. Latest subscribe: none.
+#define MWSE_NATIVE_EVENT_RENDERED_TEXTURE_DESTROYED 10u
+typedef struct MwseNativeRenderedTextureDestroyedV1 {
+	uint32_t structSize;
+	// The `NiRenderedTexture`.
+	void* texture;
+} MwseNativeRenderedTextureDestroyedV1;
+
 //
 // Overrides. The owner's function has the signature of the engine function. `engineFunction`
 // of `claim` gives the engine function, to call or not.
 //
+
+// 1: removed (W783), the override of 0x4D2F40 `game_dynamicLightTest`. The id is not used again:
+// a claim of it answers MWSE_NATIVE_UNKNOWN_ID.
 
 // The engine's thiscall functions below are declared as __fastcall with an unused second
 // parameter: the same calling convention in C. A module may give a thiscall function.
@@ -261,6 +286,40 @@ typedef uint32_t (__stdcall* MwseNativeFrameTimer)(void);
 #define MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE 13u
 typedef int32_t (__cdecl* MwseNativeMapTileSource)(void* cell, int32_t gridX, int32_t gridY);
 
+// 0x6CC7B0 `NiCamera::Click` at its call in `LoadScreenManager::render` (0x4589FA) only: the draw of
+// the splash of a loading screen, and of the background of the main menu. The owner draws its own
+// picture there, or calls the engine function. Main thread. Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_LOADING_SCREEN_CLICK 14u
+typedef void (__fastcall* MwseNativeLoadingScreenClick)(void* camera, void* unused, int32_t dontFinishAccumulating);
+
+// 0x42E620 `WorldControllerRenderTarget::takeScreenshot` at its one call, in `TES3Game::mainLoop`
+// (0x41B098): the screenshot key of the game. The engine draws the scene again and writes a BMP
+// file. Main thread. Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_SCREENSHOT 15u
+typedef void (__fastcall* MwseNativeScreenshot)(void* renderTarget, void* unused);
+
+// The call of `IDirect3DDevice8::CreateTexture` in 0x6BFA50 `NiDX8SourceTextureData::Create`
+// (0x6BFC4B): the Direct3D texture of a source texture. `textureData` is the
+// `NiDX8SourceTextureData`, which has the width, the height and the levels, and takes the texture
+// (`d3dTexture`). `pixelData` is the converted `NiPixelData`, and `format` the D3DFORMAT of the
+// engine's table for it. Returns the HRESULT. The engine holds its critical section of the texture
+// creation. Main thread, or the engine's cell worker. Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_SOURCE_TEXTURE_CREATE 16u
+typedef int32_t (__stdcall* MwseNativeSourceTextureCreate)(void* device, void* textureData, void* pixelData, uint32_t format);
+
+// 0x708050 `NiDDSReader::ReadFile`, in its slot of the virtual table (0x751328): the pixel data of a
+// DDS file. `pixelData` can be used again, or is null. Returns the `NiPixelData`, or null. A module
+// that adds a format claims this override and the next one. Main thread, or the engine's cell worker.
+// Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_DDS_READ_FILE 17u
+typedef void* (__fastcall* MwseNativeDDSReadFile)(void* reader, void* unused, void* file, void* pixelData);
+
+// 0x707C10 `NiDDSReader::DecodeHeader`, in its slot of the virtual table (0x75132C): the size, the
+// `NiPixelFormat` and the mipmaps that the header of a DDS file names. Returns 1 when the engine can
+// read the file, else 0. The threads of MWSE_NATIVE_OVERRIDE_DDS_READ_FILE. Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_DDS_DECODE_HEADER 18u
+typedef uint8_t (__fastcall* MwseNativeDDSDecodeHeader)(void* reader, void* unused, void* file, uint32_t* width, uint32_t* height, void* pixelFormat, uint8_t* mipmap);
+
 //
 // Requests.
 //
@@ -303,6 +362,10 @@ typedef struct MwseNativeIntroMoviesRequestV1 {
 	// 1: the engine plays them (its own behaviour). 0: they are skipped.
 	uint32_t play;
 } MwseNativeIntroMoviesRequestV1;
+
+// 5: removed (W783), the light particles fix (the jz at 0x4D2789 in
+// `sg_stopParticlesAndSetEmissiveMaterialToBlack`). The id is not used again: a request of it
+// answers MWSE_NATIVE_UNKNOWN_ID.
 
 // The engine's sun glare (`WeatherController::sunGlareTests`, the jz at 0x4404FB): on or off. Off
 // takes the occluded branch each frame, so the glare fades out and stays culled; the occlusion test

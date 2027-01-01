@@ -67,10 +67,6 @@ namespace MwseNative {
         return true;
     }
 
-    bool available() {
-        return table != nullptr;
-    }
-
     void giveBack() {
         if (!table) {
             return;
@@ -298,7 +294,7 @@ namespace MwseNative {
         return true;
     }
 
-    bool claimLightAttachRadius(int (__cdecl* function)(const void* light, int radius)) {
+    bool claimLightAttachRadius(int (__cdecl* function)(const NI::PointLight* light, int radius)) {
         return claim(MWSE_NATIVE_OVERRIDE_LIGHT_ATTACH_RADIUS, reinterpret_cast<void*>(function), "the light attach radius");
     }
 
@@ -310,5 +306,21 @@ namespace MwseNative {
 
     bool claimMapTileSource(int32_t (__cdecl* function)(void* cell, int32_t gridX, int32_t gridY)) {
         return claim(MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE, reinterpret_cast<void*>(function), "the source of the map tiles");
+    }
+
+    bool claimLoadingScreenClick(void (__fastcall* function)(void* camera, void* unused, int dontFinishAccumulating)) {
+        return claim(MWSE_NATIVE_OVERRIDE_LOADING_SCREEN_CLICK, reinterpret_cast<void*>(function), "the menu background video");
+    }
+
+    bool claimDDSReader(void* readFile, void* decodeHeader) {
+        if (!claim(MWSE_NATIVE_OVERRIDE_DDS_READ_FILE, readFile, "the reader of BC7 textures")) {
+            return false;
+        }
+        if (!claim(MWSE_NATIVE_OVERRIDE_DDS_DECODE_HEADER, decodeHeader, "the reader of BC7 textures")) {
+            table->release(claims.back());
+            claims.pop_back();
+            return false;
+        }
+        return true;
     }
 }

@@ -202,11 +202,13 @@ addresses** (tied to one specific Morrowind executable layout). It reads the sta
 (weather, fog, sun, water level, cell, player, menus, GMSTs, globals, journal, references) and
 writes some of it (field of view, UI scale, crosshair).
 
-`d3d8/cpp/mge/mwpatches.h/.cpp` has the patches of the executable: the sun glare, the intro movies,
-the menu background, the frame timer and the light attach radius. Where MWSE has a request for a
-change, MWSE makes it.
+`d3d8.dll` has no patch of the executable. Every change of the engine's code is MWSE's, and
+`d3d8/cpp/mwse/mwsenative.h/.cpp` asks for it through MWSE's native ABI: the sun glare, the intro
+movies, the menu background, the frame timer, the light attach radius, the UI scale and the DDS
+reader. A new hook goes into MWSE first (`MWSENativeApi.h`).
 
-`d3d8/cpp/mge/mwtextureloader.h/.cpp` adds BC7 to the game's DDS reader. A BC7 texture loads only
+`d3d8/cpp/mge/mwtextureloader.h/.cpp` adds BC7 to the game's DDS reader, through two
+overrides of MWSE. A BC7 texture loads only
 while the wgpu renderer is in use; without it, the loader refuses the texture with a log line.
 
 There is no symbol derivation: the addresses are constants in `d3d8/cpp/tes3/tes3addresses.h`. See

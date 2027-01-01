@@ -5,7 +5,6 @@
 
 #include "mwbridge.h"
 #include "camerafov.h"
-#include "mwpatches.h"
 #include "mwse/mwsenative.h"
 #include "support/log.h"
 #include "tes3/nitypes.h"
@@ -820,18 +819,7 @@ bool MWBridge::getExteriorGrid(int& x, int& y) {
 
 // toggleRipples - Turns off ripple generation from all sources
 void MWBridge::toggleRipples(BOOL enabled) {
-    if (MwseNative::requestRipples(enabled != FALSE) || !MWPatches::mayWriteEngineCode()) {
-        return;
-    }
-    auto* site = reinterpret_cast<DWORD*>(TES3::Address::patch_ripples);
-    DWORD code = *site;
-    if ((enabled && code == 0x33504D8B) || (!enabled && code == 0x3390C931)) {
-        return;
-    }
-    code = enabled ? 0x33504D8B : 0x3390C931;
-
-    MWPatches::VirtualMemWriteAccessor vw(site, 4);
-    *site = code;
+    MwseNative::requestRipples(enabled != FALSE);
 }
 
 //-----------------------------------------------------------------------------
@@ -917,49 +905,10 @@ void* MWBridge::getGameOptionsStruct() {
 
 //-----------------------------------------------------------------------------
 
-// setUIScale - Configures the scaling of Morrowind's UI system.
+// setUIScale - Configures the scaling of Morrowind's UI system. MWSE applies the scale.
 //              MWBridge is not required to be loaded for this function.
-//              With MWSE's native ABI in use (the wgpu path), MWSE applies the scale.
 void MWBridge::setUIScale(float scale) {
-    if (MwseNative::requestUIScale(scale) || !MWPatches::mayWriteEngineCode()) {
-        return;
-    }
-
-    auto wc = worldController();
-
-    // Read renderer width and height
-    const NI::DX8RenderTarget* backBuffer = wc->renderer->currentRenderTarget;
-    // Calculate a smaller viewport that will be scaled up by Morrowind
-    int w = (int)(backBuffer->width / scale);
-    int h = (int)(backBuffer->height / scale);
-    // Write new viewport size
-    wc->viewWidth = w;
-    wc->viewHeight = h;
-
-    // Call UI configuration method to update scaling
-    const auto ui_configureUIScale = reinterpret_cast<void(__thiscall*)(TES3::WorldController*, DWORD)>(
-        TES3::Address::WorldController_configUIScaling);
-
-    ui_configureUIScale(wc, w);
-
-    // Call UI configuration method to update mouse bounds
-    const auto ui_configureUIMouseArea = reinterpret_cast<void(__thiscall*)(TES3::MouseController*, int, int, int, int)>(
-        TES3::Address::CursorController_setCursorBounds);
-
-    int w_half = (w + 1) / 2, h_half = (h + 1) / 2;
-    ui_configureUIMouseArea(wc->mouseController, -w_half, -h_half, w_half, h_half);
-
-    // Patch raycast system to use UI viewport size instead of D3D viewport size
-    void* addr = reinterpret_cast<void*>(TES3::Address::patch_uiScaleRaycast);
-    const BYTE patch[] = {
-        0xa1, 0xdc, 0x67, 0x7c, 0x00,       // mov eax, WorldController::get()
-        0x8b, 0x78, 0x78,                   // mov edi, [eax+0x78]
-        0x8b, 0x40, 0x7c,                   // mov eax, [eax+0x7c]
-        0x90, 0x90, 0x90                    // nops
-    };
-
-    MWPatches::VirtualMemWriteAccessor vw(addr, sizeof(patch));
-    memcpy(addr, patch, sizeof(patch));
+    MwseNative::requestUIScale(scale);
 }
 
 //-----------------------------------------------------------------------------

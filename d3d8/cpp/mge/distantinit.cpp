@@ -6,7 +6,6 @@
 #include "distantlandready.h"
 #include "postshaders.h"
 #include "mwbridge.h"
-#include "mwpatches.h"
 #include "mgeversion.h"
 
 #include "statusoverlay.h"

@@ -1,7 +1,7 @@
 
 #include "videobackground.h"
 #include "mwbridge.h"
-#include "mwpatches.h"
+#include "mwse/mwsenative.h"
 #include "support/log.h"
 #include "tes3/tes3types.h"
 
@@ -175,7 +175,6 @@ void VideoPatch::advance(bool (*begin)()) {
     else if (state == VideoState::Playing && mwBridge->isLoadingBar()) {
         // Release when first loading bar appears (includes new game cutscene)
         state = VideoState::Done;
-        MWPatches::redirectMenuBackground(nullptr);
         v.end();
     }
 }
@@ -195,9 +194,8 @@ void VideoPatch::monitorStreamed(unsigned width, unsigned height) {
     streamedWidth = float(width);
     streamedHeight = float(height);
     if (state == VideoState::PreMainScreen) {
-        if (v.init()) {
+        if (v.init() && MwseNative::claimLoadingScreenClick(VideoPatch::click)) {
             state = VideoState::WaitForMain;
-            MWPatches::redirectMenuBackground(VideoPatch::patch);
         }
         else {
             state = VideoState::Done;
@@ -206,15 +204,14 @@ void VideoPatch::monitorStreamed(unsigned width, unsigned height) {
     advance(&VideoPatch::beginStreamed);
 }
 
-// The call of `NiCamera::Click` for the splash camera in `LoadScreenManager::render` (the site of
-// `MWPatches::redirectMenuBackground`) comes here, with the camera in ECX and the same argument
-// on the stack as the engine's call has. The video is drawn in place of that Click only while it
-// plays; in each other state the engine's Click runs, so that the loading screens before the main
-// menu draw their splash.
-void __fastcall VideoPatch::patch(void* camera, void*, int x) {
+// The call of `NiCamera::Click` for the splash camera in `LoadScreenManager::render` comes here
+// through MWSE, with the engine's arguments. The video is drawn in place of that Click only while
+// it plays; in each other state the engine's Click runs, so that the loading screens draw their
+// splash.
+void __fastcall VideoPatch::click(void* camera, void*, int x) {
     if (state != VideoState::Playing) {
-        const auto click = reinterpret_cast<void(__thiscall*)(void* camera, int x)>(TES3::Address::NI_Camera_click);
-        click(camera, x);
+        const auto engineClick = reinterpret_cast<void(__thiscall*)(void* camera, int x)>(TES3::Address::NI_Camera_click);
+        engineClick(camera, x);
         return;
     }
     if (auto device = gameDevice()) {

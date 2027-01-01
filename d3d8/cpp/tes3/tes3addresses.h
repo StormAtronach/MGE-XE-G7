@@ -74,54 +74,14 @@ inline constexpr uintptr_t vtable_NiTriShape = 0x7508B0;
 inline constexpr uintptr_t vtable_NiSwitchNode = 0x750080;
 
 //-----------------------------------------------------------------------------
-// Code patch sites
-//-----------------------------------------------------------------------------
-
-// Start of the ripple-spawn code that MGE overwrites to suppress ripples.
-inline constexpr uintptr_t patch_ripples = 0x51C2D4;
-
-// Raycast site patched to use the UI viewport size instead of the D3D one.
-inline constexpr uintptr_t patch_uiScaleRaycast = 0x6F5157;
-
-// `jz short` nopped out, disabling the engine sunglare.
-inline constexpr uintptr_t patch_sunglare = 0x4404FB;
-
-// Both made `jmp short`, skipping the Bethesda logo and the intro movie check.
-inline constexpr uintptr_t patch_bethesdaLogoMovie = 0x418EF0;
-inline constexpr uintptr_t patch_introMovieCheck = 0x5FC8F7;
-
-// Call retargeted away from NI::Camera::click for the menu background.
-inline constexpr uintptr_t patch_menuBackgroundCameraClick = 0x4589FB;
-
-// timeGetTime call sites, retargeted to MGE's frame timer.
-inline constexpr uintptr_t patch_frameTimer[4] = {
-    0x403B52, 0x4535FD, 0x453615, 0x453638,
-};
-
-// Every call that passes a light's record radius on to game_dynamicLightTest,
-// which attaches the light to objects within that radius. The retest in
-// DataHandler::updateDynamicLightingForReference reuses the radius the test
-// stored, so it needs no patch of its own.
-inline constexpr uintptr_t patch_lightAttachPointLight[4] = {
-    0x485BF0, 0x485C2A, 0x4D2C07, 0x4EB9E4,
-};
-inline constexpr uintptr_t patch_lightAttachHelper[2] = {
-    0x485DD8, 0x485E2D,
-};
-
-//-----------------------------------------------------------------------------
 // Functions
 //-----------------------------------------------------------------------------
 
 inline constexpr uintptr_t NI_Camera_click = 0x6CC7B0;
 inline constexpr uintptr_t NI_Camera_updateWorldData = 0x6CC940;
-inline constexpr uintptr_t game_updateDynamicLightingForPointLight = 0x4D2C20;
-inline constexpr uintptr_t game_updateLightHelper2 = 0x4D32F0;
 
 inline constexpr uintptr_t AudioController_setMusicVolume = 0x403A10;
 inline constexpr uintptr_t Game_renderNextFrame = 0x41BE90;
-inline constexpr uintptr_t WorldController_configUIScaling = 0x40F2A0;
-inline constexpr uintptr_t CursorController_setCursorBounds = 0x408740;
 
 inline constexpr uintptr_t NonDynamicData_resolveObject = 0x4B8B60;
 inline constexpr uintptr_t NonDynamicData_findGlobalVariable = 0x4BA820;
