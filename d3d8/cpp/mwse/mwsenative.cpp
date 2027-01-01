@@ -307,4 +307,8 @@ namespace MwseNative {
     bool claimFrameTimer(int (__cdecl* function)()) {
         return claim(MWSE_NATIVE_OVERRIDE_FRAME_TIMER, reinterpret_cast<void*>(function), "the frame timer");
     }
+
+    bool claimMapTileSource(int32_t (__cdecl* function)(void* cell, int32_t gridX, int32_t gridY)) {
+        return claim(MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE, reinterpret_cast<void*>(function), "the source of the map tiles");
+    }
 }

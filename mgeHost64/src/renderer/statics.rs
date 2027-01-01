@@ -106,6 +106,7 @@ mod cull;
 mod far_water;
 mod grass;
 mod grass_gpu;
+mod map_tile;
 
 pub(super) use grass::grass_source;
 use grass::{
@@ -1236,6 +1237,9 @@ struct Gpu {
     /// The main view, the reflection, the four cascades of the shadow map ([`FIXED_SETS`]), and the
     /// views of their own, by the number of the set; `None` for a set not made yet or freed.
     sets: Vec<Option<BufferSet>>,
+    /// The set of the map tiles, the same values for all of them (`statics/map_tile.rs`): made at
+    /// the first tile.
+    tile_set: Option<BufferSet>,
     /// What a set of the views of their own needs to make its uniforms and its group
     /// ([`Gpu::make_buffer_set`]): the layout of group 1, the palettes and the sampler.
     set_layout: wgpu::BindGroupLayout,
@@ -1580,6 +1584,8 @@ pub struct Statics {
     groups_record: Vec<u8>,
     /// The places of hidden groups that a frame did not draw, for the report.
     hidden_skipped: u64,
+    /// The work for the map tiles (`statics/map_tile.rs`).
+    tile_counts: map_tile::TileCounts,
     /// The work of each set since the last `report` (by the number of the set; it grows to the
     /// last set that drew), and of the grass.
     set_stats: Vec<SetStats>,
@@ -1725,6 +1731,7 @@ impl Statics {
             shown: Vec::new(),
             groups_record: Vec::new(),
             hidden_skipped: 0,
+            tile_counts: Default::default(),
             set_stats: Vec::new(),
             grass_stats: SetStats::default(),
             grass_parts: GrassParts::default(),
@@ -4170,6 +4177,7 @@ fn make_gpu(
         pipeline_layout,
         shadow_pipeline,
         sets,
+        tile_set: None,
         set_layout: layout,
         palettes,
         set_sampler: sampler.clone(),

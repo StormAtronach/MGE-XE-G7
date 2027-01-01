@@ -83,4 +83,8 @@ namespace MwseNative {
 
     // The clock of the frame timer and of the music, in milliseconds.
     bool claimFrameTimer(int (__cdecl* function)());
+
+    // Who draws a tile of the local map at a crossing of a cell border: the function returns 1 for
+    // a tile that this module draws, 0 for one of the engine.
+    bool claimMapTileSource(int32_t (__cdecl* function)(void* cell, int32_t gridX, int32_t gridY));
 }

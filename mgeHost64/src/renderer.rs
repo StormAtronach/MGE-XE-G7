@@ -54,6 +54,7 @@ mod lamp_values;
 mod land_height;
 mod live_parts;
 mod lua_shapes;
+mod map_tile;
 mod menu_keep;
 mod point_light_shadows;
 mod post;
@@ -521,6 +522,10 @@ const DEBUG_SHAPES_ID: u32 = nirender_wgpu::debug_shapes_format::RECORD_ID;
 /// environment record. See [`Weather`]; the post shaders read it (`weather_mix` of their
 /// library, W622).
 const WEATHER_ID: u32 = 16;
+/// The map tile that the next tile record of the stream makes is drawn by this program
+/// (`Deviceless::mapTileSource`), not kept: version 1, the cell in x and y, and the height of the
+/// sea. See [`map_tile`].
+const MAP_TILE_ID: u32 = 17;
 /// The version of each extension record that its reader takes, by id: the one home of these
 /// versions (Environment and Settings have theirs in their `impl` blocks). A record of another
 /// version needs its version word only, and its reader drops it. A change of a version here, of a
@@ -538,6 +543,7 @@ const RECORD_VERSIONS: &[(u32, u32)] = &[
     (LIGHT_RECORDS_ID, 1),
     (RELOAD_ID, 1),
     (WEATHER_ID, 1),
+    (MAP_TILE_ID, 1),
 ];
 
 /// The version of the record of `id` in [`RECORD_VERSIONS`]; [`None`] for an id that is not in it.
@@ -563,7 +569,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 8;
+const EXTENSION_FORMAT: u32 = 9;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -585,6 +591,7 @@ fn changing_record_name(id: u32) -> Option<&'static str> {
         LIGHT_RECORDS_ID => Some("extension record light records"),
         RELOAD_ID => Some("extension record reload"),
         DEBUG_SHAPES_ID => Some("extension record debug shapes"),
+        MAP_TILE_ID => Some("extension record map tile"),
         _ => Some("extension record of an unknown id"),
     }
 }
@@ -782,6 +789,8 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
         RELOAD_ID => 8,
         // Five words.
         WEATHER_ID => Weather::BYTES,
+        // The version, the cell and the sea.
+        MAP_TILE_ID => 16,
         // The whole record of its version 1; another version needs its version word only.
         DEBUG_SHAPES_ID => nirender_wgpu::debug_shapes_format::needed(bytes),
         _ => return None,
@@ -793,6 +802,13 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
 fn reload_count(bytes: &[u8]) -> Option<u32> {
     let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
     (word(0)? == 1).then_some(word(4)?)
+}
+
+/// The cell of a map tile record of version 1 ([`MAP_TILE_ID`]) and the height of the sea; [`None`]
+/// for another version or a short record.
+fn read_map_tile(bytes: &[u8]) -> Option<([i32; 2], f32)> {
+    let word = |at: usize| bytes.get(at..at + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
+    (word(0)? == 1).then_some(([word(4)?, word(8)?], f32::from_bits(word(12)? as u32)))
 }
 
 /// The name of an extension id, for the line of a refused record.
@@ -814,6 +830,7 @@ fn extension_name(id: u32) -> &'static str {
         RELOAD_ID => "reload",
         DEBUG_SHAPES_ID => "debug shapes",
         WEATHER_ID => "weather",
+        MAP_TILE_ID => "map tile",
         _ => "unknown",
     }
 }
@@ -1510,6 +1527,17 @@ pub struct DistantLand {
     /// The ids whose first refused record is in the log, and the refused records counted.
     refused_ids: Vec<u32>,
     extension_refused: u32,
+    /// The cell of the map tile record ([`MAP_TILE_ID`]) whose tile has not come yet.
+    map_tile_cell: Option<[i32; 2]>,
+    /// The height of the sea of the last map tile record.
+    map_tile_sea: f32,
+    /// The objects of the map tiles ([`map_tile`]).
+    map_tiles: Option<map_tile::MapTiles>,
+    /// The map tiles drawn, and the draws in them.
+    map_tiles_drawn: u32,
+    map_tile_draws: u64,
+    /// The reasons why a map tile was not drawn, each once.
+    map_tile_refusals: Vec<Skip>,
     /// True when an environment record of another version came and is in the log.
     environment_version_logged: bool,
     /// The first record of the frame that changed what this extension draws (all but the
@@ -1842,7 +1870,7 @@ fn core_file(root: &Path, name: &str) -> Option<core_files::Found> {
 /// Every shader that a core file is part of, by its name, as the device checks it, with the
 /// built-in hooks of the core mods: the check of an edited core file ([`check_core_files`]). A
 /// test of `core_files.rs` proves that each part of each core file is in one of them.
-fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 17] {
+fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 18] {
     fn checked(label: &str, source: &str) -> Result<(), String> {
         shader_check::check(label, source).map(drop)
     }
@@ -1875,6 +1903,7 @@ fn core_file_compositions() -> [(&'static str, fn() -> Result<(), String>); 17] 
                 &statics::grass_source(&built_in().draw_hooks(), built_in().hooks(ModFile::Grass)),
             )
         }),
+        ("map tile, water", || checked("map tile, water", &map_tile::water_source())),
         ("water plane", || water::plane_check(built_in().hooks(ModFile::Water))),
         ("water reflection level", || {
             checked("water reflection level", core_files::WATER.part("level"))
@@ -2358,6 +2387,12 @@ impl DistantLand {
             unknown_ids: Vec::new(),
             refused_ids: Vec::new(),
             extension_refused: 0,
+            map_tile_cell: None,
+            map_tile_sea: 0.0,
+            map_tiles: None,
+            map_tiles_drawn: 0,
+            map_tile_draws: 0,
+            map_tile_refusals: Vec::new(),
             environment_version_logged: false,
             changed: Some("the first frame"),
             tunables: {
@@ -2785,6 +2820,12 @@ impl Drop for DistantLand {
             "extension: {} records of any id shorter than their id needs, refused (the first of each id is in the log)",
             self.extension_refused
         );
+        println!(
+            "map tiles: {} drawn from the distant land with {} draws; {}",
+            self.map_tiles_drawn,
+            self.map_tile_draws,
+            self.statics.as_ref().map_or_else(String::new, statics::Statics::tile_report)
+        );
     }
 }
 
@@ -3031,6 +3072,10 @@ fn make_ripples(scene: &SceneView) -> ripples::Ripples {
 
 fn make_blend(scene: &SceneView) -> blend::Blend {
     timed("the blend's pipeline", || blend::Blend::new(scene))
+}
+
+fn make_map_tiles(scene: &SceneView, views: &view::ViewBinding) -> map_tile::MapTiles {
+    timed("the map tiles' pipeline", || map_tile::MapTiles::new(scene, views))
 }
 
 fn make_shadow_history(scene: &SceneView) -> shadow_temporal::ShadowTemporal {
@@ -3423,6 +3468,19 @@ impl Gpu {
         pass.pop_debug_group();
         pass_report::note_ran(part::TERRAIN);
         drawn
+    }
+
+    /// Writes the values of the land for the frame: the view range of the game, and the blend of
+    /// the ground.
+    fn write_uniforms(&self, scene: &SceneView, view_range: f32, blend: nirender_wgpu::LandBlendMode) {
+        let land = LandUniforms {
+            terrain: self.terrain,
+            atlas: self.atlas,
+            atlas_more: self.atlas_more,
+            patterns: self.patterns,
+            range: [view_range, blend.uniform(), 0.0, 0.0],
+        };
+        scene.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&land));
     }
 
     /// Draws the meshes of the land that are inside `planes` and not `skip`ped into the pass of
@@ -4444,9 +4502,41 @@ impl Extension for DistantLand {
             SKIP_NOW.store(set, std::sync::atomic::Ordering::Relaxed);
             self.changed = Some(live_parts::CHANGE);
         }
+        // The tile of a record comes in the frame of the record.
+        self.map_tile_cell = None;
         // The Lua shapes of this frame only go, and those whose seconds have passed.
         self.lua_shapes.end_frame(game_time(self.environment, self.started));
         change
+    }
+
+    fn take_map_tile(&mut self) -> Option<[i32; 2]> {
+        self.map_tile_cell.take()
+    }
+
+    fn draw_map_tile(
+        &mut self,
+        scene: &SceneView,
+        cell: [i32; 2],
+        size: (u32, u32),
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Option<wgpu::TextureView> {
+        match self.draw_tile(scene, cell, size, encoder) {
+            Ok((picture, draws)) => {
+                if self.map_tiles_drawn == 0 {
+                    println!("map tile: the cell {cell:?} drawn from the distant land with {draws} draws (said once)");
+                }
+                self.map_tiles_drawn += 1;
+                self.map_tile_draws += draws;
+                Some(picture)
+            }
+            Err(reason) => {
+                if !self.map_tile_refusals.contains(&reason) {
+                    self.map_tile_refusals.push(reason);
+                    println!("map tile: the cell {cell:?} is not drawn: {reason} (said once for this reason)");
+                }
+                None
+            }
+        }
     }
 
     fn data(&mut self, id: u32, bytes: &[u8]) {
@@ -4498,6 +4588,13 @@ impl Extension for DistantLand {
             if let Some(count) = reload_count(bytes) {
                 self.reload_asked(count);
             }
+            return;
+        }
+        if id == MAP_TILE_ID {
+            self.map_tile_cell = read_map_tile(bytes).map(|(cell, sea)| {
+                self.map_tile_sea = sea;
+                cell
+            });
             return;
         }
         if id == WEATHER_ID {
@@ -4782,15 +4879,7 @@ impl Extension for DistantLand {
         };
         // The eye with the view range of the game, as the statics and the glows take it.
         let eye_range = [eye[0], eye[1], eye[2], view_range];
-        let range = [view_range, self.land_blend.uniform(), 0.0, 0.0];
-        let land = LandUniforms {
-            terrain: gpu.terrain,
-            atlas: gpu.atlas,
-            atlas_more: gpu.atlas_more,
-            patterns: gpu.patterns,
-            range,
-        };
-        scene.queue.write_buffer(&gpu.uniforms, 0, bytemuck::bytes_of(&land));
+        gpu.write_uniforms(scene, view_range, self.land_blend);
         // The darkness of the frame, one time for the lamps' light and the points of light; the
         // colour of the smoke from the same light.
         self.darkness = self.frame_darkness(&main_view);
@@ -5858,12 +5947,48 @@ impl DistantLand {
             self.shadow_temporal = Some(make_shadow_history(scene));
         } else if self.enabled && self.blend.is_none() {
             self.blend = Some(make_blend(scene));
+        } else if self.enabled && self.map_tiles.is_none() {
+            let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
+            self.map_tiles = Some(make_map_tiles(scene, views));
         } else if caustics && self.water.is_some() && self.caustics.is_none() {
             let views = self.view_binding.get_or_insert_with(|| view::ViewBinding::new(scene.device));
             self.caustics = Some(make_caustics(scene, self.caustics_intensity, &self.core_mods, &views.layout));
         } else {
             self.early_made = true;
         }
+    }
+
+    /// Draws the map tile of `cell` ([`map_tile`]): its picture and the number of draws, or why it
+    /// is not drawn.
+    fn draw_tile(
+        &mut self,
+        scene: &SceneView,
+        cell: [i32; 2],
+        size: (u32, u32),
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(wgpu::TextureView, u64), Skip> {
+        let gpu = self.gpu.as_ref().ok_or("no distant land on the GPU")?;
+        let statics = self.statics.as_mut().ok_or(NO_STATICS)?;
+        if !statics.loaded() {
+            return Err("the distant statics are not loaded");
+        }
+        let views = self.view_binding.as_ref().ok_or(part::NOT_MADE)?;
+        let tiles = self.map_tiles.get_or_insert_with(|| make_map_tiles(scene, views));
+        statics.load_over_cell(scene, cell);
+        // After a game load the tiles come before the first view of the world, which writes the same.
+        let view_range = self.environment.map_or(0.0, |e| e.near_view_range);
+        gpu.write_uniforms(scene, view_range, self.land_blend);
+        let (view, projection, _) = map_tile::camera(cell);
+        let planes = nirender_wgpu::view_planes(&view, &projection);
+        let mut drawn = Ok(0);
+        let picture = tiles.draw(scene, views, cell, self.map_tile_sea, size, encoder, |pass, group| {
+            let groups = [Some(group), Some(&gpu.group)];
+            let meshes = gpu.draw_meshes(pass, &gpu.pipelines.picture, &groups, &planes, |_| false);
+            drawn = statics
+                .draw_map_tile(scene, pass, group, cell)
+                .map(|draws| meshes + u64::from(draws));
+        });
+        drawn.map(|draws| (picture, draws))
     }
 
     /// Makes the water. A missing wave file leaves the engine's own plane.

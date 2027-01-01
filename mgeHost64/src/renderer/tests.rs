@@ -1855,7 +1855,7 @@ mod extension_record_tests {
     }
 
     /// Every id with a layout.
-    const IDS: [u32; 14] = [
+    const IDS: [u32; 15] = [
         ENVIRONMENT_ID,
         SHADER_STATE_ID,
         PICTURE_ID,
@@ -1870,6 +1870,7 @@ mod extension_record_tests {
         RELOAD_ID,
         DEBUG_SHAPES_ID,
         WEATHER_ID,
+        MAP_TILE_ID,
     ];
 
     fn words(values: &[u32]) -> Vec<u8> {
@@ -1948,6 +1949,7 @@ mod extension_record_tests {
                 record
             }
             RELOAD_ID => words(&[1, 3]),
+            MAP_TILE_ID => words(&[1, 4, (-3i32) as u32, (-1.0f32).to_bits()]),
             WEATHER_ID => super::weather_tests::record(1, 2, 6, 0.25),
             DEBUG_SHAPES_ID => nirender_wgpu::debug_shapes_format::Shape {
                 kind: nirender_wgpu::debug_shapes_format::Kind::Line,
@@ -1961,6 +1963,13 @@ mod extension_record_tests {
             .to_vec(),
             _ => Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_map_tile_record_gives_its_cell() {
+        assert_eq!(read_map_tile(&full_record(MAP_TILE_ID)), Some(([4, -3], -1.0)));
+        assert_eq!(read_map_tile(&words(&[2, 4, 5, 0])), None);
+        assert_eq!(read_map_tile(&words(&[1, 4, 5])), None);
     }
 
     #[test]
@@ -2009,6 +2018,7 @@ mod extension_record_tests {
             RELOAD_ID,
             DEBUG_SHAPES_ID,
             WEATHER_ID,
+            MAP_TILE_ID,
         ] {
             assert_eq!(
                 extension_needed(id, &words(&[2])),

@@ -249,6 +249,18 @@ typedef int32_t (__cdecl* MwseNativeLightAttachRadius)(const void* light, int32_
 #define MWSE_NATIVE_OVERRIDE_FRAME_TIMER 12u
 typedef uint32_t (__stdcall* MwseNativeFrameTimer)(void);
 
+// Who draws a tile of the local map in an exterior: 0x41FEA0 `MapController::renderMapTile` at its
+// eight calls in `DataHandler::updateCellThreadLoader` (the player walks across the border of a
+// cell) and at its call in `DataHandler::purgeTextures` (a load, a door, a teleport). MWSE asks the owner for each tile that the engine would
+// draw. 1: the owner draws the tile. The engine then draws an empty scene into the tile's
+// target, without moving the geometry of the cells into the map, and the owner puts its picture
+// there before the read of the tile (MWSE_NATIVE_OVERRIDE_MAP_TILE_READ). The picture must have
+// the neighbour cells too, as the engine does not draw the tile again when they are loaded. 0:
+// the engine draws the tile, which is also the answer of the engine function. `cell` is the
+// `TES3::Cell`. Main thread. Latest claim: none.
+#define MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE 13u
+typedef int32_t (__cdecl* MwseNativeMapTileSource)(void* cell, int32_t gridX, int32_t gridY);
+
 //
 // Requests.
 //

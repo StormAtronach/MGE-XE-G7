@@ -172,6 +172,31 @@ elsewhere. Grass has no tier, so it is in no other list of statics, and it casts
 - It draws a point of light for a lamp that is too far to see as an object.
 - It draws columns of smoke over chimneys and fires, by day too.
 
+## The local map
+
+The game draws up to five tiles of its local map when the player crosses a cell border, and nine when
+the player arrives at a new place by a load, a door or a teleport. For this it moves the geometry of its loaded cells into the map, draws the tiles, and moves the geometry back,
+all in one frame. In a fast flight this was about 11 ms of a slow frame.
+
+The helper now draws these tiles from the distant land and the distant statics. MWSE asks
+`d3d8.dll` for each tile (`MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE`). When the answer is yes, the
+geometry of the game stays where it is, and the cell goes to the helper in record 17, with the height
+of the engine's water plane. The helper draws the cell from above with the light that the game's map
+has, and copies the picture into the tile. The sea has the colour and the opacity that the plain game
+gives it on Direct3D 8.
+
+A tile is drawn once. At a new place its statics are not on the GPU yet, so the helper waits for
+those over the cell before it draws the tile.
+
+- The game still draws the tiles of interiors. It draws all tiles when the distant land or the
+  distant statics are off or not loaded.
+- An object that is not in the distant land is not on a tile of the helper. This is an object that is
+  too small, or one that a script can turn off, such as the ship at the start of the game.
+- `MGE_XE_MAP_TILES=0` in the environment leaves every tile to the game, to compare the two.
+
+The method and the values of the light come from MGE XES, with the permission of its author. The idea
+to leave the geometry where it is comes from an MWSE patch of StormAtronach.
+
 ## Where to look in the code
 
 - [startup_generation.rs](../../mgeHost64/src/startup_generation.rs): `ensure_distant_land_ready`,
@@ -182,6 +207,8 @@ elsewhere. Grass has no tier, so it is in no other list of statics, and it casts
   `take_arrivals`, `trim_resident`, `prefetch`
 - [statics/cull.rs](../../mgeHost64/src/renderer/statics/cull.rs): `Culling`, `set_world`
 - [statics/grass_gpu.rs](../../mgeHost64/src/renderer/statics/grass_gpu.rs): `GrassGpu`
+- [map_tile.rs](../../mgeHost64/src/renderer/map_tile.rs) and
+  [statics/map_tile.rs](../../mgeHost64/src/renderer/statics/map_tile.rs): `MapTiles`, `draw_map_tile`
 - [distant_lights.rs](../../mgeHost64/src/renderer/distant_lights.rs): `DistantLights`, `Kind`
 - [units.rs](../../distantland/crates/foundation/src/units.rs) and
   [output.rs](../../distantland/crates/foundation/src/output.rs): the versions

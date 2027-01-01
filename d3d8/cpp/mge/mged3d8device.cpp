@@ -726,6 +726,44 @@ namespace Deviceless {
         }
     }
 
+    // The record 17: the next map tile of the stream is one of the helper. The twin is
+    // `map_tile_cell` in mgeHost64/src/renderer.rs.
+    struct MapTile {
+        UINT version;
+        // The cell of the exterior.
+        int gridX;
+        int gridY;
+        // The height of the engine's water plane, which it sets before it draws the tiles.
+        float seaLevel;
+    };
+    static_assert(sizeof(MapTile) == 16, "record 17 has 16 bytes");
+    static const UINT MapTileId = 17;
+
+    // MWSE asks who draws a map tile, at a crossing of a cell border and at a new place. The helper draws it from the
+    // distant land when that is there: the game then does not move the geometry of its loaded cells
+    // into the map. MGE_XE_MAP_TILES=0 leaves the tiles to the game, to compare the two.
+    static int32_t __cdecl mapTileSource(void*, int32_t gridX, int32_t gridY) {
+        static const bool off = [] {
+            char value[4] = {};
+            return GetEnvironmentVariableA("MGE_XE_MAP_TILES", value, sizeof(value)) == 1 && value[0] == '0';
+        }();
+        const auto needed = USE_DISTANT_LAND | USE_DISTANT_STATICS;
+        if (off || !DistantLand::isLoadedForSession() || (Configuration.MGEFlags & needed) != needed) {
+            return 0;
+        }
+        const MapTile tile = { 1, gridX, gridY, MWBridge::get()->WaterPlaneHeight() };
+        sendToRenderer(MapTileId, &tile, sizeof(tile));
+        return 1;
+    }
+
+    static void hookMapTileSource() {
+        static bool hooked = false;
+        if (!hooked) {
+            hooked = true;
+            MwseNative::claimMapTileSource(&mapTileSource);
+        }
+    }
+
     // Sends the settings when one of them changed since the last record.
     static void sendSettings() {
         Settings s = {};
@@ -1351,6 +1389,7 @@ namespace Deviceless {
             }
             sendLightSettings(mwBridge, lightLimitAsked, lightLimit);
             hookLightAttachRadius();
+            hookMapTileSource();
             // As the old proxy device did at its first scene of the loaded game.
             StatusOverlay::setStatus(NUMIDIUM_VERSION_TEXT);
             if (Configuration.UIScale != 1.0f) {

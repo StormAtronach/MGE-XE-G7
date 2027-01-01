@@ -636,6 +636,12 @@ impl ViewBinding {
         })
     }
 
+    /// A group with the layout of the views for the values in `buffer` ([`View`]) and the lamps of
+    /// `light`: for a view that is not one of the frame's (a map tile).
+    pub fn group_for(&self, device: &wgpu::Device, light: &LampBinding, buffer: &wgpu::Buffer) -> wgpu::BindGroup {
+        self.make_group(device, light, buffer)
+    }
+
     /// Makes the groups again when the lamps have changed since they were made: the fixed
     /// views and the sets that exist.
     pub fn refresh(&mut self, device: &wgpu::Device, light: &LampBinding) {

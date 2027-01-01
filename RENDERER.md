@@ -450,6 +450,8 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   work in encoders of its own before the frame (the shadow map, the reflection, the statics
   cull) has stamps of the kind `Before`, in the line `gpu of the parts before the frame: shadow
   map ..., reflection ...; T timed frames`. Off by default.
+- `MGE_XE_MAP_TILES=0` (d3d8.dll): the game draws every tile of its local map, as without the
+  distant land; to compare its tiles with the helper's.
 - `MGE_XE_STALL_LOG=1` (d3d8.dll): a line in mgeXE.log for each scan of the vis groups with
   the time the cell worker stalled for it; without it, a line only when a scan or its waits
   take 2 ms or more.
