@@ -9,6 +9,11 @@
   `docs/architecture/mwse-api.md`. Distant land must be generated again.
 - `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
 
+### Changed
+
+- The check and the generation of distant land at the start of the game run in their own process.
+  Their memory, several gigabytes with a large mod list, is free again before you play.
+
 ### Fixed
 
 - Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
