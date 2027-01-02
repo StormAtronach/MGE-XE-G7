@@ -22,6 +22,8 @@
 
 - The check and the generation of distant land at the start of the game run in their own process.
   Their memory, several gigabytes with a large mod list, is free again before you play.
+- The generation of distant land takes less memory when little is free. With a large mod list it took
+  6.2 GB, where it took 8.6 GB before.
 - Numidium reserves less memory. With a large mod list it reserved 5.8 GB after a tour of eight
   places, where it reserved 7.1 GB before.
 
