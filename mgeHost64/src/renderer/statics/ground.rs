@@ -24,7 +24,7 @@ pub(super) struct Clearing {
     max: [f32; 3],
     /// No grass within this distance of the box.
     bare: f32,
-    /// Past `bare`, the mean distance in which the grass comes back.
+    /// The mean distance in which the grass comes back, from where the smallest tuft has room.
     band: f32,
     /// How much that changes from place to place, 0 to 1.
     variation: f32,
@@ -98,20 +98,27 @@ impl Clearing {
         let [a, b, up] = self.gaps(place);
         // The ground below a bridge or a platform keeps its grass.
         let past = a.hypot(b).hypot(up) - self.bare;
-        if past <= 0.0 {
+        // The band starts where the smallest tuft has room.
+        let free = past - SMALLEST * radius;
+        if past <= 0.0 || free <= 0.0 {
             return 0.0;
         }
         let [x, y, _] = place;
         let wide = self.band * (1.0 + self.variation * (2.0 * patches([x / PATCH, y / PATCH]) - 1.0));
-        let back = if past < wide { past / wide } else { 1.0 };
-        let size = (SMALLEST + (1.0 - SMALLEST) * back).min(past / radius);
-        if luck([x, y]) > back || size < SMALLEST { 0.0 } else { size }
+        let back = if free < wide { free / wide } else { 1.0 };
+        if luck([x, y]) > back {
+            return 0.0;
+        }
+        (SMALLEST + (1.0 - SMALLEST) * back).min(past / radius)
     }
 
     /// Whether a tuft of the cell with at most this radius can be another one in the clearing.
     pub(super) fn reaches(&self, (x, y): (i32, i32), radius: f32) -> bool {
         let [a, b, _] = self.gaps([(x as f32 + 0.5) * CELL, (y as f32 + 0.5) * CELL, 0.0]);
-        a.hypot(b) <= self.bare + (self.band * (1.0 + self.variation)).max(radius) + CELL * core::f32::consts::FRAC_1_SQRT_2
+        a.hypot(b)
+            <= self.bare
+                + (self.band * (1.0 + self.variation) + SMALLEST * radius).max(radius)
+                + CELL * core::f32::consts::FRAC_1_SQRT_2
     }
 }
 
@@ -240,7 +247,10 @@ mod tests {
             let [a, b, up] = clearing.gaps(place);
             let distance = a.hypot(b).hypot(up);
             assert!(size * radius <= distance * 1.0001 && (size == 0.0 || (SMALLEST..=1.0).contains(&size)));
-            assert!(size == 1.0 || distance < radius.max(band * 2.0), "{size} at {distance}");
+            assert!(
+                size == 1.0 || distance < radius.max(band * 2.0 + SMALLEST * radius),
+                "{size} at {distance}"
+            );
             smaller += (size > 0.0 && size < 1.0) as u32;
             whole += (size == 1.0) as u32;
         }
