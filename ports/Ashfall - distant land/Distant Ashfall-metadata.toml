@@ -45,3 +45,8 @@ addable_meshes = [
 # takes the setting "Grass clearance" of Numidium. A new distance counts when you come back to the object.
 [tools.distant-ashfall.grass_clearance]
 # 'ashfall\tent\tent_base.nif' = 96
+
+# How much that distance changes from place to place, from 0 for an even edge to 1. A mesh that is not here
+# takes the setting "Uneven clearance edge" of Numidium.
+[tools.distant-ashfall.grass_clearance_variation]
+# 'ashfall\tent\tent_base.nif' = 0.2

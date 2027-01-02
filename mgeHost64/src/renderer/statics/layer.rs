@@ -327,8 +327,8 @@ impl Statics {
         self.layer_waits = true;
     }
 
-    /// `distant_land.grass.clearance`, in game units.
-    pub fn set_grass_clearance(&mut self, clearance: f32) {
+    /// `distant_land.grass.clearance`, in game units, and its `clearance_variation`.
+    pub fn set_grass_clearance(&mut self, clearance: (f32, f32)) {
         if self.grass_clearance != clearance {
             self.grass_clearance = clearance;
             self.layer_waits = true;
@@ -552,7 +552,7 @@ mod tests {
 
     fn change(catalog: &mut Catalog, layer: &Layer, applied: &mut Applied) -> Changes {
         let added = (layer.add != applied.add).then(|| catalog.added_places(&layer.add).places);
-        let ground: Vec<_> = layer.grass.iter().map(|ground| Clearing::new(ground, 0.0)).collect();
+        let ground: Vec<_> = layer.grass.iter().map(|ground| Clearing::new(ground, (0.0, 0.0))).collect();
         let cleared = (ground != applied.ground).then(|| catalog.grass_on(ground));
         catalog.change_layer(layer, b"", added, cleared, applied)
     }
@@ -686,6 +686,7 @@ mod tests {
             min: [-10.0; 3],
             max: [end / scale, 10.0, 10.0],
             clearance: Some(0.0),
+            variation: None,
         };
         let mut size = |grass: Vec<ClearedGrass>| {
             let layer = Layer {
@@ -715,8 +716,9 @@ mod tests {
             min: [-5.0; 3],
             max: [5.0; 3],
             clearance: Some(0.0),
+            variation: None,
         };
-        let cleared = catalog.grass_on(vec![Clearing::new(&ground, 64.0)]);
+        let cleared = catalog.grass_on(vec![Clearing::new(&ground, (64.0, 0.5))]);
         // 115 of 150 units are free.
         assert_eq!(cleared.sizes, HashMap::from([(0, 195)]));
     }

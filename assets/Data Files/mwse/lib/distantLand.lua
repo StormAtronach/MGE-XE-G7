@@ -399,6 +399,7 @@ local function textOfLayers()
 					min = clear.min,
 					max = clear.max,
 					clearance = entry.grassClearance,
+					variation = entry.grassClearanceVariation,
 				})
 			elseif clear then
 				table.insert(layer.grass, { at = { entry.position[1], entry.position[2] }, radius = clear })
@@ -455,6 +456,7 @@ local function entryOf(params)
 		scale = params.scale or 1,
 		clearGrass = params.clearGrass or nil,
 		grassClearance = params.grassClearance,
+		grassClearanceVariation = params.grassClearanceVariation,
 	}
 	local box = entry.clearGrass
 	if type(box) == "table" or type(box) == "userdata" then
@@ -467,6 +469,10 @@ local function entryOf(params)
 	end
 	if entry.grassClearance ~= nil and not isSize(entry.grassClearance) then
 		return nil, "grassClearance must be a number from 0"
+	end
+	local variation = entry.grassClearanceVariation
+	if variation ~= nil and not (isSize(variation) and variation <= 1) then
+		return nil, "grassClearanceVariation must be a number from 0 to 1"
 	end
 	if not entry.position then
 		return nil, "position must have three numbers"
@@ -605,6 +611,8 @@ function this.layer(name)
 	---     ground under the object, and around it the grass thins out. A number is the radius of a circle.
 	---   grassClearance: how far around the box the grass thins out, in game units. Default: what the
 	---     player's setting "Grass clearance" says, also when the player changes it later.
+	---   grassClearanceVariation: how much that distance changes from place to place, from 0 for an even edge
+	---     to 1. Default: the player's setting "Uneven clearance edge", in the same way.
 	--- @return number|boolean
 	function layer.add(params)
 		if noGame("add") then

@@ -110,6 +110,8 @@ return {
 	["grassDistanceHelp"] = "1 : l'herbe s'arrête près de vous. Un nombre plus grand la montre plus loin.",
 	["grassClearance"] = "Dégagement de l'herbe",
 	["grassClearanceHelp"] = "Distance sans herbe autour d'une tente ou d'un autre objet ajouté par un mod. 0 : seulement le sol sous l'objet.",
+	["grassClearanceVariation"] = "Bord irrégulier",
+	["grassClearanceVariationHelp"] = "Variation de la distance de dégagement d'un endroit à l'autre. 0 : bord régulier, comme tondu.",
 	["HDRReactionSpeedHelp"] = "En secondes, pour les shaders HDR.",
 	["InteriorWind"] = "Vent sur l'herbe des intérieurs",
 	["Keep"] = "Conserver",

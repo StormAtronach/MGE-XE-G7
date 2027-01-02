@@ -423,6 +423,11 @@ reach into the object get smaller or go. The object's mod must use `clearGrass` 
 can also give an object a distance of its own, which this setting does not change. The setting
 has no obsolete INI predecessor, and the in-game menu changes it at once.
 
+`distant_land.grass.clearance_variation` (default 0.5, from 0 to 1) is how much that distance changes from place to
+place, so that the edge looks like worn ground. At 0 it is the same everywhere. At 1 it is between nothing and two
+times `clearance`. The object's mod can give it a value of its own here too. It has no obsolete INI predecessor, and
+the in-game menu changes it at once.
+
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
 weather to drive the per-weather wind factors. It uses the same units as those

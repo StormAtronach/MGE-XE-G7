@@ -168,7 +168,8 @@ all of them as one. The files stay as they are.
 - Cleared ground (`statics/ground.rs`) is a circle, or the bounding box of an object. Each tuft near it gets a
   size (`GrassPlace::size`), 0 for none. Three things make it smaller: its distance from the box, a noise that
   changes the width of the band from place to place, and its own radius, so that it does not reach into the
-  box. The mean width of the band is the distance that the mod gave, or else `distant_land.grass.clearance`.
+  box. The mean width of the band is the distance that the mod gave, or else `distant_land.grass.clearance`, and
+  how much it changes is the variation that the mod gave, or else `distant_land.grass.clearance_variation`.
   Each tuft has a fixed number from its place, so it does not come and go when the layer changes. A change of
   the setting starts the search again.
 

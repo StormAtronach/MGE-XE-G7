@@ -186,6 +186,7 @@ pub(crate) const LABELS: &[SettingLabel] = &[
     in_game("distant_land.grass.interior_wind", "setting.interior_wind"),
     in_game("distant_land.grass.distance", "setting.grass_distance"),
     in_game("distant_land.grass.clearance", "setting.grass_clearance"),
+    in_game("distant_land.grass.clearance_variation", "setting.grass_clearance_variation"),
     // Effects.
     row("render.enable_shaders", "graphics.renderer.enable_shaders", SHADERS),
     row(

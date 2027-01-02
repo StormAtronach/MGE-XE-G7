@@ -1651,7 +1651,7 @@ pub struct Statics {
     layer: super::layer::Layer,
     layer_waits: bool,
     /// The band around an object of the layer where the grass thins out, in game units.
-    grass_clearance: f32,
+    grass_clearance: (f32, f32),
     /// The state of each switch of [`Catalog::switches`], a digit.
     switch_states: Vec<u8>,
     layer_applied: layer::Applied,
@@ -1813,7 +1813,7 @@ impl Statics {
             synchronous: false,
             layer: Default::default(),
             layer_waits: false,
-            grass_clearance: 0.0,
+            grass_clearance: (0.0, 0.0),
             switch_states: Vec::new(),
             layer_applied: Default::default(),
             layer_work: None,

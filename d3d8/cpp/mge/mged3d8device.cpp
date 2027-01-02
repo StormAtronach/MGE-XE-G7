@@ -695,10 +695,12 @@ namespace Deviceless {
         float grassDistance;
         // Version 7: how far it goes away around an object of a mod, in game units.
         float grassClearance;
+        // Version 8: how much that changes from place to place, 0 to 1.
+        float grassClearanceVariation;
     };
-    static_assert(sizeof(Settings) == 88, "record 4 of version 7 has 22 words");
+    static_assert(sizeof(Settings) == 92, "record 4 of version 8 has 23 words");
     static const UINT SettingsId = 4;
-    static const UINT SettingsVersion = 7;
+    static const UINT SettingsVersion = 8;
     static const UINT SettingsDebugLight = 1;
     static const UINT SettingsCastCharacters = 1;
     static const UINT SettingsCastObjects = 2;
@@ -786,6 +788,7 @@ namespace Deviceless {
         s.volumeReflectionCells = Configuration.Look.VolumeReflectionCells;
         s.grassDistance = Configuration.Grass.Distance;
         s.grassClearance = Configuration.Grass.Clearance;
+        s.grassClearanceVariation = Configuration.Grass.ClearanceVariation;
         s.flags = Configuration.MGEFlags;
         s.perPixelMode = Configuration.PerPixelLightFlags;
         s.hdrReactionSpeed = Configuration.HDRReactionSpeed;

@@ -26,11 +26,14 @@ pub(super) struct Clearing {
     bare: f32,
     /// Past `bare`, the mean distance in which the grass comes back.
     band: f32,
+    /// How much that changes from place to place, 0 to 1.
+    variation: f32,
 }
 
 impl Clearing {
-    /// `setting` is `distant_land.grass.clearance`, the band around an object that names none.
-    pub(super) fn new(ground: &ClearedGrass, setting: f32) -> Clearing {
+    /// The settings `distant_land.grass.clearance` and `clearance_variation` are for an object that has none
+    /// of its own.
+    pub(super) fn new(ground: &ClearedGrass, (distance, uneven): (f32, f32)) -> Clearing {
         match *ground {
             ClearedGrass::Circle { at, radius } => Clearing {
                 side: [1.0, 0.0],
@@ -38,6 +41,7 @@ impl Clearing {
                 max: [at[0], at[1], f32::INFINITY],
                 bare: radius,
                 band: 0.0,
+                variation: 0.0,
             },
             ClearedGrass::Object {
                 at,
@@ -46,6 +50,7 @@ impl Clearing {
                 min,
                 max,
                 clearance,
+                variation,
             } => {
                 let world = world_matrix(at, turn, scale);
                 // The first axis of the object, from above. One that stands upright has no direction there.
@@ -60,7 +65,8 @@ impl Clearing {
                     min: [f32::INFINITY; 3],
                     max: [f32::NEG_INFINITY; 3],
                     bare: 0.0,
-                    band: clearance.unwrap_or(setting).max(0.0),
+                    band: clearance.unwrap_or(distance).max(0.0),
+                    variation: variation.unwrap_or(uneven).clamp(0.0, 1.0),
                 };
                 // An object on a slope leans, so all corners count.
                 for corner in 0..8 {
@@ -96,7 +102,7 @@ impl Clearing {
             return 0.0;
         }
         let [x, y, _] = place;
-        let wide = self.band * 2.0 * patches([x / PATCH, y / PATCH]);
+        let wide = self.band * (1.0 + self.variation * (2.0 * patches([x / PATCH, y / PATCH]) - 1.0));
         let back = if past < wide { past / wide } else { 1.0 };
         let size = (SMALLEST + (1.0 - SMALLEST) * back).min(past / radius);
         if luck([x, y]) > back || size < SMALLEST { 0.0 } else { size }
@@ -105,7 +111,7 @@ impl Clearing {
     /// Whether a tuft of the cell with at most this radius can be another one in the clearing.
     pub(super) fn reaches(&self, (x, y): (i32, i32), radius: f32) -> bool {
         let [a, b, _] = self.gaps([(x as f32 + 0.5) * CELL, (y as f32 + 0.5) * CELL, 0.0]);
-        a.hypot(b) <= self.bare + (self.band * 2.0).max(radius) + CELL * core::f32::consts::FRAC_1_SQRT_2
+        a.hypot(b) <= self.bare + (self.band * (1.0 + self.variation)).max(radius) + CELL * core::f32::consts::FRAC_1_SQRT_2
     }
 }
 
@@ -156,10 +162,12 @@ mod tests {
             min: [0.0, -50.0, 0.0],
             max: [400.0, 50.0, 150.0],
             clearance,
+            variation: None,
         }
     }
 
     const TUFT: f32 = 20.0;
+    const SETTING: (f32, f32) = (64.0, 1.0);
 
     fn random(state: &mut u32) -> f32 {
         *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -177,8 +185,9 @@ mod tests {
                 min: [0.0, -50.0, 0.0],
                 max: [400.0, 50.0, 150.0],
                 clearance: Some(clearance),
+                variation: None,
             };
-            Clearing::new(&ground, 0.0).size([at[0] + 200.0, at[1] + 50.0 + past, 10.0], TUFT)
+            Clearing::new(&ground, SETTING).size([at[0] + 200.0, at[1] + 50.0 + past, 10.0], TUFT)
         });
         tufts.collect()
     }
@@ -201,6 +210,18 @@ mod tests {
         assert!(mean(24.0) < mean(64.0) && mean(64.0) < mean(128.0) && mean(128.0) == 1.0);
     }
 
+    /// Without a variation the band has the same width everywhere.
+    #[test]
+    fn an_edge_can_be_even() {
+        let size = |variation: f32, x: f32, past: f32| {
+            let clearing = Clearing::new(&tent([0.0; 3]), (100.0, variation));
+            clearing.size([x, 2050.0 + past, 60.0], 1.0)
+        };
+        let places = |variation: f32, past: f32| (0..400).map(move |x| size(variation, 1000.0 + x as f32, past));
+        assert!(places(0.0, 99.0).all(|size| size == 0.0 || size > 0.98) && places(0.0, 101.0).all(|size| size == 1.0));
+        assert!(places(0.5, 151.0).all(|size| size == 1.0) && places(1.0, 101.0).any(|size| size < 1.0));
+    }
+
     /// No tuft reaches into the box, whatever the band is; one that is far enough away is whole.
     #[test]
     fn a_tuft_has_the_size_of_the_free_place() {
@@ -210,7 +231,7 @@ mod tests {
             let mut next = |from: f32, to: f32| from + (to - from) * random(&mut state);
             let turn = [next(-0.3, 0.3), next(-0.3, 0.3), next(-3.0, 3.0)];
             let band = if round % 3 == 0 { 0.0 } else { next(0.0, 300.0) };
-            let clearing = Clearing::new(&tent_with(turn, Some(band)), 64.0);
+            let clearing = Clearing::new(&tent_with(turn, Some(band)), SETTING);
             let (place, radius) = (
                 [next(200.0, 2200.0), next(1200.0, 2800.0), next(-300.0, 400.0)],
                 next(5.0, 250.0),
@@ -229,17 +250,24 @@ mod tests {
     #[test]
     fn the_ground_below_a_bridge_keeps_its_grass() {
         // The box is from 50 to 200 units high.
-        let clearing = Clearing::new(&tent([0.0; 3]), 64.0);
+        let clearing = Clearing::new(&tent([0.0; 3]), SETTING);
         let size = |z: f32| clearing.size([1200.0, 2000.0, z], TUFT);
         assert_eq!([size(60.0), size(45.0), size(-200.0), size(400.0)], [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
     fn an_object_can_have_a_distance_of_its_own() {
-        let near = Clearing::new(&tent_with([0.0; 3], Some(0.0)), 64.0);
-        let far = Clearing::new(&tent_with([0.0; 3], Some(200.0)), 64.0);
+        let near = Clearing::new(&tent_with([0.0; 3], Some(0.0)), SETTING);
+        let far = Clearing::new(&tent_with([0.0; 3], Some(200.0)), SETTING);
         assert_eq!((near.band, far.band), (0.0, 200.0));
-        assert_eq!(Clearing::new(&tent([0.0; 3]), 64.0).band, 64.0);
+        assert_eq!(near.variation, SETTING.1);
+        let mut even = tent([0.0; 3]);
+        if let ClearedGrass::Object { variation, .. } = &mut even {
+            *variation = Some(0.0);
+        }
+        let even = Clearing::new(&even, SETTING);
+        assert_eq!((even.band, even.variation), (64.0, 0.0));
+        assert_eq!(Clearing::new(&tent([0.0; 3]), SETTING).band, 64.0);
         assert_eq!(share(&sizes(0.0, TUFT)), 1.0);
         assert!(share(&sizes(200.0, 100.0)) < 0.7);
     }
@@ -248,7 +276,7 @@ mod tests {
     #[test]
     fn a_box_turns_and_leans_with_its_object() {
         for turn in [[0.0, 0.0, 0.7], [0.0, 0.0, -2.5], [0.2, -0.3, 1.2]] {
-            let clearing = Clearing::new(&tent(turn), 0.0);
+            let clearing = Clearing::new(&tent(turn), (0.0, 0.5));
             let world = world_matrix([1000.0, 2000.0, 50.0], turn, 1.0);
             let bare = |point| clearing.size(transform(&world, point), 1.0) == 0.0;
             assert!(bare([1.0, -49.0, 1.0]) && bare([399.0, 49.0, 149.0]), "{turn:?}");
@@ -258,7 +286,7 @@ mod tests {
             );
         }
         // Upright: the long side goes up, and the ground has the two short ones.
-        let upright = Clearing::new(&tent([0.0, core::f32::consts::FRAC_PI_2, 0.0]), 0.0);
+        let upright = Clearing::new(&tent([0.0, core::f32::consts::FRAC_PI_2, 0.0]), (0.0, 0.5));
         let size: [f32; 3] = core::array::from_fn(|axis| upright.max[axis] - upright.min[axis]);
         assert!(
             (size[0] - 150.0).abs() < 0.1 && (size[1] - 100.0).abs() < 0.1 && (size[2] - 400.0).abs() < 0.1,
@@ -273,7 +301,7 @@ mod tests {
                 at: [100.0, 100.0],
                 radius: 300.0,
             },
-            64.0,
+            SETTING,
         );
         let size = |x: f32, z: f32| circle.size([x, 100.0, z], TUFT);
         assert_eq!([size(399.0, 9000.0), size(405.0, 0.0), size(421.0, -9000.0)], [0.0, 0.0, 1.0]);

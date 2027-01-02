@@ -24,11 +24,18 @@ for _, mesh in ipairs(metadata["mge-xe"].distantland.addable_meshes) do
 	structures[mesh:lower()] = true
 end
 
--- How far the grass goes away around the meshes that have a distance of their own.
-local grassClearance = {}
-for mesh, distance in pairs(metadata["distant-ashfall"] and metadata["distant-ashfall"].grass_clearance or {}) do
-	grassClearance[mesh:lower()] = distance
+--- A table of the metadata file with a number for each mesh that has one of its own.
+local function byMesh(name)
+	local numbers = {}
+	for mesh, number in pairs(metadata["distant-ashfall"] and metadata["distant-ashfall"][name] or {}) do
+		numbers[mesh:lower()] = number
+	end
+	return numbers
 end
+
+-- How far the grass goes away around a mesh, and how uneven the edge is.
+local grassClearance = byMesh("grass_clearance")
+local grassClearanceVariation = byMesh("grass_clearance_variation")
 
 --- The handles of the lit fires, each with the hour at which its fuel is gone, or 0 while the fire is
 --- near the player or never goes out.
@@ -67,6 +74,7 @@ local function wantedFor(reference)
 	if reference.disabled or reference.deleted or reference.cell.isInterior then
 		return nil
 	end
+	local mesh = (reference.object.mesh or ""):lower()
 	local structure = isStructure(reference)
 	local isTorch = structure and reference.object.objectType == tes3.objectType.light
 	local flame = reference.data.fuelLevel and reference.data.isLit and {
@@ -81,7 +89,8 @@ local function wantedFor(reference)
 		mesh = structure and reference.object.mesh or nil,
 		light = isTorch and not flame and lightOf(reference) or nil,
 		clearGrass = reference.object.boundingBox,
-		grassClearance = grassClearance[(reference.object.mesh or ""):lower()],
+		grassClearance = grassClearance[mesh],
+		grassClearanceVariation = grassClearanceVariation[mesh],
 	}, flame or nil
 end
 
@@ -111,7 +120,8 @@ local function refreshPlaced(reference)
 		{ wanted.orientation.x, wanted.orientation.y, wanted.orientation.z },
 		wanted.scale,
 		flame ~= nil,
-		wanted.grassClearance,
+		wanted.grassClearance or false,
+		wanted.grassClearanceVariation or false,
 	})
 	local shown = data.distantLand
 	near[reference] = shown or false

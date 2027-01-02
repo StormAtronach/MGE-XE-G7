@@ -89,8 +89,9 @@ pub struct AddedSmoke {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ClearedGrass {
-    /// What is under the bounding box of an object, and `clearance` around it. Without a distance of its own,
-    /// the player's setting counts (`distant_land.grass.clearance`).
+    /// What is under the bounding box of an object, and `clearance` around it, which changes by `variation` from
+    /// place to place. Where the object has none of its own, the player's setting counts
+    /// (`distant_land.grass.clearance` and `clearance_variation`).
     Object {
         at: [f32; 3],
         turn: [f32; 3],
@@ -99,6 +100,8 @@ pub enum ClearedGrass {
         max: [f32; 3],
         #[serde(default)]
         clearance: Option<f32>,
+        #[serde(default)]
+        variation: Option<f32>,
     },
     Circle {
         at: [f32; 2],
@@ -158,8 +161,9 @@ mod tests {
             "add":[{"mesh":"ashfall\\tent.nif","at":[1.5,2,3],"turn":[0,0,1],"scale":1}],
             "lights":[{"at":[1,2,3],"radius":512,"color":[255,150,40]}],"smoke":[],"grass":[{"at":[4,5],"radius":300},
             {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7]},
-            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7],"clearance":0}]}"#;
-        let layer = Layer::read(&record(2, text)).unwrap();
+            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7],"clearance":0},
+            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7],"variation":0.25}]}"#;
+        let layer = Layer::read(&record(3, text)).unwrap();
         assert_eq!(layer.hide[0].indexes, [42, 7]);
         assert_eq!((layer.lamps[0].at, &layer.lamps[0].id[..]), ([1.0, 2.0, 3.0], &b"ab"[..]));
         assert_eq!((layer.add[0].mesh.as_str(), layer.add[0].at[0]), ("ashfall\\tent.nif", 1.5));
@@ -168,21 +172,25 @@ mod tests {
             at: [4.0, 5.0],
             radius: 300.0,
         };
-        let object = |clearance| ClearedGrass::Object {
+        let object = |clearance, variation| ClearedGrass::Object {
             at: [1.0, 2.0, 3.0],
             turn: [0.0, 0.0, 1.0],
             scale: 2.0,
             min: [-9.0, -8.0, 0.0],
             max: [9.0, 8.0, 7.0],
             clearance,
+            variation,
         };
-        assert_eq!(layer.grass, [circle, object(None), object(Some(0.0))]);
+        assert_eq!(
+            layer.grass,
+            [circle, object(None, None), object(Some(0.0), None), object(None, Some(0.25))]
+        );
     }
 
     #[test]
     fn a_bad_entry_does_not_stop_the_others() {
         let text = r#"{"grass":[{"at":[4,5],"radius":true},{"at":[4,null],"radius":1},{"at":[6,7],"radius":300}]}"#;
-        let layer = Layer::read(&record(2, text)).unwrap();
+        let layer = Layer::read(&record(3, text)).unwrap();
         assert_eq!(
             layer.grass,
             [ClearedGrass::Circle {
@@ -194,11 +202,11 @@ mod tests {
 
     #[test]
     fn an_empty_text_is_an_empty_layer_and_a_bad_record_is_refused() {
-        assert_eq!(Layer::read(&record(2, "")).unwrap(), Layer::default());
-        assert_eq!(Layer::read(&record(2, "{}")).unwrap(), Layer::default());
-        assert!(Layer::read(&record(1, "{}")).is_err());
-        assert!(Layer::read(&record(2, "{\"hide\":1}")).is_err());
-        assert!(Layer::read(&record(2, "{}")[..9]).is_err());
+        assert_eq!(Layer::read(&record(3, "")).unwrap(), Layer::default());
+        assert_eq!(Layer::read(&record(3, "{}")).unwrap(), Layer::default());
+        assert!(Layer::read(&record(2, "{}")).is_err());
+        assert!(Layer::read(&record(3, "{\"hide\":1}")).is_err());
+        assert!(Layer::read(&record(3, "{}")[..9]).is_err());
         assert!(Layer::read(&[]).is_err());
     }
 }

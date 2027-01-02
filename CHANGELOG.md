@@ -15,7 +15,8 @@
 - `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
 - The grass goes away under a tent or another object that a mod adds, in the shape of the object. Around it
   the grass gets smaller and thinner, with an uneven edge as on worn ground. The new setting "Grass clearance"
-  (`distant_land.grass.clearance`) says how far. A mod can give an object a distance of its own.
+  (`distant_land.grass.clearance`) says how far, and "Uneven clearance edge"
+  (`distant_land.grass.clearance_variation`) how uneven. A mod can give an object its own values for both.
 - The distant land has the lit windows of Glow in the Dahrk. `ports/Glow in the Dahrk - distant land`
   lights them at the same hours as the mod lights the windows near the player.
 

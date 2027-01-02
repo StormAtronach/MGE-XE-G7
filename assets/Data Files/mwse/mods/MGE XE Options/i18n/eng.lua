@@ -97,6 +97,8 @@ return {
 	["grassDistanceHelp"] = "1 ends the grass near you. Higher numbers show it farther away.",
 	["grassClearance"] = "Grass clearance",
 	["grassClearanceHelp"] = "How far around a tent or another object of a mod the grass is cleared. 0 clears only the ground under it.",
+	["grassClearanceVariation"] = "Uneven clearance edge",
+	["grassClearanceVariationHelp"] = "How much the clearance changes from place to place. 0 gives an even edge, like a mown one.",
 	["shadows"] = "Sun shadows",
 	["shadowCastCharacters"] = "Characters cast shadows",
 	["shadowCastObjects"] = "Objects cast shadows",
