@@ -115,8 +115,10 @@ fn collect_dirty_cell_partners(
     let Some(references) = usage_info.exterior_references() else {
         return partners;
     };
-    for reference in references.values() {
-        if reference.vis_index != 0
+    // The same members as the merge has.
+    for (key, reference) in references {
+        if key.source().is_synthetic()
+            || reference.vis_index != 0
             || !dirty_cells.contains(&super::units::MergeUnitKey::new(
                 reference.cell_coords().0,
                 reference.cell_coords().1,

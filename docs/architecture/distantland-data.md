@@ -179,24 +179,35 @@ f32   min_static_size
 object table (`ObjectTable`)
    u32 sourceCount, sourceCount × {u32 length, char[length] plugin file name in lower case}
    u32 partCount,   partCount × ObjectPart
-       └─ 16 bytes: {u32 source, u32 index, u32 place, u32 member}
+       └─ 24 bytes: {u32 source, u32 index, u32 place, u32 member, u32 look,
+                     u32 nodeState}
    u32 meshCount,   meshCount × {u32 length, char[length] normalized mesh name, u32 staticIndex}
-window list                               end of file
+switch list                               end of file
    u32 length, char[length] JSON, u32 length again
 ```
 
 - The object table lets a running game change single objects ([mwse-api.md](mwse-api.md)). A part says
   where the reference `index` of the plugin `source` is: in the exterior place `place`, and there as
   the component `member` of a merged static, or as the whole place (`0xFFFFFFFF`). The parts are
-  sorted by source and index. Grass is not in the table.
+  sorted by source, index, look and node state. Grass is not in the table.
+- `look` is 0 for the mesh of the plugin. A mesh that a mod named for the object in `switch_meshes` has a
+  place of its own, and `look` is the number of the pair among those that the objects need, from 1. It stays hidden until a mod sets
+  the switch of the object.
 - The meshes are those that a mod declared with `addable_meshes` in its metadata file. They are in
-  the shards also when no place uses them.
-- A window that Glow in the Dahrk switches has two places, its pane by day (`member` is `DAY_PANE`,
-  `0xFFFFFFFE`) and its pane by night (`NIGHT_PANE`, `0xFFFFFFFD`). The pane by night stays hidden
-  until a mod lights the window.
-- The window list is `{"sources": [...], "windows": [[source, index, x, y], ...]}`: the reference of
-  each window and its place. Lua reads it from the end of the file, which is why the length stands
-  after the text too. A mod names a window by its number in this list. Readers reject bytes after it.
+  the shards also when no place uses them. A mesh with a switch node has two entries: its own static and that
+  of the node in the state 0.
+- `nodeState` is the state of the switch node in the mesh that shows the part, or `0xFFFFFFFF` for a part
+  that is not below such a node. Each state has a place of its own, and the ones from 1 on stay hidden
+  until a mod sets the switch. Only the nodes that a mod named in `switch_nodes` are in the files. Any
+  look of an object can have such a node.
+- The switch list is `{"sources": [...], "meshes": [...], "nodes": [[name, [state, ...]], ...],
+  "switches": [[source, index, x, y, z, [mesh, ...]], ...], "addable": [mesh, ...], "missing": [mesh, ...]}`.
+  A switch has the reference, its place, and the mesh of each state. A switch node has two numbers in place of
+  these meshes: its entry in `nodes` and the mesh that has the node. Sources, meshes and nodes are numbers in
+  their lists, from 0. `addable` has the meshes of `addable_meshes`. `missing` names the
+  meshes of pairs that an object needs and that the generator could not make, or that are grass. Both sides make the same list from the object table
+  (`ObjectTable::switches`), and record 19 has one byte for each entry, `0` for the state 0. Lua reads the list from the
+  end of the file, which is why the length stands after the text too. Readers reject bytes after it.
 
 - `staticIndex` indexes the shard-major concatenation of §3. `visIndex` 0 means always
   visible. `rot` is Euler angles. Empty interior blocks are left out.

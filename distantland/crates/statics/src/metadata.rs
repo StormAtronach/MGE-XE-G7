@@ -181,6 +181,19 @@ struct DistantLandMetadata {
     water: Option<WaterSection>,
     /// Meshes that the mod adds to the distant land while the game runs.
     addable_meshes: Vec<String>,
+    /// The meshes of the plugins, each with the one that the mod switches on in its place.
+    switch_meshes: BTreeMap<String, OtherMeshes>,
+    /// The switch nodes that the mod sets: the name of the node, and the names of its children in the order
+    /// of the states.
+    switch_nodes: BTreeMap<String, Vec<String>>,
+}
+
+/// The value of a key of `switch_meshes`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum OtherMeshes {
+    One(String),
+    Several(Vec<String>),
 }
 
 /// The newest `water.version` this generator reads.
@@ -272,6 +285,23 @@ impl DistantLandMetadata {
             if !key.is_empty() {
                 builder.insert_addable_mesh(key.into_owned());
             }
+        }
+
+        for (old, others) in &self.switch_meshes {
+            let others = match others {
+                OtherMeshes::One(mesh) => std::slice::from_ref(mesh),
+                OtherMeshes::Several(meshes) => meshes,
+            };
+            for new in others {
+                let [old, new] = [old, new].map(|mesh| normalize_mesh_override_key(mesh).into_owned());
+                if !old.is_empty() && !new.is_empty() && old != new {
+                    builder.insert_switch_mesh(old, new);
+                }
+            }
+        }
+
+        for (node, states) in &self.switch_nodes {
+            builder.insert_switch_node(node, states);
         }
     }
 }

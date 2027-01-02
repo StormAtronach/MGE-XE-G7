@@ -85,6 +85,15 @@ statics = {
 # Meshes that the mod adds to the distant land while the game runs
 addable_meshes = ['meshes\foo\tent.nif']
 
+# Other meshes that the mod can show in the place of the ones that the plugins have
+[tools.mge-xe.distantland.switch_meshes]
+'meshes\x\old_house.nif' = 'meshes\foo\new_house.nif'
+'meshes\foo\hut.nif' = ['meshes\foo\hut_burnt.nif', 'meshes\foo\hut_ruin.nif']
+
+# A NiSwitchNode of the mod's meshes that the mod can set
+[tools.mge-xe.distantland.switch_nodes]
+FooShutters = ["CLOSED", "OPEN"]
+
 # Dynamic visibility groups
 [[tools.mge-xe.distantland.dynamic_visibility]]
 kind = "journal"
@@ -128,7 +137,17 @@ linked_objects = ["foo_lighthouse_lamp", "foo_lighthouse_door"] # Objects sharin
 ### Meshes That a Mod Adds (`addable_meshes`)
 
 * **`addable_meshes`** (array of strings, optional)  
-  Mesh paths, written like the keys of `statics`. Numidium puts these meshes into the distant land files even when no plugin places them and even when they are smaller than the size limit. A mod can then show them far away with the Lua module `distantLand` (see [the mge API](architecture/mwse-api.md)). Numidium leaves out a mesh that `distantLand.add` names but no metadata file lists, and writes its name to `nirender-host.log`.
+  Mesh paths, written like the keys of `statics`. Numidium puts these meshes into the distant land files even when no plugin places them and even when they are smaller than the size limit. A mod can then show them far away with the Lua module `distantLand` (see [the mge API](architecture/mwse-api.md)). Numidium leaves out a mesh that `distantLand.add` names but no metadata file lists, and writes its name to `MWSE.log`.
+
+### Meshes That a Mod Switches (`switch_meshes`)
+
+* **`switch_meshes`** (table of strings or arrays of strings, optional)  
+  Each key is a mesh that objects of the plugins have, and its value is another mesh for the same place, or an array of several. All are written like the keys of `statics`. Numidium puts the other meshes beside each exterior object that has the first one, and keeps them hidden. A mod shows one of them with the Lua function `distantLand.setSwitch` (see [the mge API](architecture/mwse-api.md)), for all of these objects or only for the ones that it chooses. All of these meshes are in the distant land even when they are smaller than the size limit. A new mesh does not take over the entries that `statics` has for the old one, so add entries for it if it needs them. Grass cannot be switched. Each object takes some room in the files even if no mod ever switches it, so name only the meshes that the mod needs. If two mods name another mesh for the same object, it can show either of them.
+
+### Parts of a Mesh That a Mod Switches (`switch_nodes`)
+
+* **`switch_nodes`** (table of arrays of strings, optional)  
+  Each key is the name of a `NiSwitchNode`, and its value lists the names of 2 to 200 of its children. The first child is state 0, which the distant land shows until a mod sets another state with `distantLand.setSwitch`. Upper and lower case do not matter. If a mesh has no child with one of the names, Numidium takes the child at that place in the node. The node must be a child of the mesh's root, and only the first listed node of a mesh has a switch. Numidium puts all listed children into the distant land files of every mesh with this node, so a mod can choose the state of each object, also far away. Without this key, a switch node shows the child that is active in the file. If two mods list the same node with other children, the one that Numidium reads later wins, and the log of the generator has a warning.
 
 ---
 

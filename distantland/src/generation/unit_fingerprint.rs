@@ -106,10 +106,10 @@ pub(crate) fn build_static_state(
                 if distant_static.kept_whatever_size {
                     writer.write_str("kept_as_lamp");
                 }
-                // The key of a pane has no file of its own, and the colours of a lit one are from
-                // its textures: the vertices say it all.
-                if distant_static.pane.is_some() {
-                    writer.write_str("pane");
+                // The key of a state of a switch node has no file of its own, and the colours of a
+                // stack of maps are from its textures: the vertices say it all.
+                if distant_static.node_state.is_some() {
+                    writer.write_str("node_state");
                     for subset in &distant_static.subsets {
                         writer.write_f32(subset.emissive);
                         writer.write_bytes(bytemuck::must_cast_slice(&subset.vertices));
@@ -273,13 +273,14 @@ fn build_merge_units(
     let mut cells: BTreeMap<(i32, i32), Vec<_>> = BTreeMap::new();
     if let Some(references) = usage.exterior_references() {
         for (&key, reference) in references {
-            if reference.vis_index != 0 {
+            // The same members as the merge has: a place that the generator made stays alone.
+            if key.source().is_synthetic() || reference.vis_index != 0 {
                 continue;
             }
             let Some(distant_static) = distant_statics.get(reference.id.as_ref()) else {
                 continue;
             };
-            // The same members as the merge has: water and a static with a dry space stay alone.
+            // Water and a static with a dry space stay alone.
             if distant_static.static_type == StaticType::StaticGrass
                 || distant_static.bounding_sphere.radius * reference.scale < 32.0
                 || distant_static.stays_alone()
@@ -389,7 +390,8 @@ fn build_texture_units(
 fn fingerprint_statics_global(projections: &Projections, usage: &UsageInfo<'_>) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
     // v4: dedicated grass placements carry their interior cell name. v5: the addable meshes.
-    writer.write_str("statics_global_v5");
+    // v6: the pairs of meshes that a mod switches between.
+    writer.write_str("statics_global_v6");
     writer.write_u64(projections.interiors.len() as u64);
     for (key, value) in &projections.interiors {
         writer.write_str(key);
@@ -413,6 +415,19 @@ fn fingerprint_statics_global(projections: &Projections, usage: &UsageInfo<'_>) 
     writer.write_u64(projections.overrides.addable_meshes.len() as u64);
     for mesh in &projections.overrides.addable_meshes {
         writer.write_str(mesh);
+    }
+    writer.write_u64(projections.overrides.switch_meshes.len() as u64);
+    for (old, new) in &projections.overrides.switch_meshes {
+        writer.write_str(old);
+        writer.write_str(new);
+    }
+    writer.write_u64(projections.overrides.switch_nodes.len() as u64);
+    for (node, states) in &projections.overrides.switch_nodes {
+        writer.write_str(node);
+        writer.write_u64(states.len() as u64);
+        for state in states {
+            writer.write_str(state);
+        }
     }
     projections.overrides.dynamic_visibility.write_canonical(&mut writer);
     projections.settings.write_canonical(&mut writer);

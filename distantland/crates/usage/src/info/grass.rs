@@ -152,7 +152,7 @@ fn within_foreign_record_tolerance(path: &Path) -> Result<bool> {
 /// `None` means the record is missing or malformed, which makes the plugin unloadable.
 fn declared_masters(path: &Path) -> Option<Vec<String>> {
     let header = Header::from_path(path).ok()?;
-    Some(header.masters.into_iter().map(|(name, _)| name).collect())
+    Some(header.masters.iter().map(|(name, _)| master_filename(name)).collect())
 }
 
 /// Indexes the data directories by lowercased filename, for resolving bare master names.
@@ -503,7 +503,11 @@ pub(super) fn load_grass_plugins<'a>(
             .source_id(path)
             .with_context(|| format!("Grass plugin source was not interned: {}", path.display()))?;
         let masters = plugin.header().map_or_else(Vec::new, |header| {
-            header.masters.iter().map(|(name, _)| name.to_ascii_lowercase()).collect()
+            header
+                .masters
+                .iter()
+                .map(|(name, _)| master_filename(name).to_ascii_lowercase())
+                .collect()
         });
         loaded.push(LoadedGrassPlugin {
             source,

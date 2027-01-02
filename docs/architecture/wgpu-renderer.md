@@ -63,7 +63,7 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
 | 16 | the weather of the game (`Deviceless::sendWeather`), for the post shaders | no | with each environment record |
 | 17 | the cell of the next map tile (`Deviceless::mapTileSource`), which the helper draws from the distant land: version, x, y, the height of the sea | no | at a crossing of a cell border and at a new place, before the plugin's record of each such tile |
 | 18 | the layer of the save (`MGE_DistantLandLayerSet`): version, the JSON text with its length. It has all changes of the distant land by mods ([mwse-api.md](mwse-api.md)) | yes | after a change by a mod and after each load |
-| 19 | the lit windows (`MGE_DistantLandWindowsSet`): version, the count, a character `1` or `0` for each window of the list in `usage.data` | yes | when a mod lights or darkens a window |
+| 19 | the switches of the distant land (`MGE_DistantLandSwitchesSet`): version, the count, a digit for the state of each switch of the list in `usage.data` | yes | when a mod sets a switch |
 
 A kept record (bit `0x80000000`) stays in the stream, so a capture file holds it. Use kept
 records for state. The next free id is 20. The ids are constants at the top of `renderer.rs`

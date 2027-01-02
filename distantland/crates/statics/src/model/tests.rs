@@ -2566,11 +2566,12 @@ fn build_test_window_nif_with(night: bool, day: &str) -> Vec<u8> {
     stream.save_bytes().expect("serialize test nif")
 }
 
-/// The window is a static for the day and one for the night, each with the radius of the house. The
-/// night has the colours of its maps in the vertices. The mesh near the player comes before a `_dist`
-/// mesh without the night, a window can show nothing by day, and a mesh that a mod adds stays whole.
+/// Each state of a switch node that a mod named is a static with the radius of the house. The later one
+/// has the colours of its maps in the vertices. The mesh near the player comes before a `_dist` mesh with
+/// the state 0 alone, a state can show nothing, and a mesh that a mod adds stays whole, as all do when no
+/// mod names the node.
 #[test]
-fn from_nif_makes_a_static_of_each_half_of_a_window() {
+fn from_nif_makes_a_static_of_each_state_of_a_switch_node() {
     let dir = tempdir().expect("tempdir");
     let root = dir.path();
     write_test_mesh_asset(root, "house.nif", &build_test_window_nif(true));
@@ -2593,11 +2594,18 @@ fn from_nif_makes_a_static_of_each_half_of_a_window() {
         DistantStatic::from_nif_with_identity(mesh, &vfs, 1.0, 500.0, false, 1.0, false, false, overrides)
     };
 
+    let mut overrides = StaticOverrides::default();
+    let states = ["OFF", "on"].map(str::to_owned).to_vec();
+    overrides.switch_nodes.insert("NightDaySwitch".to_owned(), states);
+
     for mesh in ["house.nif", "far.nif"] {
-        let extraction = read(mesh, &StaticOverrides::default());
+        let extraction = read(mesh, &overrides);
         let house = extraction.distant_static.expect("the house");
-        let panes = extraction.panes.expect("the window");
-        let (day, night) = (panes.day.expect("the window by day"), panes.night);
+        let switch = extraction.switch.expect("the window");
+        assert_eq!(switch.node, "NightDaySwitch");
+        let [Some(day), Some(night)] = &switch.states[..] else {
+            panic!("two states");
+        };
         assert_eq!((house.subsets.len(), day.subsets.len(), night.subsets.len()), (1, 1, 1));
         assert!(!house.stays_alone() && day.stays_alone() && night.stays_alone());
         assert!(house.kept_whatever_size && night.kept_whatever_size);
@@ -2614,14 +2622,36 @@ fn from_nif_makes_a_static_of_each_half_of_a_window() {
         assert!((color - expected).abs().max_element() < 0.01, "{color}");
     }
 
-    let empty = read("empty.nif", &StaticOverrides::default());
-    assert!(empty.distant_static.is_some() && empty.panes.is_some_and(|panes| panes.day.is_none()));
+    let empty = read("empty.nif", &overrides);
+    assert!(empty.distant_static.is_some() && empty.switch.is_some_and(|switch| switch.states[0].is_none()));
 
-    let dark = read("dark.nif", &StaticOverrides::default());
-    assert!(dark.distant_static.is_none() && dark.panes.is_none());
-    let mut overrides = StaticOverrides::default();
+    let dark = read("dark.nif", &overrides);
+    assert!(dark.distant_static.is_none() && dark.switch.is_none());
+    // Both meshes of a pair are kept whatever their size, and the states of a node too.
+    let mut usage = crate::UsageInfo::default();
+    usage.mesh_scale_maximums.insert("dark.nif", 1.0);
+    usage.declare_switch_meshes([("dark.nif", "house.nif")]);
+    let (statics, _) = crate::create_distant_statics_with_identities(&usage, &vfs, 500.0, 1.0, &overrides);
+    assert_eq!(
+        statics.keys().collect::<Vec<_>>(),
+        [
+            "dark.nif",
+            "house.nif",
+            "house.nif|NightDaySwitch|0",
+            "house.nif|NightDaySwitch|1"
+        ]
+    );
+    assert!(statics.values().all(|static_| static_.kept_whatever_size));
+    assert_eq!(crate::node_states(&statics)["house.nif"].states.len(), 2);
+
+    // The house is under the limit of its size without the window.
+    let unnamed = read("house.nif", &StaticOverrides::default());
+    assert!(unnamed.distant_static.is_none() && unnamed.switch.is_none());
+    // What one mod adds keeps the switch of another mod, for the houses that are placed already.
     overrides.addable_meshes.insert("house.nif".to_owned());
-    let whole = DistantStatic::from_nif_with_identity("house.nif", &vfs, 1.0, 0.0, false, 1.0, false, false, &overrides);
-    assert!(whole.panes.is_none());
-    assert_eq!(whole.distant_static.expect("the house").subsets.len(), 2);
+    assert!(read("house.nif", &overrides).switch.is_some());
+    // The name of the node has no case, also where the mesh is searched for it.
+    let states = overrides.switch_nodes.remove("NightDaySwitch").unwrap();
+    overrides.switch_nodes.insert("nightdayswitch".to_owned(), states);
+    assert!(read("far.nif", &overrides).switch.is_some());
 }

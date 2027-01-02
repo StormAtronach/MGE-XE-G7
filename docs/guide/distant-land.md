@@ -153,15 +153,21 @@ constants `HANDOFF`, `HANDOFF_BAND`, and `HANDOFF_CULL` say where. The shader us
 
 A mod can hide objects of the distant land and add others, with lights, smoke, and ground without
 grass. The save keeps these changes, and the Lua module `distantLand` sends all of them after each
-change ([mwse-api.md](../architecture/mwse-api.md)). The files stay as they are.
+change ([mwse-api.md](../architecture/mwse-api.md)). Each mod has a layer of its own, and the renderer gets
+all of them as one. The files stay as they are.
 
 - A hidden static gets a group of its own (`HIDDEN_GROUP`) that is never shown. If it is a part of a
   merged static, the reader threads read that static again without its triangles.
 - An added static is a place after the places of the files.
-- A window has one place for the day and one for the night. Record 19 says which windows are lit, and
-  the layer hides the other place of each. The save does not keep these states.
+- An object with a switch has all of its states in the files: the plugin's mesh and the ones that mods
+  named for it (`switch_meshes`), or the children of a node that a mod named (`switch_nodes`). Record 19 has the state of each
+  switch, and the other states are hidden in the same way. Nothing else is made or read for it, except
+  for an object in a merged static. The save does not keep these states.
 - A thread does the long work (`Work`): the buffers with the added places, and the search for the
-  grass in the circles. A frame takes its result with the rest of the layer.
+  grass on cleared ground. A frame takes its result with the rest of the layer.
+- Cleared ground (`statics/ground.rs`) is a circle, or the bounding box of an object seen from above. Around a
+  box the grass thins out across the distance that its mod gave, or else `distant_land.grass.clearance`. Each blade has a fixed number from its place,
+  so it does not come and go when the layer changes. A change of the setting starts the search again.
 
 ## Grass
 

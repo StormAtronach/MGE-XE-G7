@@ -241,6 +241,9 @@ interior_wind = 0.075
 # How far the grass goes, from 1 to 4. 1 ends it near you. 3 goes three times as far, and the
 # grass gets sparser with the distance.
 distance = 3.0
+# How far the grass goes away around a tent or another object that a mod adds, from 0 to 512 game units.
+# It comes back across that distance. 0 clears only the ground under the object.
+clearance = 64.0
 
 # Dynamic sun shadows.
 [distant_land.shadows]

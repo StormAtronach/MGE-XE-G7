@@ -1,6 +1,6 @@
 //! Shared override value types consumed while parsing plugin usage.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use hashbrown::HashMap;
@@ -136,4 +136,10 @@ pub struct StaticOverrides {
     pub water_names: WaterNames,
     /// Meshes that a mod adds while the game runs, as mesh keys.
     pub addable_meshes: BTreeSet<String>,
+    /// The mesh keys of the pairs of `switch_meshes`: the mesh in the plugins, and the one that a mod
+    /// switches on in its place.
+    pub switch_meshes: BTreeSet<(String, String)>,
+    /// The switch nodes in meshes that a mod sets: the name of each node, and the names of its children in
+    /// the order of the states.
+    pub switch_nodes: BTreeMap<String, Vec<String>>,
 }

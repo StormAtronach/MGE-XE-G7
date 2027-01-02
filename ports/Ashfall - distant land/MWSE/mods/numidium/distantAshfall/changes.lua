@@ -8,7 +8,7 @@
 	cell has one when it unloads.
 ]]--
 
-local distantLand = require("distantLand")
+local layer = require("distantLand").layer("Distant Ashfall")
 local referenceController = require("mer.ashfall.referenceController")
 
 -- The colour and the radius that Ashfall gives to a fire without an own one.
@@ -17,9 +17,17 @@ local FIRE_RADIUS = 512
 
 local BURNT = "numidium:distantAshfall:burnt"
 
+local metadata = toml.loadMetadata("Distant Ashfall").tools
+
 local structures = {}
-for _, mesh in ipairs(toml.loadMetadata("Distant Ashfall").tools["mge-xe"].distantland.addable_meshes) do
+for _, mesh in ipairs(metadata["mge-xe"].distantland.addable_meshes) do
 	structures[mesh:lower()] = true
+end
+
+-- How far the grass goes away around the meshes that have a distance of their own.
+local grassClearance = {}
+for mesh, distance in pairs(metadata["distant-ashfall"] and metadata["distant-ashfall"].grass_clearance or {}) do
+	grassClearance[mesh:lower()] = distance
 end
 
 --- The handles of the lit fires, each with the hour at which its fuel is gone, or 0 while the fire is
@@ -38,12 +46,6 @@ local function lightOf(reference)
 		radius = object.radius or FIRE_RADIUS,
 		color = object.color or FIRE_COLOR,
 	}
-end
-
---- The radius on the ground of the object, for the grass under it.
-local function radiusOf(reference)
-	local box = reference.object.boundingBox
-	return box and math.max(-box.min.x, box.max.x, -box.min.y, box.max.y) * reference.scale
 end
 
 local function isStructure(reference)
@@ -74,7 +76,8 @@ local function wantedFor(reference)
 		mesh = structure and reference.object.mesh or nil,
 		light = (fire or isTorch) and lightOf(reference) or nil,
 		smoke = fire and true or nil,
-		clearGrass = radiusOf(reference),
+		clearGrass = reference.object.boundingBox,
+		grassClearance = grassClearance[(reference.object.mesh or ""):lower()],
 	}
 end
 
@@ -83,7 +86,7 @@ end
 local near = {}
 
 local function remove(handle)
-	distantLand.remove(handle)
+	layer.remove(handle)
 	fires()[tostring(handle)] = nil
 end
 
@@ -95,12 +98,12 @@ local function refreshPlaced(reference)
 		{ wanted.orientation.x, wanted.orientation.y, wanted.orientation.z },
 		wanted.scale,
 		wanted.light ~= nil,
+		wanted.grassClearance,
 	})
 	local shown = data.distantLand
-	-- The entry of a fire that burnt down while the player was away is gone.
-	local burnt = shown and shown.fire and not fires()[tostring(shown.handle)]
 	near[reference] = shown or false
-	if shown and shown.key == key and not burnt then
+	-- The entry of a fire that burnt down while the player was away is gone.
+	if shown and shown.key == key and layer.has(shown.handle) then
 		return
 	end
 	if shown then
@@ -109,9 +112,10 @@ local function refreshPlaced(reference)
 	end
 	if wanted then
 		local fire = wanted.smoke ~= nil
-		data.distantLand = { handle = distantLand.add(wanted), key = key, fire = fire }
-		if fire then
-			fires()[tostring(data.distantLand.handle)] = 0
+		local handle = layer.add(wanted)
+		data.distantLand = handle and { handle = handle, key = key, fire = fire } or nil
+		if handle and fire then
+			fires()[tostring(handle)] = 0
 		end
 	end
 	near[reference] = data.distantLand or false
@@ -124,10 +128,10 @@ local function refreshTree(reference)
 		return
 	end
 	local felled = reference.disabled and data.ashfallDestroyedHarvestable
-	if felled and not data.distantLandHides then
-		data.distantLandHides = distantLand.hide(reference) or nil
-	elseif data.distantLandHides and not felled then
-		distantLand.show(reference)
+	if felled then
+		data.distantLandHides = layer.hide(reference) or nil
+	elseif data.distantLandHides then
+		layer.show(reference)
 		data.distantLandHides = nil
 	end
 end
@@ -220,7 +224,7 @@ event.register(tes3.event.referenceDeactivated, function(e)
 		near[reference] = nil
 	elseif reference.sourceMod then
 		if replacing and reference.disabled then
-			distantLand.hide(reference)
+			layer.hide(reference)
 		else
 			refreshTree(reference)
 		end

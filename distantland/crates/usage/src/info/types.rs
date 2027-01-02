@@ -1,8 +1,10 @@
 use super::*;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use distantland_foundation::code_page;
 use itertools::Itertools;
 
 /// A case-insensitive string, typically used for object IDs.
@@ -114,6 +116,16 @@ impl ReferenceSources {
     fn test() -> Self {
         Self(Arc::from(["test.esp".to_owned()]))
     }
+}
+
+/// The file name of a master. The plugin reader decodes all text as WINDOWS-1252, which loses nothing, so
+/// the encode gives the bytes of the plugin back. The game reads them in the code page of the computer.
+pub(super) fn master_filename(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_owned();
+    }
+    let bytes = bytes_io::Writer::new(Vec::new()).encode(name).ok();
+    bytes.map_or_else(|| name.to_owned(), |bytes| code_page::decode(&bytes))
 }
 
 fn normalized_filename(path: &Path) -> Option<String> {
@@ -299,17 +311,56 @@ pub struct ObjectHolder {
     pub holder: StableRefKey,
     /// For a merged mesh, the number of the reference among its members.
     pub member: Option<u32>,
+    /// 0 for the mesh of the plugin, or from 1 the number of the pair in `switch_meshes`.
+    pub look: u32,
+    /// The state of the switch node in the mesh that shows this place.
+    pub node_state: Option<u32>,
 }
 
-/// The places of the window of a reference, which is not in the place of its mesh.
+/// A place that the generator made for a reference beside its own one.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WindowPanes {
+pub struct ExtraPlace {
     pub reference: StableRefKey,
-    /// `None` for a window that only shows something at night.
-    pub day: Option<StableRefKey>,
-    pub night: StableRefKey,
-    /// The place of the reference, which a mod can need for the hour of the window.
-    pub at: [f32; 2],
+    /// As [`ObjectHolder::look`].
+    pub look: u32,
+    pub holder: StableRefKey,
+    /// The place of the reference, which a mod can need to choose its objects.
+    pub at: [f32; 3],
+}
+
+/// The most states of a switch: the record for the renderer has one byte for each, from `0` on.
+pub const MOST_SWITCH_STATES: usize = 200;
+
+/// The switch node of a mesh, and the key of the static of each state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeStates {
+    pub name: Arc<str>,
+    /// `None` for a state that shows nothing.
+    pub states: Vec<Option<String>>,
+}
+
+impl NodeStates {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            states: Vec::new(),
+        }
+    }
+}
+
+/// The places of the switch node of a reference, which are not in the place of its mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedNode {
+    pub name: Arc<str>,
+    /// The mesh that has the node.
+    pub mesh: String,
+    pub reference: StableRefKey,
+    /// Which mesh of the reference has the node, as [`ObjectHolder::look`].
+    pub look: u32,
+    /// `None` for a state that shows nothing.
+    pub states: Vec<Option<StableRefKey>>,
+    /// The place of the reference, which a mod can need to choose the state.
+    pub at: [f32; 3],
 }
 
 /// Global repository of collected object and placement data from plugins.
@@ -332,8 +383,9 @@ pub struct UsageInfo<'a> {
     /// The meshes of the light records that light ([`LightRecord::lights`]) and that a reference
     /// places: the lamps. A lamp's mesh with a glowing part passes the size limit.
     pub lamp_meshes: HashSet<&'a str>,
-    /// The meshes that a mod declared in `addable_meshes`. They pass the size limit.
-    pub addable_meshes: HashSet<&'a str>,
+    /// The meshes that a mod declared in `addable_meshes`, and both of each pair of `switch_meshes`. They
+    /// pass the size limit.
+    pub kept_meshes: HashSet<&'a str>,
     /// The maximum scale at which each mesh is found in the world.
     pub mesh_scale_maximums: HashMap<&'a str, f32>,
     /// Placed references mapped by their cell identifier. Exterior references are under [`EXTERIOR_CELL`].
@@ -363,8 +415,19 @@ pub struct UsageInfo<'a> {
     pub(super) disable_targets: HashSet<UString>,
     /// Where the geometry of each exterior reference that is not grass is, filled by the merge.
     pub object_holders: Vec<ObjectHolder>,
-    /// The windows of the exterior that a mod can light, filled by [`UsageInfo::place_panes`].
-    pub windows: Vec<WindowPanes>,
+    /// The switch nodes of the exterior, filled by [`UsageInfo::place_switch_nodes`].
+    pub switch_nodes: Vec<PlacedNode>,
+    /// The pairs of `switch_meshes`, the mesh of the plugins first. A look is a number in this list,
+    /// from 1.
+    pub switch_meshes: Vec<(&'a str, &'a str)>,
+    /// The meshes of these pairs that an object needs and that are not in the distant land: the file is
+    /// not there, it has nothing to draw, or an override leaves it out.
+    pub missing_switch_meshes: BTreeSet<&'a str>,
+    /// The names of the states of each switch node that a mod named, for the list that the mods read.
+    pub node_state_names: BTreeMap<&'a str, &'a [String]>,
+    /// The places of the new meshes of these pairs, filled by [`UsageInfo::place_switch_meshes`], and
+    /// the states of a node that is no switch ([`UsageInfo::forget_lost_states`]).
+    pub extra_places: Vec<ExtraPlace>,
     /// What the two disable rules actually did, for the generation report.
     pub script_disable: ScriptDisableReport,
     /// Set once [`UsageInfo::release_post_fingerprint_fields`] has run.
@@ -405,7 +468,7 @@ impl<'a> UsageInfo<'a> {
             .map(|(index, mesh)| {
                 let scale = self.mesh_scale_maximums.entry(mesh).or_insert(1.0);
                 *scale = scale.max(1.0);
-                self.addable_meshes.insert(mesh);
+                self.kept_meshes.insert(mesh);
                 let place = DistantReference {
                     id: Cow::Borrowed(mesh),
                     deleted: false,
@@ -423,45 +486,124 @@ impl<'a> UsageInfo<'a> {
         }
     }
 
-    /// Places the panes of each reference whose mesh has them: `panes_of` answers the keys of the
-    /// mesh's window by day, if it has one, and by night. In an interior, the window is always the
-    /// one by day.
-    pub fn place_panes(&mut self, panes_of: impl Fn(&str) -> Option<(Option<String>, String)>) {
-        let mut next = self.next_reference_index(SourceId::SYNTHETIC);
-        for (name, references) in &mut self.cells {
-            let mut panes = Vec::new();
-            for (&reference, place) in references.iter() {
-                let Some((day, night)) = panes_of(&place.id) else { continue };
-                let mut pane = |id: String| {
-                    let (key, mut place) = (StableRefKey::synthetic(next), place.clone());
-                    place.id = Cow::Owned(id);
-                    panes.push((key, place));
-                    next += 1;
-                    key
-                };
-                let day = day.map(&mut pane);
-                if name == EXTERIOR_CELL {
-                    self.windows.push(WindowPanes {
-                        reference,
-                        day,
-                        night: pane(night),
-                        at: [place.translation.x, place.translation.y],
-                    });
-                }
+    /// Takes the pairs of `switch_meshes` whose old mesh a reference has, sorted by the old mesh.
+    pub fn declare_switch_meshes(&mut self, pairs: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        // All of them are read before the first new mesh is entered: a new mesh can be the old one of
+        // another pair, and no reference has it then.
+        let scales = &self.mesh_scale_maximums;
+        let used = pairs.into_iter().filter_map(|(old, new)| Some((old, new, *scales.get(old)?)));
+        for (old, new, of_old) in used.collect_vec() {
+            let others = self.switch_meshes.iter().rev().take_while(|(mesh, _)| *mesh == old).count();
+            if others + 2 > MOST_SWITCH_STATES {
+                tracing::warn!("{new} is left out of switch_meshes: {old} has {others} other meshes already");
+                continue;
             }
-            references.extend(panes);
+            let scale = self.mesh_scale_maximums.entry(new).or_insert(of_old);
+            *scale = scale.max(of_old);
+            self.kept_meshes.extend([old, new]);
+            self.switch_meshes.push((old, new));
         }
     }
 
-    /// Forgets the panes that [`UsageInfo::place_panes`] placed and that are no longer there. A
-    /// window without its pane by night is no window: its pane by day is a part of the building.
-    pub fn forget_lost_panes(&mut self) {
+    /// Places the new mesh of each pair of `switch_meshes` beside the old one, in the exterior. An
+    /// object whose old mesh is not in the distant land gets none.
+    pub fn place_switch_meshes(&mut self, has_static: impl Fn(&str) -> bool) {
+        let mut next = self.next_reference_index(SourceId::SYNTHETIC);
+        let mut looks: HashMap<&str, Vec<(u32, &'a str)>> = HashMap::new();
+        for (look, &(old, new)) in (1..).zip(&self.switch_meshes) {
+            let missing = [old, new].into_iter().filter(|mesh| !has_static(mesh));
+            self.missing_switch_meshes.extend(missing.clone());
+            if missing.count() == 0 {
+                looks.entry(old).or_default().push((look, new));
+            }
+        }
+        let Some(exterior) = self.cells.get_mut(EXTERIOR_CELL).filter(|_| !looks.is_empty()) else {
+            return;
+        };
+        let mut places = Vec::new();
+        for (&reference, place) in exterior.iter() {
+            for &(look, new) in looks.get(place.id.as_ref()).into_iter().flatten() {
+                let holder = StableRefKey::synthetic(next);
+                next += 1;
+                self.extra_places.push(ExtraPlace {
+                    reference,
+                    look,
+                    holder,
+                    at: place.translation.to_array(),
+                });
+                let mut place = place.clone();
+                place.id = Cow::Borrowed(new);
+                places.push((holder, place));
+            }
+        }
+        exterior.extend(places);
+    }
+
+    /// Places the states of each reference whose mesh has a switch node. An interior has the state 0
+    /// alone.
+    pub fn place_switch_nodes(&mut self, nodes: &HashMap<String, NodeStates>) {
+        if nodes.is_empty() {
+            return;
+        }
+        let mut next = self.next_reference_index(SourceId::SYNTHETIC);
+        let looks: HashMap<_, _> = self.extra_places.iter().map(|place| (place.holder, *place)).collect();
+        for (name, references) in &mut self.cells {
+            let in_exterior = name == EXTERIOR_CELL;
+            let mut placed = Vec::new();
+            for (&reference, place) in references.iter() {
+                let Some(node) = nodes.get(place.id.as_ref()) else {
+                    continue;
+                };
+                let count = if in_exterior { node.states.len() } else { 1 };
+                let states = node.states.iter().take(count).map(|state| {
+                    let (key, mut place) = (StableRefKey::synthetic(next), place.clone());
+                    place.id = Cow::Owned(state.clone()?);
+                    placed.push((key, place));
+                    next += 1;
+                    Some(key)
+                });
+                let states = states.collect();
+                if in_exterior {
+                    let (reference, look) = match looks.get(&reference) {
+                        Some(place) => (place.reference, place.look),
+                        None => (reference, 0),
+                    };
+                    self.switch_nodes.push(PlacedNode {
+                        name: node.name.clone(),
+                        mesh: place.id.to_string(),
+                        reference,
+                        look,
+                        states,
+                        at: place.translation.to_array(),
+                    });
+                }
+            }
+            references.extend(placed);
+        }
+    }
+
+    /// Forgets the other meshes and the states of nodes that were placed and are no longer there: a key that
+    /// is free again can go to something else. A node with the state 0 alone is no switch: what it shows is a
+    /// part of the object.
+    pub fn forget_lost_states(&mut self) {
         let Some(exterior) = self.cells.get(EXTERIOR_CELL) else {
             return;
         };
-        self.windows.retain_mut(|window| {
-            window.day = window.day.filter(|day| exterior.contains_key(day));
-            exterior.contains_key(&window.night)
+        self.extra_places.retain(|place| exterior.contains_key(&place.holder));
+        self.switch_nodes.retain_mut(|node| {
+            for state in &mut node.states {
+                *state = state.filter(|place| exterior.contains_key(place));
+            }
+            let stays = node.states.iter().skip(1).any(Option::is_some);
+            if let Some(holder) = node.states[0].filter(|_| !stays) {
+                self.extra_places.push(ExtraPlace {
+                    reference: node.reference,
+                    look: node.look,
+                    holder,
+                    at: node.at,
+                });
+            }
+            stays
         });
     }
 
@@ -537,7 +679,7 @@ impl<'a> UsageInfo<'a> {
         drop(std::mem::take(&mut self.forced_meshes));
         drop(std::mem::take(&mut self.door_meshes));
         drop(std::mem::take(&mut self.lamp_meshes));
-        drop(std::mem::take(&mut self.addable_meshes));
+        drop(std::mem::take(&mut self.kept_meshes));
         drop(std::mem::take(&mut self.mesh_scale_maximums));
         drop(std::mem::take(&mut self.interior_metadata));
         drop(std::mem::take(&mut self.disable_scripts));

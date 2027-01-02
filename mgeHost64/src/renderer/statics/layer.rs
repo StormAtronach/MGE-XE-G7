@@ -2,18 +2,19 @@
 //!
 //! The base of the catalog never goes: an object that is hidden gets the group [`HIDDEN_GROUP`] in
 //! place of its own, and an added object is a place after the places of the files. The long work is on
-//! a thread: the GPU buffers with other added places, and the search for the grass in the circles. A
+//! a thread: the GPU buffers with other added places, and the search for the grass on cleared ground. A
 //! frame takes its result with the whole layer, and the old layer draws until then. An object in a
 //! merged mesh has no place of its own. Its triangles are left out when the mesh is read
 //! ([`Ask::without`]), and a mesh that is on the GPU is read again.
 //!
-//! A window that a mod can light has a place by day, when it shows something then, and one by night.
-//! The one that is not shown has the hidden group too. Without such a mod, all windows are as by day.
+//! An object with a switch has places for each of its states: another mesh, or what is below a switch
+//! node of its mesh. Those of the other states have the hidden group too. Without a mod, all states are 0.
 
 use super::*;
-use distantland::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE, WHOLE_PLACE};
+use distantland::mge_xe::usage_data::WHOLE_PLACE;
 
-use crate::renderer::layer::{AddedObject, ClearedGrass, Layer};
+use super::ground::Clearing;
+use crate::renderer::layer::{AddedObject, Layer};
 
 /// The group of a place that the layer hides. `usage.data` has far fewer groups.
 pub(super) const HIDDEN_GROUP: u16 = u16::MAX;
@@ -35,8 +36,8 @@ pub(super) struct Applied {
     members: HashMap<u32, Members>,
     /// The added objects: their places are in `Catalog::instances` past those of the files.
     add: Vec<AddedObject>,
-    /// The circles without the grass of `grass`.
-    circles: Vec<ClearedGrass>,
+    /// The ground without the grass of `grass`.
+    ground: Vec<Clearing>,
 }
 
 /// The places of the added objects, and the meshes that the files do not have.
@@ -56,8 +57,13 @@ pub(super) struct Work {
 #[derive(Default)]
 struct Made {
     places: Option<MadePlaces>,
-    /// The grass places in the circles.
-    cleared: Option<HashSet<u32>>,
+    cleared: Option<ClearedPlaces>,
+}
+
+/// Cleared ground with the grass places on it.
+struct ClearedPlaces {
+    ground: Vec<Clearing>,
+    places: HashSet<u32>,
 }
 
 /// The places of the added objects, and the buffers with those of the files before them.
@@ -83,28 +89,6 @@ impl Applied {
     pub(super) fn members_of(&self, subset: u32) -> Members {
         self.members.get(&subset).cloned().unwrap_or_default()
     }
-}
-
-/// The places of a window.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Window {
-    day: Option<u32>,
-    night: u32,
-}
-
-/// The windows in `objects`, in the order of the list for the mods (`UsageData::windows`).
-pub(super) fn windows_of(objects: &ObjectTable) -> Vec<Window> {
-    let nights = objects.parts.iter().filter(|part| part.member == NIGHT_PANE);
-    nights
-        .map(|night| {
-            let parts = objects.parts_of(&objects.sources[night.source as usize], night.index);
-            let day = parts.iter().find(|part| part.member == DAY_PANE);
-            Window {
-                day: day.map(|part| part.place),
-                night: night.place,
-            }
-        })
-        .collect()
 }
 
 /// Gives the places in `hidden` the hidden group and the ones in `before` that are not among them
@@ -135,43 +119,45 @@ fn change_groups(
 }
 
 impl Catalog {
-    /// Puts `layer` in the place of the one that `applied` names, with the lit windows of `lit`.
-    /// `added` has the places of its added objects, and `cleared` the grass in its circles, when they
+    /// Puts `layer` in the place of the one that `applied` names, with the states of the switches, a byte for each.
+    /// `added` has the places of its added objects, and `cleared` the grass that it clears, when they
     /// are others than before.
     fn change_layer(
         &mut self,
         layer: &Layer,
-        lit: &[u8],
+        states: &[u8],
         added: Option<Vec<Instance>>,
-        cleared: Option<HashSet<u32>>,
+        cleared: Option<ClearedPlaces>,
         applied: &mut Applied,
     ) -> Changes {
         let mut changes = Changes::default();
 
         let (mut places, mut members) = (HashSet::new(), HashMap::<u32, Vec<u32>>::new());
-        for object in &layer.hide {
-            for part in self.objects.parts_of(object.source.as_bytes(), object.index) {
-                let Some(own) = self.place_instances.get(&part.place).cloned() else {
-                    continue;
-                };
-                if [WHOLE_PLACE, DAY_PANE, NIGHT_PANE].contains(&part.member) {
-                    places.extend(own);
-                    continue;
-                }
-                for instance in own {
-                    let subset = self.instances[instance as usize].subset;
-                    let components = &self.subsets[subset as usize].components;
-                    if components.iter().any(|component| component.member == part.member) {
-                        members.entry(subset).or_default().push(part.member);
-                    }
+        let objects = &self.objects;
+        let hidden_objects = layer.hide.iter().flat_map(|plugin| {
+            let indexes = plugin.indexes.iter();
+            indexes.flat_map(|&index| objects.parts_of(plugin.source.as_bytes(), index))
+        });
+        let hidden_looks = self.switches.iter().enumerate().flat_map(|(number, switch)| {
+            let state = states.get(number).map_or(0, |digit| usize::from(digit.wrapping_sub(b'0')));
+            let states = switch.states.iter().enumerate();
+            states.filter(move |&(other, _)| other != state).flat_map(|(_, parts)| parts)
+        });
+        for part in hidden_objects.chain(hidden_looks) {
+            let Some(own) = self.place_instances.get(&part.place).cloned() else {
+                continue;
+            };
+            if part.member == WHOLE_PLACE {
+                places.extend(own);
+                continue;
+            }
+            for instance in own {
+                let subset = self.instances[instance as usize].subset;
+                let components = &self.subsets[subset as usize].components;
+                if components.iter().any(|component| component.member == part.member) {
+                    members.entry(subset).or_default().push(part.member);
                 }
             }
-        }
-        for (number, window) in self.windows.iter().enumerate() {
-            let is_lit = lit.get(number) == Some(&b'1');
-            let hidden = if is_lit { window.day } else { Some(window.night) };
-            let places_of = |place| self.place_instances.get(&place).cloned();
-            places.extend(hidden.and_then(places_of).into_iter().flatten());
         }
         applied.members = members
             .into_iter()
@@ -187,8 +173,8 @@ impl Catalog {
         });
 
         if let Some(cleared) = cleared {
-            changes.grass_cells = self.clear_grass(cleared, &mut applied.grass);
-            applied.circles = layer.grass.clone();
+            changes.grass_cells = self.clear_grass(cleared.places, &mut applied.grass);
+            applied.ground = cleared.ground;
         }
         if let Some(added) = added {
             self.put_added(added);
@@ -197,22 +183,22 @@ impl Catalog {
         changes
     }
 
-    /// The grass places of the exterior in the circles.
-    fn grass_in(&self, circles: &[ClearedGrass]) -> HashSet<u32> {
-        let mut inside = HashSet::new();
-        let Some(world) = self.worlds.get(&[][..]) else {
-            return inside;
-        };
-        for circle in circles {
-            for cell in cells_around([circle.at[0], circle.at[1], 0.0], circle.radius.max(0.0)) {
-                let Some(cell) = world.grass_cells.get(&cell) else { continue };
-                inside.extend(cell.places.iter().copied().filter(|&index| {
-                    let [x, y, _] = self.grass[index as usize].position;
-                    (x - circle.at[0]).hypot(y - circle.at[1]) <= circle.radius
-                }));
+    /// The grass places of the exterior on cleared ground.
+    fn grass_on(&self, ground: Vec<Clearing>) -> ClearedPlaces {
+        let mut places = HashSet::new();
+        // The cells with grass are few, and a clearing of a mod can have any size.
+        let cells = self.worlds.get(&[][..]).into_iter().flat_map(|world| &world.grass_cells);
+        for (&cell, grass) in cells {
+            let near: Vec<_> = ground.iter().filter(|clearing| clearing.reaches(cell)).collect();
+            if near.is_empty() {
+                continue;
             }
+            places.extend(grass.places.iter().copied().filter(|&index| {
+                let [x, y, _] = self.grass[index as usize].position;
+                near.iter().any(|clearing| clearing.has([x, y]))
+            }));
         }
-        inside
+        ClearedPlaces { ground, places }
     }
 
     /// Takes the places `cleared` away in place of those in `before`. Answers the changed cells.
@@ -265,11 +251,17 @@ impl Catalog {
     /// Adds the places of an object; false for a mesh that the files do not have.
     fn add_object(&self, object: &AddedObject, places: &mut Vec<Instance>) -> bool {
         let name = distantland::vfs::normalize::normalize_mesh_override_key(&object.mesh);
-        let meshes = &self.objects.meshes;
-        let Ok(at) = meshes.binary_search_by(|mesh| mesh.name.as_slice().cmp(name.as_bytes())) else {
-            return false;
-        };
-        let Some(&model) = self.statics.get(meshes[at].id as usize) else {
+        // A mesh with a switch node has two entries.
+        let mut found = false;
+        for mesh in self.objects.meshes.iter().filter(|mesh| *mesh.name == *name.as_bytes()) {
+            found |= self.add_static(mesh.id, object, places);
+        }
+        found
+    }
+
+    /// Adds the places of the static `id` at an object; false when it is not among the files or too small.
+    fn add_static(&self, id: u32, object: &AddedObject, places: &mut Vec<Instance>) -> bool {
+        let Some(&model) = self.statics.get(id as usize) else {
             return false;
         };
         let settings = self.settings;
@@ -327,9 +319,17 @@ impl Statics {
         self.layer_waits = true;
     }
 
-    /// The windows that are lit, a `1` for each, from the next frame on.
-    pub fn set_lit_windows(&mut self, lit: &[u8]) {
-        self.lit_windows = lit.to_vec();
+    /// `distant_land.grass.clearance`, in game units.
+    pub fn set_grass_clearance(&mut self, clearance: f32) {
+        if self.grass_clearance != clearance {
+            self.grass_clearance = clearance;
+            self.layer_waits = true;
+        }
+    }
+
+    /// The states of the switches, a byte for each from `0` on. They count from the next frame on.
+    pub fn set_switches(&mut self, states: &[u8]) {
+        self.switch_states = states.to_vec();
         self.layer_waits = true;
     }
 
@@ -356,8 +356,13 @@ impl Statics {
         self.layer_waits = false;
         let layer = self.layer.clone();
         let other_places = layer.add != self.layer_applied.add;
-        let other_circles = layer.grass != self.layer_applied.circles;
-        if !other_places && !other_circles {
+        let ground: Vec<_> = layer
+            .grass
+            .iter()
+            .map(|ground| Clearing::new(ground, self.grass_clearance))
+            .collect();
+        let other_ground = ground != self.layer_applied.ground;
+        if !other_places && !other_ground {
             self.take_layer(layer, Made::default());
             return;
         }
@@ -367,7 +372,7 @@ impl Statics {
         let (catalog, new, culled) = (catalog.clone(), layer.clone(), gpu.culling.is_some());
         let make = move || Made {
             places: other_places.then(|| catalog.make_places(&device, &new.add, culled)),
-            cleared: other_circles.then(|| catalog.grass_in(&new.grass)),
+            cleared: other_ground.then(|| catalog.grass_on(ground)),
         };
         self.layer_work = Some(Work {
             layer,
@@ -401,9 +406,9 @@ impl Statics {
             }
             added = Some(made.added.places);
         }
-        let changes = catalog.change_layer(&layer, &self.lit_windows, added, made.cleared, &mut self.layer_applied);
+        let changes = catalog.change_layer(&layer, &self.switch_states, added, made.cleared, &mut self.layer_applied);
         if let Some(culling) = gpu.culling.as_mut() {
-            // One write for the places that are close together: all windows can change in one frame.
+            // One write for the places that are close together: all switches can change in one frame.
             for run in changes.places.chunk_by(|place, next| next - place <= LARGEST_GAP) {
                 let (first, last) = (run[0], run[run.len() - 1]);
                 let places = cull_places(catalog.instances[first as usize..=last as usize].iter());
@@ -461,8 +466,8 @@ impl Statics {
 mod tests {
     use super::super::reader_tests::catalog_of_a_missing_shard;
     use super::*;
-    use crate::renderer::layer::HiddenObject;
-    use distantland::mge_xe::usage_data::{AddableMesh, ObjectPart};
+    use crate::renderer::layer::{ClearedGrass, HiddenObjects};
+    use distantland::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart};
 
     fn instance(subset: u32, x: f32, group: u16) -> Instance {
         Instance {
@@ -506,6 +511,8 @@ mod tests {
             index,
             place,
             member,
+            look: 0,
+            node_state: NO_NODE,
         };
         catalog.objects = ObjectTable {
             sources: vec!["a.esp".into()],
@@ -535,23 +542,23 @@ mod tests {
 
     fn change(catalog: &mut Catalog, layer: &Layer, applied: &mut Applied) -> Changes {
         let added = (layer.add != applied.add).then(|| catalog.added_places(&layer.add).places);
-        let cleared = (layer.grass != applied.circles).then(|| catalog.grass_in(&layer.grass));
+        let ground: Vec<_> = layer.grass.iter().map(|ground| Clearing::new(ground, 0.0)).collect();
+        let cleared = (ground != applied.ground).then(|| catalog.grass_on(ground));
         catalog.change_layer(layer, b"", added, cleared, applied)
     }
 
-    fn hide(index: u32) -> HiddenObject {
-        HiddenObject {
+    fn hide(indexes: &[u32]) -> Vec<HiddenObjects> {
+        vec![HiddenObjects {
             source: "a.esp".into(),
-            index,
-            light: None,
-        }
+            indexes: indexes.to_vec(),
+        }]
     }
 
     #[test]
     fn an_object_is_hidden_by_its_place_or_by_its_member() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
         let layer = Layer {
-            hide: vec![hide(1), hide(6), hide(99)],
+            hide: hide(&[1, 6, 99]),
             ..Default::default()
         };
         let changes = change(&mut catalog, &layer, &mut applied);
@@ -567,33 +574,53 @@ mod tests {
         assert!(applied.members_of(1).is_empty());
     }
 
-    /// One of the two places of a window is hidden. A window without a state is as by day, and a
-    /// hidden object hides both.
+    /// What another state has is hidden. A switch without a state is in state 0, and a hidden object hides
+    /// all states.
     #[test]
-    fn a_window_shows_one_of_its_two_places() {
+    fn a_switch_shows_one_of_two_looks() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
-        let part = |place, member| ObjectPart {
+        let part = |place, node_state| ObjectPart {
             source: 0,
             index: 9,
             place,
-            member,
+            member: WHOLE_PLACE,
+            look: 0,
+            node_state,
         };
-        catalog.objects.parts.extend([part(0, DAY_PANE), part(3, NIGHT_PANE)]);
-        catalog.windows = windows_of(&catalog.objects);
-        let window = |day, night| Window { day, night };
-        assert_eq!(catalog.windows, [window(Some(0), 3)]);
-        let mut shown = |lit: &[u8], hide: Vec<HiddenObject>| {
+        catalog.objects.parts.extend([part(0, 0), part(3, 1)]);
+        catalog.switches = catalog.objects.switches();
+        let mut shown = |on: &[u8], hide: Vec<HiddenObjects>| {
             let layer = Layer {
                 hide,
                 ..Default::default()
             };
-            catalog.change_layer(&layer, lit, None, None, &mut applied);
+            catalog.change_layer(&layer, on, None, None, &mut applied);
             [0, 1].map(|at: usize| catalog.instances[at].group)
         };
         assert_eq!(shown(b"", vec![]), [2, HIDDEN_GROUP]);
         assert_eq!(shown(b"1", vec![]), [HIDDEN_GROUP, 0]);
-        assert_eq!(shown(b"1", vec![hide(9)]), [HIDDEN_GROUP; 2]);
+        assert_eq!(shown(b"1", hide(&[9])), [HIDDEN_GROUP; 2]);
         assert_eq!(shown(b"0", vec![]), [2, HIDDEN_GROUP]);
+    }
+
+    /// The other mesh of an object in a merged mesh takes the place of its triangles there.
+    #[test]
+    fn a_switch_takes_an_object_out_of_its_merged_mesh() {
+        let (mut catalog, mut applied) = (catalog(), Applied::default());
+        catalog.objects.parts.push(ObjectPart {
+            source: 0,
+            index: 6,
+            place: 0,
+            member: WHOLE_PLACE,
+            look: 1,
+            node_state: NO_NODE,
+        });
+        catalog.switches = catalog.objects.switches();
+        for (on, group, members) in [(b"0", HIDDEN_GROUP, vec![]), (b"1", 2, vec![1]), (b"0", HIDDEN_GROUP, vec![])] {
+            catalog.change_layer(&Layer::default(), on, None, None, &mut applied);
+            assert_eq!(catalog.instances[0].group, group);
+            assert_eq!(*applied.members_of(1), *members);
+        }
     }
 
     #[test]
@@ -626,7 +653,7 @@ mod tests {
     fn grass_goes_from_a_circle_and_comes_back() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
         let layer = Layer {
-            grass: vec![ClearedGrass {
+            grass: vec![ClearedGrass::Circle {
                 at: [-200.0, 0.0],
                 radius: 400.0,
             }],

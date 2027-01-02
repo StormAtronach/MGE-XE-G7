@@ -215,7 +215,7 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 
 These FFI exports are outside the vtable: `MGE_WaterVolumesSet`,
 `MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet`, `MGE_DistantLandReadyNext`,
-`MGE_DistantLandLayerSet` and `MGE_DistantLandWindowsSet` (`mge/apiffi.cpp` and `exports.def`). The
+`MGE_DistantLandLayerSet` and `MGE_DistantLandSwitchesSet` (`mge/apiffi.cpp` and `exports.def`). The
 water ones reach the helper as records 6 and 7, and the last two as records 18 and 19.
 `MGE_ShaderChainSet` (`mge/apiffi.cpp`) puts a post shader into `[shaders] chain` or takes it out;
 the game menu calls it before `mge.saveConfig`, which writes the file.
@@ -234,7 +234,7 @@ range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast
 look: `distant_land.per_pixel_light_fade` and its `_radius`, `render.tone_curve` (0 to 3, the order
 of mge-config's `ToneCurve`), and `dynamic_ripples`, `blur_contact_hardening`,
 `volume_reflection_cells`, `volume_shadows`, `volume_point_lights` and `volume_caustics` of
-`distant_land.water`. The id 15 is `distant_land.grass.distance`, clamped to its schema range. The game menu's `autodistances.lua` and
+`distant_land.water`. The id 15 is `distant_land.grass.distance` and 18 is `distant_land.grass.clearance`, both clamped to their schema ranges. The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use
@@ -307,77 +307,154 @@ again. The event is not an MWSE event: it has no entry in the MWSE documentation
 ## Changes of the distant land by a mod (distantLand)
 
 The Lua module `distantLand` (`mwse/lib/distantLand.lua`) lets a mod change single objects of the
-distant land in the exterior while the game runs:
+distant land in the exterior while the game runs. There are two ways:
+
+| | Layer | Switch |
+| --- | --- | --- |
+| For | objects that a player or a mod makes or removes during the game | objects that show one of several things, all known before the game starts |
+| Kept in the save | yes | no, the mod sets the state again |
+| Works in cells that the player never visited | only if the mod has the reference | yes |
+
+`include("distantLand")` gives nil with a renderer that does not have the module.
+
+No function raises an error for a wrong value. It returns false and writes one line to `MWSE.log`, with the
+place in the mod. Only `distantLand.layer` raises one, when it gets no name.
+
+### The layer of a mod
 
 ```lua
 local distantLand = include("distantLand")
-if distantLand then
-    distantLand.hide(reference)   -- false for a reference that no plugin has
-    distantLand.show(reference)
+local layer = distantLand and distantLand.layer("My Mod")
 
-    local handle = distantLand.add({
-        position = reference.position,
-        orientation = reference.orientation,       -- no turn without it
-        scale = reference.scale,                   -- 1 without it
-        mesh = "ashfall\\tent\\tent_base.nif",
-        light = { radius = 512, color = { 255, 150, 40 } },
-        smoke = true,                              -- or a strength from 0 to 1
-        clearGrass = 300,                          -- the radius of a circle without grass
-    })
-    distantLand.remove(handle)    -- false for a handle that the save does not have
-end
+-- Later, while a game is loaded:
+layer.hide(reference)
+layer.show(reference)
+
+local handle = layer.add({
+    position = reference.position,
+    orientation = reference.orientation,       -- no turn without it
+    scale = reference.scale,                   -- 1 without it
+    mesh = "ashfall\\tent\\tent_base.nif",
+    light = { radius = 512, color = { 255, 150, 40 } },
+    smoke = true,                              -- or a strength from 0 to 1
+    clearGrass = reference.object.boundingBox, -- no grass under the object and close around it
+    grassClearance = 96,                       -- how far around it; the player's setting without it
+})
+layer.has(handle)
+layer.remove(handle)
+layer.clear()                                  -- takes away all changes of this mod
 ```
 
-`include` gives nil with a renderer that does not have this. Call the functions once for each
-change, and only while a game is loaded. Every field of `add` except `position` is optional: a light
-without a mesh is allowed.
+Call each function once for each change, and only while a game is loaded. Every field of `add` except
+`position` is optional, so a light without a mesh is allowed. `position` is a place in the exterior.
+
+**The name of the layer.** Each mod has a layer of its own, and the save keeps it under its name. Use the name of
+the mod and do not change it later. Get the layer at the start of the mod in each session, because a layer shows
+only when its mod asked for it. If the player removes the mod, its changes no longer show. They come back with
+the mod. If two mods hide the same object, it stays hidden until both show it again.
 
 **The mesh.** The files of the distant land must have the mesh already. A mod names its meshes with
 `addable_meshes` in its metadata file ([mod-metadata-guide.md](../mod-metadata-guide.md)), and the
-distant land is made again at the next start.
+distant land is made again at the next start. `add` writes a line to `MWSE.log` for a mesh that is not there,
+and still adds the light, the smoke and the cleared grass.
+
+**The grass.** `clearGrass` takes the bounding box of the object, which turns and leans with `orientation` and
+has the size of `scale`. No grass is left under the box. Around it the grass thins out as far as the player's
+setting "Grass clearance" says (`distant_land.grass.clearance`, 64 units by default). If an object needs another
+distance, give it with `grassClearance`, in game units. The save keeps that number, and the player's setting does not
+change it. Leave it out for all other objects. Without an object, give `clearGrass` a number. It is the radius of a
+circle, and neither the setting nor `grassClearance` changes it.
 
 **The save.** The module keeps the changes in `tes3.player.data.distantLand` and sends all of them
 to the renderer after each change and each load. The files of the distant land never change. So each
 save has its own changes, and a save without any shows the distant land as it is in the files.
 
 **The name of a reference** is the file name of the plugin that made it and its number there, so a
-new load order does not break a save.
+new load order does not break a save. `hide` returns false for a reference that no plugin has and for one in an
+interior, because the distant land does not have them.
 
 **How it is drawn.** Lua sends the changes of a frame together at the start of the next frame
 (`MGE_DistantLandLayerSet`). The renderer's own program applies them. For an added object it makes
-the new buffers on a thread of its own and draws the old state until they are there.
+the new buffers on a thread of its own and draws the old state until they are there. An entry that it cannot
+read is left out, and the others count.
 
 Limits:
 
 - Only the exterior has changes. Interiors with distant statics do not.
 - Water in an added mesh is not drawn.
-- The changes of a mod that the player removes stay in the save, because nothing calls `remove` any
-  more.
 - An object that the generator left out (too small, or buried) cannot be hidden or shown.
+- The changes of all mods in one save must stay under 1 MiB of text. That is enough for more than 100,000 hidden
+  objects or a few thousand added ones. Above that the distant land stays as it was, and `MWSE.log` says so.
 
 The port [Ashfall - distant land](../../ports/Ashfall%20-%20distant%20land) is an example.
 
-### The windows
+### Objects with a switch
 
-The distant land has the windows of Glow in the Dahrk by day and by night. They are dark until a mod
-lights them:
+Some objects can show one of several things that are all in the files of the distant land. A mod sets
+which one, also in cells that the player has never visited:
 
 ```lua
-for _, window in ipairs(distantLand.windows()) do
-    distantLand.setLit(window, isNight)
-end
+event.register("distantLandReady", function(e)
+    if e.reason ~= "loaded" then return end
+    for _, switch in ipairs(distantLand.switches({ mesh = "foo\\old_house.nif" })) do
+        if inMyTown(switch.x, switch.y) then
+            distantLand.setSwitch(switch, "foo\\new_house.nif")
+        end
+    end
+end)
 ```
 
-`windows` gives one table for each window of the exterior: `source` and `index` name the reference,
-`x` and `y` are its place, and `lit` is its state. Get the list again after the event
-`distantLandReady` with the reason "loaded", because the distant land can be another one then. The
-states of a frame go to the renderer together (`MGE_DistantLandWindowsSet`, record 19). They are not
-in the save, so the mod sets them after each load.
+There are two ways for an object to have a switch:
 
-A mesh has a window if its root has a `NiSwitchNode` named `NightDaySwitch` with a child for the day
-and one for the night (`OFF` and `ON`, or the first two). The generator leaves out the rays of light,
-which are blended. It reads such a mesh in the place of its `_dist` mesh, which would be always dark or
-always lit.
+| | The states | The names of the states |
+| --- | --- | --- |
+| A mod names other meshes for it, as `switch_meshes` in its metadata file ([mod-metadata-guide.md](../mod-metadata-guide.md)) | 0 is the mesh of the plugin, and from 1 on there is one for each other mesh | the meshes |
+| Its mesh has a `NiSwitchNode` that a mod named, as `switch_nodes` in its metadata file | the children of the node, in the order that the mod gave | the names of the children |
+
+`distantLand.switches(filter)` gives a new list with one table for each switch of the exterior. Without a
+filter it has the switches of all mods. The filter can have one or more of these fields:
+
+- `mesh` finds the objects that have this mesh in their plugin, and the switch nodes in this mesh.
+- `name` finds the switch nodes with this name.
+- `reference` finds the switches of this reference.
+
+Each table is there to read. A change of it does nothing.
+
+| Field | |
+| --- | --- |
+| `state` | the number of the state. Every switch starts in state 0 |
+| `states` | the name of each state, from `states[0]` on |
+| `mesh` | the mesh of state 0, or the mesh that has the switch node. Meshes are in lower case, without `meshes\` at the start |
+| `name` | the name of the switch node. It is nil for a switch of meshes |
+| `source`, `index` | the plugin of the reference, in lower case, and the number of the reference there |
+| `x`, `y`, `z` | the place of the reference |
+
+`distantLand.setSwitch(switch, state)` takes the number of a state or its name. The name is safer, because the
+numbers change when another mod names a mesh for the same object. Upper and lower case do not matter.
+
+An object can have several switches, and they do not disturb each other. A house with another mesh still has the
+switch node of that mesh. An object has no switch if a mesh of its pair is not in the distant land, because the
+file is not there, has nothing to draw, or is grass. `MWSE.log` and the log of the generator name such a mesh.
+
+The states of a frame go to the renderer together (`MGE_DistantLandSwitchesSet`, record 19). A switch
+makes nothing new, so a mod can set thousands in one frame.
+
+**The save does not keep the states.** They stay until the game ends, also when the player loads
+another save. A mod whose choice depends on the save sets them again after each load. The list is empty before
+the event `distantLandReady` with the reason "loaded", because the generator can still write other files.
+
+`hide` is stronger. An object that the save hides shows nothing. A switch changes the distant land
+only. Near the player, the mod changes the object itself.
+
+Numidium does not know what a state means. The mod decides it, and the time of each change too.
+
+The node must be a child of the mesh's root, and if a mesh has several nodes that mods named, only the first
+one has a switch. The state 0 looks like the rest of the mesh. The shapes of
+the other states have one texture in the distant land as all others have, so the generator puts the
+colours of their base, dark, detail and glow maps into the vertices, and leaves out the blended shapes. That
+suits a window and not a wall, for which another mesh is better.
+It reads such a mesh in the place of its `_dist` mesh, which mostly has one state alone. An object that a mod
+adds always shows the state 0.
 
 The port [Glow in the Dahrk - distant land](../../ports/Glow%20in%20the%20Dahrk%20-%20distant%20land)
-is an example.
+is an example. It names the node of the windows and sets them by the hours of that mod.

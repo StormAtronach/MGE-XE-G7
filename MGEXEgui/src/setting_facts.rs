@@ -162,6 +162,8 @@ pub const FACTS: &[Fact] = &[
     setting("distant_land.grass.interior_wind", GameMenu),
     // The settings record (version 6).
     setting("distant_land.grass.distance", GameMenu),
+    // The settings record (version 7).
+    setting("distant_land.grass.clearance", GameMenu),
     setting("distant_land.weather.*.wind", GameMenu),
     setting("distant_land.weather.*.fog_ratio", GameMenu),
     setting("distant_land.weather.*.fog_offset", GameMenu),
@@ -381,6 +383,7 @@ mod tests {
             ("distant_land.fog.interior_end", mge_config::FOG_INTERIOR_END_RANGE),
             ("distant_land.grass.interior_wind", mge_config::GRASS_INTERIOR_WIND_RANGE),
             ("distant_land.grass.distance", mge_config::GRASS_DISTANCE_RANGE),
+            ("distant_land.grass.clearance", mge_config::GRASS_CLEARANCE_RANGE),
             ("distant_land.shadows.actor_distance", mge_config::SHADOW_ACTOR_DISTANCE_RANGE),
             (
                 "distant_land.water.volume_reflection_cells",

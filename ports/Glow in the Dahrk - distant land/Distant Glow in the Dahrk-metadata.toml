@@ -4,3 +4,7 @@ description = "Lights the windows of Glow in the Dahrk in the distant land of Nu
 
 [tools.mwse]
 lua-mod = "numidium.distantGlowInTheDahrk"
+
+# The windows: the children of the node are the window by day and the window by night.
+[tools.mge-xe.distantland.switch_nodes]
+NightDaySwitch = ["OFF", "ON"]

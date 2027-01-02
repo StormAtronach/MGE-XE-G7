@@ -49,7 +49,7 @@ use std::thread;
 use super::lamp_grid::{FileLamps, NO_RECORD, SourceLamp};
 use super::layer::Layer;
 use distantland::mge_xe::lights::{
-    EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LIGHT_SMOKE_SIZE, LIGHTS_FILE_NAME, LightBlock, SmokeSource, parse_lights,
+    EXTERIOR_KEY, Key, LIGHT_LAMP_SIZE, LIGHT_SMOKE_SIZE, LIGHTS_FILE_NAME, LightBlock, SmokeSource, key, parse_lights,
 };
 use nirender_wgpu::SceneView;
 use nirender_wgpu::wgpu;
@@ -207,14 +207,15 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|axis| (a[axis] - b[axis]).powi(2)).sum::<f32>().sqrt()
 }
 
-/// The lamps of the exterior with the layer of the save: without the lamp nearest to each light
-/// that the layer hides, and with the lights that it adds.
+/// The lamps of the exterior with the layer of the save: without the lamp of each light that the layer hides,
+/// which is the nearest one of its record, and with the lights that it adds.
 fn layered_lamps(file: &FileLamps, layer: &Layer) -> FileLamps {
     let mut lamps = file.lamps.clone();
-    for place in layer.hide.iter().filter_map(|object| object.light) {
+    for hidden in &layer.lamps {
+        let id = key(&hidden.id);
         let nearest = (0..lamps.len())
-            .filter(|&at| lamps[at].record != NO_RECORD)
-            .map(|at| (distance(lamps[at].position, place), at))
+            .filter(|&at| file.record_ids.get(lamps[at].record as usize) == Some(&id))
+            .map(|at| (distance(lamps[at].position, hidden.at), at))
             .filter(|(distance, _)| *distance <= LIGHT_NODE_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, at)) = nearest {
@@ -245,10 +246,7 @@ fn layered_lamps(file: &FileLamps, layer: &Layer) -> FileLamps {
 /// The bytes of the smoke sources of the exterior with the layer of the save. The smoke of a
 /// reference is at its place.
 fn layered_smoke(file: &[SmokeSource], layer: &Layer) -> Vec<u8> {
-    let hidden = |source: &&SmokeSource| {
-        let places = layer.hide.iter().filter_map(|object| object.light);
-        places.into_iter().any(|place| distance(place, source.position) < 1.0)
-    };
+    let hidden = |source: &&SmokeSource| layer.lamps.iter().any(|lamp| distance(lamp.at, source.position) < 1.0);
     let own = file.iter().filter(|source| !hidden(source)).copied();
     let added = layer.smoke.iter().map(|smoke| SmokeSource {
         position: smoke.at,
@@ -1519,6 +1517,37 @@ mod tests {
         }
         assert_shared!(GLOW_SHADER, "Glow", GlowUniforms: range, point, screen);
         assert_shared!(SMOKE_SHADER, "Smoke", SmokeUniforms: range, wind, clip, ash);
+    }
+
+    /// A hidden light takes its own lamp away, and not the lamp beside it when it has none.
+    #[test]
+    fn a_hidden_light_takes_the_lamp_of_its_record() {
+        let lamp = |x: f32, record| SourceLamp {
+            position: [x, 0.0, 0.0],
+            radius: 100.0,
+            color: [255; 3],
+            flags: 0,
+            record,
+            has_mesh: true,
+            glow_radius: 0.0,
+        };
+        let file = FileLamps {
+            lamps: vec![lamp(0.0, 0), lamp(60.0, 1), lamp(1000.0, 1)],
+            record_ids: vec![key(b"torch"), key(b"Lantern")],
+        };
+        let left = |id: &[u8]| {
+            let layer = Layer {
+                lamps: vec![super::super::layer::HiddenLamp {
+                    at: [10.0, 0.0, 0.0],
+                    id: id.to_vec(),
+                }],
+                ..Default::default()
+            };
+            let lamps = layered_lamps(&file, &layer).lamps;
+            lamps.iter().map(|lamp| lamp.position[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(left(b"LANTERN"), [0.0, 1000.0]);
+        assert_eq!(left(b"light without a lamp"), [0.0, 60.0, 1000.0]);
     }
 
     /// A thread that ends without an answer is a failed read, once; one that has not answered

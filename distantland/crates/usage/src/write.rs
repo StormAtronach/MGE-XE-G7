@@ -2,9 +2,10 @@
 
 use anyhow::Context as _;
 use bytes_io::Writer;
+use itertools::Itertools as _;
 
 use crate::info::{ADDABLE_MESHES, StableRefKey, UsageInfo};
-use crate::mge_xe::usage_data::{AddableMesh, NIGHT_PANE, ObjectPart, ObjectTable, WHOLE_PLACE, save_windows};
+use crate::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart, ObjectTable, WHOLE_PLACE, save_switches};
 use crate::{DynamicVisData, DynamicVisKind};
 
 /// An ordered view of the final static-record keys, sufficient to resolve usage ordinals.
@@ -138,37 +139,80 @@ pub fn serialize_usage_data<'a>(
     writer.save(&min_static_size)?;
     let objects = object_table(usage_info, ordinals, &places);
     writer.save(&objects)?;
-    save_windows(&mut writer, &window_list(usage_info, &objects)?)?;
+    save_switches(&mut writer, &switch_list(usage_info, &objects)?)?;
     Ok(writer.cursor.into_inner())
 }
 
-/// The text of [`UsageData::windows`](crate::mge_xe::usage_data::UsageData::windows).
-fn window_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
+/// The text of [`UsageData::switches`](crate::mge_xe::usage_data::UsageData::switches).
+fn switch_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
     #[derive(serde::Serialize)]
-    struct List {
+    struct List<'a> {
         sources: Vec<String>,
-        windows: Vec<(u32, u32, f64, f64)>,
+        meshes: Vec<&'a str>,
+        nodes: Vec<(&'a str, &'a [String])>,
+        addable: Vec<String>,
+        missing: &'a std::collections::BTreeSet<&'a str>,
+        switches: Vec<serde_json::Value>,
     }
-    let places: hashbrown::HashMap<_, _> = usage_info
-        .windows
+    let key_of = |reference: StableRefKey| {
+        let source = usage_info.reference_source_name(reference.source())?;
+        Some((source.to_ascii_lowercase(), reference.index()))
+    };
+    let nodes = usage_info.switch_nodes.iter().map(|node| (node.reference, node.at));
+    let others = usage_info.extra_places.iter().map(|place| (place.reference, place.at));
+    let places: hashbrown::HashMap<_, _> = nodes
+        .chain(others)
+        .filter_map(|(reference, at)| Some((key_of(reference)?, at)))
+        .collect();
+    let nodes: hashbrown::HashMap<_, _> = usage_info
+        .switch_nodes
         .iter()
-        .filter_map(|window| {
-            let source = usage_info.reference_source_name(window.reference.source())?;
-            Some(((source.to_ascii_lowercase(), window.reference.index()), window.at))
-        })
+        .filter_map(|node| Some(((key_of(node.reference)?, node.look), node)))
         .collect();
     let sources: Vec<String> = objects.sources.iter().map(|name| name.to_string()).collect();
-    let windows = objects
-        .parts
+    let mut meshes = crate::IndexSet::default();
+    let names: Vec<_> = usage_info
+        .node_state_names
         .iter()
-        .filter(|part| part.member == NIGHT_PANE)
-        .map(|part| {
-            let key = (sources[part.source as usize].clone(), part.index);
-            let [x, y] = *places.get(&key).context("a window without a place")?;
-            Ok((part.source, part.index, x.into(), y.into()))
+        .map(|(&name, &states)| (name, states))
+        .collect();
+    let switches = objects
+        .switches()
+        .into_iter()
+        .map(|switch| {
+            let key = (sources[switch.source as usize].clone(), switch.index);
+            let [x, y, z] = places.get(&key).context("a switch without a place")?.map(f64::from);
+            let (source, index) = (switch.source, switch.index);
+            if let Some(&first) = switch.pairs.first() {
+                let pair = |number: u32| usage_info.switch_meshes[number as usize - 1];
+                let of_plugin = core::iter::once(pair(first).0);
+                let states = of_plugin.chain(switch.pairs.iter().map(|&number| pair(number).1));
+                let states: Vec<usize> = states.map(|mesh| meshes.insert_full(mesh).0).collect();
+                return Ok(serde_json::json!([source, index, x, y, z, states]));
+            }
+            let look = switch.states.iter().flatten().next().map_or(0, |part| part.look);
+            let node = nodes.get(&(key, look)).context("a switch without a node")?;
+            let name = names.iter().position(|(name, _)| **name == *node.name);
+            let name = name.context("a switch node without the names of its states")?;
+            Ok(serde_json::json!([
+                source,
+                index,
+                x,
+                y,
+                z,
+                name,
+                meshes.insert_full(&node.mesh).0
+            ]))
         })
         .collect::<anyhow::Result<_>>()?;
-    Ok(serde_json::to_vec(&List { sources, windows })?)
+    Ok(serde_json::to_vec(&List {
+        sources,
+        meshes: meshes.into_iter().collect(),
+        nodes: names,
+        addable: objects.meshes.iter().map(|mesh| mesh.name.to_string()).dedup().collect(),
+        missing: &usage_info.missing_switch_meshes,
+        switches,
+    })?)
 }
 
 /// The numbers of the places that hold an object. The grass, which is nearly all of the places,
@@ -213,9 +257,13 @@ fn object_table(usage_info: &UsageInfo<'_>, ordinals: &StaticOrdinalView, places
             index: object.reference.index(),
             place,
             member: object.member.unwrap_or(WHOLE_PLACE),
+            look: object.look,
+            node_state: object.node_state.unwrap_or(NO_NODE),
         });
     }
-    table.parts.sort_by_key(|part| (part.source, part.index));
+    table
+        .parts
+        .sort_by_key(|part| (part.source, part.index, part.look, part.node_state));
 
     table.meshes = usage_info
         .cells
@@ -224,12 +272,15 @@ fn object_table(usage_info: &UsageInfo<'_>, ordinals: &StaticOrdinalView, places
         .flat_map(|references| references.values())
         .filter_map(|reference| {
             Some(AddableMesh {
-                name: reference.id.as_ref().into(),
+                // The state 0 of a switch node has the name of its mesh before its own.
+                name: reference.id.split('|').next()?.into(),
                 id: ordinals.get_index_of(reference.id.as_ref())? as u32,
             })
         })
         .collect();
-    table.meshes.sort_by(|left, right| left.name.cmp(&right.name));
+    table
+        .meshes
+        .sort_by(|left, right| (&left.name, left.id).cmp(&(&right.name, right.id)));
     table
 }
 

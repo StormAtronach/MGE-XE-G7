@@ -19,7 +19,7 @@ mod script;
 mod terrain;
 mod types;
 
-use types::{ReferenceSources, UString};
+use types::{ReferenceSources, UString, master_filename};
 
 pub use grass::{classify_grass_plugins, is_grass_plugin};
 pub use terrain::*;

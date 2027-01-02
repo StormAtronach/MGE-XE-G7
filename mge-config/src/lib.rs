@@ -1739,6 +1739,7 @@ function = 3
         assert_eq!(menu_setting_value(grass, 2.5), Some(2.5));
         assert_eq!(menu_setting_value(grass, 0.0), Some(1.0));
         assert_eq!(menu_setting_value(grass, 9.0), Some(4.0));
+        assert_eq!(menu_setting_value(ffi::MENU_SETTING_GRASS_CLEARANCE, 600.0), Some(512.0));
         assert_eq!(menu_setting_value(17, 0.5), None);
         assert_eq!(menu_setting_value(u32::MAX, 0.5), None);
     }

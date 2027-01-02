@@ -1,10 +1,10 @@
-//! The lit half of a window that Glow in the Dahrk switches at night, for the distant land.
+//! A shape with a stack of texture maps, for the distant land.
 //!
-//! The lit window of the game is a stack of texture maps: a base, a dark map with the colour, a
-//! detail map with the glass and sometimes a glow map, each on a UV set of its own. A distant
-//! static has one texture. A window in the distant land is some pixels wide, so the colours of the
-//! stack go into the vertices of the pane, and its texture is white. A large triangle is cut until
-//! its vertices are close enough together for the colours to be right.
+//! What a switch node shows in its later states, such as a lit window, is often such a stack: a base, a
+//! dark map, a detail map and a glow map, each on a UV set of its own. A distant static has one
+//! texture. Such a shape is some pixels wide in the distant land, so the colours of the stack go into
+//! its vertices, and its texture is white. A large triangle is cut until its vertices are close enough
+//! together for the colours to be right.
 
 use glam::{Vec2, Vec3};
 use image::RgbaImage;
@@ -76,9 +76,9 @@ impl<'a> Map<'a> {
     }
 }
 
-/// The subset of a shape of a lit window, or `None` for a shape without anything to draw. The rays
-/// of light in front of a window are blended; they are left out.
-pub(crate) fn lit_window(geometry: &Geometry<'_>, stream: &NiStream, vfs: &Vfs) -> Option<Subset> {
+/// The subset of a shape with the colours of its maps in the vertices, or `None` for a shape without
+/// anything to draw. A blended shape, such as the rays of light of a window, is left out.
+pub(crate) fn stacked_subset(geometry: &Geometry<'_>, stream: &NiStream, vfs: &Vfs) -> Option<Subset> {
     if geometry.is_blended(stream) {
         return None;
     }

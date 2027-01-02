@@ -40,5 +40,7 @@ local function poll()
 end
 
 if d3d8 then
+	-- It must know when the distant land is loaded, also when a mod asks for it later.
+	include("distantLand")
 	event.register(tes3.event.enterFrame, poll)
 end

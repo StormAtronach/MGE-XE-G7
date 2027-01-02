@@ -19,9 +19,9 @@
 // In main.cpp: sends data to the wgpu renderer in the helper.
 void sendToRenderer(UINT id, const void* data, UINT length);
 
-// Sends a record of version 1 with its length and a text, or without a text for a null one.
-static void sendKeptText(UINT id, const char* text, unsigned int length) {
-    const std::uint32_t head[2] = { 1, text != nullptr ? length : 0 };
+// Sends a record of `version` with its length and a text, or without a text for a null one.
+static void sendKeptText(UINT id, std::uint32_t version, const char* text, unsigned int length) {
+    const std::uint32_t head[2] = { version, text != nullptr ? length : 0 };
     std::vector<unsigned char> record(sizeof(head) + head[1]);
     std::memcpy(record.data(), head, sizeof(head));
     if (head[1] != 0) {
@@ -70,17 +70,17 @@ extern "C" {
         // The record 18, with the bit that makes the stream keep it: the version, the length,
         // then the text.
         static const unsigned int LayerId = 18 | 0x80000000u;
-        sendKeptText(LayerId, text, length);
+        sendKeptText(LayerId, 2, text, length);
     }
 
-    // Says which windows of the distant land are lit: `states` has a character for each of the
-    // `count` windows, in the order of their list at the end of usage.data, and `1` is a lit one.
+    // Sets the switches of the distant land: `states` has a byte for the state of each of the
+    // `count` switches, from '0' on, in the order of their list at the end of usage.data.
     // Called on the main thread by the Lua module distantLand. The renderer keeps the states
     // until the next call; they are not a part of the save.
-    void MGE_DistantLandWindowsSet(const char* states, unsigned int count) {
+    void MGE_DistantLandSwitchesSet(const char* states, unsigned int count) {
         // The record 19, kept as the one above: the version, the count, then the characters.
-        static const unsigned int WindowsId = 19 | 0x80000000u;
-        sendKeptText(WindowsId, states, count);
+        static const unsigned int SwitchesId = 19 | 0x80000000u;
+        sendKeptText(SwitchesId, 1, states, count);
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua
@@ -121,7 +121,8 @@ extern "C" {
     // 9 distant_land.water.dynamic_ripples, 10 blur_contact_hardening, 11
     // volume_reflection_cells, 12 to 14 volume_shadows, volume_point_lights and
     // volume_caustics (0 or 1), 15 distant_land.grass.distance, 16 render.bloom_ignores_weather
-    // (0 or 1). Unknown ids: the get gives 0.
+    // (0 or 1), 18 distant_land.grass.clearance. 17 is for runtime.skip_door_fade. Unknown ids: the get
+    // gives 0.
     float MGE_MenuSettingGet(int id) {
         switch (id) {
         case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
@@ -141,6 +142,7 @@ extern "C" {
         case 14: return Configuration.Look.VolumeCaustics ? 1.0f : 0.0f;
         case 15: return Configuration.Grass.Distance;
         case 16: return Configuration.Look.BloomIgnoresWeather ? 1.0f : 0.0f;
+        case 18: return Configuration.Grass.Clearance;
         default: return 0.0f;
         }
     }
@@ -177,6 +179,7 @@ extern "C" {
         case 14: Configuration.Look.VolumeCaustics = allowed != 0.0f; break;
         case 15: Configuration.Grass.Distance = allowed; break;
         case 16: Configuration.Look.BloomIgnoresWeather = allowed != 0.0f; break;
+        case 18: Configuration.Grass.Clearance = allowed; break;
         default: return;
         }
     }

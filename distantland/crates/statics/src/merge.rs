@@ -13,7 +13,6 @@ use tracing::info_span;
 
 use crate::DistantStatics;
 use crate::mge_xe::distant_statics::{PackedDistantStatic, StaticType};
-use crate::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE};
 use crate::model::{
     DistantStatic, StaticMeshContext, StaticMeshSimplifierConfig, Subset, SubterrainCull, SubterrainCuller,
     update_bounds_with_context,
@@ -346,11 +345,13 @@ pub fn plan_exterior_merge_groups<'a>(
 
     let mut objects = Vec::new();
     for (key, reference) in exterior {
-        // A pane is a part of the object of its window.
-        if !key.source().is_synthetic()
-            && distant_statics
-                .get(reference.id.as_ref())
-                .is_some_and(|ds| ds.static_type != StaticType::StaticGrass)
+        // A pane and the other mesh of an object are parts of that object, and stay alone.
+        if key.source().is_synthetic() {
+            continue;
+        }
+        if distant_statics
+            .get(reference.id.as_ref())
+            .is_some_and(|ds| ds.static_type != StaticType::StaticGrass)
         {
             objects.push(*key);
         }
@@ -472,6 +473,8 @@ pub fn apply_merge_usage(plan: &MergePlan<'_>, usage_info: &mut UsageInfo<'_>) {
             reference: key,
             holder: key,
             member: None,
+            look: 0,
+            node_state: None,
         })
         .collect();
     for (group, insert) in plan.groups.iter().zip(insertions) {
@@ -480,20 +483,30 @@ pub fn apply_merge_usage(plan: &MergePlan<'_>, usage_info: &mut UsageInfo<'_>) {
             reference: *key,
             holder,
             member: Some(member),
+            look: 0,
+            node_state: None,
         }));
         usage_info.exterior_references_mut().insert(holder, insert);
         next_index += 1;
     }
-    for window in &usage_info.windows {
-        let panes = [(window.day, DAY_PANE), (Some(window.night), NIGHT_PANE)];
-        holders.extend(panes.into_iter().filter_map(|(holder, member)| {
+    for node in &usage_info.switch_nodes {
+        holders.extend((0..).zip(&node.states).filter_map(|(state, holder)| {
             Some(ObjectHolder {
-                reference: window.reference,
-                holder: holder?,
-                member: Some(member),
+                reference: node.reference,
+                holder: (*holder)?,
+                member: None,
+                look: node.look,
+                node_state: Some(state),
             })
         }));
     }
+    holders.extend(usage_info.extra_places.iter().map(|place| ObjectHolder {
+        reference: place.reference,
+        holder: place.holder,
+        member: None,
+        look: place.look,
+        node_state: None,
+    }));
     usage_info.object_holders = holders;
 }
 

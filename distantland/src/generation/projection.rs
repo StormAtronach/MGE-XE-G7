@@ -369,6 +369,10 @@ pub(crate) struct OverrideStateProjection {
     pub(crate) water_names: WaterNames,
     /// Meshes that a mod adds while the game runs.
     pub(crate) addable_meshes: BTreeSet<String>,
+    /// Pairs of meshes that a mod switches between.
+    pub(crate) switch_meshes: BTreeSet<(String, String)>,
+    /// The switch nodes in meshes that a mod sets, with their states.
+    pub(crate) switch_nodes: BTreeMap<String, Vec<String>>,
 }
 
 impl From<&StaticOverrides> for OverrideStateProjection {
@@ -392,6 +396,8 @@ impl From<&StaticOverrides> for OverrideStateProjection {
             dynamic_visibility: DynamicVisibilityProjection::from(value),
             water_names: value.water_names.clone(),
             addable_meshes: value.addable_meshes.clone(),
+            switch_meshes: value.switch_meshes.clone(),
+            switch_nodes: value.switch_nodes.clone(),
         }
     }
 }

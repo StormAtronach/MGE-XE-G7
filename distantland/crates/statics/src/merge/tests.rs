@@ -4,7 +4,6 @@ use std::cell::Cell;
 use super::*;
 use crate::mge_xe::distant_statics::{BoundingBox, StaticType, UV_BOUND_PALETTE_CAP};
 use crate::model::{SubsetTexture, UvBound, Vertex};
-use crate::nif::Pane;
 use glam::{Vec2, Vec4};
 use tes3::nif::NiBound;
 
@@ -1196,23 +1195,23 @@ fn each_holder_names_the_component_of_its_reference() {
     }
 }
 
-/// The window of a house is not in the merged mesh of the houses: it is two places of its own, and
-/// both are parts of the house's reference.
+/// The switch node of a house is not in the merged mesh of the houses: each state is a place of its own,
+/// and all are parts of the house's reference.
 #[test]
-fn a_window_stays_out_of_the_merge_and_is_held_by_its_house() {
+fn a_switch_node_stays_out_of_the_merge_and_is_held_by_its_house() {
     let mut statics = DistantStatics::default();
     statics.insert("a.nif".to_string(), make_grid_static(400.0, 90.0, 1.0));
-    for (key, pane) in [("a.nif|day", Pane::Day), ("a.nif|night", Pane::Night)] {
-        let mut window = make_grid_static(400.0, 90.0, 1.0);
-        window.pane = Some(pane);
-        statics.insert(key.to_string(), window);
+    for state in [0, 2] {
+        let mut node = make_grid_static(400.0, 90.0, 1.0);
+        node.node_state = Some(state);
+        statics.insert(format!("a.nif|Gate|{state}"), node);
     }
     let mut usage: UsageInfo<'static> = UsageInfo::default();
     for index in 0..2u32 {
         let house = reference("a.nif", Vec3::new(1000.0 + 900.0 * index as f32, 2000.0, 50.0));
         usage.exterior_references_mut().insert(StableRefKey::test(index), house);
     }
-    usage.place_panes(|mesh| Some((Some(format!("{mesh}|day")), format!("{mesh}|night"))));
+    usage.place_switch_nodes(&crate::node_states(&statics));
 
     merge_exterior_references(&mut statics, &mut usage, StaticMeshSimplifierConfig::default(), 8192.0);
 
@@ -1224,7 +1223,7 @@ fn a_window_stays_out_of_the_merge_and_is_held_by_its_house() {
             .filter(|object| object.reference == StableRefKey::test(index))
             .map(|object| {
                 (
-                    object.member.unwrap(),
+                    (object.node_state, object.member),
                     usage.exterior_references().unwrap()[&object.holder].id.clone(),
                 )
             })
@@ -1234,8 +1233,39 @@ fn a_window_stays_out_of_the_merge_and_is_held_by_its_house() {
     };
     for index in 0..2 {
         let held = held(index);
-        assert_eq!(held[0].0, index);
-        assert_eq!(held[1], (NIGHT_PANE, "a.nif|night".into()));
-        assert_eq!(held[2], (DAY_PANE, "a.nif|day".into()));
+        assert_eq!(held[0].0, (None, Some(index)));
+        assert_eq!(held[1], ((Some(0), None), "a.nif|Gate|0".into()));
+        assert_eq!(held[2], ((Some(2), None), "a.nif|Gate|2".into()));
+    }
+}
+
+/// The new mesh of a pair is a place of its own beside the merged mesh of the old ones.
+#[test]
+fn the_new_mesh_of_a_pair_stays_out_of_the_merge() {
+    let mut statics = DistantStatics::default();
+    for mesh in ["a.nif", "b.nif"] {
+        statics.insert(mesh.to_string(), make_grid_static(400.0, 90.0, 1.0));
+    }
+    let mut usage: UsageInfo<'static> = UsageInfo::default();
+    usage.mesh_scale_maximums.insert("a.nif", 1.0);
+    for index in 0..2u32 {
+        let house = reference("a.nif", Vec3::new(1000.0 + 900.0 * index as f32, 2000.0, 50.0));
+        usage.exterior_references_mut().insert(StableRefKey::test(index), house);
+    }
+    usage.declare_switch_meshes([("a.nif", "b.nif")]);
+    usage.place_switch_meshes(|_| true);
+
+    merge_exterior_references(&mut statics, &mut usage, StaticMeshSimplifierConfig::default(), 8192.0);
+
+    assert_eq!(usage.exterior_references_count(), 3);
+    for index in 0..2 {
+        let parts = usage
+            .object_holders
+            .iter()
+            .filter(|object| object.reference == StableRefKey::test(index));
+        let parts: Vec<_> = parts.map(|object| (object.look, object.member, object.holder)).collect();
+        assert_eq!((parts[0].0, parts[0].1), (0, Some(index)));
+        assert_eq!((parts[1].0, parts[1].1), (1, None));
+        assert_eq!(usage.exterior_references().unwrap()[&parts[1].2].id, "b.nif");
     }
 }
