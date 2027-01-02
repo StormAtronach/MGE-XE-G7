@@ -17,9 +17,17 @@ local FIRE_RADIUS = 512
 
 local BURNT = "numidium:distantAshfall:burnt"
 
+local metadata = toml.loadMetadata("Distant Ashfall").tools
+
 local structures = {}
-for _, mesh in ipairs(toml.loadMetadata("Distant Ashfall").tools["mge-xe"].distantland.addable_meshes) do
+for _, mesh in ipairs(metadata["mge-xe"].distantland.addable_meshes) do
 	structures[mesh:lower()] = true
+end
+
+-- How far the grass goes away around the meshes that have a distance of their own.
+local grassClearance = {}
+for mesh, distance in pairs(metadata["distant-ashfall"] and metadata["distant-ashfall"].grass_clearance or {}) do
+	grassClearance[mesh:lower()] = distance
 end
 
 --- The handles of the lit fires, each with the hour at which its fuel is gone, or 0 while the fire is
@@ -69,6 +77,7 @@ local function wantedFor(reference)
 		light = (fire or isTorch) and lightOf(reference) or nil,
 		smoke = fire and true or nil,
 		clearGrass = reference.object.boundingBox,
+		grassClearance = grassClearance[(reference.object.mesh or ""):lower()],
 	}
 end
 
@@ -89,6 +98,7 @@ local function refreshPlaced(reference)
 		{ wanted.orientation.x, wanted.orientation.y, wanted.orientation.z },
 		wanted.scale,
 		wanted.light ~= nil,
+		wanted.grassClearance,
 	})
 	local shown = data.distantLand
 	near[reference] = shown or false

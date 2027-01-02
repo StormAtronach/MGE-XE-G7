@@ -19,8 +19,8 @@ pub(super) struct Clearing {
 }
 
 impl Clearing {
-    /// `clearance` is the band around an object, `distant_land.grass.clearance`.
-    pub(super) fn new(ground: &ClearedGrass, clearance: f32) -> Clearing {
+    /// `setting` is `distant_land.grass.clearance`, the band around an object that names none.
+    pub(super) fn new(ground: &ClearedGrass, setting: f32) -> Clearing {
         match *ground {
             ClearedGrass::Circle { at, radius } => Clearing {
                 side: [1.0, 0.0],
@@ -35,6 +35,7 @@ impl Clearing {
                 scale,
                 min,
                 max,
+                clearance,
             } => {
                 let world = world_matrix(at, turn, scale);
                 // The first axis of the object, from above. One that stands upright has no direction there.
@@ -49,7 +50,7 @@ impl Clearing {
                     min: [f32::INFINITY; 2],
                     max: [f32::NEG_INFINITY; 2],
                     bare: 0.0,
-                    band: clearance,
+                    band: clearance.unwrap_or(setting).max(0.0),
                 };
                 // An object on a slope leans, so all corners count.
                 for corner in 0..8 {
@@ -104,12 +105,17 @@ mod tests {
 
     /// 400 units long and 100 wide, with its origin at one end.
     fn tent(turn: [f32; 3]) -> ClearedGrass {
+        tent_with(turn, None)
+    }
+
+    fn tent_with(turn: [f32; 3], clearance: Option<f32>) -> ClearedGrass {
         ClearedGrass::Object {
             at: [1000.0, 2000.0, 50.0],
             turn,
             scale: 1.0,
             min: [0.0, -50.0, 0.0],
             max: [400.0, 50.0, 150.0],
+            clearance,
         }
     }
 
@@ -132,6 +138,15 @@ mod tests {
         // Without a band the edge is the one of the box.
         let clearing = Clearing::new(&tent([0.0; 3]), 0.0);
         assert!(clearing.has([1200.0, 2049.0]) && !clearing.has([1200.0, 2051.0]));
+    }
+
+    #[test]
+    fn an_object_can_have_a_distance_of_its_own() {
+        let near = Clearing::new(&tent_with([0.0; 3], Some(0.0)), 64.0);
+        let far = Clearing::new(&tent_with([0.0; 3], Some(200.0)), 64.0);
+        assert_eq!(share(&near, 1.0), 0.0);
+        assert!((share(&far, 100.0) - 0.5).abs() < 0.06, "{}", share(&far, 100.0));
+        assert_eq!(near.band, 0.0);
     }
 
     /// The box turns with the object, as its mesh does.

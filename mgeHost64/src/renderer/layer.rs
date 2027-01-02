@@ -89,14 +89,16 @@ pub struct AddedSmoke {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ClearedGrass {
-    /// What is under the bounding box of an object, and the player's clearance around it
-    /// (`distant_land.grass.clearance`).
+    /// What is under the bounding box of an object, and `clearance` around it. Without a distance of its own,
+    /// the player's setting counts (`distant_land.grass.clearance`).
     Object {
         at: [f32; 3],
         turn: [f32; 3],
         scale: f32,
         min: [f32; 3],
         max: [f32; 3],
+        #[serde(default)]
+        clearance: Option<f32>,
     },
     Circle {
         at: [f32; 2],
@@ -155,7 +157,8 @@ mod tests {
         let text = r#"{"hide":[{"source":"morrowind.esm","indexes":[42,7]}],"lamps":[{"at":[1,2,3],"id":[97,98]}],
             "add":[{"mesh":"ashfall\\tent.nif","at":[1.5,2,3],"turn":[0,0,1],"scale":1}],
             "lights":[{"at":[1,2,3],"radius":512,"color":[255,150,40]}],"smoke":[],"grass":[{"at":[4,5],"radius":300},
-            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7]}]}"#;
+            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7]},
+            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7],"clearance":0}]}"#;
         let layer = Layer::read(&record(2, text)).unwrap();
         assert_eq!(layer.hide[0].indexes, [42, 7]);
         assert_eq!((layer.lamps[0].at, &layer.lamps[0].id[..]), ([1.0, 2.0, 3.0], &b"ab"[..]));
@@ -165,14 +168,15 @@ mod tests {
             at: [4.0, 5.0],
             radius: 300.0,
         };
-        let object = ClearedGrass::Object {
+        let object = |clearance| ClearedGrass::Object {
             at: [1.0, 2.0, 3.0],
             turn: [0.0, 0.0, 1.0],
             scale: 2.0,
             min: [-9.0, -8.0, 0.0],
             max: [9.0, 8.0, 7.0],
+            clearance,
         };
-        assert_eq!(layer.grass, [circle, object]);
+        assert_eq!(layer.grass, [circle, object(None), object(Some(0.0))]);
     }
 
     #[test]

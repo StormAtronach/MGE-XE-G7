@@ -398,6 +398,7 @@ local function textOfLayers()
 					scale = entry.scale,
 					min = clear.min,
 					max = clear.max,
+					clearance = entry.grassClearance,
 				})
 			elseif clear then
 				table.insert(layer.grass, { at = { entry.position[1], entry.position[2] }, radius = clear })
@@ -453,6 +454,7 @@ local function entryOf(params)
 		orientation = { 0, 0, 0 },
 		scale = params.scale or 1,
 		clearGrass = params.clearGrass,
+		grassClearance = params.grassClearance,
 	}
 	local box = params.clearGrass
 	if type(box) == "table" or type(box) == "userdata" then
@@ -462,6 +464,9 @@ local function entryOf(params)
 		end
 	elseif box ~= nil and not isSize(box) then
 		return nil, "clearGrass must be a bounding box or a radius from 0"
+	end
+	if entry.grassClearance ~= nil and not isSize(entry.grassClearance) then
+		return nil, "grassClearance must be a number from 0"
 	end
 	if not entry.position then
 		return nil, "position must have three numbers"
@@ -597,8 +602,9 @@ function this.layer(name)
 	---   light: { radius, color = {red, green, blue} from 0 to 255, position = the place of the light }.
 	---   smoke: true for the smoke of a fire, or its strength from 0 to 1.
 	---   clearGrass: where the grass goes away. A bounding box, as tes3object.boundingBox has it, clears the
-	---     ground under the object and, around it, as far as the player's setting "Grass clearance" says. A
-	---     number is the radius of a circle, without the setting.
+	---     ground under the object, and around it the grass thins out. A number is the radius of a circle.
+	---   grassClearance: how far around the box the grass thins out, in game units. Default: what the
+	---     player's setting "Grass clearance" says, also when the player changes it later.
 	--- @return number|boolean
 	function layer.add(params)
 		if noGame("add") then

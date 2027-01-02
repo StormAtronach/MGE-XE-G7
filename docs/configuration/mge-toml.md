@@ -419,6 +419,7 @@ the draw distance. It has no obsolete INI predecessor, and the in-game menu chan
 `distant_land.grass.clearance` (default 64, from 0 to 512 game units) is how far the grass goes away around an
 object that a mod adds, for example a tent of Ashfall. It is bare under the object and gets denser up to this
 distance. 0 clears only the ground under the object. The object's mod must use `clearGrass` with a bounding box. It
+can also give an object a distance of its own, which this setting does not change. The setting
 has no obsolete INI predecessor, and the in-game menu changes it at once.
 
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It

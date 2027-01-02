@@ -40,3 +40,8 @@ addable_meshes = [
     'ashfall\craft\window_01.nif',
     'ashfall\craft\workbench_01.nif',
 ]
+
+# How far the grass goes away around a tent, a structure or a fire, in game units. A mesh that is not here
+# takes the setting "Grass clearance" of Numidium. A new distance counts when you come back to the object.
+[tools.distant-ashfall.grass_clearance]
+# 'ashfall\tent\tent_base.nif' = 96
