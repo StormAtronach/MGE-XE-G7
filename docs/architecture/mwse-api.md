@@ -359,8 +359,10 @@ distant land is made again at the next start. `add` writes a line to `MWSE.log` 
 and still adds the light, the smoke and the cleared grass.
 
 **The grass.** `clearGrass` takes the bounding box of the object, which turns and leans with `orientation` and
-has the size of `scale`. No grass is left under the box. Around it the grass thins out as far as the player's
-setting "Grass clearance" says (`distant_land.grass.clearance`, 64 units by default). If an object needs another
+has the size of `scale`. No grass is left under the box, and no tuft reaches into it. Around it the grass looks
+worn. It gets thinner and smaller towards the object, in a band of uneven width. The player's setting
+"Grass clearance" is the mean width (`distant_land.grass.clearance`, 64 units by default). The height counts too,
+so the meadow far below a bridge keeps its grass. If an object needs another
 distance, give it with `grassClearance`, in game units. The save keeps that number, and the player's setting does not
 change it. Leave it out for all other objects. Without an object, give `clearGrass` a number. It is the radius of a
 circle, and neither the setting nor `grassClearance` changes it.

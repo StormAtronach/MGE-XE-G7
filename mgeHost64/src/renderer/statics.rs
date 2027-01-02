@@ -692,6 +692,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
                         scale: place.scale,
                         radius: (center + model.radius) * place.scale,
                         group: place.vis_index,
+                        size: GrassPlace::WHOLE,
                     });
                 }
                 continue;

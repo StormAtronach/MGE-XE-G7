@@ -417,8 +417,9 @@ grass with the near cells. Past them the grass gets sparser with the distance, a
 the draw distance. It has no obsolete INI predecessor, and the in-game menu changes it at once.
 
 `distant_land.grass.clearance` (default 64, from 0 to 512 game units) is how far the grass goes away around an
-object that a mod adds, for example a tent of Ashfall. It is bare under the object and gets denser up to this
-distance. 0 clears only the ground under the object. The object's mod must use `clearGrass` with a bounding box. It
+object that a mod adds, for example a tent of Ashfall. The ground under the object is bare. Around it the tufts get
+larger and denser, in a band of uneven width with this mean. With 0 there is no band, and only the tufts that would
+reach into the object get smaller or go. The object's mod must use `clearGrass` with a bounding box. It
 can also give an object a distance of its own, which this setting does not change. The setting
 has no obsolete INI predecessor, and the in-game menu changes it at once.
 

@@ -35,6 +35,8 @@ pub(super) struct GrassPlace {
     pub(super) radius: f32,
     /// The vis group of the place: 0 for none.
     pub(super) group: u16,
+    /// What the layer of the save leaves of the tuft: [`GrassPlace::WHOLE`] for all of its size, 0 for none.
+    pub(super) size: u8,
 }
 
 /// The edge of a tile of a grass cell, in units: a cell has 8 by 8 tiles.
@@ -48,6 +50,13 @@ enum GrassMiss {
 }
 
 impl GrassPlace {
+    pub(super) const WHOLE: u8 = u8::MAX;
+
+    /// [`size`](Self::size) as a part of the size that the plugin gives the tuft.
+    pub(super) fn part(&self) -> f32 {
+        self.size as f32 / Self::WHOLE as f32
+    }
+
     /// The tile of the place: its row and its column, in tiles of [`GRASS_TILE`] units.
     fn tile(&self) -> (i32, i32) {
         (
@@ -140,7 +149,8 @@ pub(super) struct GrassTile {
     count: u32,
     min: [f32; 3],
     max: [f32; 3],
-    radius: f32,
+    /// The largest radius of its places.
+    pub(super) radius: f32,
 }
 
 impl GrassTile {
@@ -406,12 +416,11 @@ impl World {
             for (at, index) in places {
                 let place = &grass[index as usize];
                 counts.visited += 1;
-                if hidden(place.group) {
+                if place.size == 0 || hidden(place.group) {
                     counts.hidden += 1;
                     continue;
                 }
-                let mut size = [0.0; 2];
-                let mut place_growth = 1.0;
+                let mut size = [place.part(); 2];
                 if let Some(thin) = sight.thin {
                     let to: [f32; 3] = core::array::from_fn(|axis| place.position[axis] - eye[axis]);
                     let distance = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
@@ -420,9 +429,12 @@ impl World {
                             counts.too_far += 1;
                             continue;
                         };
-                        size = grown;
-                        place_growth = grown[0].max(grown[1]);
+                        size = grown.map(|grown| grown * place.part());
                     }
+                }
+                let place_growth = size[0].max(size[1]);
+                if size == [1.0; 2] {
+                    size = [0.0; 2];
                 }
                 if let Some(plane) = sight.past {
                     let p = place.position;
@@ -1481,6 +1493,7 @@ mod tests {
                 scale: 0.5 + lcg(state),
                 radius: lcg(state) * 300.0,
                 group: (lcg(state) * 5.0) as u16,
+                size: GrassPlace::WHOLE,
             });
         }
         (lists, grass)
@@ -1629,6 +1642,41 @@ mod tests {
             "{taken} draws, {cuts} cuts, {} cells kept",
             kept.size().0
         );
+    }
+
+    /// A tuft that a layer made smaller keeps its place, and all three axes of its model are shorter.
+    #[test]
+    fn a_smaller_tuft_has_the_record_of_the_whole_one_times_its_size() {
+        let mut state = 23;
+        let (world, mut grass) = random_world(&mut state, 2000);
+        let sight = GrassSight {
+            range: 5000.0,
+            ..open_sight(&mut state, [4000.0, 4000.0, 500.0])
+        };
+        let choose = |grass: &[GrassPlace]| {
+            let (mut draws, mut counts) = (Vec::new(), GrassParts::default());
+            let mut kept = GrassKept::default();
+            world.choose_grass(grass, &sight, |_| false, on_gpu, &mut draws, &mut counts, kept.begin(b""));
+            draws
+        };
+        let whole = choose(&grass);
+        grass.iter_mut().for_each(|place| {
+            place.size = 102;
+            // The view takes the same places.
+            place.radius *= 2.5;
+        });
+        let smaller = choose(&grass);
+        assert!(whole.len() > 50, "{}", whole.len());
+        assert_eq!(smaller.len(), whole.len());
+        for (before, after) in whole.iter().zip(&smaller) {
+            assert_eq!(after.size, [0.4; 2]);
+            for (at, (a, b)) in before.record.iter().zip(&after.record).enumerate() {
+                let expected = if at % 4 == 3 { *a } else { a * after.size[0] };
+                assert!((expected - b).abs() <= 1e-4 * a.abs().max(1.0));
+            }
+        }
+        grass.iter_mut().for_each(|place| place.size = 0);
+        assert!(choose(&grass).is_empty());
     }
 
     /// The draws of a call as a sorted list of their bits: the order of the records is left out.
@@ -1791,6 +1839,7 @@ mod tests {
             scale: 1.0,
             radius,
             group: 0,
+            size: GrassPlace::WHOLE,
         };
         let grass = [at(10.0, 10.0, 0.0), at(1000.0, 1000.0, 0.0)];
         let tile = GrassTile::of(0, &[&grass[0], &grass[1]]);
@@ -1824,6 +1873,7 @@ mod tests {
             scale: 1.0,
             radius,
             group: 0,
+            size: GrassPlace::WHOLE,
         };
         let grass = vec![
             at(100.0, 1100.0, 0.0, 2.0),
@@ -2035,12 +2085,19 @@ mod tests {
             .map(nirender_wgpu::queue::Queue::pair)
             .expect("a device");
         let mut state = 11;
-        let (world, grass) = random_world(&mut state, 6000);
+        let (world, mut grass) = random_world(&mut state, 6000);
+        // What a layer leaves of some of them.
+        for (place, size) in grass
+            .iter_mut()
+            .zip([GrassPlace::WHOLE, 102, GrassPlace::WHOLE, 0, 201].into_iter().cycle())
+        {
+            place.size = size;
+        }
         let mut gpu = GrassGpu::new(&device, &grass, |subset| subset % 3);
         let shown = [1, 1, 1, 0, 1, 1, 1, 1];
         assert!(grass.iter().all(|place| (place.group as usize) < shown.len()));
         let mut kept = GrassKept::default();
-        let (mut all, mut differ) = (0, 0);
+        let (mut all, mut differ, mut smaller) = (0, 0, 0);
         for frame in 0..400 {
             let random = random_sight(&mut state);
             let end = if frame % 2 == 0 { random.range } else { random.range * 2.5 };
@@ -2080,6 +2137,7 @@ mod tests {
                 }
             }
             all += draws.len();
+            smaller += draws.iter().filter(|draw| draw.size == [102.0 / 255.0; 2]).count();
             for draw in &draws {
                 let r = draw.record;
                 let key = (draw.subset, [r[3].to_bits(), r[7].to_bits(), r[11].to_bits()]);
@@ -2095,7 +2153,7 @@ mod tests {
             }
             differ += chosen.values().map(Vec::len).sum::<usize>();
         }
-        assert!(all > 5000, "{all}");
+        assert!(all > 5000 && smaller > 500, "{all} {smaller}");
         // A place at the very edge of a test may fall on the other side.
         assert!(differ <= 3, "{differ} of {all}");
         assert!(gpu.take_stats(&device, &queue)[MAIN][0] > 0);

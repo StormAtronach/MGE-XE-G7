@@ -453,10 +453,10 @@ local function entryOf(params)
 		position = numbers(params.position, "x", "y", "z"),
 		orientation = { 0, 0, 0 },
 		scale = params.scale or 1,
-		clearGrass = params.clearGrass,
+		clearGrass = params.clearGrass or nil,
 		grassClearance = params.grassClearance,
 	}
-	local box = params.clearGrass
+	local box = entry.clearGrass
 	if type(box) == "table" or type(box) == "userdata" then
 		entry.clearGrass = { min = numbers(box.min, "x", "y", "z"), max = numbers(box.max, "x", "y", "z") }
 		if not entry.clearGrass.min or not entry.clearGrass.max then

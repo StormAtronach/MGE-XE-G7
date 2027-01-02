@@ -61,61 +61,75 @@ local function isPlaced(reference)
 	return data ~= nil and (isStructure(reference) or data.fuelLevel ~= nil)
 end
 
---- What the distant land has to show for the reference, or nil.
+--- What the distant land has to show for the reference, or nil. Its flame is a second entry, because
+--- it goes out while the rest stays.
 local function wantedFor(reference)
-	local structure = isStructure(reference)
-	local fire = reference.data.fuelLevel and reference.data.isLit
-	if reference.disabled or reference.deleted or reference.cell.isInterior or not (structure or fire) then
+	if reference.disabled or reference.deleted or reference.cell.isInterior then
 		return nil
 	end
+	local structure = isStructure(reference)
 	local isTorch = structure and reference.object.objectType == tes3.objectType.light
+	local flame = reference.data.fuelLevel and reference.data.isLit and {
+		position = reference.position,
+		light = lightOf(reference),
+		smoke = true,
+	}
 	return {
 		position = reference.position,
 		orientation = reference.orientation,
 		scale = reference.scale,
 		mesh = structure and reference.object.mesh or nil,
-		light = (fire or isTorch) and lightOf(reference) or nil,
-		smoke = fire and true or nil,
+		light = isTorch and not flame and lightOf(reference) or nil,
 		clearGrass = reference.object.boundingBox,
 		grassClearance = grassClearance[(reference.object.mesh or ""):lower()],
-	}
+	}, flame or nil
 end
 
 -- What Ashfall put into the loaded cells, each with its `data.distantLand` or false. A reference that
 -- is deleted has lost its data when its event comes.
 local near = {}
 
-local function remove(handle)
+local function removeFlame(handle)
 	layer.remove(handle)
 	fires()[tostring(handle)] = nil
 end
 
+--- Takes away the two entries of `data.distantLand`.
+local function remove(shown)
+	-- An older version had the flame in the first entry.
+	removeFlame(shown.handle)
+	if shown.flame then
+		removeFlame(shown.flame)
+	end
+end
+
 local function refreshPlaced(reference)
 	local data = reference.data
-	local wanted = wantedFor(reference)
+	local wanted, flame = wantedFor(reference)
 	local key = wanted and json.encode({
 		{ wanted.position.x, wanted.position.y, wanted.position.z },
 		{ wanted.orientation.x, wanted.orientation.y, wanted.orientation.z },
 		wanted.scale,
-		wanted.light ~= nil,
+		flame ~= nil,
 		wanted.grassClearance,
 	})
 	local shown = data.distantLand
 	near[reference] = shown or false
 	-- The entry of a fire that burnt down while the player was away is gone.
-	if shown and shown.key == key and layer.has(shown.handle) then
+	local flameShows = not flame or shown and shown.flame and layer.has(shown.flame)
+	if shown and shown.key == key and layer.has(shown.handle) and flameShows then
 		return
 	end
 	if shown then
-		remove(shown.handle)
+		remove(shown)
 		data.distantLand = nil
 	end
 	if wanted then
-		local fire = wanted.smoke ~= nil
 		local handle = layer.add(wanted)
-		data.distantLand = handle and { handle = handle, key = key, fire = fire } or nil
-		if handle and fire then
-			fires()[tostring(handle)] = 0
+		local flameHandle = handle and flame and layer.add(flame) or nil
+		data.distantLand = handle and { handle = handle, key = key, flame = flameHandle } or nil
+		if flameHandle then
+			fires()[tostring(flameHandle)] = 0
 		end
 	end
 	near[reference] = data.distantLand or false
@@ -152,8 +166,8 @@ local function arrive(reference)
 	end
 	refreshPlaced(reference)
 	local shown = near[reference]
-	if shown and shown.fire then
-		fires()[tostring(shown.handle)] = 0
+	if shown and shown.flame then
+		fires()[tostring(shown.flame)] = 0
 	end
 end
 
@@ -184,7 +198,7 @@ local function burnDown(reference)
 	if data.staticCampfireInitialised or config and config.campfire == "static" then
 		return
 	end
-	local handle = tostring(data.distantLand.handle)
+	local handle = tostring(data.distantLand.flame)
 	fires()[handle] = tes3.getSimulationTimestamp() + data.fuelLevel
 	timer.start({
 		type = timer.game,
@@ -199,7 +213,7 @@ timer.register(BURNT, function(e)
 	local hour = fires()[handle]
 	-- Another hour: the player came back and the fire got more fuel. That has a timer of its own.
 	if hour and hour > 0 and hour <= tes3.getSimulationTimestamp() + 0.01 then
-		remove(handle)
+		removeFlame(handle)
 	end
 end)
 
@@ -214,11 +228,11 @@ event.register(tes3.event.referenceDeactivated, function(e)
 		if not reference.disabled then
 			refreshPlaced(reference)
 			shown = near[reference]
-			if shown and shown.fire then
+			if shown and shown.flame then
 				burnDown(reference)
 			end
 		elseif shown then
-			remove(shown.handle)
+			remove(shown)
 			reference.data.distantLand = nil
 		end
 		near[reference] = nil

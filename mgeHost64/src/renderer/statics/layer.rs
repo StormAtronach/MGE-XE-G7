@@ -1,7 +1,7 @@
 //! The layer of the loaded save on the statics and the grass ([`super::super::layer`]).
 //!
 //! The base of the catalog never goes: an object that is hidden gets the group [`HIDDEN_GROUP`] in
-//! place of its own, and an added object is a place after the places of the files. The long work is on
+//! place of its own, a tuft of grass near an added object gets a size, and an added object is a place after the places of the files. The long work is on
 //! a thread: the GPU buffers with other added places, and the search for the grass on cleared ground. A
 //! frame takes its result with the whole layer, and the old layer draws until then. An object in a
 //! merged mesh has no place of its own. Its triangles are left out when the mesh is read
@@ -13,6 +13,7 @@
 use super::*;
 use distantland::mge_xe::usage_data::WHOLE_PLACE;
 
+use super::grass::GrassPlace;
 use super::ground::Clearing;
 use crate::renderer::layer::{AddedObject, Layer};
 
@@ -30,8 +31,8 @@ pub(super) type Members = Arc<[u32]>;
 pub(super) struct Applied {
     /// The hidden places with their own group.
     places: HashMap<u32, u16>,
-    /// The grass places without grass, with their own group.
-    grass: HashMap<u32, u16>,
+    /// The sizes of the tufts that are not whole, as in [`GrassPlace::size`].
+    grass: HashMap<u32, u8>,
     /// The hidden members of the merged subsets that have some.
     members: HashMap<u32, Members>,
     /// The added objects: their places are in `Catalog::instances` past those of the files.
@@ -60,10 +61,10 @@ struct Made {
     cleared: Option<ClearedPlaces>,
 }
 
-/// Cleared ground with the grass places on it.
+/// Cleared ground with the tufts that are not whole there.
 struct ClearedPlaces {
     ground: Vec<Clearing>,
-    places: HashSet<u32>,
+    sizes: HashMap<u32, u8>,
 }
 
 /// The places of the added objects, and the buffers with those of the files before them.
@@ -173,7 +174,7 @@ impl Catalog {
         });
 
         if let Some(cleared) = cleared {
-            changes.grass_cells = self.clear_grass(cleared.places, &mut applied.grass);
+            changes.grass_cells = self.size_grass(cleared.sizes, &mut applied.grass);
             applied.ground = cleared.ground;
         }
         if let Some(added) = added {
@@ -183,34 +184,41 @@ impl Catalog {
         changes
     }
 
-    /// The grass places of the exterior on cleared ground.
+    /// The tufts of the exterior that are smaller on this ground, or gone.
     fn grass_on(&self, ground: Vec<Clearing>) -> ClearedPlaces {
-        let mut places = HashSet::new();
+        let mut sizes = HashMap::new();
         // The cells with grass are few, and a clearing of a mod can have any size.
         let cells = self.worlds.get(&[][..]).into_iter().flat_map(|world| &world.grass_cells);
         for (&cell, grass) in cells {
-            let near: Vec<_> = ground.iter().filter(|clearing| clearing.reaches(cell)).collect();
+            let widest = grass.tiles.iter().map(|tile| tile.radius).fold(0.0, f32::max);
+            let near: Vec<_> = ground.iter().filter(|clearing| clearing.reaches(cell, widest)).collect();
             if near.is_empty() {
                 continue;
             }
-            places.extend(grass.places.iter().copied().filter(|&index| {
-                let [x, y, _] = self.grass[index as usize].position;
-                near.iter().any(|clearing| clearing.has([x, y]))
+            sizes.extend(grass.places.iter().filter_map(|&index| {
+                let place = &self.grass[index as usize];
+                let sizes = near.iter().map(|clearing| clearing.size(place.position, place.radius));
+                // Rounded down, so that the tuft stays out of the object.
+                let size = (sizes.fold(1.0, f32::min) * GrassPlace::WHOLE as f32) as u8;
+                (size < GrassPlace::WHOLE).then_some((index, size))
             }));
         }
-        ClearedPlaces { ground, places }
+        ClearedPlaces { ground, sizes }
     }
 
-    /// Takes the places `cleared` away in place of those in `before`. Answers the changed cells.
-    fn clear_grass(&mut self, cleared: HashSet<u32>, before: &mut HashMap<u32, u16>) -> Vec<(i32, i32)> {
-        let grass = &mut self.grass;
-        let changed = change_groups(cleared, before, |place, group| {
-            core::mem::replace(&mut grass[place as usize].group, group)
-        });
-        let mut cells: Vec<_> = changed
-            .iter()
-            .map(|&place| cell_of(&grass[place as usize].position))
-            .collect();
+    /// Gives the tufts these sizes in place of the ones in `before`; all others are whole. Answers the
+    /// changed cells.
+    fn size_grass(&mut self, sizes: HashMap<u32, u8>, before: &mut HashMap<u32, u8>) -> Vec<(i32, i32)> {
+        let old = core::mem::replace(before, sizes);
+        let whole = old.keys().filter(|place| !before.contains_key(place));
+        let whole = whole.map(|&place| (place, GrassPlace::WHOLE));
+        let other = before.iter().filter(|(place, size)| old.get(place) != Some(size));
+        let mut cells = Vec::new();
+        for (place, size) in other.map(|(&place, &size)| (place, size)).chain(whole) {
+            let place = &mut self.grass[place as usize];
+            place.size = size;
+            cells.push(cell_of(&place.position));
+        }
         cells.sort_unstable();
         cells.dedup();
         cells
@@ -533,9 +541,11 @@ mod tests {
                 scale: 1.0,
                 radius: 10.0,
                 group: 0,
+                size: GrassPlace::WHOLE,
             });
             exterior.grass_cells.entry((0, 0)).or_default().places.push(number);
         }
+        exterior.make_grass_tiles(&catalog.grass);
         catalog.worlds.insert(Vec::new(), exterior);
         catalog
     }
@@ -660,9 +670,55 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(change(&mut catalog, &layer, &mut applied).grass_cells, [(0, 0)]);
-        assert_eq!([0, 1].map(|at: usize| hidden(&[], catalog.grass[at].group)), [true, false]);
+        assert_eq!([0, 1].map(|at: usize| catalog.grass[at].size), [0, GrassPlace::WHOLE]);
         assert_eq!(change(&mut catalog, &Layer::default(), &mut applied).grass_cells, [(0, 0)]);
-        assert!(!hidden(&[], catalog.grass[0].group));
+        assert_eq!(catalog.grass[0].size, GrassPlace::WHOLE);
+    }
+
+    /// The tuft at 100 has a radius of 10. The object ends where the tuft has half of its place.
+    #[test]
+    fn a_tuft_takes_the_smallest_size_of_the_clearings_around_it() {
+        let (mut catalog, mut applied) = (catalog(), Applied::default());
+        let object = |end: f32, scale: f32| ClearedGrass::Object {
+            at: [0.0; 3],
+            turn: [0.0; 3],
+            scale,
+            min: [-10.0; 3],
+            max: [end / scale, 10.0, 10.0],
+            clearance: Some(0.0),
+        };
+        let mut size = |grass: Vec<ClearedGrass>| {
+            let layer = Layer {
+                grass,
+                ..Default::default()
+            };
+            let changes = change(&mut catalog, &layer, &mut applied);
+            (catalog.grass[0].size, changes.grass_cells.len())
+        };
+        assert_eq!(size(vec![object(95.0, 1.0)]), (127, 1));
+        assert_eq!(size(vec![object(95.0, 1.0), object(92.0, 2.0)]), (127, 0));
+        assert_eq!(size(vec![object(92.0, 2.0)]), (204, 1));
+        assert_eq!(size(vec![object(92.0, 1.0), object(99.0, 1.0)]), (0, 1));
+        assert_eq!(size(vec![object(50.0, 1.0)]), (GrassPlace::WHOLE, 1));
+    }
+
+    /// An object of the cell to the west, which the blades of a wide tuft reach.
+    #[test]
+    fn a_clearing_counts_for_the_grass_of_the_next_cell() {
+        let mut catalog = catalog();
+        catalog.grass[0].radius = 150.0;
+        catalog.worlds.get_mut(&[][..]).unwrap().make_grass_tiles(&catalog.grass);
+        let ground = ClearedGrass::Object {
+            at: [-20.0, 0.0, 0.0],
+            turn: [0.0; 3],
+            scale: 1.0,
+            min: [-5.0; 3],
+            max: [5.0; 3],
+            clearance: Some(0.0),
+        };
+        let cleared = catalog.grass_on(vec![Clearing::new(&ground, 64.0)]);
+        // 115 of 150 units are free.
+        assert_eq!(cleared.sizes, HashMap::from([(0, 195)]));
     }
 
     /// The triangles of a hidden member are not among the indexes. A subset with all of its members
