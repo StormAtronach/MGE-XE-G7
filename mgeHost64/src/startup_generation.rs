@@ -64,6 +64,17 @@ pub fn check_output(output_root: &Path) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// True when the distant land is usable; else the reason goes on the log.
+pub fn usable_or_say(usable: Result<(), String>) -> bool {
+    match usable {
+        Ok(()) => true,
+        Err(reason) => {
+            println!("distant land: not usable: {reason}");
+            false
+        }
+    }
+}
+
 pub fn ensure_distant_land_ready(configuration: &mut Configuration, morrowind_root: &Path) -> DistantLandStartupStatus {
     if !configuration.distant_land_enabled() {
         info!("Distant-land startup generation skipped because distant land is disabled");

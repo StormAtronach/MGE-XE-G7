@@ -924,25 +924,15 @@ fn game_time(environment: Option<Environment>, started: Instant) -> f32 {
 }
 
 /// The startup generation of distant land: when the output does not match the generation
-/// job of mgeXE.toml, the generator makes it again. Its lines go into this program's own log
-/// (`logging::init_stdout_logger`). Runs on the loader thread. False when the output is not
-/// usable after the generation's status (`DistantLandStartupStatus::output_usable`): the
-/// generation failed and left no valid output, or it stopped before it looked at the output
-/// and the output does not open as a Routine snapshot.
+/// job of mgeXE.toml, the generator makes it again, in a process of its own
+/// ([`crate::land_process`]), which writes into this program's log. Runs on the loader thread.
+/// False when the output is not usable after it.
 fn generate_at_start() -> bool {
     let Ok(root) = std::env::current_dir() else {
         println!("distant land: no folder of the game; no startup generation");
         return true;
     };
-    let _ = crate::logging::init_stdout_logger();
-    let mut configuration = crate::config::Configuration::load_at(&root);
-    let started = Instant::now();
-    let status = crate::startup_generation::ensure_distant_land_ready(&mut configuration, &root);
-    println!(
-        "distant land: startup generation {status:?} in {:.1} s",
-        started.elapsed().as_secs_f32()
-    );
-    usable_or_say(status.output_usable(&root.join("Data Files")))
+    crate::land_process::prepare(&root)
 }
 
 /// The output check of a game session without the automatic rebuild, at every start: the distant land loads only when its output opens as a Routine
@@ -952,18 +942,7 @@ fn check_output_at_start() -> bool {
         println!("distant land: no folder of the game; no output check");
         return true;
     };
-    usable_or_say(crate::startup_generation::check_output(&root.join("Data Files")))
-}
-
-/// True when the distant land is usable; else the reason goes on the log.
-fn usable_or_say(usable: Result<(), String>) -> bool {
-    match usable {
-        Ok(()) => true,
-        Err(reason) => {
-            println!("distant land: not usable: {reason}");
-            false
-        }
-    }
+    crate::startup_generation::usable_or_say(crate::startup_generation::check_output(&root.join("Data Files")))
 }
 
 /// The weather of the game, record 16 ([`WEATHER_ID`]): the twin of `Deviceless::Weather` in
