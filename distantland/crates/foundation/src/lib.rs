@@ -9,6 +9,7 @@ pub type IndexMap<K, V> = indexmap::IndexMap<K, V, DefaultHashBuilder>;
 /// `IndexSet` configured with the workspace's trusted-input hash builder.
 pub type IndexSet<V> = indexmap::IndexSet<V, DefaultHashBuilder>;
 
+pub mod code_page;
 /// Publication permits and durable-file capabilities.
 pub mod commit;
 pub mod framed_archive;

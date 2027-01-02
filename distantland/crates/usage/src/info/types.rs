@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use distantland_foundation::code_page;
 use itertools::Itertools;
 
 /// A case-insensitive string, typically used for object IDs.
@@ -115,6 +116,16 @@ impl ReferenceSources {
     fn test() -> Self {
         Self(Arc::from(["test.esp".to_owned()]))
     }
+}
+
+/// The file name of a master. The plugin reader decodes all text as WINDOWS-1252, which loses nothing, so
+/// the encode gives the bytes of the plugin back. The game reads them in the code page of the computer.
+pub(super) fn master_filename(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_owned();
+    }
+    let bytes = bytes_io::Writer::new(Vec::new()).encode(name).ok();
+    bytes.map_or_else(|| name.to_owned(), |bytes| code_page::decode(&bytes))
 }
 
 fn normalized_filename(path: &Path) -> Option<String> {

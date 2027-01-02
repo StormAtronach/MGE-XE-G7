@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use anyhow::{Result, bail};
 use atoi::atoi;
 use bstr::{ByteSlice, io::BufReadExt};
+use distantland_foundation::code_page;
 use hashbrown::HashMap;
 use str_utils::*;
 
@@ -44,9 +45,7 @@ pub fn parse_morrowind_game_files_with_data_dirs(ini_path: &Path, data_dirs: &[P
             return Ok(true);
         };
 
-        let Ok(value) = value.trim().to_str() else {
-            return Ok(true);
-        };
+        let value = code_page::decode(value.trim());
 
         if value
             .ends_with_ignore_ascii_case_with_lowercase_multiple(&[".esp", ".esm"])
@@ -57,7 +56,7 @@ pub fn parse_morrowind_game_files_with_data_dirs(ini_path: &Path, data_dirs: &[P
 
         // TODO: Does the game bail if not accessible, or does that later?
         // TODO: Avoid allocations using `set_filename` here?
-        let Some(path) = resolve_existing_path_in_data_dirs(value, data_dirs) else {
+        let Some(path) = resolve_existing_path_in_data_dirs(&value, data_dirs) else {
             return Ok(true);
         };
 
@@ -113,17 +112,14 @@ pub(crate) fn parse_morrowind_archive_files(ini_path: &Path, data_dirs: &[PathBu
             return Ok(true);
         };
 
-        let Ok(value) = value.trim().to_str() else {
-            archive_files.insert(index, None);
-            return Ok(true);
-        };
+        let value = code_page::decode(value.trim());
 
         if !value.ends_with_ignore_ascii_case_with_lowercase(".bsa") {
             archive_files.insert(index, None);
             return Ok(true);
         }
 
-        archive_files.insert(index, Some(resolve_archive_path(value, data_dirs)));
+        archive_files.insert(index, Some(resolve_archive_path(&value, data_dirs)));
 
         Ok(true)
     })?;

@@ -1,7 +1,7 @@
 use super::*;
 use std::fs;
 
-fn write_ini(root: &Path, contents: &str) -> PathBuf {
+fn write_ini(root: &Path, contents: impl AsRef<[u8]>) -> PathBuf {
     fs::create_dir_all(root.join("Data Files")).unwrap();
     let ini_path = root.join("Morrowind.ini");
     fs::write(&ini_path, contents).unwrap();
@@ -102,6 +102,23 @@ Archive 0=Tribunal.bsa
 
     assert_eq!(archives[0], primary.join("Morrowind.bsa"));
     assert_eq!(archives[1], extra.join("Tribunal.bsa"));
+}
+
+/// The file has the bytes of the code page, as the game's launcher writes them, and not UTF-8.
+#[test]
+fn a_plugin_with_a_letter_of_the_code_page_is_in_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("Data Files");
+    let ini_path = write_ini(dir.path(), b"[Game Files]\nGameFile0=\xDCberland.esp\nGameFile1=Next.esp\n");
+    // The letter of this byte in the code page of this computer.
+    let plugin = data.join(code_page::decode(b"\xDCberland.esp"));
+    fs::write(&plugin, []).unwrap();
+    fs::write(data.join("Next.esp"), []).unwrap();
+
+    let mut game_files = parse_morrowind_game_files_with_data_dirs(&ini_path, std::slice::from_ref(&data)).unwrap();
+
+    game_files.sort();
+    assert_eq!(game_files, vec![data.join("Next.esp"), plugin]);
 }
 
 #[test]

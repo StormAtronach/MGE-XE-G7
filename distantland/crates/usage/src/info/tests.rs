@@ -2,6 +2,14 @@ use super::*;
 use crate::{StaticOverride, StaticOverrides};
 use itertools::Itertools;
 
+/// The plugin reader gives the byte 0xDC as the letter of WINDOWS-1252; the file has the one of the computer.
+#[test]
+fn a_master_has_the_letters_of_the_code_page() {
+    assert_eq!(master_filename("Morrowind.esm"), "Morrowind.esm");
+    let file = distantland_foundation::code_page::decode(b"\xDCberland.esm");
+    assert_eq!(master_filename("\u{DC}berland.esm"), file);
+}
+
 fn make_args() -> UsageFilterOptions {
     UsageFilterOptions {
         include_activators: true,

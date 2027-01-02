@@ -300,8 +300,8 @@ impl<'a> UsageInfo<'a> {
         // Index 0 is this plugin itself; indices 1..=N are its declared masters.
         let mut index_remap = Vec::with_capacity(header.masters.len() + 1);
         index_remap.push(reference_sources.source_id(path)?);
-        for (path, _) in &header.masters {
-            index_remap.push(reference_sources.source_id(path)?);
+        for (name, _) in &header.masters {
+            index_remap.push(reference_sources.source_id(master_filename(name))?);
         }
 
         // Collected per plugin but consumed load-order-wide: `merge` unions these, and
