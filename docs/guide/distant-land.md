@@ -153,7 +153,8 @@ constants `HANDOFF`, `HANDOFF_BAND`, and `HANDOFF_CULL` say where. The shader us
 
 A mod can hide objects of the distant land and add others, with lights, smoke, and ground without
 grass. The save keeps these changes, and the Lua module `distantLand` sends all of them after each
-change ([mwse-api.md](../architecture/mwse-api.md)). The files stay as they are.
+change ([mwse-api.md](../architecture/mwse-api.md)). Each mod has a layer of its own, and the renderer gets
+all of them as one. The files stay as they are.
 
 - A hidden static gets a group of its own (`HIDDEN_GROUP`) that is never shown. If it is a part of a
   merged static, the reader threads read that static again without its triangles.

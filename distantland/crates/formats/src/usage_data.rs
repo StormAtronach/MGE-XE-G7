@@ -80,8 +80,8 @@ pub struct ObjectPart {
     /// [`WHOLE_PLACE`], or for a place of a merged mesh, the number of
     /// the reference among its members: [`ComponentRecord::member`](crate::distant_statics::ComponentRecord::member).
     pub member: u32,
-    /// 0 for the mesh of the plugin, or from 1 the number of the pair in `switch_meshes` whose new mesh
-    /// this is. That one is hidden until a mod switches it on.
+    /// 0 for the mesh of the plugin, or from 1 the number of the pair of `switch_meshes` whose new mesh
+    /// this is, among the pairs that the references need. That one is hidden until a mod switches it on.
     pub look: u32,
     /// The state of the switch node in the mesh that shows this part, or [`NO_NODE`].
     pub node_state: u32,
@@ -102,7 +102,8 @@ pub struct Switch {
     pub states: Vec<Vec<ObjectPart>>,
 }
 
-/// A mesh that a mod declared for the objects that it adds while the game runs.
+/// A mesh that a mod declared for the objects that it adds while the game runs. One with a switch node is
+/// there twice: with its own static, and with that of the node in the state 0.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddableMesh {
     /// The normalized name of the mesh.
@@ -236,10 +237,12 @@ pub struct UsageData {
     pub min_static_size: f32,
     /// Which reference each object is from, and the meshes that can be added.
     pub objects: ObjectTable,
-    /// The switches, as JSON for the mods: `{"sources": ["a.esp", ...], "meshes": [[old, new], ...],
-    /// "switches": [[source, index, x, y, z, pairs], ...]}`, in the order of [`ObjectTable::switches`].
-    /// `pairs` is [`Switch::pairs`], and the pair 1 is the first one in `meshes`. For a switch node, the
-    /// name of the node and the number of its states are there in place of `pairs`. The length of the
+    /// The switches, as JSON for the mods: `{"sources": ["a.esp", ...], "meshes": ["a.nif", ...],
+    /// "nodes": [[name, [state, ...]], ...], "switches": [[source, index, x, y, z, [mesh, ...]], ...]}`, in
+    /// the order of [`ObjectTable::switches`]. The last value of a switch has the mesh of each state. A
+    /// switch node has two values there: the node and the mesh that has it. Sources, meshes and nodes are
+    /// numbers in their lists, from 0. `addable` names [`ObjectTable::meshes`], and `missing` the meshes of
+    /// pairs that are not in the distant land. The length of the
     /// text is before it and again after it, in the last 4 bytes of the file, so that a mod reads the
     /// text without the rest.
     pub switches: BString,

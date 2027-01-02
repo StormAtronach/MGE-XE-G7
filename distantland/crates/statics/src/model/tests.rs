@@ -2647,8 +2647,11 @@ fn from_nif_makes_a_static_of_each_state_of_a_switch_node() {
     // The house is under the limit of its size without the window.
     let unnamed = read("house.nif", &StaticOverrides::default());
     assert!(unnamed.distant_static.is_none() && unnamed.switch.is_none());
+    // What one mod adds keeps the switch of another mod, for the houses that are placed already.
     overrides.addable_meshes.insert("house.nif".to_owned());
-    let whole = DistantStatic::from_nif_with_identity("house.nif", &vfs, 1.0, 0.0, false, 1.0, false, false, &overrides);
-    assert!(whole.switch.is_none());
-    assert_eq!(whole.distant_static.expect("the house").subsets.len(), 2);
+    assert!(read("house.nif", &overrides).switch.is_some());
+    // The name of the node has no case, also where the mesh is searched for it.
+    let states = overrides.switch_nodes.remove("NightDaySwitch").unwrap();
+    overrides.switch_nodes.insert("nightdayswitch".to_owned(), states);
+    assert!(read("far.nif", &overrides).switch.is_some());
 }

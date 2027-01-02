@@ -435,9 +435,7 @@ impl DistantStatic {
         let registered_water_look = registered.and_then(|ovr| ovr.water_look.as_deref());
         let registered_dry_space = registered.and_then(|ovr| ovr.dry_space);
         let water = mesh_water(&stream, &overrides.water_names, registered_water, registered_dry_space);
-        // What a mod adds to the distant land is one static.
-        let switch = switch_node(&stream, &overrides.switch_nodes)
-            .filter(|switch| switch.switches() && !overrides.addable_meshes.contains(rel_path));
+        let switch = switch_node(&stream, &overrides.switch_nodes).filter(SwitchNode::switches);
         let shapes: Vec<_> = visible_geometries(&stream, water, switch.as_ref()).collect();
         if shapes.is_empty() {
             return None;
@@ -555,7 +553,12 @@ fn near_mesh_with_switch<'a>(rel_path: &str, vfs: &'a Vfs, overrides: &StaticOve
     let near = vfs.resolve_near_mesh(rel_path).filter(|_| has_dist_mesh)?;
     let bytes = vfs.read_asset_bytes(&near).ok()?;
     // The search is cheap, the read of the mesh is not.
-    if !overrides.switch_nodes.keys().any(|name| bytes.contains_str(name)) {
+    let text = bytes.to_ascii_lowercase();
+    if !overrides
+        .switch_nodes
+        .keys()
+        .any(|name| text.contains_str(name.to_ascii_lowercase()))
+    {
         return None;
     }
     let stream = NiStream::from_bytes(&bytes).ok()?;

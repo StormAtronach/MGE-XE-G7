@@ -276,6 +276,7 @@ fn objects_name_their_place_and_declared_meshes_are_listed() {
     let mut usage = usage_info_with_references();
     usage.use_test_reference_source();
     usage.declare_addable_meshes(["mesh_b.nif", "not_made.nif"]);
+    usage.place_switch_nodes(&gate("mesh_b.nif", &[true, true]));
     let merged = StableRefKey::test(1);
     usage.object_holders = vec![
         ObjectHolder {
@@ -302,7 +303,9 @@ fn objects_name_their_place_and_declared_meshes_are_listed() {
         },
     ];
 
-    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
+    let keys = distant_statics().keys().cloned().collect::<Vec<_>>();
+    let node = keys.len() as u32;
+    let ordinals = StaticOrdinalView::from_ordered_keys(keys.into_iter().chain(["mesh_b.nif|0".to_owned()]));
     let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
     let data = deserialize_usage_data(&bytes).unwrap();
 
@@ -315,10 +318,10 @@ fn objects_name_their_place_and_declared_meshes_are_listed() {
     assert!(data.objects.parts_of(b"test.esp", 9).is_empty());
     assert_eq!(
         data.objects.meshes,
-        vec![AddableMesh {
+        [1, node].map(|id| AddableMesh {
             name: "mesh_b.nif".into(),
-            id: 1
-        }]
+            id
+        })
     );
 }
 
@@ -345,6 +348,8 @@ fn switch_nodes_are_listed_at_the_end_of_the_file() {
     let exterior = usage.exterior_references_mut();
     exterior.insert(StableRefKey::test(7), house.clone());
     exterior[1].translation = Vec3::new(0.1, -4000.0, 50.0);
+    let names = ["SHUT", "OPEN", "GONE"].map(str::to_owned);
+    usage.node_state_names.insert("Gate", &names);
     usage.place_switch_nodes(&gate(&house.id, &[true, true, false]));
     assert_eq!(usage.switch_nodes.len(), 2);
     let single = usage.switch_nodes[0].clone();
@@ -381,8 +386,10 @@ fn switch_nodes_are_listed_at_the_end_of_the_file() {
     assert_eq!(list["sources"], serde_json::json!(["test.esp"]));
     assert_eq!(
         list["switches"],
-        serde_json::json!([[0, 7, f64::from(0.1_f32), -4000.0, 50.0, "Gate", 3]])
+        serde_json::json!([[0, 7, f64::from(0.1_f32), -4000.0, 50.0, 0, 0]])
     );
+    assert_eq!(list["nodes"], serde_json::json!([["Gate", names]]));
+    assert_eq!(list["meshes"], serde_json::json!([house.id]));
 }
 
 /// The new mesh of a pair has a place beside the old one, and its switch node belongs to it. An object
@@ -401,22 +408,25 @@ fn a_pair_of_meshes_is_a_switch_of_the_object() {
     exterior.insert(StableRefKey::test(7), house);
     exterior[0].translation = Vec3::new(1.5, -2.0, 3.0);
     usage.mesh_scale_maximums.insert("mesh_a.nif", 3.0);
-    let pairs = [("gone.nif", "new.nif"), ("mesh_a.nif", "new.nif")];
-    usage.declare_switch_meshes(pairs);
+    // No object has `gone.nif` or `new.nif`, so nothing misses them or what they become.
+    let pairs = ["new.nif", "lost.nif"].map(|new| ("mesh_a.nif", new));
+    usage.declare_switch_meshes([("gone.nif", "new.nif"), pairs[0], pairs[1], ("new.nif", "never.nif")]);
     assert_eq!(old, "mesh_a.nif");
+    assert_eq!(usage.switch_meshes, pairs);
     assert_eq!(usage.mesh_scale_maximums["new.nif"], 3.0);
-    usage.declare_switch_meshes([("mesh_a.nif", "lost.nif")]);
-    usage.place_switch_meshes(|mesh| mesh != "gone.nif" && mesh != "lost.nif");
+    usage.place_switch_meshes(|mesh| !["gone.nif", "lost.nif", "never.nif"].contains(&mesh));
+    let names = ["SHUT", "OPEN"].map(str::to_owned);
+    usage.node_state_names.insert("Gate", &names);
     usage.place_switch_nodes(&gate("new.nif", &[false, true]));
     usage.forget_lost_states();
     let (other, node) = (usage.extra_places[0], usage.switch_nodes[0].clone());
-    assert_eq!((usage.extra_places.len(), other.look), (1, 2));
-    assert_eq!((node.reference, node.look), (StableRefKey::test(7), 2));
+    assert_eq!((usage.extra_places.len(), other.look), (1, 1));
+    assert_eq!((node.reference, node.look), (StableRefKey::test(7), 1));
 
     usage.object_holders = [
         (StableRefKey::test(7), None, 0),
-        (other.holder, None, 2),
-        (node.states[1].unwrap(), Some(1), 2),
+        (other.holder, None, 1),
+        (node.states[1].unwrap(), Some(1), 1),
     ]
     .map(|(holder, node_state, look)| ObjectHolder {
         reference: StableRefKey::test(7),
@@ -431,11 +441,15 @@ fn a_pair_of_meshes_is_a_switch_of_the_object() {
     let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
     let data = deserialize_usage_data(&bytes).unwrap();
     let list: serde_json::Value = serde_json::from_slice(&data.switches).unwrap();
-    assert_eq!(list["meshes"][1], serde_json::json!(pairs[1]));
-    // No object has `gone.nif`, so nothing misses it.
+    assert_eq!(list["meshes"], serde_json::json!([old, "new.nif"]));
     assert_eq!(list["missing"], serde_json::json!(["lost.nif"]));
     assert_eq!(
         list["switches"],
-        serde_json::json!([[0, 7, 1.5, -2.0, 3.0, [2]], [0, 7, 1.5, -2.0, 3.0, "Gate", 2]])
+        serde_json::json!([[0, 7, 1.5, -2.0, 3.0, [0, 1]], [0, 7, 1.5, -2.0, 3.0, 0, 1]])
     );
+
+    // The key of a place that is gone is free: a merged mesh that gets it is not the other mesh.
+    usage.exterior_references_mut().shift_remove(&other.holder);
+    usage.forget_lost_states();
+    assert!(usage.extra_places.is_empty());
 }

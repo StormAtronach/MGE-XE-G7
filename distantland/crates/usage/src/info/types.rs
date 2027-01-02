@@ -1,6 +1,6 @@
 use super::*;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -317,6 +317,9 @@ pub struct ExtraPlace {
     pub at: [f32; 3],
 }
 
+/// The most states of a switch: the record for the renderer has one byte for each, from `0` on.
+pub const MOST_SWITCH_STATES: usize = 200;
+
 /// The switch node of a mesh, and the key of the static of each state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeStates {
@@ -338,6 +341,8 @@ impl NodeStates {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedNode {
     pub name: Arc<str>,
+    /// The mesh that has the node.
+    pub mesh: String,
     pub reference: StableRefKey,
     /// Which mesh of the reference has the node, as [`ObjectHolder::look`].
     pub look: u32,
@@ -407,6 +412,8 @@ pub struct UsageInfo<'a> {
     /// The meshes of these pairs that an object needs and that are not in the distant land: the file is
     /// not there, it has nothing to draw, or an override leaves it out.
     pub missing_switch_meshes: BTreeSet<&'a str>,
+    /// The names of the states of each switch node that a mod named, for the list that the mods read.
+    pub node_state_names: BTreeMap<&'a str, &'a [String]>,
     /// The places of the new meshes of these pairs, filled by [`UsageInfo::place_switch_meshes`], and
     /// the states of a node that is no switch ([`UsageInfo::forget_lost_states`]).
     pub extra_places: Vec<ExtraPlace>,
@@ -468,14 +475,21 @@ impl<'a> UsageInfo<'a> {
         }
     }
 
-    /// Takes the pairs of `switch_meshes`. The new mesh is made when a reference has the old one.
+    /// Takes the pairs of `switch_meshes` whose old mesh a reference has, sorted by the old mesh.
     pub fn declare_switch_meshes(&mut self, pairs: impl IntoIterator<Item = (&'a str, &'a str)>) {
-        for (old, new) in pairs {
-            if let Some(&of_old) = self.mesh_scale_maximums.get(old) {
-                let scale = self.mesh_scale_maximums.entry(new).or_insert(of_old);
-                *scale = scale.max(of_old);
-                self.kept_meshes.extend([old, new]);
+        // All of them are read before the first new mesh is entered: a new mesh can be the old one of
+        // another pair, and no reference has it then.
+        let scales = &self.mesh_scale_maximums;
+        let used = pairs.into_iter().filter_map(|(old, new)| Some((old, new, *scales.get(old)?)));
+        for (old, new, of_old) in used.collect_vec() {
+            let others = self.switch_meshes.iter().rev().take_while(|(mesh, _)| *mesh == old).count();
+            if others + 2 > MOST_SWITCH_STATES {
+                tracing::warn!("{new} is left out of switch_meshes: {old} has {others} other meshes already");
+                continue;
             }
+            let scale = self.mesh_scale_maximums.entry(new).or_insert(of_old);
+            *scale = scale.max(of_old);
+            self.kept_meshes.extend([old, new]);
             self.switch_meshes.push((old, new));
         }
     }
@@ -486,9 +500,6 @@ impl<'a> UsageInfo<'a> {
         let mut next = self.next_reference_index(SourceId::SYNTHETIC);
         let mut looks: HashMap<&str, Vec<(u32, &'a str)>> = HashMap::new();
         for (look, &(old, new)) in (1..).zip(&self.switch_meshes) {
-            if !self.mesh_scale_maximums.contains_key(old) {
-                continue;
-            }
             let missing = [old, new].into_iter().filter(|mesh| !has_static(mesh));
             self.missing_switch_meshes.extend(missing.clone());
             if missing.count() == 0 {
@@ -548,6 +559,7 @@ impl<'a> UsageInfo<'a> {
                     };
                     self.switch_nodes.push(PlacedNode {
                         name: node.name.clone(),
+                        mesh: place.id.to_string(),
                         reference,
                         look,
                         states,
@@ -559,12 +571,14 @@ impl<'a> UsageInfo<'a> {
         }
     }
 
-    /// Forgets the states that [`UsageInfo::place_switch_nodes`] placed and that are no longer there. A
-    /// node with the state 0 alone is no switch: what it shows is a part of the object.
+    /// Forgets the other meshes and the states of nodes that were placed and are no longer there: a key that
+    /// is free again can go to something else. A node with the state 0 alone is no switch: what it shows is a
+    /// part of the object.
     pub fn forget_lost_states(&mut self) {
         let Some(exterior) = self.cells.get(EXTERIOR_CELL) else {
             return;
         };
+        self.extra_places.retain(|place| exterior.contains_key(&place.holder));
         self.switch_nodes.retain_mut(|node| {
             for state in &mut node.states {
                 *state = state.filter(|place| exterior.contains_key(place));

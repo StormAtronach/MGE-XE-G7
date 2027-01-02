@@ -101,7 +101,7 @@ Only `cells` and `terrain_cells` retain their collected data for downstream stat
   texture. A state can show nothing. If only state 0 shows something, it stays a part of the mesh.
   A mesh with such a node is read in the place of its `_dist` mesh (`near_mesh_with_switch`), which
   mostly shows one of the states alone.
-  A mesh in `addable_meshes` keeps the state 0 as a part.
+  A mesh in `addable_meshes` has such a node too, and an added object shows the state 0.
 - Computes minimum bounding spheres (minsphere) and AABBs; applies the early size filter using
   the mesh's maximum placed scale, `min_static_size`, and `door_size_multiplier`.
 - Decides whether the mesh is distant water (`mesh_water` in `nif.rs`): a mesh override says so,

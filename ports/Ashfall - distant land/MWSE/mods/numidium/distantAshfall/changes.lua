@@ -8,7 +8,7 @@
 	cell has one when it unloads.
 ]]--
 
-local distantLand = require("distantLand")
+local layer = require("distantLand").layer("Distant Ashfall")
 local referenceController = require("mer.ashfall.referenceController")
 
 -- The colour and the radius that Ashfall gives to a fire without an own one.
@@ -83,7 +83,7 @@ end
 local near = {}
 
 local function remove(handle)
-	distantLand.remove(handle)
+	layer.remove(handle)
 	fires()[tostring(handle)] = nil
 end
 
@@ -97,10 +97,9 @@ local function refreshPlaced(reference)
 		wanted.light ~= nil,
 	})
 	local shown = data.distantLand
-	-- The entry of a fire that burnt down while the player was away is gone.
-	local burnt = shown and shown.fire and not fires()[tostring(shown.handle)]
 	near[reference] = shown or false
-	if shown and shown.key == key and not burnt then
+	-- The entry of a fire that burnt down while the player was away is gone.
+	if shown and shown.key == key and layer.has(shown.handle) then
 		return
 	end
 	if shown then
@@ -109,9 +108,10 @@ local function refreshPlaced(reference)
 	end
 	if wanted then
 		local fire = wanted.smoke ~= nil
-		data.distantLand = { handle = distantLand.add(wanted), key = key, fire = fire }
-		if fire then
-			fires()[tostring(data.distantLand.handle)] = 0
+		local handle = layer.add(wanted)
+		data.distantLand = handle and { handle = handle, key = key, fire = fire } or nil
+		if handle and fire then
+			fires()[tostring(handle)] = 0
 		end
 	end
 	near[reference] = data.distantLand or false
@@ -124,10 +124,10 @@ local function refreshTree(reference)
 		return
 	end
 	local felled = reference.disabled and data.ashfallDestroyedHarvestable
-	if felled and not data.distantLandHides then
-		data.distantLandHides = distantLand.hide(reference) or nil
-	elseif data.distantLandHides and not felled then
-		distantLand.show(reference)
+	if felled then
+		data.distantLandHides = layer.hide(reference) or nil
+	elseif data.distantLandHides then
+		layer.show(reference)
 		data.distantLandHides = nil
 	end
 end
@@ -220,7 +220,7 @@ event.register(tes3.event.referenceDeactivated, function(e)
 		near[reference] = nil
 	elseif reference.sourceMod then
 		if replacing and reference.disabled then
-			distantLand.hide(reference)
+			layer.hide(reference)
 		else
 			refreshTree(reference)
 		end

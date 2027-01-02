@@ -2634,6 +2634,8 @@ impl Statics {
         }
         self.requests = Some(request_sender);
         self.arrivals = Some(arrival_receiver);
+        // Without a layer too: what the other states of the switches show is hidden then.
+        self.layer_waits |= !catalog.switches.is_empty();
         self.catalog = Some(catalog);
         self.grass_kept = GrassKept::default();
         // A record of the groups that came before the catalog.

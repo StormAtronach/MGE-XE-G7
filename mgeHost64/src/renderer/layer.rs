@@ -6,29 +6,55 @@
 //! change (`MGE_DistantLandLayerSet`, record [`super::LAYER_ID`]). So a record replaces the one
 //! before it, and an empty one takes the layer away.
 
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 
 /// All changes of a save, as the JSON text of the record has them. Places and turns are those of
 /// references in the game.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Layer {
-    pub hide: Vec<HiddenObject>,
+    #[serde(deserialize_with = "good_ones")]
+    pub hide: Vec<HiddenObjects>,
+    #[serde(deserialize_with = "good_ones")]
+    pub lamps: Vec<HiddenLamp>,
+    #[serde(deserialize_with = "good_ones")]
     pub add: Vec<AddedObject>,
+    #[serde(deserialize_with = "good_ones")]
     pub lights: Vec<AddedLight>,
+    #[serde(deserialize_with = "good_ones")]
     pub smoke: Vec<AddedSmoke>,
+    #[serde(deserialize_with = "good_ones")]
     pub grass: Vec<ClearedGrass>,
 }
 
-/// A reference of a plugin that the distant land no longer shows.
+/// The entries that can be read: all mods share the record, so a bad entry of one does not stop the others.
+fn good_ones<'de, D: Deserializer<'de>, T: DeserializeOwned>(list: D) -> Result<Vec<T>, D::Error> {
+    let entries = Vec::<serde_json::Value>::deserialize(list)?.into_iter();
+    Ok(entries
+        .filter_map(|entry| {
+            let problem = |error| println!("the layer of the save: an entry is left out: {error}");
+            serde_json::from_value(entry).map_err(problem).ok()
+        })
+        .collect())
+}
+
+/// The references of a plugin that the distant land no longer shows.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct HiddenObject {
+pub struct HiddenObjects {
     /// The file name of the plugin, in lower case.
     pub source: String,
-    /// The number of the reference in the plugin.
-    pub index: u32,
-    /// The place of the reference in the plugin, when it is a light: its lamp and its smoke go too.
-    pub light: Option<[f32; 3]>,
+    /// The numbers of the references in the plugin.
+    pub indexes: Vec<u32>,
+}
+
+/// A hidden reference to a light: its lamp and its smoke go too.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HiddenLamp {
+    /// The place of the reference in its plugin.
+    pub at: [f32; 3],
+    /// The id of the light, in the bytes that the game has.
+    pub id: Vec<u8>,
 }
 
 /// An object that no plugin has. Its mesh must be declared for the generator
@@ -92,7 +118,7 @@ impl Layer {
     pub fn describe(&self) -> String {
         format!(
             "the layer of the save: {} objects hidden, {} added, {} lights, {} smoke sources, {} places without grass",
-            self.hide.len(),
+            self.hide.iter().map(|plugin| plugin.indexes.len()).sum::<usize>(),
             self.add.len(),
             self.lights.len(),
             self.smoke.len(),
@@ -114,23 +140,30 @@ mod tests {
 
     #[test]
     fn a_record_holds_the_whole_layer() {
-        let text = r#"{"hide":[{"source":"morrowind.esm","index":42},{"source":"a.esp","index":1,"light":[1,2,3]}],
+        let text = r#"{"hide":[{"source":"morrowind.esm","indexes":[42,7]}],"lamps":[{"at":[1,2,3],"id":[97,98]}],
             "add":[{"mesh":"ashfall\\tent.nif","at":[1.5,2,3],"turn":[0,0,1],"scale":1}],
             "lights":[{"at":[1,2,3],"radius":512,"color":[255,150,40]}],"smoke":[],"grass":[{"at":[4,5],"radius":300}]}"#;
-        let layer = Layer::read(&record(1, text)).unwrap();
-        assert_eq!(layer.hide[0].light, None);
-        assert_eq!(layer.hide[1].light, Some([1.0, 2.0, 3.0]));
+        let layer = Layer::read(&record(2, text)).unwrap();
+        assert_eq!(layer.hide[0].indexes, [42, 7]);
+        assert_eq!((layer.lamps[0].at, &layer.lamps[0].id[..]), ([1.0, 2.0, 3.0], &b"ab"[..]));
         assert_eq!((layer.add[0].mesh.as_str(), layer.add[0].at[0]), ("ashfall\\tent.nif", 1.5));
         assert_eq!((layer.lights[0].flags, layer.grass[0].radius), (0, 300.0));
     }
 
     #[test]
+    fn a_bad_entry_does_not_stop_the_others() {
+        let text = r#"{"grass":[{"at":[4,5],"radius":true},{"at":[4,null],"radius":1},{"at":[6,7],"radius":300}]}"#;
+        let layer = Layer::read(&record(2, text)).unwrap();
+        assert_eq!(layer.grass.iter().map(|circle| circle.at[0]).collect::<Vec<_>>(), [6.0]);
+    }
+
+    #[test]
     fn an_empty_text_is_an_empty_layer_and_a_bad_record_is_refused() {
-        assert_eq!(Layer::read(&record(1, "")).unwrap(), Layer::default());
-        assert_eq!(Layer::read(&record(1, "{}")).unwrap(), Layer::default());
-        assert!(Layer::read(&record(2, "{}")).is_err());
-        assert!(Layer::read(&record(1, "{\"hide\":1}")).is_err());
-        assert!(Layer::read(&record(1, "{}")[..9]).is_err());
+        assert_eq!(Layer::read(&record(2, "")).unwrap(), Layer::default());
+        assert_eq!(Layer::read(&record(2, "{}")).unwrap(), Layer::default());
+        assert!(Layer::read(&record(1, "{}")).is_err());
+        assert!(Layer::read(&record(2, "{\"hide\":1}")).is_err());
+        assert!(Layer::read(&record(2, "{}")[..9]).is_err());
         assert!(Layer::read(&[]).is_err());
     }
 }

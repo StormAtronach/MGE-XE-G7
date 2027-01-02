@@ -2,6 +2,7 @@
 
 use anyhow::Context as _;
 use bytes_io::Writer;
+use itertools::Itertools as _;
 
 use crate::info::{ADDABLE_MESHES, StableRefKey, UsageInfo};
 use crate::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart, ObjectTable, WHOLE_PLACE, save_switches};
@@ -147,7 +148,9 @@ fn switch_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Res
     #[derive(serde::Serialize)]
     struct List<'a> {
         sources: Vec<String>,
-        meshes: &'a [(&'a str, &'a str)],
+        meshes: Vec<&'a str>,
+        nodes: Vec<(&'a str, &'a [String])>,
+        addable: Vec<String>,
         missing: &'a std::collections::BTreeSet<&'a str>,
         switches: Vec<serde_json::Value>,
     }
@@ -167,6 +170,12 @@ fn switch_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Res
         .filter_map(|node| Some(((key_of(node.reference)?, node.look), node)))
         .collect();
     let sources: Vec<String> = objects.sources.iter().map(|name| name.to_string()).collect();
+    let mut meshes = crate::IndexSet::default();
+    let names: Vec<_> = usage_info
+        .node_state_names
+        .iter()
+        .map(|(&name, &states)| (name, states))
+        .collect();
     let switches = objects
         .switches()
         .into_iter()
@@ -174,18 +183,33 @@ fn switch_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Res
             let key = (sources[switch.source as usize].clone(), switch.index);
             let [x, y, z] = places.get(&key).context("a switch without a place")?.map(f64::from);
             let (source, index) = (switch.source, switch.index);
-            if !switch.pairs.is_empty() {
-                return Ok(serde_json::json!([source, index, x, y, z, switch.pairs]));
+            if let Some(&first) = switch.pairs.first() {
+                let pair = |number: u32| usage_info.switch_meshes[number as usize - 1];
+                let of_plugin = core::iter::once(pair(first).0);
+                let states = of_plugin.chain(switch.pairs.iter().map(|&number| pair(number).1));
+                let states: Vec<usize> = states.map(|mesh| meshes.insert_full(mesh).0).collect();
+                return Ok(serde_json::json!([source, index, x, y, z, states]));
             }
             let look = switch.states.iter().flatten().next().map_or(0, |part| part.look);
             let node = nodes.get(&(key, look)).context("a switch without a node")?;
-            // Its last states can show nothing, and then the table has no part for them.
-            Ok(serde_json::json!([source, index, x, y, z, &*node.name, node.states.len()]))
+            let name = names.iter().position(|(name, _)| **name == *node.name);
+            let name = name.context("a switch node without the names of its states")?;
+            Ok(serde_json::json!([
+                source,
+                index,
+                x,
+                y,
+                z,
+                name,
+                meshes.insert_full(&node.mesh).0
+            ]))
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(serde_json::to_vec(&List {
         sources,
-        meshes: &usage_info.switch_meshes,
+        meshes: meshes.into_iter().collect(),
+        nodes: names,
+        addable: objects.meshes.iter().map(|mesh| mesh.name.to_string()).dedup().collect(),
         missing: &usage_info.missing_switch_meshes,
         switches,
     })?)
@@ -248,12 +272,15 @@ fn object_table(usage_info: &UsageInfo<'_>, ordinals: &StaticOrdinalView, places
         .flat_map(|references| references.values())
         .filter_map(|reference| {
             Some(AddableMesh {
-                name: reference.id.as_ref().into(),
+                // The state 0 of a switch node has the name of its mesh before its own.
+                name: reference.id.split('|').next()?.into(),
                 id: ordinals.get_index_of(reference.id.as_ref())? as u32,
             })
         })
         .collect();
-    table.meshes.sort_by(|left, right| left.name.cmp(&right.name));
+    table
+        .meshes
+        .sort_by(|left, right| (&left.name, left.id).cmp(&(&right.name, right.id)));
     table
 }
 

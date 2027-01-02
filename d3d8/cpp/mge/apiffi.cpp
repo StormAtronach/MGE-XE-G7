@@ -19,9 +19,9 @@
 // In main.cpp: sends data to the wgpu renderer in the helper.
 void sendToRenderer(UINT id, const void* data, UINT length);
 
-// Sends a record of version 1 with its length and a text, or without a text for a null one.
-static void sendKeptText(UINT id, const char* text, unsigned int length) {
-    const std::uint32_t head[2] = { 1, text != nullptr ? length : 0 };
+// Sends a record of `version` with its length and a text, or without a text for a null one.
+static void sendKeptText(UINT id, std::uint32_t version, const char* text, unsigned int length) {
+    const std::uint32_t head[2] = { version, text != nullptr ? length : 0 };
     std::vector<unsigned char> record(sizeof(head) + head[1]);
     std::memcpy(record.data(), head, sizeof(head));
     if (head[1] != 0) {
@@ -70,17 +70,17 @@ extern "C" {
         // The record 18, with the bit that makes the stream keep it: the version, the length,
         // then the text.
         static const unsigned int LayerId = 18 | 0x80000000u;
-        sendKeptText(LayerId, text, length);
+        sendKeptText(LayerId, 2, text, length);
     }
 
-    // Sets the switches of the distant land: `states` has a digit for the state of each of the
-    // `count` switches, in the order of their list at the end of usage.data.
+    // Sets the switches of the distant land: `states` has a byte for the state of each of the
+    // `count` switches, from '0' on, in the order of their list at the end of usage.data.
     // Called on the main thread by the Lua module distantLand. The renderer keeps the states
     // until the next call; they are not a part of the save.
     void MGE_DistantLandSwitchesSet(const char* states, unsigned int count) {
         // The record 19, kept as the one above: the version, the count, then the characters.
         static const unsigned int SwitchesId = 19 | 0x80000000u;
-        sendKeptText(SwitchesId, states, count);
+        sendKeptText(SwitchesId, 1, states, count);
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua

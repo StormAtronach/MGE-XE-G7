@@ -531,7 +531,7 @@ const MAP_TILE_ID: u32 = 17;
 /// of the water are: see [`layer`].
 const LAYER_ID: u32 = 18;
 /// The switches of the distant land (`MGE_DistantLandSwitchesSet`), kept: version 1, the number of
-/// switches, then for each in the order of `usage.data` a digit for its state.
+/// switches, then for each in the order of `usage.data` a byte for its state, from `0` on.
 const SWITCHES_ID: u32 = 19;
 /// The version of each extension record that its reader takes, by id: the one home of these
 /// versions (Environment and Settings have theirs in their `impl` blocks). A record of another
@@ -551,7 +551,7 @@ const RECORD_VERSIONS: &[(u32, u32)] = &[
     (RELOAD_ID, 1),
     (WEATHER_ID, 1),
     (MAP_TILE_ID, 1),
-    (LAYER_ID, 1),
+    (LAYER_ID, 2),
     (SWITCHES_ID, 1),
 ];
 
@@ -578,7 +578,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 12;
+const EXTENSION_FORMAT: u32 = 13;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -4604,21 +4604,21 @@ impl Extension for DistantLand {
             return;
         }
         if id == LAYER_ID {
-            match layer::Layer::read(bytes) {
-                Ok(new) => {
-                    // A capture file and the stream start with the kept record again.
-                    if self.layer != new {
-                        println!("{}", new.describe());
-                        self.layer = new;
-                        if let Some(statics) = self.statics.as_mut() {
-                            statics.set_layer(&self.layer);
-                        }
-                        if let Some(lights) = self.lights.as_mut() {
-                            lights.set_layer(&self.layer);
-                        }
-                    }
+            // The layer before it can be the one of another save, so it does not stay.
+            let new = layer::Layer::read(bytes).unwrap_or_else(|problem| {
+                println!("extension record {id} (layer of the save): {problem}: the layer is empty");
+                layer::Layer::default()
+            });
+            // A capture file and the stream start with the kept record again.
+            if self.layer != new {
+                println!("{}", new.describe());
+                self.layer = new;
+                if let Some(statics) = self.statics.as_mut() {
+                    statics.set_layer(&self.layer);
                 }
-                Err(problem) => println!("extension record {id} (layer of the save): {problem}: not read"),
+                if let Some(lights) = self.lights.as_mut() {
+                    lights.set_layer(&self.layer);
+                }
             }
             return;
         }

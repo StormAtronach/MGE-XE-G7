@@ -191,19 +191,22 @@ switch list                               end of file
   the component `member` of a merged static, or as the whole place (`0xFFFFFFFF`). The parts are
   sorted by source, index, look and node state. Grass is not in the table.
 - `look` is 0 for the mesh of the plugin. A mesh that a mod named for the object in `switch_meshes` has a
-  place of its own, and `look` is the number of the pair, from 1. It stays hidden until a mod sets
+  place of its own, and `look` is the number of the pair among those that the objects need, from 1. It stays hidden until a mod sets
   the switch of the object.
 - The meshes are those that a mod declared with `addable_meshes` in its metadata file. They are in
-  the shards also when no place uses them.
+  the shards also when no place uses them. A mesh with a switch node has two entries: its own static and that
+  of the node in the state 0.
 - `nodeState` is the state of the switch node in the mesh that shows the part, or `0xFFFFFFFF` for a part
   that is not below such a node. Each state has a place of its own, and the ones from 1 on stay hidden
   until a mod sets the switch. Only the nodes that a mod named in `switch_nodes` are in the files. Any
   look of an object can have such a node.
-- The switch list is `{"sources": [...], "meshes": [[old, new], ...], "switches": [[source, index, x, y,
-  z, pairs], ...], "missing": [mesh, ...]}`: the reference and its place. `pairs` has the numbers of the pairs in `meshes`, from
-  1, for the states from 1 on. A switch node has its name and its number of states there. `missing` names the
-  meshes of pairs that an object needs and that the generator could not make. Both sides make the same list from the object table
-  (`ObjectTable::switches`), and record 19 has one digit for each entry. Lua reads the list from the
+- The switch list is `{"sources": [...], "meshes": [...], "nodes": [[name, [state, ...]], ...],
+  "switches": [[source, index, x, y, z, [mesh, ...]], ...], "addable": [mesh, ...], "missing": [mesh, ...]}`.
+  A switch has the reference, its place, and the mesh of each state. A switch node has two numbers in place of
+  these meshes: its entry in `nodes` and the mesh that has the node. Sources, meshes and nodes are numbers in
+  their lists, from 0. `addable` has the meshes of `addable_meshes`. `missing` names the
+  meshes of pairs that an object needs and that the generator could not make, or that are grass. Both sides make the same list from the object table
+  (`ObjectTable::switches`), and record 19 has one byte for each entry, `0` for the state 0. Lua reads the list from the
   end of the file, which is why the length stands after the text too. Readers reject bytes after it.
 
 - `staticIndex` indexes the shard-major concatenation of §3. `visIndex` 0 means always

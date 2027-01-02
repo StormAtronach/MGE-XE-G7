@@ -12,6 +12,7 @@ use uncased::Uncased;
 
 pub use crate::usage::{DynamicVisData, DynamicVisGroup, DynamicVisKind, StaticOverride, StaticOverrides, WaterNames};
 use distantland_foundation::identity::FileIdentity;
+use distantland_usage::info::MOST_SWITCH_STATES;
 use tracing::warn;
 
 use parse::parse_override_reader;
@@ -167,9 +168,8 @@ impl OverridesBuilder {
     /// same node, and a warning is logged when the states are others.
     pub(crate) fn insert_switch_node(&mut self, node: &str, states: &[String]) {
         let source = self.source_label(self.current_source_index()).to_owned();
-        // A state is one digit in the record for the renderer.
-        if node.is_empty() || !(2..=10).contains(&states.len()) {
-            warn!("Switch node '{node}' from {source} is left out: it needs a name and 2 to 10 states");
+        if node.is_empty() || !(2..=MOST_SWITCH_STATES).contains(&states.len()) {
+            warn!("Switch node '{node}' from {source} is left out: it needs a name and 2 to {MOST_SWITCH_STATES} states");
             return;
         }
         let nodes = &mut self.result.switch_nodes;

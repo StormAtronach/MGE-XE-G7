@@ -113,7 +113,7 @@ fn change_groups(
 }
 
 impl Catalog {
-    /// Puts `layer` in the place of the one that `applied` names, with the states of the switches, a digit for each.
+    /// Puts `layer` in the place of the one that `applied` names, with the states of the switches, a byte for each.
     /// `added` has the places of its added objects, and `cleared` the grass in its circles, when they
     /// are others than before.
     fn change_layer(
@@ -127,8 +127,11 @@ impl Catalog {
         let mut changes = Changes::default();
 
         let (mut places, mut members) = (HashSet::new(), HashMap::<u32, Vec<u32>>::new());
-        let hidden_objects = layer.hide.iter();
-        let hidden_objects = hidden_objects.flat_map(|object| self.objects.parts_of(object.source.as_bytes(), object.index));
+        let objects = &self.objects;
+        let hidden_objects = layer.hide.iter().flat_map(|plugin| {
+            let indexes = plugin.indexes.iter();
+            indexes.flat_map(|&index| objects.parts_of(plugin.source.as_bytes(), index))
+        });
         let hidden_looks = self.switches.iter().enumerate().flat_map(|(number, switch)| {
             let state = states.get(number).map_or(0, |digit| usize::from(digit.wrapping_sub(b'0')));
             let states = switch.states.iter().enumerate();
@@ -181,8 +184,11 @@ impl Catalog {
             return inside;
         };
         for circle in circles {
-            for cell in cells_around([circle.at[0], circle.at[1], 0.0], circle.radius.max(0.0)) {
-                let Some(cell) = world.grass_cells.get(&cell) else { continue };
+            // The cells with grass are few, and a circle of a mod can have any size.
+            let reach = circle.radius + CELL;
+            let near = |cell: i32, center: f32| ((cell as f32 + 0.5) * CELL - center).abs() <= reach;
+            let cells = world.grass_cells.iter();
+            for (_, cell) in cells.filter(|((x, y), _)| near(*x, circle.at[0]) && near(*y, circle.at[1])) {
                 inside.extend(cell.places.iter().copied().filter(|&index| {
                     let [x, y, _] = self.grass[index as usize].position;
                     (x - circle.at[0]).hypot(y - circle.at[1]) <= circle.radius
@@ -242,11 +248,17 @@ impl Catalog {
     /// Adds the places of an object; false for a mesh that the files do not have.
     fn add_object(&self, object: &AddedObject, places: &mut Vec<Instance>) -> bool {
         let name = distantland::vfs::normalize::normalize_mesh_override_key(&object.mesh);
-        let meshes = &self.objects.meshes;
-        let Ok(at) = meshes.binary_search_by(|mesh| mesh.name.as_slice().cmp(name.as_bytes())) else {
-            return false;
-        };
-        let Some(&model) = self.statics.get(meshes[at].id as usize) else {
+        // A mesh with a switch node has two entries.
+        let mut found = false;
+        for mesh in self.objects.meshes.iter().filter(|mesh| *mesh.name == *name.as_bytes()) {
+            found |= self.add_static(mesh.id, object, places);
+        }
+        found
+    }
+
+    /// Adds the places of the static `id` at an object; false when it is not among the files or too small.
+    fn add_static(&self, id: u32, object: &AddedObject, places: &mut Vec<Instance>) -> bool {
+        let Some(&model) = self.statics.get(id as usize) else {
             return false;
         };
         let settings = self.settings;
@@ -304,7 +316,7 @@ impl Statics {
         self.layer_waits = true;
     }
 
-    /// The states of the switches, a digit for each, from the next frame on.
+    /// The states of the switches, a byte for each from `0` on. They count from the next frame on.
     pub fn set_switches(&mut self, states: &[u8]) {
         self.switch_states = states.to_vec();
         self.layer_waits = true;
@@ -438,7 +450,7 @@ impl Statics {
 mod tests {
     use super::super::reader_tests::catalog_of_a_missing_shard;
     use super::*;
-    use crate::renderer::layer::HiddenObject;
+    use crate::renderer::layer::HiddenObjects;
     use distantland::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart};
 
     fn instance(subset: u32, x: f32, group: u16) -> Instance {
@@ -518,19 +530,18 @@ mod tests {
         catalog.change_layer(layer, b"", added, cleared, applied)
     }
 
-    fn hide(index: u32) -> HiddenObject {
-        HiddenObject {
+    fn hide(indexes: &[u32]) -> Vec<HiddenObjects> {
+        vec![HiddenObjects {
             source: "a.esp".into(),
-            index,
-            light: None,
-        }
+            indexes: indexes.to_vec(),
+        }]
     }
 
     #[test]
     fn an_object_is_hidden_by_its_place_or_by_its_member() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
         let layer = Layer {
-            hide: vec![hide(1), hide(6), hide(99)],
+            hide: hide(&[1, 6, 99]),
             ..Default::default()
         };
         let changes = change(&mut catalog, &layer, &mut applied);
@@ -561,7 +572,7 @@ mod tests {
         };
         catalog.objects.parts.extend([part(0, 0), part(3, 1)]);
         catalog.switches = catalog.objects.switches();
-        let mut shown = |on: &[u8], hide: Vec<HiddenObject>| {
+        let mut shown = |on: &[u8], hide: Vec<HiddenObjects>| {
             let layer = Layer {
                 hide,
                 ..Default::default()
@@ -571,7 +582,7 @@ mod tests {
         };
         assert_eq!(shown(b"", vec![]), [2, HIDDEN_GROUP]);
         assert_eq!(shown(b"1", vec![]), [HIDDEN_GROUP, 0]);
-        assert_eq!(shown(b"1", vec![hide(9)]), [HIDDEN_GROUP; 2]);
+        assert_eq!(shown(b"1", hide(&[9])), [HIDDEN_GROUP; 2]);
         assert_eq!(shown(b"0", vec![]), [2, HIDDEN_GROUP]);
     }
 

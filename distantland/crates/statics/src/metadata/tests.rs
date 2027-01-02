@@ -575,10 +575,15 @@ fn addable_meshes_are_mesh_keys() {
 fn switch_meshes_are_pairs_of_mesh_keys() {
     let overrides = parse_and_apply(
         "[tools.mge-xe.distantland.switch_meshes]\n'Meshes/x/House.NIF' = 'bw/House.nif'\n'x/same.nif' = 'X/Same.nif'\n\
-         'x/none.nif' = ''\n",
+         'x/none.nif' = ''\n'x/hut.nif' = ['bw/hut.nif', 'bw/ruin.nif']\n",
     );
     let pairs: Vec<_> = overrides.switch_meshes.into_iter().collect();
-    assert_eq!(pairs, [("x\\house.nif".to_owned(), "bw\\house.nif".to_owned())]);
+    let expected = [
+        ("x\\house.nif", "bw\\house.nif"),
+        ("x\\hut.nif", "bw\\hut.nif"),
+        ("x\\hut.nif", "bw\\ruin.nif"),
+    ];
+    assert_eq!(pairs, expected.map(|(old, new)| (old.to_owned(), new.to_owned())));
 }
 
 /// A node needs two states at least, and one name is one node however it is written.
