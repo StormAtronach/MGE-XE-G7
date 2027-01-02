@@ -70,7 +70,7 @@ extern "C" {
         // The record 18, with the bit that makes the stream keep it: the version, the length,
         // then the text.
         static const unsigned int LayerId = 18 | 0x80000000u;
-        sendKeptText(LayerId, 2, text, length);
+        sendKeptText(LayerId, 3, text, length);
     }
 
     // Sets the switches of the distant land: `states` has a byte for the state of each of the
@@ -121,8 +121,8 @@ extern "C" {
     // 9 distant_land.water.dynamic_ripples, 10 blur_contact_hardening, 11
     // volume_reflection_cells, 12 to 14 volume_shadows, volume_point_lights and
     // volume_caustics (0 or 1), 15 distant_land.grass.distance, 16 render.bloom_ignores_weather
-    // (0 or 1), 18 distant_land.grass.clearance. 17 is for runtime.skip_door_fade. Unknown ids: the get
-    // gives 0.
+    // (0 or 1), 18 distant_land.grass.clearance and 19 its
+    // clearance_variation. 17 is for runtime.skip_door_fade. Unknown ids: the get gives 0.
     float MGE_MenuSettingGet(int id) {
         switch (id) {
         case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
@@ -143,6 +143,7 @@ extern "C" {
         case 15: return Configuration.Grass.Distance;
         case 16: return Configuration.Look.BloomIgnoresWeather ? 1.0f : 0.0f;
         case 18: return Configuration.Grass.Clearance;
+        case 19: return Configuration.Grass.ClearanceVariation;
         default: return 0.0f;
         }
     }
@@ -180,6 +181,7 @@ extern "C" {
         case 15: Configuration.Grass.Distance = allowed; break;
         case 16: Configuration.Look.BloomIgnoresWeather = allowed != 0.0f; break;
         case 18: Configuration.Grass.Clearance = allowed; break;
+        case 19: Configuration.Grass.ClearanceVariation = allowed; break;
         default: return;
         }
     }

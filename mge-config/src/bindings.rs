@@ -182,6 +182,7 @@ impl Settings {
             "distant_land.grass.interior_wind" => self.distant_land.grass.interior_wind.into(),
             "distant_land.grass.distance" => self.distant_land.grass.distance.into(),
             "distant_land.grass.clearance" => self.distant_land.grass.clearance.into(),
+            "distant_land.grass.clearance_variation" => self.distant_land.grass.clearance_variation.into(),
             "distant_land.shadows.enabled" => bool_number(self.distant_land.shadows.enabled),
             "distant_land.shadows.map_resolution" => self.distant_land.shadows.map_resolution.into(),
             "distant_land.shadows.cast_characters" => bool_number(self.distant_land.shadows.cast_characters),
@@ -319,6 +320,9 @@ impl Settings {
             "distant_land.grass.interior_wind" => self.distant_land.grass.interior_wind = finite_f32(value, path)?,
             "distant_land.grass.distance" => self.distant_land.grass.distance = finite_f32(value, path)?,
             "distant_land.grass.clearance" => self.distant_land.grass.clearance = finite_f32(value, path)?,
+            "distant_land.grass.clearance_variation" => {
+                self.distant_land.grass.clearance_variation = finite_f32(value, path)?
+            }
             "distant_land.shadows.enabled" => self.distant_land.shadows.enabled = number_bool(value, path)?,
             "distant_land.shadows.map_resolution" => self.distant_land.shadows.map_resolution = integer::<u32>(value, path)?,
             "distant_land.shadows.cast_characters" => self.distant_land.shadows.cast_characters = number_bool(value, path)?,

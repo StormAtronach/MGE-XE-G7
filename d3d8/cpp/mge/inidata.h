@@ -111,6 +111,7 @@ const iniSetting iniSettings[] = {
     NUM(Configuration.Grass.InteriorWind, t_float, "distant_land.grass.interior_wind", 0),
     NUM(Configuration.Grass.Distance, t_float, "distant_land.grass.distance", 0),
     NUM(Configuration.Grass.Clearance, t_float, "distant_land.grass.clearance", 0),
+    NUM(Configuration.Grass.ClearanceVariation, t_float, "distant_land.grass.clearance_variation", 0),
     NUM(Configuration.DL.WaterWaveHeight, t_uint8, "distant_land.water.wave_height", 0),
     NUM(
         Configuration.DL.WaterCaustics,

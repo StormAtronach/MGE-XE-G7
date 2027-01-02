@@ -46,7 +46,8 @@ struct Item {
     /// [`Thin::rank`] of the place.
     rank: f32,
     slot: u32,
-    _pad: u32,
+    /// What the layer of the save leaves of the tuft.
+    size: f32,
 }
 
 /// The values of a call: `Cull` of the shader.
@@ -76,7 +77,8 @@ struct Item {
     radius: f32,
     rank: f32,
     slot: u32,
-    pad: u32,
+    // What the layer of the save leaves of the tuft; 1 for all of it.
+    size: f32,
 }
 struct Draw {
     index_count: u32,
@@ -119,7 +121,7 @@ fn taken(item: Item) -> bool {
     let position = vec3f(item.row0.w, item.row1.w, item.row2.w);
     let to = position - c.eye.xyz;
     let distance = length(to);
-    var radius = item.radius;
+    var radius = item.radius * item.size;
     if distance > c.range.y {
         if share(distance) <= item.rank {
             return false;
@@ -186,17 +188,16 @@ fn scatter(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index)
         return;
     }
     let distance = length(vec3f(item.row0.w, item.row1.w, item.row2.w) - c.eye.xyz);
-    var grown = vec2f(0.0);
-    var scale = vec4f(1.0);
+    var grown = vec2f(item.size);
     if distance > c.range.y {
-        grown = size(item.rank, distance);
-        scale = vec4f(grown.xxy, 1.0);
+        grown *= size(item.rank, distance);
     }
+    let scale = vec4f(grown.xxy, 1.0);
     records[draws[item.slot].first_instance + at] = mat4x4f(
         item.row0 * scale,
         item.row1 * scale,
         item.row2 * scale,
-        vec4f(f32(subsets[item.slot].y), grown, 0.0),
+        vec4f(f32(subsets[item.slot].y), select(grown, vec2f(0.0), all(grown == vec2f(1.0))), 0.0),
     );
 }
 ";
@@ -419,7 +420,7 @@ impl GrassGpu {
         }
     }
 
-    /// The places of some cells are hidden, or shown again: their pages are made again. The ones
+    /// Some tufts of these cells have another size: their pages are made again. The ones
     /// within the view range of the game come in the same frame.
     pub fn cells_changed(&mut self, cells: &[(i32, i32)]) {
         if !self.world.is_empty() {
@@ -515,7 +516,7 @@ impl GrassGpu {
             let first = items.len() as u32;
             for &index in &cell.places[tile.range()] {
                 let place = &grass[index as usize];
-                if hidden(shown, place.group) {
+                if place.size == 0 || hidden(shown, place.group) {
                     continue;
                 }
                 let record = grass_record(&world_matrix(place.position, place.rotation, place.scale));
@@ -525,7 +526,7 @@ impl GrassGpu {
                         radius: place.radius,
                         rank: Thin::rank(index),
                         slot: self.slots[&subset],
-                        _pad: 0,
+                        size: place.part(),
                     }),
                 );
             }
@@ -779,7 +780,7 @@ mod tests {
         assert_shared!(super::SHADER, "Cull", Uniforms: planes, eye, range, counts);
         let record = std::mem::offset_of!(Item, record);
         let mut fields: Vec<_> = (0..3).map(|row| (format!("row{row}"), record + row * 16, 16)).collect();
-        fields.extend(rust_fields!(Item: radius, rank, slot, _pad as pad));
+        fields.extend(rust_fields!(Item: radius, rank, slot, size));
         assert_eq!(wgsl_struct(super::SHADER, "Item"), (fields, size_of::<Item>()));
     }
 

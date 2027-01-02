@@ -41,6 +41,8 @@ pub const GRASS_INTERIOR_WIND_RANGE: (f32, f32) = (0.0, 1.0);
 pub const GRASS_DISTANCE_RANGE: (f32, f32) = (1.0, 4.0);
 /// `distant_land.grass.clearance`, in game units.
 pub const GRASS_CLEARANCE_RANGE: (f32, f32) = (0.0, 512.0);
+/// `distant_land.grass.clearance_variation`.
+pub const GRASS_CLEARANCE_VARIATION_RANGE: (f32, f32) = (0.0, 1.0);
 /// `distant_land.shadows.actor_distance`, in game units: 8192 is one cell.
 pub const SHADOW_ACTOR_DISTANCE_RANGE: (f32, f32) = (0.0, 8192.0);
 /// `distant_land.water.volume_reflection_cells`, in cells.
@@ -742,6 +744,9 @@ pub struct GrassSettings {
     /// How far around an object that a mod adds the grass goes away, in game units. It comes back across
     /// that distance. 0 clears the ground under the object only.
     pub clearance: f32,
+    /// How much that distance changes from place to place: 0 for an even edge, and with 1 it is between
+    /// nothing and two times `clearance`.
+    pub clearance_variation: f32,
 }
 
 impl Default for GrassSettings {
@@ -750,6 +755,7 @@ impl Default for GrassSettings {
             interior_wind: 0.075,
             distance: 3.0,
             clearance: 64.0,
+            clearance_variation: 0.5,
         }
     }
 }

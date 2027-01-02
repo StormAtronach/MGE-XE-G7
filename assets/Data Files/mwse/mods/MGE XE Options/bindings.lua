@@ -56,6 +56,7 @@ local volumeCaustics = 14
 local grassDistance = 15
 local bloomIgnoresWeather = 16
 local grassClearance = 18
+local grassClearanceVariation = 19
 
 local function hasD3d8()
 	return d3d8 ~= nil
@@ -206,6 +207,10 @@ local rows = {
 		min = 0, max = 512, step = 8, decimals = 0,
 		label = "grassClearance", help = "grassClearanceHelp", available = hasD3d8,
 		binding = menuNumber(grassClearance) },
+	{ key = "distant_land.grass.clearance_variation", page = "distantLand", control = "slider",
+		min = 0, max = 1, step = 0.05, decimals = 2,
+		label = "grassClearanceVariation", help = "grassClearanceVariationHelp", available = hasD3d8,
+		binding = menuNumber(grassClearanceVariation) },
 	{ key = "distant_land.draw_distance", page = "distantLand", common = true, control = "slider",
 		min = 1.0, max = 300.0, sliderMin = 3, sliderMax = 15, step = 0.1, decimals = 1,
 		field = "drawDistance",

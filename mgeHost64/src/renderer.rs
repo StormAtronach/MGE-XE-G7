@@ -274,6 +274,8 @@ pub struct Settings {
     pub grass_distance: f32,
     /// Version 7: how far it goes away around an object of a mod (`distant_land.grass.clearance`).
     pub grass_clearance: f32,
+    /// Version 8: how much that changes from place to place (`distant_land.grass.clearance_variation`).
+    pub grass_clearance_variation: f32,
 }
 
 /// [`Settings::water_look`]: `distant_land.water.blur_contact_hardening`.
@@ -437,12 +439,13 @@ impl Settings {
             volume_reflection_cells: land.water.volume_reflection_cells,
             grass_distance: land.grass.distance,
             grass_clearance: land.grass.clearance,
+            grass_clearance_variation: land.grass.clearance_variation,
         }
     }
 
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -554,7 +557,7 @@ const RECORD_VERSIONS: &[(u32, u32)] = &[
     (RELOAD_ID, 1),
     (WEATHER_ID, 1),
     (MAP_TILE_ID, 1),
-    (LAYER_ID, 2),
+    (LAYER_ID, 3),
     (SWITCHES_ID, 1),
 ];
 
@@ -581,7 +584,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 14;
+const EXTENSION_FORMAT: u32 = 15;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -1608,8 +1611,9 @@ pub struct DistantLand {
     actor_distance: f32,
     /// How far the grass goes, in view ranges of the game ([`Settings::grass_distance`]).
     grass_distance: f32,
-    /// How far it goes away around an object of a mod ([`Settings::grass_clearance`]).
-    grass_clearance: f32,
+    /// How far it goes away around an object of a mod, and how much that changes from place to place
+    /// ([`Settings::grass_clearance`]).
+    grass_clearance: (f32, f32),
     /// The table's casts into the cascades in the session (W437), for the line at the end.
     table_casts: shadow::TableCasts,
     /// The shadows of the point lights (the tunable `point_lights.shadows`), [`None`] while they are off.
@@ -2436,7 +2440,7 @@ impl DistantLand {
             shadow_casters: 0,
             actor_distance: 0.0,
             grass_distance: 1.0,
-            grass_clearance: 0.0,
+            grass_clearance: (0.0, 0.0),
             table_casts: shadow::TableCasts::default(),
             point_light_shadows: None,
             lamp_eye: [0.0; 3],
@@ -7146,8 +7150,10 @@ impl DistantLand {
         if before.is_some_and(|b| b.grass_distance != settings.grass_distance) {
             changes.push(format!("grass to {} view ranges", settings.grass_distance));
         }
-        if before.is_some_and(|b| b.grass_clearance != settings.grass_clearance) {
-            changes.push(format!("grass clearance {} units", settings.grass_clearance));
+        let clearance = |s: Settings| (s.grass_clearance, s.grass_clearance_variation);
+        if before.is_some_and(|b| clearance(b) != clearance(settings)) {
+            let (units, variation) = clearance(settings);
+            changes.push(format!("grass clearance {units} units, variation {variation}"));
         }
         if before.is_some_and(|b| b.tone_curve != settings.tone_curve) {
             changes.push(format!("tone curve {:?}", self.tone_wanted));
@@ -7182,8 +7188,11 @@ impl DistantLand {
         if settings.grass_distance.is_finite() {
             self.grass_distance = settings.grass_distance.max(1.0);
         }
-        if settings.grass_clearance.is_finite() {
-            self.grass_clearance = settings.grass_clearance.max(0.0);
+        if settings.grass_clearance.is_finite() && settings.grass_clearance_variation.is_finite() {
+            self.grass_clearance = (
+                settings.grass_clearance.max(0.0),
+                settings.grass_clearance_variation.clamp(0.0, 1.0),
+            );
         }
         if let Some(statics) = self.statics.as_mut() {
             statics.set_grass_clearance(self.grass_clearance);

@@ -13,8 +13,10 @@
   chooses the mesh that an object shows. The same function sets a switch node in a mesh, such as a window
   that a mod lights at night, if the metadata file names the node.
 - `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
-- The grass goes away under a tent or another object that a mod adds, in the shape of the object. The new
-  setting "Grass clearance" (`distant_land.grass.clearance`) says how far around it the grass thins out. A mod can give an object a distance of its own.
+- The grass goes away under a tent or another object that a mod adds, in the shape of the object. Around it
+  the grass gets smaller and thinner, with an uneven edge as on worn ground. The new setting "Grass clearance"
+  (`distant_land.grass.clearance`) says how far, and "Uneven clearance edge"
+  (`distant_land.grass.clearance_variation`) how uneven. A mod can give an object its own values for both.
 - The distant land has the lit windows of Glow in the Dahrk. `ports/Glow in the Dahrk - distant land`
   lights them at the same hours as the mod lights the windows near the player.
 

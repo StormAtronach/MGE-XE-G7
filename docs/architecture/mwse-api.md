@@ -234,7 +234,7 @@ range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast
 look: `distant_land.per_pixel_light_fade` and its `_radius`, `render.tone_curve` (0 to 3, the order
 of mge-config's `ToneCurve`), and `dynamic_ripples`, `blur_contact_hardening`,
 `volume_reflection_cells`, `volume_shadows`, `volume_point_lights` and `volume_caustics` of
-`distant_land.water`. The id 15 is `distant_land.grass.distance` and 18 is `distant_land.grass.clearance`, both clamped to their schema ranges. The game menu's `autodistances.lua` and
+`distant_land.water`. The id 15 is `distant_land.grass.distance` 18 is `distant_land.grass.clearance` and 19 is `distant_land.grass.clearance_variation`, all clamped to their schema ranges. The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use
@@ -339,6 +339,7 @@ local handle = layer.add({
     smoke = true,                              -- or a strength from 0 to 1
     clearGrass = reference.object.boundingBox, -- no grass under the object and close around it
     grassClearance = 96,                       -- how far around it; the player's setting without it
+    grassClearanceVariation = 0.2,             -- 0 to 1, how uneven the edge is; the player's setting without it
 })
 layer.has(handle)
 layer.remove(handle)
@@ -359,11 +360,16 @@ distant land is made again at the next start. `add` writes a line to `MWSE.log` 
 and still adds the light, the smoke and the cleared grass.
 
 **The grass.** `clearGrass` takes the bounding box of the object, which turns and leans with `orientation` and
-has the size of `scale`. No grass is left under the box. Around it the grass thins out as far as the player's
-setting "Grass clearance" says (`distant_land.grass.clearance`, 64 units by default). If an object needs another
-distance, give it with `grassClearance`, in game units. The save keeps that number, and the player's setting does not
-change it. Leave it out for all other objects. Without an object, give `clearGrass` a number. It is the radius of a
-circle, and neither the setting nor `grassClearance` changes it.
+has the size of `scale`. No grass is left under the box, and no tuft reaches into it. Around it the grass looks
+worn. It gets thinner and smaller towards the object, in a band of uneven width. The player's setting
+"Grass clearance" is the mean width (`distant_land.grass.clearance`, 64 units by default). The height counts too,
+so the meadow far below a bridge keeps its grass. If an object needs another
+distance, give it with `grassClearance`, in game units. `grassClearanceVariation` says how much the width changes
+from place to place, from 0 for an even edge to 1 for a width between nothing and two times the distance. Without it,
+the player's setting "Uneven clearance edge" counts (`distant_land.grass.clearance_variation`, 0.5 by default). The
+save keeps both numbers, and the player's settings do not change them. Leave them out for all other objects. Without
+an object, give `clearGrass` a number. It is the radius of a circle, and neither the settings nor these two fields
+change it.
 
 **The save.** The module keeps the changes in `tes3.player.data.distantLand` and sends all of them
 to the renderer after each change and each load. The files of the distant land never change. So each

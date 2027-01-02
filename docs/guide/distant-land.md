@@ -165,9 +165,13 @@ all of them as one. The files stay as they are.
   for an object in a merged static. The save does not keep these states.
 - A thread does the long work (`Work`): the buffers with the added places, and the search for the
   grass on cleared ground. A frame takes its result with the rest of the layer.
-- Cleared ground (`statics/ground.rs`) is a circle, or the bounding box of an object seen from above. Around a
-  box the grass thins out across the distance that its mod gave, or else `distant_land.grass.clearance`. Each blade has a fixed number from its place,
-  so it does not come and go when the layer changes. A change of the setting starts the search again.
+- Cleared ground (`statics/ground.rs`) is a circle, or the bounding box of an object. Each tuft near it gets a
+  size (`GrassPlace::size`), 0 for none. Three things make it smaller: its distance from the box, a noise that
+  changes the width of the band from place to place, and its own radius, so that it does not reach into the
+  box. The band starts where the smallest size of the tuft has room. Its mean width is the distance that the mod gave, or else `distant_land.grass.clearance`, and
+  how much it changes is the variation that the mod gave, or else `distant_land.grass.clearance_variation`.
+  Each tuft has a fixed number from its place, so it does not come and go when the layer changes. A change of
+  the setting starts the search again.
 
 ## Grass
 
