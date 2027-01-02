@@ -1,5 +1,6 @@
 //! Shared override value types consumed while parsing plugin usage.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use hashbrown::HashMap;
@@ -133,4 +134,6 @@ pub struct StaticOverrides {
     pub dynamic_vis: DynamicVisData,
     /// Names that mark water meshes, from the `water` table of a metadata file.
     pub water_names: WaterNames,
+    /// Meshes that a mod adds while the game runs, as mesh keys.
+    pub addable_meshes: BTreeSet<String>,
 }

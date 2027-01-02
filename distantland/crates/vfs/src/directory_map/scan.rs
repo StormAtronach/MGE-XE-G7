@@ -14,7 +14,7 @@ use super::*;
 pub fn build_directory_map(data_dirs: &[PathBuf]) -> Result<DirectoryMaps> {
     let mut maps = DirectoryMaps::default();
     overlay_loose_files(&mut maps, data_dirs, &[])?;
-    maps.insert_embedded_error_texture();
+    maps.insert_embedded_textures();
 
     Ok(maps)
 }

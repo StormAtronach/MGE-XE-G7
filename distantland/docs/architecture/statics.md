@@ -93,6 +93,16 @@ Only `cells` and `terrain_cells` retain their collected data for downstream stat
 - Produces one `Subset` per distinct texture/material combination: vertices (position, normal,
   color, UV), `u16` triangles, alpha/UV-controller flags, and emissive-driven color
   adjustments.
+- Takes the window of Glow in the Dahrk out of its mesh (`window_switch` in `nif.rs`): a switch
+  `NightDaySwitch` below the root, with a child for the day and one for the night. The panes by day
+  and by night are two statics of their own (`NifExtraction::panes`, `DAY_PANE` and `NIGHT_PANE`
+  after the key of the mesh), and the runtime shows one of them. They do not merge, and they have the
+  radius of the whole mesh, so that they end where the house ends. The night pane is a stack of
+  maps in the game. `windows.rs` puts the colours of the stack into the vertices of the pane and
+  gives it a white texture. A window that shows nothing by day has the night pane alone.
+  A mesh with such a switch is read in the place of its `_dist` mesh (`near_mesh_with_window`): the
+  `_dist` meshes show the window by day alone, or always lit.
+  A mesh in `addable_meshes` keeps its window by day as a part.
 - Computes minimum bounding spheres (minsphere) and AABBs; applies the early size filter using
   the mesh's maximum placed scale, `min_static_size`, and `door_size_multiplier`.
 - Decides whether the mesh is distant water (`mesh_water` in `nif.rs`): a mesh override says so,
@@ -369,8 +379,8 @@ Two layered configuration sources, merged into one `StaticOverrides` by `Overrid
   MGE-XE default classifier set is a test asset
   ([tests/assets](../../tests/assets)).
 - **Plugin `-metadata.toml`** ([crates/statics/src/metadata.rs](../../crates/statics/src/metadata.rs)): mods
-  ship `<Plugin>-metadata.toml` next to their plugin; only files for *active* plugins are read,
-  and only the `[tools.mge-xe.distantland]` table is consumed (include/exclude objects,
+  ship `<Plugin>-metadata.toml` next to their plugin, or `<Mod>-metadata.toml` in the data folder
+  for a mod without a plugin. The file of a plugin that is not active is left out, and only the `[tools.mge-xe.distantland]` table is consumed (include/exclude objects,
   include/exclude interiors, structured per-mesh static entries, dynamic-vis groups). Parse
   errors are fail-soft (warn and skip). These merge *after* all `.ovr` sources, in load order,
   so mod-shipped directives override the legacy layer. IDs and cell names are case-insensitive;

@@ -479,3 +479,8 @@ the `nirender` plugin: <https://github.com/StormAtronach/nirender-plugin/blob/ma
   decide whether a build reads another build's distant land) and `settings <8 hex>` (the
   identity of the generation settings of that file). The test tools keep one distant land for
   each key (W521). A command or a file that gives no key: one line and exit code 2.
+- `numidium.exe --prepare-distant-land`, in the folder of the game: checks the distant land,
+  makes it when it is out of date, and ends. Exit code 0 when the distant land can be used. At
+  the start of a game the helper runs it as a process of its own, so that the gigabytes of the
+  check go back to the system. Run it after the install of a build, through the mod manager and
+  without the game: the next start then has only the short check.

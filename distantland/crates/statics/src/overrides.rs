@@ -153,6 +153,11 @@ impl OverridesBuilder {
         self.result.mesh_overrides.insert(key, value);
     }
 
+    /// Adds a mesh that a mod adds while the game runs. The sources add up.
+    pub(crate) fn insert_addable_mesh(&mut self, key: String) {
+        self.result.addable_meshes.insert(key);
+    }
+
     /// Sets the names that mark water meshes. A later source replaces an earlier one whole, and
     /// a warning is logged when it replaces different names from another source.
     pub(crate) fn set_water_names(&mut self, names: WaterNames) {

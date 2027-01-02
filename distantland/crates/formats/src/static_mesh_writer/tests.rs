@@ -53,13 +53,6 @@ fn component_records_grass_classification_rejected() {
     assert!(validate_component_records(&components, 12).is_err());
 }
 
-#[test]
-fn component_records_nonzero_reserved_rejected() {
-    let mut components = [component(0, 12)];
-    components[0].reserved = [1, 0, 0];
-    assert!(validate_component_records(&components, 12).is_err());
-}
-
 fn make_test_subset(texture: &str, vertex_count: usize, triangle_count: usize) -> PackedSubset {
     let vertices = vec![PackedVertex::default(); vertex_count];
     let triangles = vec![[0u16, 0, 0]; triangle_count];
@@ -156,9 +149,9 @@ fn empty_file() {
     let statics: PackedDistantStatics = PackedDistantStatics::default();
     let bytes = serialize_static_meshes(&statics).unwrap();
 
-    assert_eq!(&bytes[..8], b"XESTAT07");
+    assert_eq!(&bytes[..8], b"XESTAT08");
     let header = bytemuck::from_bytes::<StaticMeshesFileHeader>(&bytes[..HEADER_SIZE]);
-    assert_eq!(header.version, 7);
+    assert_eq!(header.version, 8);
     assert_eq!(header.header_size, HEADER_SIZE as u32);
     assert_eq!(HEADER_SIZE, 160);
     assert_eq!(SUBSET_RECORD_SIZE, 112);

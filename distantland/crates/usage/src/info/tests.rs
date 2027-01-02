@@ -87,7 +87,6 @@ fn release_post_fingerprint_fields_drops_metadata_and_preserves_world_cells() {
 
     usage.release_post_fingerprint_fields();
 
-    assert_eq!(usage.reference_sources, ReferenceSources::default());
     assert_eq!(usage.objects.capacity(), 0);
     assert_eq!(usage.forced_meshes.capacity(), 0);
     assert_eq!(usage.door_meshes.capacity(), 0);

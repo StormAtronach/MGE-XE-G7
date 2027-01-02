@@ -91,7 +91,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use distantland::mge_xe::distant_statics::{STATIC_VERTEX_STRIDE, StaticTables, load_static_tables};
-use distantland::mge_xe::usage_data::load_usage_data;
+use distantland::mge_xe::usage_data::{ObjectTable, load_usage_data};
 use distantland_foundation::output::{STATIC_MESH_SHARD_COUNT, STATIC_MESH_SHARD_ID_WIDTH, static_mesh_shard_file_name};
 use mge_config::{ConfigDocument, StaticsResidency};
 use nirender_wgpu::SceneView;
@@ -106,6 +106,7 @@ mod cull;
 mod far_water;
 mod grass;
 mod grass_gpu;
+mod layer;
 mod map_tile;
 
 pub(super) use grass::grass_source;
@@ -280,6 +281,8 @@ struct Component {
     triangle_count: u32,
     /// 0 near, 1 far, 2 very far: the trees of the Direct3D 9 path.
     tier: u8,
+    /// The number of its reference among the members of the merged mesh.
+    member: u32,
 }
 
 struct Subset {
@@ -324,6 +327,7 @@ impl Subset {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Static {
     kind: u32,
     radius: f32,
@@ -333,6 +337,7 @@ struct Static {
 }
 
 /// A subset of a static at one place in the world.
+#[derive(Debug)]
 struct Instance {
     subset: u32,
     /// The world matrix, row after row, as Direct3D has it.
@@ -369,8 +374,11 @@ fn cells_around(eye: [f32; 3], reach: f32) -> impl Iterator<Item = (i32, i32)> {
 /// All that the files say without their vertices and indexes.
 struct Catalog {
     folder: PathBuf,
-    subsets: Vec<Subset>,
+    /// Shared with the reader threads.
+    subsets: Arc<Vec<Subset>>,
+    /// The places of the files, then those that the layer of a save adds ([`layer`]).
     instances: Vec<Instance>,
+    file_instances: usize,
     /// The world spaces by their name: the exterior has the empty name, an interior cell has
     /// its name as the game has it.
     worlds: HashMap<Vec<u8>, World>,
@@ -385,6 +393,14 @@ struct Catalog {
     groups: usize,
     ordinary_bytes: u64,
     merged_bytes: u64,
+    /// What the layer of a save needs: the models, the objects of the plugins, the instances of
+    /// each exterior place by its number, and the settings of the load.
+    statics: Vec<Static>,
+    objects: ObjectTable,
+    place_instances: HashMap<u32, core::ops::Range<u32>>,
+    /// The exterior places of each window that a mod can light.
+    windows: Vec<layer::Window>,
+    settings: Settings,
 }
 
 /// The settings of MGE XE for the statics, in the units of the game.
@@ -571,6 +587,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
                     first_triangle: component.first_triangle,
                     triangle_count: component.triangle_count,
                     tier: tier_of(u32::from(component.classification), component.radius, settings).unwrap_or(0),
+                    member: component.member(),
                 })
                 .collect();
             let bytes = record.vertex_count as u64 * VERTEX as u64 + record.triangle_count as u64 * TRIANGLE as u64;
@@ -634,6 +651,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let mut worlds: HashMap<Vec<u8>, World> = HashMap::new();
     let mut merged_place: HashMap<u32, u32> = HashMap::new();
     let mut grass: Vec<GrassPlace> = Vec::new();
+    let mut place_instances = HashMap::new();
     // The places of the exterior, then those of each interior cell that has statics.
     let exterior = (&[][..], &usage.exterior);
     let interiors = usage
@@ -642,7 +660,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
         .map(|interior| (unpadded(&interior.name), &interior.references));
     for (name, places) in core::iter::once(exterior).chain(interiors) {
         let world_space = worlds.entry(name.to_vec()).or_default();
-        for place in places {
+        for (number, place) in (0u32..).zip(places) {
             let Some(model) = statics.get(place.id as usize) else {
                 continue;
             };
@@ -650,13 +668,9 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
                 // Grass: one record for the place. Its world matrix is made when it is drawn.
                 if settings.grass {
                     let center = (model.center[0].powi(2) + model.center[1].powi(2) + model.center[2].powi(2)).sqrt();
-                    let cell = (
-                        (place.location.x / CELL).floor() as i32,
-                        (place.location.y / CELL).floor() as i32,
-                    );
                     world_space
                         .grass_cells
-                        .entry(cell)
+                        .entry(cell_of(&[place.location.x, place.location.y, 0.0]))
                         .or_default()
                         .places
                         .push(grass.len() as u32);
@@ -675,7 +689,6 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
             if !settings.statics {
                 continue;
             }
-            // A building counts as one object: each of its subsets has the bounds of the model.
             let Some(tier) = tier_of(model.kind, model.radius * place.scale, settings) else {
                 continue;
             };
@@ -684,40 +697,30 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
                 [place.rotation.x, place.rotation.y, place.rotation.z],
                 place.scale,
             );
+            let first_instance = instances.len() as u32;
             for subset in model.first_subset..model.first_subset + model.subset_count {
-                let Some(s) = subsets.get(subset as usize) else { continue };
-                if s.vertex_count == 0 || s.triangle_count == 0 {
+                let Some(instance) = place_of(model, &subsets, subset, &world, place.scale, tier, place.vis_index) else {
                     continue;
-                }
-                let (center, radius) = if model.kind == 6 {
-                    (transform(&world, model.center), model.radius * place.scale)
-                } else {
-                    (
-                        transform(&world, [s.sphere[0], s.sphere[1], s.sphere[2]]),
-                        s.sphere[3] * place.scale,
-                    )
                 };
-                let cell = ((center[0] / CELL).floor() as i32, (center[1] / CELL).floor() as i32);
+                let s = &subsets[subset as usize];
                 let list = if s.water != 0 {
                     &mut world_space.water_cells
                 } else {
                     &mut world_space.cells
                 };
-                list.entry(cell).or_default().push(instances.len() as u32);
+                list.entry(cell_of(&instance.center))
+                    .or_default()
+                    .push(instances.len() as u32);
                 if !s.components.is_empty() {
                     merged_place.insert(subset, instances.len() as u32);
                     if s.water == 0 {
                         world_space.merged.push(instances.len() as u32);
                     }
                 }
-                instances.push(Instance {
-                    subset,
-                    world,
-                    center,
-                    radius,
-                    tier,
-                    group: place.vis_index,
-                });
+                instances.push(instance);
+            }
+            if name.is_empty() {
+                place_instances.insert(number, first_instance..instances.len() as u32);
             }
         }
     }
@@ -727,7 +730,8 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let groups = usage.vis_groups.len() + 1;
     Ok(Catalog {
         folder: folder.to_path_buf(),
-        subsets,
+        subsets: Arc::new(subsets),
+        file_instances: instances.len(),
         instances,
         worlds,
         textures,
@@ -738,6 +742,48 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
         groups,
         ordinary_bytes,
         merged_bytes,
+        statics,
+        windows: layer::windows_of(&usage.objects),
+        objects: usage.objects,
+        place_instances,
+        settings: *settings,
+    })
+}
+
+/// The cell of a position.
+fn cell_of(position: &[f32; 3]) -> (i32, i32) {
+    let [x, y] = cell_at([position[0], position[1]]);
+    (x, y)
+}
+
+/// The place of the subset `subset` of `model` with the matrix `world`; [`None`] for a subset
+/// without triangles. A building counts as one object: each of its subsets has the bounds of the
+/// model.
+fn place_of(
+    model: &Static,
+    subsets: &[Subset],
+    subset: u32,
+    world: &[f32; 16],
+    scale: f32,
+    tier: u8,
+    group: u16,
+) -> Option<Instance> {
+    let s = subsets.get(subset as usize)?;
+    if s.vertex_count == 0 || s.triangle_count == 0 {
+        return None;
+    }
+    let (center, radius) = if model.kind == 6 {
+        (model.center, model.radius)
+    } else {
+        ([s.sphere[0], s.sphere[1], s.sphere[2]], s.sphere[3])
+    };
+    Some(Instance {
+        subset,
+        world: *world,
+        center: transform(world, center),
+        radius: radius * scale,
+        tier,
+        group,
     })
 }
 
@@ -867,9 +913,9 @@ fn culled_text(culled: &[u64], name: impl Fn(usize) -> String) -> String {
 
 /// True when the place of a group is hidden: `shown` has a byte for each group, 0 for a hidden
 /// one. A place without a group (0) is always shown, and so is each place before the first
-/// record.
+/// record. A place that the layer of the save hides has a group of its own ([`layer`]).
 fn hidden(shown: &[u8], group: u16) -> bool {
-    group != 0 && shown.get(group as usize) == Some(&0)
+    group == layer::HIDDEN_GROUP || group != 0 && shown.get(group as usize) == Some(&0)
 }
 
 /// A name of `usage.data` or of the environment without the zeros that pad it.
@@ -877,9 +923,18 @@ pub fn unpadded(name: &[u8]) -> &[u8] {
     &name[..name.iter().rposition(|&byte| byte != 0).map_or(0, |last| last + 1)]
 }
 
+/// A subset that the reader threads read.
+struct Ask {
+    subset: u32,
+    /// The members of a merged subset whose triangles are left out.
+    without: layer::Members,
+}
+
 /// The bytes of a subset, from the reader thread.
 struct Arrival {
     subset: u32,
+    /// As in the [`Ask`].
+    without: layer::Members,
     /// The reader could not open the shard of the subset or read its bytes: the rest is
     /// empty, and the subset is not asked for again.
     unreadable: bool,
@@ -893,9 +948,10 @@ struct Arrival {
 }
 
 impl Arrival {
-    fn unreadable(subset: u32) -> Arrival {
+    fn unreadable(Ask { subset, without }: Ask) -> Arrival {
         Arrival {
             subset,
+            without,
             unreadable: true,
             vertices: Vec::new(),
             indexes: Vec::new(),
@@ -910,20 +966,15 @@ impl Arrival {
 /// the far tier, then the rest. A subset that cannot be read gets an answer too
 /// ([`Arrival::unreadable`]): every request is answered. [`READERS`] threads run it on the same
 /// requests, so the arrivals can come in another order than the requests.
-fn reader(catalog: Arc<Catalog>, requests: Arc<Mutex<Receiver<u32>>>, arrivals: Sender<Arrival>) {
+fn reader(folder: PathBuf, subsets: Arc<Vec<Subset>>, requests: Arc<Mutex<Receiver<Ask>>>, arrivals: Sender<Arrival>) {
     // A shard that could not be opened is remembered as None: its subsets are answered
     // without another try.
     let mut files: HashMap<u16, Option<File>> = HashMap::new();
     loop {
         // The guard goes before the read. The other threads wait for it or for the next request.
         let next = requests.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok(subset) = next else { return };
-        let Some(arrival) = read_subset(&catalog, &mut files, subset) else {
-            if arrivals.send(Arrival::unreadable(subset)).is_err() {
-                return;
-            }
-            continue;
-        };
+        let Ok(ask) = next else { return };
+        let arrival = read_subset(&folder, &subsets, &mut files, &ask).unwrap_or_else(|| Arrival::unreadable(ask));
         if arrivals.send(arrival).is_err() {
             return;
         }
@@ -932,15 +983,15 @@ fn reader(catalog: Arc<Catalog>, requests: Arc<Mutex<Receiver<u32>>>, arrivals: 
 
 /// The bytes of one subset from its shard; [`None`] when the shard cannot be opened, or the
 /// read fails or ends short (a truncated shard would arrive zero-filled otherwise).
-fn read_subset(catalog: &Catalog, files: &mut HashMap<u16, Option<File>>, subset: u32) -> Option<Arrival> {
-    let s = &catalog.subsets[subset as usize];
+fn read_subset(folder: &Path, subsets: &[Subset], files: &mut HashMap<u16, Option<File>>, ask: &Ask) -> Option<Arrival> {
+    let s = &subsets[ask.subset as usize];
     let file = files
         .entry(s.shard)
         .or_insert_with(|| {
             // The name as static_mesh_shard_file_name makes it, without its range check: a
             // panic here would stop the helper.
             let name = format!("static_meshes_{:0width$}", s.shard, width = STATIC_MESH_SHARD_ID_WIDTH);
-            File::open(catalog.folder.join("statics").join(name)).ok()
+            File::open(folder.join("statics").join(name)).ok()
         })
         .as_ref()?;
     let mut vertices = vec![0u8; s.vertex_count as usize * VERTEX];
@@ -955,6 +1006,9 @@ fn read_subset(catalog: &Catalog, files: &mut HashMap<u16, Option<File>>, subset
         let mut counts = [0u32; 3];
         for tier in [2u8, 1, 0] {
             for component in s.components.iter().filter(|c| c.tier == tier) {
+                if ask.without.binary_search(&component.member).is_ok() {
+                    continue;
+                }
                 let from = component.first_triangle as usize * TRIANGLE;
                 let to = from + component.triangle_count as usize * TRIANGLE;
                 if let Some(bytes) = source.get(from..to) {
@@ -964,11 +1018,18 @@ fn read_subset(catalog: &Catalog, files: &mut HashMap<u16, Option<File>>, subset
             }
         }
         faces = [counts[0] + counts[1] + counts[2], counts[2] + counts[1], counts[2]];
+        if ordered.is_empty() && !ask.without.is_empty() {
+            // All of it is hidden: one triangle without an area stands for it, so that the subset
+            // counts as read.
+            ordered.resize(TRIANGLE, 0);
+            faces = [1; 3];
+        }
         ordered
     };
     let bent = s.grass && normal_alignment(&vertices, &indexes).is_some_and(|share| share >= BENT_SHARE);
     Some(Arrival {
-        subset,
+        subset: ask.subset,
+        without: ask.without.clone(),
         unreadable: false,
         vertices,
         indexes,
@@ -1121,6 +1182,8 @@ struct Resident {
     wanted_at: f32,
     /// A grass subset with bent normals ([`Arrival::bent`]).
     bent: bool,
+    /// The members that its triangles do not have ([`Ask::without`]).
+    without: layer::Members,
 }
 
 /// What the loader thread gives to the renderer: the catalog, and the bytes of the texture
@@ -1464,7 +1527,7 @@ pub struct Statics {
     making: Option<Making>,
     catalog: Option<Arc<Catalog>>,
     gpu: Option<Gpu>,
-    requests: Option<Sender<u32>>,
+    requests: Option<Sender<Ask>>,
     arrivals: Option<Receiver<Arrival>>,
     resident: HashMap<u32, Resident>,
     requested: HashSet<u32>,
@@ -1572,6 +1635,15 @@ pub struct Statics {
     rejected: Option<String>,
     /// The loads complete before a frame, and all arrivals go to the GPU in the frame.
     pub synchronous: bool,
+    /// The layer of the loaded save, whether the catalog still waits for it, and what it changed
+    /// there ([`layer`]).
+    layer: super::layer::Layer,
+    layer_waits: bool,
+    /// A `1` for each window of [`Catalog::windows`] that is lit.
+    lit_windows: Vec<u8>,
+    layer_applied: layer::Applied,
+    /// The thread that makes the GPU objects for the added objects of a layer.
+    layer_work: Option<layer::Work>,
     /// The name of the world space of the frame: empty for the exterior.
     world: Vec<u8>,
     /// A frame set the world space (`set_world`) at least one time. Before it, `world` is not
@@ -1726,6 +1798,11 @@ impl Statics {
             failed: false,
             rejected: None,
             synchronous: false,
+            layer: Default::default(),
+            layer_waits: false,
+            lit_windows: Vec::new(),
+            layer_applied: Default::default(),
+            layer_work: None,
             world: Vec::new(),
             world_set: false,
             shown: Vec::new(),
@@ -1783,8 +1860,9 @@ impl Statics {
         let worlds = HashMap::from([(Vec::new(), World::default()), (interior.to_vec(), cell)]);
         let catalog = Catalog {
             folder: std::env::temp_dir().join("mge-xe-late-catalog-no-shards"),
-            subsets: vec![subset],
+            subsets: Arc::new(vec![subset]),
             instances: vec![place],
+            file_instances: 1,
             worlds,
             textures: vec!["late-catalog-missing.dds".to_string()],
             pool_textures: vec![0],
@@ -1794,6 +1872,11 @@ impl Statics {
             groups: 1,
             ordinary_bytes: 0,
             merged_bytes: 0,
+            statics: Vec::new(),
+            objects: ObjectTable::default(),
+            place_instances: HashMap::new(),
+            windows: Vec::new(),
+            settings: statics.settings,
         };
         let loaded = Loaded {
             catalog: Arc::new(catalog),
@@ -1980,9 +2063,11 @@ impl Statics {
 
     /// The subsets near the camera are on the GPU: none is asked for from the reader thread,
     /// and none is wanted that the cap would let in. Subsets that wait for the cap count as
-    /// there: they come when the camera comes nearer.
+    /// there: they come when the camera comes nearer. The layer of the save is in place too.
     pub fn settled(&self) -> bool {
-        self.failed || (self.loaded() && self.requested.is_empty() && (self.wanted.is_empty() || self.cap_waiting))
+        let layered = !self.layer_waits && self.layer_work.is_none();
+        let streamed = self.requested.is_empty() && (self.wanted.is_empty() || self.cap_waiting);
+        self.failed || (self.loaded() && layered && streamed)
     }
 
     /// The reader thread ended (a panic): what it was asked for never comes. The statics are
@@ -2047,6 +2132,7 @@ impl Statics {
                 self.take_back_asks();
             }
             self.request_world();
+            self.ask_changed();
             self.find_here();
         }
         self.catalog.as_ref().is_some_and(|catalog| catalog.worlds.contains_key(name))
@@ -2107,7 +2193,6 @@ impl Statics {
             return;
         }
         let Some(catalog) = self.catalog.clone() else { return };
-        let Some(requests) = self.requests.as_ref() else { return };
         let Some(world) = catalog.worlds.get(&self.world) else {
             return;
         };
@@ -2128,12 +2213,7 @@ impl Statics {
         wanted.dedup();
         for subset in wanted {
             if self.may_ask(subset) {
-                self.requested.insert(subset);
-                let _ = requests.send(subset);
-                if let Some(wait) = self.wait.as_mut() {
-                    wait.asked += 1;
-                    wait.asked_bytes += catalog.subsets[subset as usize].bytes();
-                }
+                self.ask(subset);
             }
         }
     }
@@ -2326,10 +2406,10 @@ impl Statics {
         if self.wanted.is_empty() {
             return;
         }
-        let Some(requests) = self.requests.clone() else {
+        if self.requests.is_none() {
             self.wanted.clear();
             return;
-        };
+        }
         let distance = |subset: u32| flat_distance(&catalog.instances[catalog.merged_place[&subset] as usize], eye);
         let mut pending = std::mem::take(&mut self.wanted);
         let mut wanted: Vec<(f32, u32, u64)> = pending
@@ -2381,12 +2461,7 @@ impl Statics {
         }
         self.cap_waiting = waiting && admit.is_empty();
         for subset in admit {
-            self.requested.insert(subset);
-            let _ = requests.send(subset);
-            if let Some(wait) = self.wait.as_mut() {
-                wait.asked += 1;
-                wait.asked_bytes += catalog.subsets[subset as usize].bytes();
-            }
+            self.ask(subset);
         }
         self.capped_frames += waiting as u64;
     }
@@ -2424,6 +2499,9 @@ impl Statics {
     pub fn finish_load(&mut self, scene: &SceneView) {
         self.start_making(scene);
         self.take_made(scene);
+        if self.gpu.is_some() {
+            self.apply_layer();
+        }
     }
 
     /// Starts the making of the GPU objects when the catalog is there: 0.7 s of textures and
@@ -2541,8 +2619,9 @@ impl Statics {
         let (arrival_sender, arrival_receiver) = channel();
         let request_receiver = Arc::new(Mutex::new(request_receiver));
         for _ in 0..READERS {
-            let (catalog, requests, arrivals) = (catalog.clone(), request_receiver.clone(), arrival_sender.clone());
-            thread::spawn(move || reader(catalog, requests, arrivals));
+            let (folder, subsets) = (catalog.folder.clone(), catalog.subsets.clone());
+            let (requests, arrivals) = (request_receiver.clone(), arrival_sender.clone());
+            thread::spawn(move || reader(folder, subsets, requests, arrivals));
         }
         self.requests = Some(request_sender);
         self.arrivals = Some(arrival_receiver);
@@ -2559,15 +2638,19 @@ impl Statics {
     /// reader thread, or pools reserved for the subsets of a world space. The frame of the
     /// change has new content, as a frame with a new record has: it can make buffers.
     ///
-    /// Each frame beside the making of the GPU objects is such a frame too: the count of the objects
+    /// Each frame beside a thread that makes GPU objects is such a frame too: the count of the objects
     /// is one for all threads.
     pub fn take_change(&mut self) -> Option<&'static str> {
-        self.change.take().or(self.making.is_some().then_some(MAKING))
+        self.change
+            .take()
+            .or(self.making.is_some().then_some(MAKING))
+            .or(self.layer_work.is_some().then_some(layer::LAYER))
     }
 
     /// Makes the buffers of the subsets that the reader thread has ready, for a part of a frame.
     fn take_arrivals(&mut self, device: &wgpu::Device, queue: &nirender_wgpu::queue::Queue, eye: [f32; 3]) {
-        let Some(arrivals) = self.arrivals.as_ref() else { return };
+        // Taken out for the loop, which can ask again.
+        let Some(arrivals) = self.arrivals.take() else { return };
         let (most, most_bytes) = match self.prefetch_until {
             Some(_) => (usize::MAX, WAIT_BYTES_IN_SUBMIT),
             None => (ARRIVALS_IN_FRAME, ARRIVAL_BYTES_IN_FRAME),
@@ -2618,6 +2701,13 @@ impl Statics {
                 continue;
             }
             self.change.get_or_insert(ARRIVAL);
+            if arrival.without != self.layer_applied.members_of(arrival.subset) {
+                // Read for the layer before this one.
+                self.ask(arrival.subset);
+                continue;
+            }
+            // The subset can be there from an older layer.
+            let replaced = self.take_off(arrival.subset);
             let Some(catalog) = self.catalog.as_ref() else { continue };
             let s = &catalog.subsets[arrival.subset as usize];
             // A subset with no triangles would be asked for again each frame: it goes with
@@ -2694,6 +2784,7 @@ impl Statics {
                     bytes: size,
                     wanted_at,
                     bent: arrival.bent,
+                    without: arrival.without,
                 },
             );
             self.resident_bytes += size;
@@ -2710,8 +2801,9 @@ impl Statics {
                 .and_then(|catalog| catalog.merged_place.get(&arrival.subset))
             {
                 self.merged_bytes += size;
+                self.merged_bytes -= replaced.as_ref().map_or(0, |old| old.bytes);
                 self.most_merged = self.most_merged.max(self.merged_bytes);
-                if self.prefetch_until.is_none() {
+                if self.prefetch_until.is_none() && replaced.is_none() {
                     in_play.push(index);
                     self.play_again += again as u64;
                 }
@@ -2719,6 +2811,7 @@ impl Statics {
             count += 1;
             bytes += size as usize;
         }
+        self.arrivals = Some(arrivals);
         for index in in_play {
             self.count_arrival(index, eye);
         }
@@ -3611,17 +3704,61 @@ impl Statics {
 /// The places of the statics of a world space for the culling on the GPU: texture and place,
 /// sorted by texture, subset and place (the order of the draws of the CPU).
 fn world_places(catalog: &Catalog, world: &World) -> Vec<(u32, u32)> {
-    let mut places: Vec<(u32, u32, u32)> = world
-        .cells
-        .values()
-        .flatten()
-        .map(|&index| {
-            let subset = catalog.instances[index as usize].subset;
-            (catalog.subsets[subset as usize].texture, subset, index)
-        })
+    let places = world.cells.values().flatten();
+    by_texture(
+        &catalog.subsets,
+        places.map(|&index| (index, catalog.instances[index as usize].subset)),
+    )
+}
+
+/// The places (with their subset) sorted by texture, subset and place: each texture and place.
+fn by_texture(subsets: &[Subset], places: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
+    let mut places: Vec<(u32, u32, u32)> = places
+        .map(|(index, subset)| (subsets[subset as usize].texture, subset, index))
         .collect();
     places.sort_unstable();
     places.iter().map(|&(texture, _, index)| (texture, index)).collect()
+}
+
+/// The places for the choice on the GPU.
+fn cull_places<'a>(instances: impl Iterator<Item = &'a Instance>) -> Vec<cull::Place> {
+    let place = |instance: &Instance| cull::Place {
+        center: instance.center,
+        radius: instance.radius,
+        subset: instance.subset,
+        tier: instance.tier as u32,
+        group: instance.group as u32,
+        cell: packed_cell([instance.world[12], instance.world[13]]),
+    };
+    instances.map(place).collect()
+}
+
+/// The values of every place for the draws, once: the world matrix and the values of the subset. A
+/// draw names its place by its first instance.
+fn instance_buffer<'a>(
+    device: &wgpu::Device,
+    subsets: &[Subset],
+    instances: impl Iterator<Item = &'a Instance>,
+) -> wgpu::Buffer {
+    let mut data: Vec<f32> = Vec::with_capacity(instances.size_hint().0.max(1) * 20);
+    for instance in instances {
+        let s = &subsets[instance.subset as usize];
+        data.extend_from_slice(&instance.world);
+        data.extend_from_slice(&[
+            s.palette as f32,
+            s.has_alpha as u32 as f32,
+            s.animate_uv as u32 as f32,
+            instance.subset as f32,
+        ]);
+    }
+    if data.is_empty() {
+        data.resize(20, 0.0);
+    }
+    device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("distant statics, the places"),
+        contents: bytemuck::cast_slice(&data),
+        usage: wgpu::BufferUsages::VERTEX,
+    })
 }
 
 /// The values of the culling of a set: the planes, the eye with the view range of the game in
@@ -4021,45 +4158,13 @@ fn make_gpu(
         .map(|(group, uniforms)| Some(BufferSet { group, uniforms }))
         .collect();
 
-    // The values of every place for the draws, once: the world matrix and the values of the
-    // subset. A draw names its place by its first instance.
-    let mut instance_data: Vec<f32> = Vec::with_capacity(catalog.instances.len().max(1) * 20);
-    for instance in &catalog.instances {
-        let s = &catalog.subsets[instance.subset as usize];
-        instance_data.extend_from_slice(&instance.world);
-        instance_data.extend_from_slice(&[
-            s.palette as f32,
-            s.has_alpha as u32 as f32,
-            s.animate_uv as u32 as f32,
-            instance.subset as f32,
-        ]);
-    }
-    if instance_data.is_empty() {
-        instance_data.resize(20, 0.0);
-    }
-    let instances = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("distant statics, the places"),
-        contents: bytemuck::cast_slice(&instance_data),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let instances = instance_buffer(device, &catalog.subsets, catalog.instances.iter());
     let pools = cull::Pools::new(catalog.pool_textures.len(), device);
     let culling = if cull::supported(device) {
-        let places: Vec<cull::Place> = catalog
-            .instances
-            .iter()
-            .map(|instance| cull::Place {
-                center: instance.center,
-                radius: instance.radius,
-                subset: instance.subset,
-                tier: instance.tier as u32,
-                group: instance.group as u32,
-                cell: packed_cell([instance.world[12], instance.world[13]]),
-            })
-            .collect();
         println!("distant statics: the places are chosen on the GPU");
         Some(cull::Culling::new(
             device,
-            &places,
+            &cull_places(catalog.instances.iter()),
             catalog.subsets.len(),
             catalog.pool_textures.len(),
         ))
@@ -5010,7 +5115,7 @@ mod reader_tests {
     }
 
     /// A catalog of one subset in shard 7 of a folder that has no shards.
-    fn catalog_of_a_missing_shard() -> Catalog {
+    pub(super) fn catalog_of_a_missing_shard() -> Catalog {
         let subset = Subset {
             shard: 7,
             vertex_offset: 0,
@@ -5029,8 +5134,9 @@ mod reader_tests {
         };
         Catalog {
             folder: std::env::temp_dir().join("mge-xe-reader-test-no-shards"),
-            subsets: vec![subset],
+            subsets: Arc::new(vec![subset]),
             instances: Vec::new(),
+            file_instances: 0,
             worlds: HashMap::new(),
             textures: Vec::new(),
             pool_textures: Vec::new(),
@@ -5040,6 +5146,18 @@ mod reader_tests {
             groups: 1,
             ordinary_bytes: 0,
             merged_bytes: 0,
+            statics: Vec::new(),
+            objects: Default::default(),
+            place_instances: HashMap::new(),
+            windows: Vec::new(),
+            settings: super::Settings {
+                statics: true,
+                grass: true,
+                band_ends: [1.0e5; 3],
+                far_min_size: 300.0,
+                very_far_min_size: 800.0,
+                draw_distance: 1.0e5,
+            },
         }
     }
 
@@ -5102,7 +5220,8 @@ mod reader_tests {
     #[test]
     fn a_change_of_world_space_takes_back_the_asks_it_does_not_use() {
         let mut catalog = catalog_of_a_missing_shard();
-        catalog.subsets.push(catalog_of_a_missing_shard().subsets.remove(0));
+        let one = || Arc::into_inner(catalog_of_a_missing_shard().subsets).unwrap().remove(0);
+        catalog.subsets = Arc::new(vec![one(), one()]);
         for subset in [0, 1] {
             catalog.instances.push(Instance {
                 subset,
@@ -5154,10 +5273,14 @@ mod reader_tests {
     fn a_subset_of_a_missing_shard_is_answered_as_unreadable() {
         let (requests, request_receiver) = channel();
         let (arrival_sender, arrivals) = channel();
-        let catalog = Arc::new(catalog_of_a_missing_shard());
-        let thread =
-            std::thread::spawn(move || reader(catalog, Arc::new(std::sync::Mutex::new(request_receiver)), arrival_sender));
-        requests.send(0).unwrap();
+        let catalog = catalog_of_a_missing_shard();
+        let request_receiver = Arc::new(std::sync::Mutex::new(request_receiver));
+        let thread = std::thread::spawn(move || reader(catalog.folder, catalog.subsets, request_receiver, arrival_sender));
+        let ask = super::Ask {
+            subset: 0,
+            without: Default::default(),
+        };
+        requests.send(ask).unwrap();
         drop(requests);
         let arrival = arrivals
             .recv_timeout(std::time::Duration::from_secs(5))

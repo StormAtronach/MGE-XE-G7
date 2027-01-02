@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use bstr::ByteSlice as _;
 use glam::{Vec2, Vec3, Vec4};
 use hashbrown::HashMap;
 use minsphere::BoundingSphereScratch;
@@ -14,9 +15,15 @@ use crate::mge_xe::distant_statics::StaticType;
 use crate::model::{DistantStatic, Subset, UvBound, Vertex, passes_min_radius};
 use crate::nif::*;
 use crate::overrides::StaticOverrides;
+use crate::vfs::ResolvedAsset;
+use crate::windows::lit_window;
 use crate::{DistantStatics, UsageInfo, Vfs};
-use distantland_foundation::identity::{ContentIdentity, MeshResolutionFact};
+use distantland_foundation::identity::{ContentIdentity, MeshResolutionFact, MeshResolutionRule};
 use tracing::*;
+
+/// What follows the key of a mesh in the keys of its window by day and by night.
+pub const DAY_PANE: &str = "|day";
+pub const NIGHT_PANE: &str = "|night";
 
 /// Identity facts captured while consuming one requested NIF.
 pub struct MeshConsumption {
@@ -50,17 +57,21 @@ pub fn create_distant_statics_with_identities(
             .mesh_scale_maximums
             .par_iter()
             .map(|(rel_path, max_scale)| {
-                let extraction = DistantStatic::from_nif_with_identity(
+                let addable = usage.addable_meshes.contains(rel_path);
+                let mut extraction = DistantStatic::from_nif_with_identity(
                     rel_path,
                     vfs,
                     *max_scale,
-                    min_radius,
+                    if addable { 0.0 } else { min_radius },
                     usage.door_meshes.contains(rel_path),
                     door_size_multiplier,
                     usage.forced_meshes.contains(rel_path),
                     usage.lamp_meshes.contains(rel_path),
                     overrides,
                 );
+                if addable && let Some(distant_static) = extraction.distant_static.as_mut() {
+                    distant_static.kept_whatever_size = true;
+                }
                 (rel_path.to_string(), extraction)
             })
             .collect::<Vec<_>>();
@@ -74,6 +85,12 @@ pub fn create_distant_statics_with_identities(
             nif_parse_extract_worker_us = nif_parse_extract_worker_us.saturating_add(extraction.parse_extract_us);
             if let Some(distant_static) = extraction.distant_static {
                 distant_statics.insert(rel_path.clone(), distant_static);
+            }
+            if let Some(panes) = extraction.panes {
+                if let Some(day) = panes.day {
+                    distant_statics.insert(format!("{rel_path}{DAY_PANE}"), day);
+                }
+                distant_statics.insert(format!("{rel_path}{NIGHT_PANE}"), panes.night);
             }
             identities.push(MeshConsumption {
                 requested_key: rel_path,
@@ -96,6 +113,9 @@ pub fn create_distant_statics_with_identities(
 pub struct NifExtraction {
     /// Generated distant static, absent when parsing, filtering, or extraction rejects the mesh.
     pub distant_static: Option<DistantStatic>,
+    /// The window of the mesh, when Glow in the Dahrk switches it. Then it is not in
+    /// `distant_static`.
+    pub panes: Option<Panes>,
     /// Content identity when the resolved source bytes were read successfully.
     pub identity: Option<ContentIdentity>,
     /// VFS resolution decision, retained even when reading or extraction later fails.
@@ -104,6 +124,13 @@ pub struct NifExtraction {
     pub identity_read_hash_us: u64,
     /// Sum-of-worker time spent parsing and extracting the NIF after its bytes are available.
     pub parse_extract_us: u64,
+}
+
+/// The two halves of a window.
+pub struct Panes {
+    /// What the window shows by day, or `None` for a window that only shows something at night.
+    pub day: Option<DistantStatic>,
+    pub night: DistantStatic,
 }
 
 fn elapsed_micros(started: Instant) -> u64 {
@@ -156,7 +183,7 @@ fn glows(geometry: &Geometry<'_>, stream: &NiStream) -> bool {
 /// Whether a lamp's mesh has a glowing part. A shape under a billboard counts: the distant land
 /// draws it as fixed geometry.
 fn lamp_glows(stream: &NiStream, water: Option<MeshWater<'_>>) -> bool {
-    visible_geometries(stream, water).any(|geometry| glows(&geometry, stream))
+    visible_geometries(stream, water, None).any(|geometry| glows(&geometry, stream))
 }
 
 /// What the read of a lamp's model found: the radius of its drawn glowing parts, or the cause
@@ -206,7 +233,7 @@ pub fn lamp_model(rel_path: &str, vfs: &Vfs) -> LampModel {
     stream.apply_skin_deforms();
     clear_root_node_transforms(&mut stream);
     let mut scratch = BoundingSphereScratch::new();
-    let drawn = visible_geometries(&stream, None)
+    let drawn = visible_geometries(&stream, None, None)
         .filter(|geometry| glows(geometry, &stream))
         .map(|geometry| {
             geometry
@@ -290,10 +317,11 @@ impl DistantStatic {
         overrides: &StaticOverrides,
     ) -> NifExtraction {
         let identity_started = Instant::now();
-        let Some(asset) = vfs.resolve_mesh(rel_path) else {
+        let Some(asset) = near_mesh_with_window(rel_path, vfs).or_else(|| vfs.resolve_mesh(rel_path)) else {
             trace!("NIF path not found in VFS: {:?}", rel_path);
             return NifExtraction {
                 distant_static: None,
+                panes: None,
                 identity: None,
                 resolution: None,
                 identity_read_hash_us: elapsed_micros(identity_started),
@@ -311,6 +339,7 @@ impl DistantStatic {
             trace!("Failed to load NIF bytes: {:?}", rel_path);
             return NifExtraction {
                 distant_static: None,
+                panes: None,
                 identity: None,
                 resolution: Some(resolution),
                 identity_read_hash_us: elapsed_micros(identity_started),
@@ -320,7 +349,7 @@ impl DistantStatic {
         let identity = ContentIdentity::from_bytes(&bytes);
         let identity_read_hash_us = elapsed_micros(identity_started);
         let extraction_started = Instant::now();
-        let distant_static = Self::from_nif_bytes(
+        let (distant_static, panes) = Self::from_nif_bytes(
             rel_path,
             &bytes,
             vfs,
@@ -331,10 +360,12 @@ impl DistantStatic {
             force_generate,
             is_lamp,
             overrides,
-        );
+        )
+        .unwrap_or_default();
 
         NifExtraction {
             distant_static,
+            panes,
             identity: Some(identity),
             resolution: Some(resolution),
             identity_read_hash_us,
@@ -342,6 +373,7 @@ impl DistantStatic {
         }
     }
 
+    /// The static of a mesh without its window, and the window.
     #[allow(clippy::too_many_arguments)]
     fn from_nif_bytes(
         rel_path: &str,
@@ -354,7 +386,7 @@ impl DistantStatic {
         force_generate: bool,
         is_lamp: bool,
         overrides: &StaticOverrides,
-    ) -> Option<DistantStatic> {
+    ) -> Option<(Option<DistantStatic>, Option<Panes>)> {
         let static_type = resolve_static_type(rel_path, force_generate, overrides)?;
 
         let Ok(mut stream) = NiStream::from_bytes(bytes) else {
@@ -378,7 +410,9 @@ impl DistantStatic {
         let registered_water_look = registered.and_then(|ovr| ovr.water_look.as_deref());
         let registered_dry_space = registered.and_then(|ovr| ovr.dry_space);
         let water = mesh_water(&stream, &overrides.water_names, registered_water, registered_dry_space);
-        let shapes: Vec<_> = visible_geometries(&stream, water).collect();
+        // What a mod adds to the distant land is one static.
+        let windows = window_switch(&stream).filter(|_| !overrides.addable_meshes.contains(rel_path));
+        let shapes: Vec<_> = visible_geometries(&stream, water, windows).collect();
         if shapes.is_empty() {
             return None;
         }
@@ -410,7 +444,12 @@ impl DistantStatic {
             door_size_multiplier,
         );
         let kept_as_lamp = !passes && is_lamp && lamp_glows(&stream, water);
-        if !passes && !kept_as_lamp {
+        let lit: Vec<_> = shapes
+            .iter()
+            .filter(|geometry| geometry.pane == Some(Pane::Night))
+            .filter_map(|geometry| lit_window(geometry, &stream, vfs))
+            .collect();
+        if !passes && !kept_as_lamp && lit.is_empty() {
             return None;
         }
 
@@ -428,153 +467,213 @@ impl DistantStatic {
         } else {
             None
         };
-        let opacity_from_vertices = water_look.as_deref().is_some_and(look_has_vertex_opacity);
+        let water_surface = WaterSurface {
+            surface: water_surface,
+            color: registered_water_color,
+            opacity_from_vertices: water_look.as_deref().is_some_and(look_has_vertex_opacity),
+            look: water_look,
+        };
 
-        for geometry in shapes {
-            let data = geometry.data;
-            let transform = geometry.transform;
-            let mut subset = Subset::default();
-            // A dry space in a water mesh is not a surface of that water.
-            let subset_water = if geometry.dry_space {
-                crate::model::SubsetWater::DrySpace
+        let mut unlit = Vec::new();
+        for geometry in shapes.iter().filter(|geometry| geometry.pane != Some(Pane::Night)) {
+            let Some(subset) = surface_subset(rel_path, geometry, &stream, vfs, &water_surface) else {
+                continue;
+            };
+            if geometry.pane.is_some() {
+                unlit.push(subset);
             } else {
-                water_surface
-            };
-
-            // TODO: Verify how the engine handles slash prefixes - is `trim_matches` more appropriate?
-            let texture_path = geometry
-                .base_texture_path(&stream)
-                .unwrap_or_default()
-                .trim_prefix("\\")
-                .trim_prefix("textures")
-                .trim_prefix("\\");
-            // A dry space is never drawn, so the texture of its shape is not looked for.
-            let texture_path = if geometry.dry_space { "" } else { texture_path };
-
-            // The water pass reads no texture and no UVs, so a water subset is kept without them.
-            // So is a dry space.
-            if texture_path.is_empty() && !subset_water.is_kept_apart() {
-                continue;
+                subsets.push(subset);
             }
-
-            let uv_set = data.uv_set(0);
-            if uv_set.is_none() && !subset_water.is_kept_apart() {
-                debug!(
-                    mesh_path = rel_path,
-                    vertex_count = data.vertices.len(),
-                    uv_value_count = data.uv_sets.len(),
-                    "Skipped malformed NIF subset with incomplete UV set"
-                );
-                continue;
-            }
-
-            let has_normals = data.normals.len() == data.vertices.len();
-            let has_colors = data.vertex_colors.len() == data.vertices.len();
-            let material = geometry.material_property(&stream);
-            let material_color = material
-                .map(|material| material.diffuse_color.extend(material.alpha))
-                .unwrap_or(Vec4::ONE);
-            // A water subset carries the colour of its water in the vertex colour, where the
-            // water pass reads it: the registered colour, or the emissive colour of the
-            // material. Black is water of the usual colour. The alpha is 1, or the alpha of the
-            // vertex colour of the mesh when the look line has `opacity=vertex` and the shape has
-            // vertex colours.
-            let water_color = subset_water.is_water().then(|| {
-                registered_water_color
-                    .map(Vec3::from)
-                    .or_else(|| material.map(|material| material.emissive_color))
-                    .unwrap_or(Vec3::ZERO)
-            });
-            let water_alpha_from_vertices = opacity_from_vertices && has_colors;
-
-            // Every vertex below gets the identity bound, so the subset's distinct set is that
-            // one entry. Seeding it here rather than at the atlas stage makes the invariant
-            // unconditional: `update_uv_bounds_from_maps` skips grass entirely and skips
-            // `has_uv_controller` subsets, and an empty set *under*-counts — the one direction
-            // that can let a merge exceed the palette cap.
-            let identity_bound = UvBound {
-                min_y: 0.0,
-                max_x: 1.0,
-                min_x: 0.0,
-                max_y: 1.0,
-            };
-            subset.uv_bounds = vec![identity_bound];
-
-            // `uv_set` holds exactly `data.vertices.len()` values, so every vertex is
-            // written here; collecting sizes the buffer once instead of zero-filling it.
-            // A water subset without UVs gets zero UVs.
-            subset.vertices = data
-                .vertices
-                .iter()
-                .enumerate()
-                .map(|(i, position)| Vertex {
-                    position: transform.transform_point3(*position),
-                    normal: if has_normals {
-                        transform.transform_vector3(data.normals[i])
-                    } else {
-                        Vec3::Z
-                    },
-                    uv: uv_set.map_or(Vec2::ZERO, |uv_set| uv_set[i]),
-                    color: match water_color {
-                        Some(color) if water_alpha_from_vertices => color.extend(data.vertex_colors[i].w),
-                        Some(color) => color.extend(1.0),
-                        None if has_colors => data.vertex_colors[i],
-                        None => material_color,
-                    },
-                    uv_bound: identity_bound,
-                })
-                .collect();
-
-            let sanitized = sanitize_triangles(&data.triangles, &subset.vertices);
-            if sanitized.dropped_total() > 0 {
-                debug!(
-                    mesh_path = rel_path,
-                    retained_triangle_count = sanitized.triangles.len(),
-                    dropped_out_of_bounds = sanitized.dropped_out_of_bounds,
-                    dropped_non_finite_position = sanitized.dropped_non_finite_position,
-                    dropped_degenerate = sanitized.dropped_degenerate,
-                    "Dropped malformed NIF triangles during static extraction"
-                );
-            }
-            if sanitized.triangles.is_empty() {
-                continue;
-            }
-            subset.triangles = sanitized.triangles;
-
-            // Static texture resolution is total: unresolved or unsupported texture
-            // references are remapped to the embedded visible error texture. So is the
-            // empty path of a water subset without a texture: the file format has no
-            // subset without a texture path.
-            subset.texture = crate::SubsetTexture::Source(vfs.resolve_static_texture_sym_or_error(texture_path));
-
-            // A dry space has only its shape: what its material says is of no use.
-            if !geometry.dry_space {
-                subset.has_alpha = geometry.has_alpha(&stream);
-                subset.has_uv_controller = geometry.has_uv_controller(&stream);
-                subset.water_look = water_look.clone();
-                subset.emissive = material.map(average_emissive).unwrap_or(0.0);
-            }
-            subset.water = subset_water;
-
-            subsets.push(subset);
+        }
+        // A window that is not lit at night is a part of its mesh.
+        let has_panes = !lit.is_empty();
+        if !has_panes {
+            subsets.append(&mut unlit);
         }
 
-        if subsets.is_empty() {
+        let make = |subsets: Vec<Subset>, pane: Option<Pane>| {
+            let mut this = DistantStatic::default();
+            this.static_type = static_type;
+            this.max_scale = max_scale;
+            this.is_door = is_door;
+            this.kept_whatever_size = !passes;
+            this.water_rules = water.is_some();
+            this.pane = pane;
+            this.least_radius = if has_panes { bounding_sphere.radius } else { 0.0 };
+            this.subsets = subsets;
+            this.update_bounds();
+            this
+        };
+        if subsets.is_empty() && !has_panes {
             trace!("NIF has no valid subsets above min radius: {:?}", rel_path);
             return None;
         }
-
-        let mut this = DistantStatic::default();
-        this.static_type = static_type;
-        this.max_scale = max_scale;
-        this.is_door = is_door;
-        this.kept_as_lamp = kept_as_lamp;
-        this.water_rules = water.is_some();
-        this.subsets = subsets;
-        this.update_bounds();
-
-        Some(this)
+        let base = (!subsets.is_empty()).then(|| make(subsets, None));
+        let panes = has_panes.then(|| Panes {
+            day: (!unlit.is_empty()).then(|| make(unlit, Some(Pane::Day))),
+            night: make(lit, Some(Pane::Night)),
+        });
+        Some((base, panes))
     }
+}
+
+/// The mesh near the player in the place of its `_dist` mesh, when it has a window that Glow in the
+/// Dahrk switches. The `_dist` meshes show the window by day alone, or always lit.
+fn near_mesh_with_window<'a>(rel_path: &str, vfs: &'a Vfs) -> Option<ResolvedAsset<'a>> {
+    let has_dist_mesh = vfs.resolve_mesh(rel_path)?.mesh_resolution_rule == Some(MeshResolutionRule::Dist);
+    let near = vfs.resolve_near_mesh(rel_path).filter(|_| has_dist_mesh)?;
+    let bytes = vfs.read_asset_bytes(&near).ok()?;
+    // The search is cheap, the read of the mesh is not.
+    if !bytes.contains_str("NightDaySwitch") {
+        return None;
+    }
+    let stream = NiStream::from_bytes(&bytes).ok()?;
+    window_switch(&stream)?.night.map(|_| near)
+}
+
+/// How the surface of a water mesh is drawn.
+struct WaterSurface {
+    surface: crate::model::SubsetWater,
+    color: Option<[f32; 3]>,
+    look: Option<Arc<str>>,
+    opacity_from_vertices: bool,
+}
+
+/// The subset of a shape with its first texture, or `None` for a shape without anything to draw.
+fn surface_subset(
+    rel_path: &str,
+    geometry: &Geometry<'_>,
+    stream: &NiStream,
+    vfs: &Vfs,
+    water: &WaterSurface,
+) -> Option<Subset> {
+    let data = geometry.data;
+    let transform = geometry.transform;
+    let mut subset = Subset::default();
+    // A dry space in a water mesh is not a surface of that water.
+    let subset_water = if geometry.dry_space {
+        crate::model::SubsetWater::DrySpace
+    } else {
+        water.surface
+    };
+
+    // TODO: Verify how the engine handles slash prefixes - is `trim_matches` more appropriate?
+    let texture_path = geometry
+        .base_texture_path(stream)
+        .unwrap_or_default()
+        .trim_prefix("\\")
+        .trim_prefix("textures")
+        .trim_prefix("\\");
+    // A dry space is never drawn, so the texture of its shape is not looked for.
+    let texture_path = if geometry.dry_space { "" } else { texture_path };
+
+    // The water pass reads no texture and no UVs, so a water subset is kept without them.
+    // So is a dry space.
+    if texture_path.is_empty() && !subset_water.is_kept_apart() {
+        return None;
+    }
+
+    let uv_set = data.uv_set(0);
+    if uv_set.is_none() && !subset_water.is_kept_apart() {
+        debug!(
+            mesh_path = rel_path,
+            vertex_count = data.vertices.len(),
+            uv_value_count = data.uv_sets.len(),
+            "Skipped malformed NIF subset with incomplete UV set"
+        );
+        return None;
+    }
+
+    let has_normals = data.normals.len() == data.vertices.len();
+    let has_colors = data.vertex_colors.len() == data.vertices.len();
+    let material = geometry.material_property(stream);
+    let material_color = material
+        .map(|material| material.diffuse_color.extend(material.alpha))
+        .unwrap_or(Vec4::ONE);
+    // A water subset carries the colour of its water in the vertex colour, where the
+    // water pass reads it: the registered colour, or the emissive colour of the
+    // material. Black is water of the usual colour. The alpha is 1, or the alpha of the
+    // vertex colour of the mesh when the look line has `opacity=vertex` and the shape has
+    // vertex colours.
+    let water_color = subset_water.is_water().then(|| {
+        water
+            .color
+            .map(Vec3::from)
+            .or_else(|| material.map(|material| material.emissive_color))
+            .unwrap_or(Vec3::ZERO)
+    });
+    let water_alpha_from_vertices = water.opacity_from_vertices && has_colors;
+
+    // Every vertex below gets the identity bound, so the subset's distinct set is that
+    // one entry. Seeding it here rather than at the atlas stage makes the invariant
+    // unconditional: `update_uv_bounds_from_maps` skips grass entirely and skips
+    // `has_uv_controller` subsets, and an empty set *under*-counts — the one direction
+    // that can let a merge exceed the palette cap.
+    let identity_bound = UvBound {
+        min_y: 0.0,
+        max_x: 1.0,
+        min_x: 0.0,
+        max_y: 1.0,
+    };
+    subset.uv_bounds = vec![identity_bound];
+
+    // `uv_set` holds exactly `data.vertices.len()` values, so every vertex is
+    // written here; collecting sizes the buffer once instead of zero-filling it.
+    // A water subset without UVs gets zero UVs.
+    subset.vertices = data
+        .vertices
+        .iter()
+        .enumerate()
+        .map(|(i, position)| Vertex {
+            position: transform.transform_point3(*position),
+            normal: if has_normals {
+                transform.transform_vector3(data.normals[i])
+            } else {
+                Vec3::Z
+            },
+            uv: uv_set.map_or(Vec2::ZERO, |uv_set| uv_set[i]),
+            color: match water_color {
+                Some(color) if water_alpha_from_vertices => color.extend(data.vertex_colors[i].w),
+                Some(color) => color.extend(1.0),
+                None if has_colors => data.vertex_colors[i],
+                None => material_color,
+            },
+            uv_bound: identity_bound,
+        })
+        .collect();
+
+    let sanitized = sanitize_triangles(&data.triangles, &subset.vertices);
+    if sanitized.dropped_total() > 0 {
+        debug!(
+            mesh_path = rel_path,
+            retained_triangle_count = sanitized.triangles.len(),
+            dropped_out_of_bounds = sanitized.dropped_out_of_bounds,
+            dropped_non_finite_position = sanitized.dropped_non_finite_position,
+            dropped_degenerate = sanitized.dropped_degenerate,
+            "Dropped malformed NIF triangles during static extraction"
+        );
+    }
+    if sanitized.triangles.is_empty() {
+        return None;
+    }
+    subset.triangles = sanitized.triangles;
+
+    // Static texture resolution is total: unresolved or unsupported texture
+    // references are remapped to the embedded visible error texture. So is the
+    // empty path of a water subset without a texture: the file format has no
+    // subset without a texture path.
+    subset.texture = crate::SubsetTexture::Source(vfs.resolve_static_texture_sym_or_error(texture_path));
+
+    // A dry space has only its shape: what its material says is of no use.
+    if !geometry.dry_space {
+        subset.has_alpha = geometry.has_alpha(stream);
+        subset.has_uv_controller = geometry.has_uv_controller(stream);
+        subset.water_look = water.look.clone();
+        subset.emissive = material.map(average_emissive).unwrap_or(0.0);
+    }
+    subset.water = subset_water;
+
+    Some(subset)
 }
 
 /// Returns the look line that the water subsets of a mesh carry. An empty text is no look line.

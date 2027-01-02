@@ -108,7 +108,7 @@ impl DistantStatic {
                     triangle_count: component.triangle_count,
                     radius: component.radius,
                     classification: component.classification as u8,
-                    reserved: [0; 3],
+                    member_bytes: ComponentRecord::member_bytes(component.member),
                 })
                 .collect();
             subset.has_alpha = subset32.has_alpha as u8;

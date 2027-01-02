@@ -373,6 +373,8 @@ pub struct CullUniforms {
 pub const STATS: usize = 11;
 
 const SHADER: &str = "
+// The group of a place that the layer of a save hides: `layer::HIDDEN_GROUP`.
+const HIDDEN_GROUP = 0xffffu;
 struct Cull {
     planes: array<vec4f, 6>,
     eye: vec4f,
@@ -443,7 +445,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
     flags[i] = 0u;
     let place = places[list[i]];
-    if place.group != 0u && place.group < arrayLength(&groups) && groups[place.group] == 0u {
+    if place.group == HIDDEN_GROUP || place.group != 0u && place.group < arrayLength(&groups) && groups[place.group] == 0u {
         atomicAdd(&counts[c.counts.y + 6u], 1u);
         return;
     }
@@ -571,14 +573,54 @@ pub fn set_bytes(length: u32, textures: usize) -> u64 {
     u64::from(length.max(1)) * 24 + (textures + STATS) as u64 * 4
 }
 
-/// The list of the places of a world space, by texture.
-struct WorldList {
-    name: Vec<u8>,
-    list: wgpu::Buffer,
+/// The places of a world space on the GPU, by texture.
+pub struct PlaceList {
+    places: wgpu::Buffer,
     buckets: wgpu::Buffer,
     /// Start and length in the list for each texture.
     ranges: Vec<(u32, u32)>,
     length: u32,
+}
+
+impl PlaceList {
+    /// `places` are sorted by texture, subset and place, with their texture, which is below
+    /// `textures`.
+    pub fn new(device: &wgpu::Device, textures: usize, places: &[(u32, u32)]) -> PlaceList {
+        let mut ranges = vec![(0u32, 0u32); textures.max(1)];
+        for (at, &(texture, _)) in places.iter().enumerate() {
+            let range = &mut ranges[texture as usize];
+            if range.1 == 0 {
+                range.0 = at as u32;
+            }
+            range.1 += 1;
+        }
+        let indexes: Vec<u32> = places.iter().map(|&(_, place)| place).collect();
+        let pairs: Vec<[u32; 2]> = ranges.iter().map(|&(start, length)| [start, length]).collect();
+        PlaceList {
+            places: device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("distant statics, the places of a world space"),
+                contents: if indexes.is_empty() {
+                    bytemuck::bytes_of(&[0u32; 4])
+                } else {
+                    bytemuck::cast_slice(&indexes)
+                },
+                usage: wgpu::BufferUsages::STORAGE,
+            }),
+            buckets: device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("distant statics, the textures of a world space"),
+                contents: bytemuck::cast_slice(&pairs),
+                usage: wgpu::BufferUsages::STORAGE,
+            }),
+            ranges,
+            length: indexes.len() as u32,
+        }
+    }
+}
+
+/// The list of a world space and the buffers of its sets.
+struct WorldList {
+    name: Vec<u8>,
+    list: PlaceList,
     /// By the number of the set; `None` for a set of the views of their own that is not made
     /// (a place that no view holds yet, a spare that was freed).
     sets: Vec<Option<SetBuffers>>,
@@ -601,6 +643,19 @@ pub fn supported(device: &wgpu::Device) -> bool {
     device
         .features()
         .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+}
+
+/// The places for the choice on the GPU, as a buffer.
+pub fn places_buffer(device: &wgpu::Device, places: &[Place]) -> wgpu::Buffer {
+    device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("distant statics, the places"),
+        contents: if places.is_empty() {
+            bytemuck::bytes_of(&[0u32; 8])
+        } else {
+            bytemuck::cast_slice(places)
+        },
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    })
 }
 
 impl Culling {
@@ -657,15 +712,6 @@ impl Culling {
                 cache: None,
             })
         };
-        let places_buffer = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("distant statics, the places"),
-            contents: if places.is_empty() {
-                bytemuck::bytes_of(&[0u32; 8])
-            } else {
-                bytemuck::cast_slice(places)
-            },
-            usage: wgpu::BufferUsages::STORAGE,
-        });
         let subsets = device.counted_buffer(&wgpu::BufferDescriptor {
             label: Some("distant statics, the subsets"),
             size: (subset_count.max(1) * size_of::<Subset>()) as u64,
@@ -681,12 +727,25 @@ impl Culling {
             layout,
             cull: make("cull"),
             compact: make("compact"),
-            places: places_buffer,
+            places: places_buffer(device, places),
             subsets,
             groups,
             world: None,
             textures,
         }
+    }
+
+    /// Other places than before ([`places_buffer`]), with the list of the exterior. The list of an
+    /// interior is made again at its next use.
+    pub fn set_places(&mut self, device: &wgpu::Device, places: wgpu::Buffer, exterior: PlaceList) {
+        self.places = places;
+        self.world = Some(self.make_world(device, Vec::new(), exterior));
+    }
+
+    /// Writes the places from the number `first` on again.
+    pub fn write_places(&self, queue: &nirender_wgpu::queue::Queue, first: u32, places: &[Place]) {
+        let at = first as u64 * size_of::<Place>() as u64;
+        queue.write_buffer(&self.places, at, bytemuck::cast_slice(places));
     }
 
     /// The state of the vis groups: a value for each group, 0 for a hidden one; empty for all
@@ -704,12 +763,7 @@ impl Culling {
         });
         // The bind groups name the buffer: they are made again.
         if let Some(world) = self.world.take() {
-            self.world = Some(self.make_world(
-                device,
-                world.name,
-                &[],
-                Some((world.list, world.buckets, world.ranges, world.length)),
-            ));
+            self.world = Some(self.make_world(device, world.name, world.list));
         }
     }
 
@@ -724,66 +778,19 @@ impl Culling {
         if self.world.as_ref().is_some_and(|world| world.name == name) {
             return;
         }
-        self.world = Some(self.make_world(device, name.to_vec(), places, None));
+        let list = PlaceList::new(device, self.textures, places);
+        self.world = Some(self.make_world(device, name.to_vec(), list));
     }
 
-    fn make_world(
-        &self,
-        device: &wgpu::Device,
-        name: Vec<u8>,
-        places: &[(u32, u32)],
-        kept: Option<(wgpu::Buffer, wgpu::Buffer, Vec<(u32, u32)>, u32)>,
-    ) -> WorldList {
-        let (list, buckets, ranges, length) = kept.unwrap_or_else(|| {
-            let mut ranges = vec![(0u32, 0u32); self.textures.max(1)];
-            for (at, &(texture, _)) in places.iter().enumerate() {
-                let range = &mut ranges[texture as usize];
-                if range.1 == 0 {
-                    range.0 = at as u32;
-                }
-                range.1 += 1;
-            }
-            let indexes: Vec<u32> = places.iter().map(|&(_, place)| place).collect();
-            let list = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("distant statics, the places of a world space"),
-                contents: if indexes.is_empty() {
-                    bytemuck::bytes_of(&[0u32; 4])
-                } else {
-                    bytemuck::cast_slice(&indexes)
-                },
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-            let pairs: Vec<[u32; 2]> = ranges.iter().map(|&(start, length)| [start, length]).collect();
-            let buckets = device.counted_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("distant statics, the textures of a world space"),
-                contents: bytemuck::cast_slice(&pairs),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-            (list, buckets, ranges, indexes.len() as u32)
-        });
-        let sets = (0..FIXED_SETS)
-            .map(|_| Some(self.make_set(device, &list, &buckets, ranges.len(), length)))
-            .collect();
-        WorldList {
-            name,
-            list,
-            buckets,
-            ranges,
-            length,
-            sets,
-        }
+    fn make_world(&self, device: &wgpu::Device, name: Vec<u8>, list: PlaceList) -> WorldList {
+        let sets = (0..FIXED_SETS).map(|_| Some(self.make_set(device, &list))).collect();
+        WorldList { name, list, sets }
     }
 
     /// The buffers of one set of a world list: the values, the flags of the places, the draws
     /// and the counts. The flags and the draws have a slot for each place (24 bytes).
-    fn make_set(
-        &self,
-        device: &wgpu::Device,
-        list: &wgpu::Buffer,
-        buckets: &wgpu::Buffer,
-        textures: usize,
-        length: u32,
-    ) -> SetBuffers {
+    fn make_set(&self, device: &wgpu::Device, list: &PlaceList) -> SetBuffers {
+        let (textures, length) = (list.ranges.len(), list.length);
         let slots = u64::from(length.max(1));
         let make = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.counted_buffer(&wgpu::BufferDescriptor {
@@ -838,11 +845,11 @@ impl Culling {
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: list.as_entire_binding(),
+                    resource: list.places.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: buckets.as_entire_binding(),
+                    resource: list.buckets.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
@@ -877,7 +884,7 @@ impl Culling {
         }
         let mut made = 0;
         if world.sets[set].is_none() {
-            let buffers = self.make_set(device, &world.list, &world.buckets, world.ranges.len(), world.length);
+            let buffers = self.make_set(device, &world.list);
             made = buffers.bytes;
             world.sets[set] = Some(buffers);
         }
@@ -904,7 +911,7 @@ impl Culling {
     pub fn next_set_bytes(&self) -> u64 {
         self.world
             .as_ref()
-            .map_or(0, |world| set_bytes(world.length, world.ranges.len()))
+            .map_or(0, |world| set_bytes(world.list.length, world.list.ranges.len()))
     }
 
     /// The bytes of the sets of the views of their own that exist (all sets from
@@ -929,20 +936,20 @@ impl Culling {
             return;
         };
         let mut values = *uniforms;
-        values.counts[0] = world.length;
-        values.counts[1] = world.ranges.len() as u32;
+        values.counts[0] = world.list.length;
+        values.counts[1] = world.list.ranges.len() as u32;
         queue.write_buffer(&buffers.uniforms, 0, bytemuck::bytes_of(&values));
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("distant statics, cull"),
             timestamp_writes: None,
         });
         pass.set_bind_group(0, &buffers.group, &[]);
-        if world.length > 0 {
+        if world.list.length > 0 {
             pass.set_pipeline(&self.cull);
-            pass.dispatch_workgroups(world.length.div_ceil(GROUP), 1, 1);
+            pass.dispatch_workgroups(world.list.length.div_ceil(GROUP), 1, 1);
         }
         pass.set_pipeline(&self.compact);
-        pass.dispatch_workgroups(world.ranges.len() as u32, 1, 1);
+        pass.dispatch_workgroups(world.list.ranges.len() as u32, 1, 1);
     }
 
     /// Records the draws of a set: one indirect call for each texture with places. `bind`
@@ -958,7 +965,7 @@ impl Culling {
             return 0;
         };
         let mut calls = 0;
-        for (texture, &(start, length)) in world.ranges.iter().enumerate() {
+        for (texture, &(start, length)) in world.list.ranges.iter().enumerate() {
             if length == 0 || !bind(pass, texture as u32) {
                 continue;
             }
@@ -990,7 +997,7 @@ impl Culling {
         });
         for (at, buffers) in world.sets.iter().enumerate() {
             let Some(buffers) = buffers else { continue };
-            let start = world.ranges.len() as u64 * 4;
+            let start = world.list.ranges.len() as u64 * 4;
             encoder.copy_buffer_to_buffer(&buffers.counts, start, &read, at as u64 * size, size);
             encoder.clear_buffer(&buffers.counts, start, Some(size));
         }

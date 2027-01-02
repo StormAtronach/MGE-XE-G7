@@ -265,3 +265,101 @@ fn interior_cell_name_containing_a_nul_is_rejected_rather_than_truncated() {
 
     assert!(format!("{error:#}").contains("NUL"), "{error:#}");
 }
+
+/// The table names the place of each object that has one, and the declared meshes. The world space
+/// of the declared meshes is not written.
+#[test]
+fn objects_name_their_place_and_declared_meshes_are_listed() {
+    use crate::info::ObjectHolder;
+    use crate::mge_xe::usage_data::deserialize_usage_data;
+
+    let mut usage = usage_info_with_references();
+    usage.use_test_reference_source();
+    usage.declare_addable_meshes(["mesh_b.nif", "not_made.nif"]);
+    let merged = StableRefKey::test(1);
+    usage.object_holders = vec![
+        ObjectHolder {
+            reference: StableRefKey::test(8),
+            holder: merged,
+            member: Some(4),
+        },
+        ObjectHolder {
+            reference: StableRefKey::test(1),
+            holder: merged,
+            member: None,
+        },
+        // Its place is not among the written ones.
+        ObjectHolder {
+            reference: StableRefKey::test(9),
+            holder: StableRefKey::test(9),
+            member: None,
+        },
+    ];
+
+    let ordinals = StaticOrdinalView::from_ordered_keys(distant_statics().keys().cloned());
+    let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
+    let data = deserialize_usage_data(&bytes).unwrap();
+
+    assert_eq!(data.interiors.len(), 1);
+    assert_eq!(data.objects.parts.len(), 2);
+    let whole = data.objects.parts_of(b"test.esp", 1);
+    assert_eq!((whole[0].member, whole[0].place), (WHOLE_PLACE, 0));
+    let part = data.objects.parts_of(b"test.esp", 8);
+    assert_eq!((part[0].member, part[0].place), (4, 0));
+    assert!(data.objects.parts_of(b"test.esp", 9).is_empty());
+    assert_eq!(
+        data.objects.meshes,
+        vec![AddableMesh {
+            name: "mesh_b.nif".into(),
+            id: 1
+        }]
+    );
+}
+
+/// A window has its two places in the table and a line in the list for the mods, which a mod finds
+/// from the end of the file. A window that lost its pane by night is in neither.
+#[test]
+fn windows_are_listed_at_the_end_of_the_file() {
+    use crate::info::ObjectHolder;
+    use crate::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE, deserialize_usage_data};
+
+    let mut usage = usage_info_with_references();
+    usage.use_test_reference_source();
+    let house = usage.exterior_references().unwrap()[0].clone();
+    let exterior = usage.exterior_references_mut();
+    exterior.insert(StableRefKey::test(7), house.clone());
+    exterior[1].translation = Vec3::new(0.1, -4000.0, 50.0);
+    usage.place_panes(|mesh| (mesh == house.id).then(|| (Some(format!("{mesh}|day")), format!("{mesh}|night"))));
+    assert_eq!(usage.windows.len(), 2);
+    let single = usage.windows[0];
+    usage.exterior_references_mut().shift_remove(&single.night);
+    usage.forget_lost_panes();
+    assert!(usage.exterior_references().unwrap().contains_key(&single.day.unwrap()));
+
+    let window = usage.windows[0];
+    usage.object_holders = [(window.day.unwrap(), DAY_PANE), (window.night, NIGHT_PANE)]
+        .map(|(holder, member)| ObjectHolder {
+            reference: window.reference,
+            holder,
+            member: Some(member),
+        })
+        .to_vec();
+    let keys = distant_statics().keys().cloned().collect::<Vec<_>>().into_iter();
+    let panes = ["|day", "|night"].map(|pane| format!("{}{pane}", house.id));
+    let ordinals = StaticOrdinalView::from_ordered_keys(keys.chain(panes));
+    let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
+
+    let data = deserialize_usage_data(&bytes).unwrap();
+    let parts = data.objects.parts_of(b"test.esp", 7);
+    assert_eq!(
+        parts.iter().map(|part| part.member).collect::<Vec<_>>(),
+        [DAY_PANE, NIGHT_PANE]
+    );
+    assert_eq!(data.exterior[parts[1].place as usize].location, Vec3::new(0.1, -4000.0, 50.0));
+
+    let (rest, length) = bytes.split_at(bytes.len() - 4);
+    let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
+    let list: serde_json::Value = serde_json::from_slice(&rest[rest.len() - length..]).unwrap();
+    assert_eq!(list["sources"], serde_json::json!(["test.esp"]));
+    assert_eq!(list["windows"], serde_json::json!([[0, 7, f64::from(0.1_f32), -4000.0]]));
+}

@@ -18,6 +18,7 @@ use minsphere::{BoundingSphere, BoundingSphereScratch};
 use tes3::nif::*;
 
 use crate::mge_xe::distant_statics::*;
+use crate::nif::Pane;
 use crate::usage::{TerrainCells, terrain_height_at};
 use crate::vfs::TextureSym;
 
@@ -53,10 +54,10 @@ pub(crate) fn passes_min_radius(
     scaled_cutoff_radius(radius, static_type, is_door, scale, door_size_multiplier) >= min_radius
 }
 
-/// Returns whether a static's effective cutoff radius meets the configured minimum. A lamp that
-/// the extraction kept for its glowing part passes whatever its size.
+/// Returns whether a static's effective cutoff radius meets the configured minimum. A static
+/// that the extraction kept whatever its size passes.
 pub fn passes_static_min_radius(distant_static: &DistantStatic, min_radius: f32, door_size_multiplier: f32) -> bool {
-    distant_static.kept_as_lamp
+    distant_static.kept_whatever_size
         || passes_min_radius(
             distant_static.bounding_sphere.radius,
             distant_static.static_type,
@@ -275,6 +276,8 @@ pub struct MergedComponent {
     pub radius: f32,
     /// Source static classification exactly as authored for the source static.
     pub classification: StaticType,
+    /// The number of the source reference among the members of its merge group.
+    pub member: u32,
 }
 
 /// Returns whether `components` exactly tile `triangle_count` triangles.
@@ -317,12 +320,17 @@ pub struct DistantStatic {
     pub max_scale: f32,
     /// Whether this static is a door (DOOR record), eligible for the door-size multiplier.
     pub is_door: bool,
-    /// The static is a lamp's mesh with a glowing part that is under the size limit: the lamp
-    /// rule keeps it.
-    pub kept_as_lamp: bool,
+    /// The static is under the size limit and kept: a lamp's mesh with a glowing part, or a mesh
+    /// that a mod declared in `addable_meshes`.
+    pub kept_whatever_size: bool,
     /// Whether the water rules chose the shapes of this static: the mesh is water by its names
     /// or by its mesh override. True also for a water mesh that keeps its own look.
     pub water_rules: bool,
+    /// The half of a window that is switched at night, when the static is one.
+    pub pane: Option<Pane>,
+    /// The least radius of the static. A mesh with a window is in more than one static, and each
+    /// has the radius of the whole mesh, so that they go at the same distance.
+    pub least_radius: f32,
 }
 
 impl DistantStatic {
@@ -331,10 +339,11 @@ impl DistantStatic {
         self.subsets.iter().any(|subset| subset.water.is_water())
     }
 
-    /// Returns whether the static stays a static of its own, out of the cell merges: one of
-    /// its subsets is water or a dry space, which the runtime must find as it is.
+    /// Returns whether the static stays a static of its own, out of the cell merges: it is a
+    /// pane, which the runtime shows and hides, or one of its subsets is water or a dry space,
+    /// which the runtime must find as it is.
     pub fn stays_alone(&self) -> bool {
-        self.subsets.iter().any(|subset| subset.water.is_kept_apart())
+        self.pane.is_some() || self.subsets.iter().any(|subset| subset.water.is_kept_apart())
     }
 
     pub fn update_bounds(&mut self) {
@@ -348,6 +357,7 @@ impl DistantStatic {
             .map(|sub| sub.bounding_sphere)
             .reduce(|a, b| a.merged_with(b))
             .unwrap_or_default();
+        self.bounding_sphere.radius = self.bounding_sphere.radius.max(self.least_radius);
 
         self.bounding_box = self
             .subsets
@@ -553,6 +563,7 @@ impl Subset {
         center: Vec3,
         radius: f32,
         classification: StaticType,
+        member: u32,
     ) {
         if triangle_count == 0 {
             return;
@@ -573,6 +584,7 @@ impl Subset {
             && previous.center == center
             && previous.radius.to_bits() == radius.to_bits()
             && previous.classification == classification
+            && previous.member == member
         {
             previous.triangle_count += triangle_count;
             return;
@@ -584,6 +596,7 @@ impl Subset {
             center,
             radius,
             classification,
+            member,
         });
     }
 
@@ -595,6 +608,7 @@ impl Subset {
                 component.center,
                 component.radius,
                 component.classification,
+                component.member,
             );
         }
     }

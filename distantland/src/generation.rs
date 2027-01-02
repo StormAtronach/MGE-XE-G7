@@ -38,7 +38,7 @@ use crate::statics::atlas::sizing::{
 };
 use crate::statics::atlas::{AtlasPageWrite, AtlasPublishPlan};
 use crate::statics::metadata::{
-    apply_override_source_with_identity, apply_plugin_metadata_with_identity, discover_plugin_metadata,
+    apply_override_source_with_identity, apply_plugin_metadata_with_identity, discover_metadata,
 };
 use crate::{
     AtlasManager, AtlasTextureSet, IndexSet, OverridesBuilder, StaticTextureSizingMode, UsageFilterOptions, UsageInfo, Vfs,
@@ -462,10 +462,10 @@ fn run_generation(
                 identities.record_override(apply_override_source_with_identity(path, &mut builder)?);
             }
         }
-        // Plugin metadata merges after all configured override sources, in load order, so mods
-        // override the global override-file layer.
+        // The metadata of the mods merges after all configured override sources, plugins in load
+        // order, so mods override the global override-file layer.
         if job.settings.use_plugin_metadata {
-            let metadata_files = discover_plugin_metadata(vfs.active_plugins());
+            let metadata_files = discover_metadata(vfs.data_dirs(), vfs.active_plugins());
             record_usize(&stage_span, "plugin_metadata_file_count", metadata_files.len());
             for path in &metadata_files {
                 if let Some(identity) = apply_plugin_metadata_with_identity(path, &mut builder) {
@@ -535,6 +535,7 @@ fn run_generation(
     })?;
     let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, projections, light_blocks) =
         usage_result;
+    usage_info.declare_addable_meshes(overrides.addable_meshes.iter().map(String::as_str));
     // The report of the mesh overrides: which keys matched a mesh of an object of this load
     // order. The run writes it after the unit diff (`RunMode::override_log`).
     let object_meshes: hashbrown::HashSet<&str> = usage_info.objects.values().map(|object| object.mesh).collect();
@@ -643,6 +644,11 @@ fn run_generation(
             exterior_reference_count_before_prune = usage_info.exterior_references_count() as u64,
         )
         .entered();
+        // Before the pruning, so that a pane is judged as any other place.
+        usage_info.place_panes(|key| {
+            let pane = |pane| Some(format!("{key}{pane}")).filter(|key| distant_statics.contains_key(key));
+            Some((pane(crate::statics::DAY_PANE), pane(crate::statics::NIGHT_PANE)?))
+        });
         // Usage pruning must happen after static generation so it can discard references
         // that point at meshes which were filtered out or never produced.
         usage_info.discard_unused_references(|key| distant_statics.contains_key(key));
@@ -666,6 +672,7 @@ fn run_generation(
                     .is_some_and(|static_| crate::statics::is_buried(terrain_cells, reference, static_, stats))
             },
         );
+        usage_info.forget_lost_panes();
         metrics.usage.total_reference_count_after_prune = usage_info.total_references_count();
         metrics.usage.exterior_reference_count_after_prune = usage_info.exterior_references_count();
     }

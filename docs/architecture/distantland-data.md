@@ -7,7 +7,7 @@ the formats involved. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §
 
 | File | Format | Producer | Consumers |
 | --- | --- | --- | --- |
-| `version` | 1 byte; must equal `MGE_DL_VERSION` (23). Every other value is rejected | generator | helper (`version_problem` in `renderer.rs`), MGEXEgui (`read_version`) |
+| `version` | 1 byte; must equal `MGE_DL_VERSION` (25). Every other value is rejected | generator | helper (`version_problem` in `renderer.rs`), MGEXEgui (`read_version`) |
 | `generation_state.bin` | complete-or-absent state and required-artifact inventory | generator | helper at its start (`check_output`) and MGEXEgui (`open_output_snapshot`) |
 | `checked_inputs.txt` | the hashes of the inputs of the last check that found the output current; not part of the output ([caching and startup](../../distantland/docs/architecture/caching-and-startup.md)) | generator (the check at the start) | the same check at the next start |
 | `generation_report.toml` | advisory metrics, warnings, contract results, bounded stage timings, and the file names of the run's plugins | generator | users, profiling tools, and MGEXEgui (GPU memory estimate when nothing was regenerated; on Home, the plugins added or removed since the run) |
@@ -61,7 +61,7 @@ The helper reads the file and the five DDS textures on a load thread (`DistantLa
 [static-lod.md](static-lod.md) describes the component-provenance and cumulative
 face-count mechanism end-to-end.
 
-`XESTAT07` v7 has a 160-byte header, `static_count` 52-byte static records (type, bounds,
+`XESTAT08` v8 has a 160-byte header, `static_count` 52-byte static records (type, bounds,
 subset range), `subset_count` 112-byte subset records, a component table, a 16-byte-per-entry
 UV-bound palette table (at most 128 entries per subset, `UV_BOUND_PALETTE_CAP`), a string
 blob, then the geometry blob (16-bit indices). The static table starts at 160; the subset,
@@ -98,6 +98,9 @@ v6 appends the palette table:
 | 156 | `palette_count: u32` | Total palette records across all subsets. |
 
 v7 removed the 56-byte `HorizonFootprint` that was at offset 80 of the subset record.
+
+v8 uses the 3 spare bytes of a component record (offset 13) for the number of the reference among
+the members of its merged static. `usage.data` names the reference by the same number (§4).
 
 `SubsetRecord` is 112 bytes, 8-byte aligned (Rust `distant_statics.rs`):
 
@@ -172,8 +175,28 @@ worldspace blocks, repeated:
        └─ 36 bytes: {u32 staticIndex, u16 visIndex, u16 zero,
                      vec3 pos (at 8), vec3 rot (at 20), f32 scale (at 32)}
 u32   0                                   terminator
-f32   min_static_size                     end of file; readers reject trailing bytes
+f32   min_static_size
+object table (`ObjectTable`)
+   u32 sourceCount, sourceCount × {u32 length, char[length] plugin file name in lower case}
+   u32 partCount,   partCount × ObjectPart
+       └─ 16 bytes: {u32 source, u32 index, u32 place, u32 member}
+   u32 meshCount,   meshCount × {u32 length, char[length] normalized mesh name, u32 staticIndex}
+window list                               end of file
+   u32 length, char[length] JSON, u32 length again
 ```
+
+- The object table lets a running game change single objects ([mwse-api.md](mwse-api.md)). A part says
+  where the reference `index` of the plugin `source` is: in the exterior place `place`, and there as
+  the component `member` of a merged static, or as the whole place (`0xFFFFFFFF`). The parts are
+  sorted by source and index. Grass is not in the table.
+- The meshes are those that a mod declared with `addable_meshes` in its metadata file. They are in
+  the shards also when no place uses them.
+- A window that Glow in the Dahrk switches has two places, its pane by day (`member` is `DAY_PANE`,
+  `0xFFFFFFFE`) and its pane by night (`NIGHT_PANE`, `0xFFFFFFFD`). The pane by night stays hidden
+  until a mod lights the window.
+- The window list is `{"sources": [...], "windows": [[source, index, x, y], ...]}`: the reference of
+  each window and its place. Lua reads it from the end of the file, which is why the length stands
+  after the text too. A mod names a window by its number in this list. Readers reject bytes after it.
 
 - `staticIndex` indexes the shard-major concatenation of §3. `visIndex` 0 means always
   visible. `rot` is Euler angles. Empty interior blocks are left out.

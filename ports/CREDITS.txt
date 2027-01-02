@@ -4,11 +4,13 @@ Each pack is for use with its mod. If you made one of these mods or shaders and 
 
 Each line names the pack, the mod, its authors, the authors of its shaders where they differ, and its page on Nexus Mods (nexusmods.com/morrowind/mods/<id>). "Its page" means that no file on our side names the author: the mod's page does.
 
+Ashfall - distant land: Ashfall, by Merlord. Nexus Mods 49057. The script is our own code.
 Ashfall - wgpu shaders: Ashfall, by Merlord. Nexus Mods 49057.
 CRT Shader - wgpu shaders: CRT Shader; its page names the authors, and the shader comes from one made for the Windows Terminal. Nexus Mods 54602.
 Darker Nights - wgpu shaders: the shader "Darker Nights", a file of MGE XE v0.20.0 that MGE XE removed. Its file names no author.
 Enhanced Water Shader - wgpu shaders: Enhanced Water Shader, by Krokantor, updated for MGE XE 0.13.0 by Hrnchamd, with code credited to vtastek, phal, harnlarnm and abot. Nexus Mods 49964.
 Eternal Shine - wgpu shaders: Eternal Shine; its page names the authors. Its shader credits iq for the sphere fog density. Nexus Mods 53722.
+Glow in the Dahrk - distant land: Glow in the Dahrk, by Melchior Dahrk and NullCascade. Nexus Mods 45886. The script is our own code.
 Heat Haze - wgpu shaders: Heat Haze - A MGE XE Shader Mod, by vtastek and tewlwolow; the shader by vtastek. Nexus Mods 48973.
 Inspect It - wgpu shaders: Inspect It, by longod; its Bokeh shader is Depth of Field by Knu, tweaked by peachykeen, with the focus and strength variables of Inspect It. Nexus Mods 54636.
 Joy of Painting - wgpu shaders: Joy of Painting, by Merlord; the painting shaders by Dexter. Nexus Mods 53036.

@@ -73,7 +73,9 @@ pub mod atlas;
 pub use atlas::*;
 
 mod extract;
-pub use extract::{LampGlow, LampModel, MeshConsumption, create_distant_statics_with_identities, lamp_model};
+pub use extract::{
+    DAY_PANE, LampGlow, LampModel, MeshConsumption, NIGHT_PANE, create_distant_statics_with_identities, lamp_model,
+};
 
 pub mod merge;
 pub use merge::*;
@@ -90,6 +92,8 @@ pub use write::*;
 
 mod burial;
 pub use burial::is_buried;
+
+mod windows;
 
 pub mod nif;
 pub use nif::*;

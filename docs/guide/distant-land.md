@@ -149,6 +149,20 @@ state of these groups from the game, and the cull leaves out the places of a hid
 Near the camera the game draws its own objects. The distant version fades in over a band, and the
 constants `HANDOFF`, `HANDOFF_BAND`, and `HANDOFF_CULL` say where. The shader uses the same numbers.
 
+### The layer of a save
+
+A mod can hide objects of the distant land and add others, with lights, smoke, and ground without
+grass. The save keeps these changes, and the Lua module `distantLand` sends all of them after each
+change ([mwse-api.md](../architecture/mwse-api.md)). The files stay as they are.
+
+- A hidden static gets a group of its own (`HIDDEN_GROUP`) that is never shown. If it is a part of a
+  merged static, the reader threads read that static again without its triangles.
+- An added static is a place after the places of the files.
+- A window has one place for the day and one for the night. Record 19 says which windows are lit, and
+  the layer hides the other place of each. The save does not keep these states.
+- A thread does the long work (`Work`): the buffers with the added places, and the search for the
+  grass in the circles. A frame takes its result with the rest of the layer.
+
 ## Grass
 
 Grass comes from the plugins in the grass list. The generator writes it as statics of the type grass.
@@ -207,6 +221,8 @@ to leave the geometry where it is comes from an MWSE patch of StormAtronach.
   `take_arrivals`, `trim_resident`, `prefetch`
 - [statics/cull.rs](../../mgeHost64/src/renderer/statics/cull.rs): `Culling`, `set_world`
 - [statics/grass_gpu.rs](../../mgeHost64/src/renderer/statics/grass_gpu.rs): `GrassGpu`
+- [layer.rs](../../mgeHost64/src/renderer/layer.rs) and
+  [statics/layer.rs](../../mgeHost64/src/renderer/statics/layer.rs): `Layer`, `apply_layer`
 - [map_tile.rs](../../mgeHost64/src/renderer/map_tile.rs) and
   [statics/map_tile.rs](../../mgeHost64/src/renderer/statics/map_tile.rs): `MapTiles`, `draw_map_tile`
 - [distant_lights.rs](../../mgeHost64/src/renderer/distant_lights.rs): `DistantLights`, `Kind`

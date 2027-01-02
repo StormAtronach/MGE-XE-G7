@@ -412,12 +412,12 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
     };
 
     let lit = extract("lit.nif", 150.0, true).expect("a lamp with its glass is kept");
-    assert!(lit.kept_as_lamp);
+    assert!(lit.kept_whatever_size);
     assert_eq!(lit.subsets.len(), 2);
     assert!(passes_static_min_radius(&lit, 150.0, 1.0));
 
     let billboard = extract("billboard.nif", 150.0, true).expect("a lamp with its glass under a billboard is kept");
-    assert!(billboard.kept_as_lamp);
+    assert!(billboard.kept_whatever_size);
     assert_eq!(billboard.subsets.len(), 2, "the billboard is drawn as fixed geometry");
 
     assert!(extract("lit.nif", 150.0, false).is_none(), "not a lamp: the size limit");
@@ -425,7 +425,7 @@ fn a_lamp_mesh_with_a_glowing_part_passes_the_size_limit() {
 
     // Over the size limit, the mesh is kept as before, not by the lamp rule.
     let large = extract("lit.nif", 0.0, true).expect("over the size limit");
-    assert!(!large.kept_as_lamp);
+    assert!(!large.kept_whatever_size);
 }
 
 /// The glow radius: the bound of the drawn glowing parts, also under a billboard; 0 for none and
@@ -790,8 +790,8 @@ fn merged_subset_bounds_use_component_spheres() {
         triangles: vec![[0, 1, 2], [3, 4, 5]],
         ..Subset::default()
     };
-    subset.push_component(0, 1, Vec3::ZERO, 4.0, StaticType::StaticAuto);
-    subset.push_component(1, 1, Vec3::new(10.0, 0.0, 0.0), 2.0, StaticType::StaticAuto);
+    subset.push_component(0, 1, Vec3::ZERO, 4.0, StaticType::StaticAuto, 0);
+    subset.push_component(1, 1, Vec3::new(10.0, 0.0, 0.0), 2.0, StaticType::StaticAuto, 1);
 
     let mut scratch = vec![[123.0, 456.0, 789.0]];
     let mut sphere_scratch = BoundingSphereScratch::new();
@@ -1118,6 +1118,7 @@ fn merge_lod_from_borrowed_source_matches_cloning_and_leaves_source_intact() {
             center: Vec3::new(1.0, 2.0, 3.0),
             radius: 4.0,
             classification: StaticType::StaticAuto,
+            member: 0,
         },
         MergedComponent {
             first_triangle: half,
@@ -1125,6 +1126,7 @@ fn merge_lod_from_borrowed_source_matches_cloning_and_leaves_source_intact() {
             center: Vec3::new(4.0, 5.0, 6.0),
             radius: 7.0,
             classification: StaticType::StaticBuilding,
+            member: 1,
         },
     ];
 
@@ -2485,4 +2487,141 @@ fn optimization_keeps_water_vertices_that_differ_in_alpha_alone() {
     let two_alphas = quad(0.25);
     assert_eq!(two_alphas.vertices.len(), 6);
     assert_eq!(two_alphas.vertices.iter().filter(|vertex| vertex.color.w == 0.25).count(), 2);
+}
+
+/// A house for Glow in the Dahrk: a wall, and a switch with the window by day and, with `night`,
+/// the window by night with its rays of light. The window by night is a base, a dark map, a detail
+/// map and a glow map.
+fn build_test_window_nif(night: bool) -> Vec<u8> {
+    build_test_window_nif_with(night, "glass.tga")
+}
+
+/// The same with the texture `day` on the window by day.
+fn build_test_window_nif_with(night: bool, day: &str) -> Vec<u8> {
+    let mut stream = NiStream::new();
+    let shape = |stream: &mut NiStream, maps: &[&str], size: f32, blended: bool| -> NiLink<NiAVObject> {
+        let texture_maps = maps
+            .iter()
+            .map(|name| {
+                let mut map = Map::default();
+                map.texture = (!name.is_empty()).then(|| {
+                    stream.insert(NiSourceTexture {
+                        source: TextureSource::External((*name).into()),
+                        ..NiSourceTexture::default()
+                    })
+                })?;
+                Some(TextureMap::Map(map))
+            })
+            .collect();
+        let texturing = stream.insert(NiTexturingProperty {
+            texture_maps,
+            ..NiTexturingProperty::default()
+        });
+        let mut material = NiMaterialProperty::default();
+        material.emissive_color = Vec3::new(1.0, 0.5, 0.0);
+        let material = stream.insert(material);
+        let mut data = NiTriShapeData::default();
+        data.vertices = vec![Vec3::ZERO, Vec3::X * size, Vec3::Y * size];
+        data.normals = vec![Vec3::Z; 3];
+        data.uv_sets = vec![Vec2::ZERO, Vec2::X, Vec2::Y];
+        data.triangles = vec![[0, 1, 2]];
+        data.update_center_radius();
+        let data = stream.insert(data);
+        let mut shape = NiTriShape::default();
+        shape.geometry_data = data.cast();
+        shape.properties.push(texturing.cast());
+        shape.properties.push(material.cast());
+        if blended {
+            let mut alpha = NiAlphaProperty::default();
+            alpha.set_alpha_blending(true);
+            shape.properties.push(stream.insert(alpha).cast());
+        }
+        stream.insert(shape).cast()
+    };
+    let wall = shape(&mut stream, &["wall.tga"], 90.0, false);
+    let node = |stream: &mut NiStream, name: &str, children: Vec<NiLink<NiAVObject>>| -> NiLink<NiAVObject> {
+        let mut node = NiNode::default();
+        node.name = name.into();
+        node.children = children;
+        stream.insert(node).cast()
+    };
+    let day = shape(&mut stream, &[day], 9.0, false);
+    let mut halves = vec![node(&mut stream, "Off", vec![day])];
+    if night {
+        let window = shape(
+            &mut stream,
+            &["half.tga", "orange.tga", "half.tga", "", "dim.tga"],
+            9.0,
+            false,
+        );
+        let rays = shape(&mut stream, &["half.tga"], 200.0, true);
+        halves.push(node(&mut stream, "ON", vec![window, rays]));
+    }
+    let mut switch = NiSwitchNode::default();
+    switch.name = "NightDaySwitch".into();
+    switch.children = halves;
+    let switch = stream.insert(switch).cast();
+    let root = node(&mut stream, "house", vec![wall, switch]);
+    stream.roots.push(root.cast());
+    stream.save_bytes().expect("serialize test nif")
+}
+
+/// The window is a static for the day and one for the night, each with the radius of the house. The
+/// night has the colours of its maps in the vertices. The mesh near the player comes before a `_dist`
+/// mesh without the night, a window can show nothing by day, and a mesh that a mod adds stays whole.
+#[test]
+fn from_nif_makes_a_static_of_each_half_of_a_window() {
+    let dir = tempdir().expect("tempdir");
+    let root = dir.path();
+    write_test_mesh_asset(root, "house.nif", &build_test_window_nif(true));
+    write_test_mesh_asset(root, "far.nif", &build_test_window_nif(true));
+    write_test_mesh_asset(root, "far_dist.nif", &build_test_window_nif(false));
+    write_test_mesh_asset(root, "dark.nif", &build_test_window_nif(false));
+    write_test_mesh_asset(root, "empty.nif", &build_test_window_nif_with(true, ""));
+    fs::create_dir_all(root.join("textures")).unwrap();
+    for (name, color) in [
+        ("half.tga", [128, 128, 128]),
+        ("orange.tga", [255, 204, 102]),
+        ("dim.tga", [0, 0, 51]),
+    ] {
+        let image = image::RgbaImage::from_pixel(4, 4, image::Rgba([color[0], color[1], color[2], 255]));
+        image.save(root.join("textures").join(name)).unwrap();
+    }
+    let vfs = make_test_vfs(root);
+    let read = |mesh: &str, overrides: &StaticOverrides| {
+        // The limit is above the size of the house.
+        DistantStatic::from_nif_with_identity(mesh, &vfs, 1.0, 500.0, false, 1.0, false, false, overrides)
+    };
+
+    for mesh in ["house.nif", "far.nif"] {
+        let extraction = read(mesh, &StaticOverrides::default());
+        let house = extraction.distant_static.expect("the house");
+        let panes = extraction.panes.expect("the window");
+        let (day, night) = (panes.day.expect("the window by day"), panes.night);
+        assert_eq!((house.subsets.len(), day.subsets.len(), night.subsets.len()), (1, 1, 1));
+        assert!(!house.stays_alone() && day.stays_alone() && night.stays_alone());
+        assert!(house.kept_whatever_size && night.kept_whatever_size);
+        assert!(day.bounding_sphere.radius >= 63.0 && day.bounding_sphere.radius == night.bounding_sphere.radius);
+
+        let pane = &night.subsets[0];
+        let texture = pane.texture.source_sym().and_then(|sym| vfs.texture_key_for_sym(sym));
+        assert_eq!(texture, Some(crate::vfs::STATIC_WHITE_TEXTURE_KEY));
+        assert_eq!((pane.emissive, pane.triangles.len()), (1.0, 64));
+        // The half grey base by the dark map, twice the half grey detail map and the material's
+        // light, and the glow on top.
+        let color = pane.vertices[0].color.truncate();
+        let expected = Vec3::new(0.504, 0.504 * 0.8 * 0.5, 0.2);
+        assert!((color - expected).abs().max_element() < 0.01, "{color}");
+    }
+
+    let empty = read("empty.nif", &StaticOverrides::default());
+    assert!(empty.distant_static.is_some() && empty.panes.is_some_and(|panes| panes.day.is_none()));
+
+    let dark = read("dark.nif", &StaticOverrides::default());
+    assert!(dark.distant_static.is_none() && dark.panes.is_none());
+    let mut overrides = StaticOverrides::default();
+    overrides.addable_meshes.insert("house.nif".to_owned());
+    let whole = DistantStatic::from_nif_with_identity("house.nif", &vfs, 1.0, 0.0, false, 1.0, false, false, &overrides);
+    assert!(whole.panes.is_none());
+    assert_eq!(whole.distant_static.expect("the house").subsets.len(), 2);
 }

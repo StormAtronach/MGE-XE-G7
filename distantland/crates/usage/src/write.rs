@@ -3,7 +3,8 @@
 use anyhow::Context as _;
 use bytes_io::Writer;
 
-use crate::info::UsageInfo;
+use crate::info::{ADDABLE_MESHES, StableRefKey, UsageInfo};
+use crate::mge_xe::usage_data::{AddableMesh, NIGHT_PANE, ObjectPart, ObjectTable, WHOLE_PLACE, save_windows};
 use crate::{DynamicVisData, DynamicVisKind};
 
 /// An ordered view of the final static-record keys, sufficient to resolve usage ordinals.
@@ -68,10 +69,15 @@ pub fn serialize_usage_data<'a>(
     let position = writer.cursor.position();
     writer.save(&0u32)?; // Placeholder, back-patched below with the exterior reference count.
 
+    // The number of each written exterior place that holds an object.
+    let mut places = HolderPlaces::new(usage_info);
     if let Some(exterior_references) = usage_info.exterior_references() {
         let mut references_count = 0u32;
-        for reference in exterior_references.values() {
-            references_count += write_reference(&mut writer, ordinals, reference)?;
+        for (key, reference) in exterior_references {
+            if write_reference(&mut writer, ordinals, reference)? != 0 {
+                places.insert(*key, references_count);
+                references_count += 1;
+            }
         }
         if references_count != 0 {
             let end_position = writer.cursor.position();
@@ -82,7 +88,7 @@ pub fn serialize_usage_data<'a>(
     }
 
     // Interior worldspaces, each keyed by cell name.
-    for (cell_name, references) in usage_info.interior_cells() {
+    for (cell_name, references) in usage_info.interior_cells().filter(|(name, _)| *name != ADDABLE_MESHES) {
         let position = writer.cursor.position();
         writer.save(&0u32)?; // Placeholder, back-patched with the interior reference count.
         writer.save(&[0u8; 64])?; // Placeholder for the cell name, a fixed 64-byte field.
@@ -130,7 +136,101 @@ pub fn serialize_usage_data<'a>(
 
     writer.save(&0u32)?; // Terminates exterior/interior sections.
     writer.save(&min_static_size)?;
+    let objects = object_table(usage_info, ordinals, &places);
+    writer.save(&objects)?;
+    save_windows(&mut writer, &window_list(usage_info, &objects)?)?;
     Ok(writer.cursor.into_inner())
+}
+
+/// The text of [`UsageData::windows`](crate::mge_xe::usage_data::UsageData::windows).
+fn window_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
+    #[derive(serde::Serialize)]
+    struct List {
+        sources: Vec<String>,
+        windows: Vec<(u32, u32, f64, f64)>,
+    }
+    let places: hashbrown::HashMap<_, _> = usage_info
+        .windows
+        .iter()
+        .filter_map(|window| {
+            let source = usage_info.reference_source_name(window.reference.source())?;
+            Some(((source.to_ascii_lowercase(), window.reference.index()), window.at))
+        })
+        .collect();
+    let sources: Vec<String> = objects.sources.iter().map(|name| name.to_string()).collect();
+    let windows = objects
+        .parts
+        .iter()
+        .filter(|part| part.member == NIGHT_PANE)
+        .map(|part| {
+            let key = (sources[part.source as usize].clone(), part.index);
+            let [x, y] = *places.get(&key).context("a window without a place")?;
+            Ok((part.source, part.index, x.into(), y.into()))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(serde_json::to_vec(&List { sources, windows })?)
+}
+
+/// The numbers of the places that hold an object. The grass, which is nearly all of the places,
+/// holds none and is not kept.
+struct HolderPlaces {
+    numbers: hashbrown::HashMap<StableRefKey, Option<u32>>,
+}
+
+impl HolderPlaces {
+    fn new(usage_info: &UsageInfo<'_>) -> Self {
+        let numbers = usage_info.object_holders.iter().map(|object| (object.holder, None)).collect();
+        Self { numbers }
+    }
+
+    fn insert(&mut self, key: StableRefKey, number: u32) {
+        if let Some(place) = self.numbers.get_mut(&key) {
+            *place = Some(number);
+        }
+    }
+
+    fn get(&self, key: StableRefKey) -> Option<u32> {
+        self.numbers.get(&key).copied().flatten()
+    }
+}
+
+/// The table of the objects that have a written place, sorted for a search by plugin and number.
+fn object_table(usage_info: &UsageInfo<'_>, ordinals: &StaticOrdinalView, places: &HolderPlaces) -> ObjectTable {
+    let mut table = ObjectTable::default();
+    let mut source_numbers = hashbrown::HashMap::new();
+    for object in &usage_info.object_holders {
+        let Some(place) = places.get(object.holder) else { continue };
+        let source = object.reference.source();
+        let Some(name) = usage_info.reference_source_name(source) else {
+            continue;
+        };
+        let source = *source_numbers.entry(source).or_insert_with(|| {
+            table.sources.push(name.to_ascii_lowercase().into());
+            table.sources.len() as u32 - 1
+        });
+        table.parts.push(ObjectPart {
+            source,
+            index: object.reference.index(),
+            place,
+            member: object.member.unwrap_or(WHOLE_PLACE),
+        });
+    }
+    table.parts.sort_by_key(|part| (part.source, part.index));
+
+    table.meshes = usage_info
+        .cells
+        .get(ADDABLE_MESHES)
+        .into_iter()
+        .flat_map(|references| references.values())
+        .filter_map(|reference| {
+            Some(AddableMesh {
+                name: reference.id.as_ref().into(),
+                id: ordinals.get_index_of(reference.id.as_ref())? as u32,
+            })
+        })
+        .collect();
+    table.meshes.sort_by(|left, right| left.name.cmp(&right.name));
+    table
 }
 
 /// Estimates the pre-allocation size for the serialized `usage.data` buffer.

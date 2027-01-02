@@ -14,6 +14,8 @@ MGE_StreamMessage
 MGE_LightFadeRadius
 MGE_PbrMaterials
 MGE_DistantLandReadyNext
+MGE_DistantLandLayerSet
+MGE_DistantLandWindowsSet
 MGE_LogLine
 MGE_AutoDistances=mge_config_auto_distances
 MGE_AutoDistanceState

@@ -102,6 +102,8 @@ The record goes into the ring as an `EXTENSION` record. The host crate gives its
 | 15 | `DEBUG_SHAPES_ID` | the debug shapes of a Lua mod | no |
 | 16 | `WEATHER_ID` | the weather, with each environment record | no |
 | 17 | `MAP_TILE_ID` | the cell of a map tile that the helper draws | no |
+| 18 | `LAYER_ID` | the changes of the distant land by mods, for this save | yes |
+| 19 | `WINDOWS_ID` | the lit windows of the distant land | yes |
 
 A kept record is a state. The stream stores the last record of that id and writes it again at the start of a new stream and of each capture file. To ask for that, the sender sets the top bit of the id, `capture::EXTENSION_KEPT`.
 

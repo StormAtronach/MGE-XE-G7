@@ -419,6 +419,21 @@ impl GrassGpu {
         }
     }
 
+    /// The places of some cells are hidden, or shown again: their pages are made again. The ones
+    /// within the view range of the game come in the same frame.
+    pub fn cells_changed(&mut self, cells: &[(i32, i32)]) {
+        if !self.world.is_empty() {
+            return;
+        }
+        for cell in cells {
+            if let Some(page) = self.pages.remove(cell) {
+                self.ranges.give(page.items);
+                self.full = false;
+                self.frame = None;
+            }
+        }
+    }
+
     fn clear(&mut self) {
         for (_, page) in self.pages.drain() {
             self.ranges.give(page.items);

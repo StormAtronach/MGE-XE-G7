@@ -13,6 +13,22 @@
 #include "../mge_config_ffi.h"
 
 #include <cstdint>
+#include <cstring>
+#include <vector>
+
+// In main.cpp: sends data to the wgpu renderer in the helper.
+void sendToRenderer(UINT id, const void* data, UINT length);
+
+// Sends a record of version 1 with its length and a text, or without a text for a null one.
+static void sendKeptText(UINT id, const char* text, unsigned int length) {
+    const std::uint32_t head[2] = { 1, text != nullptr ? length : 0 };
+    std::vector<unsigned char> record(sizeof(head) + head[1]);
+    std::memcpy(record.data(), head, sizeof(head));
+    if (head[1] != 0) {
+        std::memcpy(record.data() + sizeof(head), text, head[1]);
+    }
+    sendToRenderer(id, record.data(), static_cast<UINT>(record.size()));
+}
 
 extern "C" {
 
@@ -44,6 +60,27 @@ extern "C" {
     // under the surface it is. Called on the main thread when that changes.
     void MGE_WaterDrySet(int dry) {
         MWBridge::get()->setCameraDry(dry != 0);
+    }
+
+    // Replaces the layer of the loaded save on the distant land: the objects that a mod hid or
+    // added, its lights and smoke, and the ground without grass. `text` is the whole layer as
+    // JSON, `length` its bytes; 0 for none. Called on the main thread by the Lua module
+    // distantLand. mgeHost64/src/renderer/layer.rs reads it.
+    void MGE_DistantLandLayerSet(const char* text, unsigned int length) {
+        // The record 18, with the bit that makes the stream keep it: the version, the length,
+        // then the text.
+        static const unsigned int LayerId = 18 | 0x80000000u;
+        sendKeptText(LayerId, text, length);
+    }
+
+    // Says which windows of the distant land are lit: `states` has a character for each of the
+    // `count` windows, in the order of their list at the end of usage.data, and `1` is a lit one.
+    // Called on the main thread by the Lua module distantLand. The renderer keeps the states
+    // until the next call; they are not a part of the save.
+    void MGE_DistantLandWindowsSet(const char* states, unsigned int count) {
+        // The record 19, kept as the one above: the version, the count, then the characters.
+        static const unsigned int WindowsId = 19 | 0x80000000u;
+        sendKeptText(WindowsId, states, count);
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua

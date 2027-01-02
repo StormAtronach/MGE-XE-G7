@@ -74,8 +74,28 @@ pub struct ComponentRecord {
     pub radius: f32,
     /// Source [`StaticType`] encoded as `u8`.
     pub classification: u8,
-    /// Reserved padding; must be zero.
-    pub reserved: [u8; 3],
+    /// The number of the source in its merge group, in 24 bits: see [`ComponentRecord::member`].
+    pub member_bytes: [u8; 3],
+}
+
+impl ComponentRecord {
+    /// The number of the reference among the members of the merged static, as
+    /// [`ObjectPart::member`](crate::usage_data::ObjectPart::member) has it.
+    pub fn member(&self) -> u32 {
+        let [low, middle, high] = self.member_bytes;
+        u32::from_le_bytes([low, middle, high, 0])
+    }
+
+    /// The bytes of a member number.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the number needs more than 24 bits.
+    pub fn member_bytes(member: u32) -> [u8; 3] {
+        let [low, middle, high, rest] = member.to_le_bytes();
+        assert_eq!(rest, 0, "a merged static has more than 2^24 members");
+        [low, middle, high]
+    }
 }
 
 /// Packed distant-static vertex as written to `static_meshes`.
@@ -193,9 +213,9 @@ pub struct PackedDistantStatic {
 }
 
 /// Magic bytes for the v7 static-meshes file.
-pub const STATIC_MESHES_MAGIC: &[u8; 8] = b"XESTAT07";
+pub const STATIC_MESHES_MAGIC: &[u8; 8] = b"XESTAT08";
 /// V7 file-format version.
-pub const STATIC_MESHES_VERSION: u32 = 7;
+pub const STATIC_MESHES_VERSION: u32 = 8;
 /// Byte size of the file header.
 pub const HEADER_SIZE: usize = 160;
 /// Byte size of one `StaticRecord`.
@@ -227,7 +247,7 @@ pub const INDEX_ELEMENT_SIZE: usize = 2;
 #[derive(Pod, Zeroable, Clone, Copy, Default, Debug, PartialEq)]
 #[repr(C)]
 pub struct StaticMeshesFileHeader {
-    /// Magic `XESTAT07`.
+    /// Magic `XESTAT08`.
     pub magic: [u8; 8],
     /// File-format version (7).
     pub version: u32,
@@ -1053,11 +1073,6 @@ fn validate_components(components: &[ComponentRecord], triangle_count: u32, subs
                 component.classification
             )));
         }
-        if component.reserved != [0; 3] {
-            return Err(invalid_data(format!(
-                "static_meshes subset {subset_index} component {component_index} reserved bytes must be zero"
-            )));
-        }
     }
     if expected_triangle != triangle_count {
         return Err(invalid_data(format!(
@@ -1178,7 +1193,7 @@ const _: () = {
     assert!(std::mem::offset_of!(ComponentRecord, triangle_count) == 4);
     assert!(std::mem::offset_of!(ComponentRecord, radius) == 8);
     assert!(std::mem::offset_of!(ComponentRecord, classification) == 12);
-    assert!(std::mem::offset_of!(ComponentRecord, reserved) == 13);
+    assert!(std::mem::offset_of!(ComponentRecord, member_bytes) == 13);
 
     assert!(std::mem::size_of::<UvBoundRecord>() == PALETTE_RECORD_SIZE);
     assert!(std::mem::align_of::<UvBoundRecord>() == 4);

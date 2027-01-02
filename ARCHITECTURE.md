@@ -322,7 +322,7 @@ Key contracts:
 - `terrain.bin` (`XELAND02`) + five DDS textures (atlas, material, material flags, patch
   albedo, blend patterns) — terrain geometry and the texture-atlas scheme. Byte-level spec:
   [`terrain-bin.md`](docs/architecture/terrain-bin.md).
-- all 128 fixed `statics\static_meshes_000..127` files (`XESTAT07` v7) — static mesh geometry/subsets plus
+- all 128 fixed `statics\static_meshes_000..127` files (`XESTAT08` v8) — static mesh geometry/subsets plus
   merged-component provenance used for the static LOD tiers. The helper reads them.
 - `statics\usage.data` — per-worldspace placements, dynamic-vis groups, and trailing
   metadata. `d3d8.dll` reads the dynamic-vis groups, and the helper reads the placements.
@@ -394,7 +394,7 @@ These constants gate interop and must move together:
 | `XE_VERSION_STRING` / `MGE_*_VERSION` | `d3d8/cpp/mge/mgeversion.h` | `VERSION_NUMBER` / `VERSION_STRING` and package version in `MGEXEgui` |
 | `mge_config::SCHEMA_VERSION` (3) | `mge-config/src/schema.rs` | root `schema_version` in `mgeXE.toml`; mismatches warn, known fields load, and the current version is written on save |
 | `MGE_SAVE_VERSION` (47) | `mgeversion.h` | Legacy constant only; no longer governs persistent configuration |
-| `MGE_DL_VERSION` (23) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
+| `MGE_DL_VERSION` (25) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
 | `terrain.bin` layout | `distantland` writer | its reader in the same crate; no C++ reads it (W840), [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
 | Fixed `static_meshes_000..127` v7 layout/order | `distantland` writer (`distant_statics.rs`) | `mgeHost64/src/renderer/statics.rs` reads the shards itself |
 | UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP` | the writer and the reader of the same crate check it; the WGSL shaders read the palettes from a storage buffer without a fixed size |

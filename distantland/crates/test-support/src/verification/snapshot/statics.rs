@@ -256,10 +256,6 @@ fn component_digests(subset: &PackedSubset, triangles: &[Digest], context: &str)
 
         let classification = classification_name(component.classification)
             .with_context(|| format!("{context} component {component_index} has invalid classification"))?;
-        ensure!(
-            component.reserved == [0; 3],
-            "{context} component {component_index} reserved bytes must be zero"
-        );
 
         let mut component_triangles = triangles[start..end].to_vec();
         let mut hasher = domain_hasher(b"static-component-v2");

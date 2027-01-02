@@ -20,7 +20,7 @@ Only `.esp` and `.esm` plugins participate: the load order is read from
 OpenMW `.omwaddon` package is never a plugin input.
 
 ### Discovery Rules
-1. **Load Order**: Only metadata files associated with **currently active plugins** in the user's load order are read.
+1. **Load Order**: Numidium reads the metadata files of the active plugins in load order. It leaves out the file of a plugin that is installed but not active. A mod without a plugin can ship `<Mod>-metadata.toml` in `Data Files`; Numidium reads these files first, sorted by name.
 2. **Coexistence**: The file is shared with other tools (such as MWSE). Numidium only reads the `[tools.mge-xe.distantland]` table; all other sections are ignored.
 3. **Fail-Soft**: If the file contains syntax errors, Numidium logs a warning and skips the file but continues generating distant land.
 
@@ -82,6 +82,9 @@ statics = {
     'meshes\foo\shack.nif'     = { type = "building", ignore_script = true },
 }
 
+# Meshes that the mod adds to the distant land while the game runs
+addable_meshes = ['meshes\foo\tent.nif']
+
 # Dynamic visibility groups
 [[tools.mge-xe.distantland.dynamic_visibility]]
 kind = "journal"
@@ -119,6 +122,13 @@ linked_objects = ["foo_lighthouse_lamp", "foo_lighthouse_door"] # Objects sharin
   A list of interior cell names (case-insensitive) to explicitly ignore during generation.
   > [!NOTE]  
   > If an interior cell name appears in both `include_interiors` and `exclude_interiors`, **exclusion wins** and a warning is logged.
+
+---
+
+### Meshes That a Mod Adds (`addable_meshes`)
+
+* **`addable_meshes`** (array of strings, optional)  
+  Mesh paths, written like the keys of `statics`. Numidium puts these meshes into the distant land files even when no plugin places them and even when they are smaller than the size limit. A mod can then show them far away with the Lua module `distantLand` (see [the mge API](architecture/mwse-api.md)). Numidium leaves out a mesh that `distantLand.add` names but no metadata file lists, and writes its name to `nirender-host.log`.
 
 ---
 
@@ -313,7 +323,7 @@ script- and quest-value conditions use the `journal` or `global` kinds instead.
 When distant land is generated, overrides from different sources are merged in a strict order:
 
 1. **Configured Override Files**: `.ovr`, `.txt`, and TOML sources are applied first, in the order configured in the GUI.
-2. **Metadata Files**: Applied last, processed in the load order of the active plugins.
+2. **Metadata Files**: Applied last. Files of mods without a plugin come first, sorted by name, and then the files of the active plugins in load order.
 
 ### Merging Behavior
 * **Scalar Overrides**: For mesh types, ignore flags, and cell/object filters, the **last writer wins**. If a plugin metadata file overrides a setting that was previously set by a legacy `.ovr` file or a prior plugin, the new value takes precedence.

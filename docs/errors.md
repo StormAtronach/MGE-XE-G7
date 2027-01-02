@@ -277,6 +277,10 @@ When distant land fails, the game runs without it. The F10 panel shows `distant 
 | `lock_timeout: <text>`, `lock_io: <text>`, `version_changed_while_pinning: <text>` | Another program writes the data. Wait until the generator is done, then start the game again. |
 | `version_io: <text>` | Windows did not let the renderer read the file. Look at the rights of the folder. |
 
+The line `distant land: no startup generation, the process of it failed: <text>` means that the
+check at the start broke off, most often without free memory. The game goes on with the distant
+land that is there. Close other programs and start the game again.
+
 The line `Startup distant-land generation job is invalid` means that the generator settings in
 `mgeXE.toml` cannot be read. The game then uses the distant land that is there. Save the settings again
 in `MGEXEgui.exe`.
