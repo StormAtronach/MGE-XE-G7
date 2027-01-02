@@ -211,7 +211,7 @@ pub(super) fn build_vfs_maps(data_dirs: &[PathBuf], archives: &[LoadedBsa]) -> R
     index_bsa_archives(&mut maps, archives);
     let archive_mtimes: Vec<_> = archives.iter().map(|archive| archive.modified).collect();
     overlay_loose_files(&mut maps, data_dirs, &archive_mtimes)?;
-    maps.insert_embedded_error_texture();
+    maps.insert_embedded_textures();
 
     Ok(maps)
 }

@@ -27,6 +27,7 @@ fn write_payload(
     writer.save(&0u32).unwrap(); // zero reference count terminates the interior list
     writer.save(&min_static_size).unwrap();
     writer.save(objects).unwrap();
+    save_windows(&mut writer, b"{}").unwrap();
     writer.cursor.into_inner()
 }
 
@@ -87,6 +88,7 @@ fn usage_data_parses_the_written_layout() {
             interiors,
             min_static_size: 256.0,
             objects,
+            windows: "{}".into(),
         }
     );
 }

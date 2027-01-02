@@ -61,6 +61,10 @@ pub struct Interior {
 
 /// The [`ObjectPart::member`] of an object that is a place of its own.
 pub const WHOLE_PLACE: u32 = u32::MAX;
+/// The [`ObjectPart::member`] of a window by day, which is a place of its own too.
+pub const DAY_PANE: u32 = u32::MAX - 1;
+/// The [`ObjectPart::member`] of a window by night. It is hidden until a mod lights the window.
+pub const NIGHT_PANE: u32 = u32::MAX - 2;
 
 /// Where the geometry of one reference of a plugin is among the exterior places.
 ///
@@ -75,8 +79,8 @@ pub struct ObjectPart {
     pub index: u32,
     /// The number of the place among [`UsageData::exterior`].
     pub place: u32,
-    /// [`WHOLE_PLACE`], or for a place of a merged mesh, the number of the reference among its
-    /// members: [`ComponentRecord::member`](crate::distant_statics::ComponentRecord::member).
+    /// [`WHOLE_PLACE`], [`DAY_PANE`], [`NIGHT_PANE`], or for a place of a merged mesh, the number of
+    /// the reference among its members: [`ComponentRecord::member`](crate::distant_statics::ComponentRecord::member).
     pub member: u32,
 }
 
@@ -159,6 +163,12 @@ impl Save for ObjectTable {
     }
 }
 
+/// Writes [`UsageData::windows`], the last part of the file.
+pub fn save_windows(stream: &mut Writer, text: &[u8]) -> io::Result<()> {
+    save_name(stream, text)?;
+    stream.save(&(text.len() as u32))
+}
+
 /// Top-level MGE-XE `usage.data` file container.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageData {
@@ -174,6 +184,11 @@ pub struct UsageData {
     pub min_static_size: f32,
     /// Which reference each object is from, and the meshes that can be added.
     pub objects: ObjectTable,
+    /// The windows that a mod can light, as JSON for that mod: `{"sources": ["a.esp", ...],
+    /// "windows": [[source, index, x, y], ...]}`, in the order of their parts in `objects`. The
+    /// length of the text is before it and again after it, in the last 4 bytes of the file, so
+    /// that a mod reads the text without the rest.
+    pub windows: BString,
 }
 
 impl Load for DynamicVisGroup {
@@ -228,6 +243,13 @@ impl Load for UsageData {
         }
         let min_static_size = stream.load()?;
         let objects = stream.load()?;
+        let windows = load_name(stream)?;
+        if stream.load::<u32>()? as usize != windows.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "usage.data has a cut list of windows",
+            ));
+        }
         Ok(Self {
             num_meshes,
             vis_groups,
@@ -235,6 +257,7 @@ impl Load for UsageData {
             interiors,
             min_static_size,
             objects,
+            windows,
         })
     }
 }

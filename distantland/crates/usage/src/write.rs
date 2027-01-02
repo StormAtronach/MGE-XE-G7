@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use bytes_io::Writer;
 
 use crate::info::{ADDABLE_MESHES, StableRefKey, UsageInfo};
-use crate::mge_xe::usage_data::{AddableMesh, ObjectPart, ObjectTable, WHOLE_PLACE};
+use crate::mge_xe::usage_data::{AddableMesh, NIGHT_PANE, ObjectPart, ObjectTable, WHOLE_PLACE, save_windows};
 use crate::{DynamicVisData, DynamicVisKind};
 
 /// An ordered view of the final static-record keys, sufficient to resolve usage ordinals.
@@ -136,8 +136,39 @@ pub fn serialize_usage_data<'a>(
 
     writer.save(&0u32)?; // Terminates exterior/interior sections.
     writer.save(&min_static_size)?;
-    writer.save(&object_table(usage_info, ordinals, &places))?;
+    let objects = object_table(usage_info, ordinals, &places);
+    writer.save(&objects)?;
+    save_windows(&mut writer, &window_list(usage_info, &objects)?)?;
     Ok(writer.cursor.into_inner())
+}
+
+/// The text of [`UsageData::windows`](crate::mge_xe::usage_data::UsageData::windows).
+fn window_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
+    #[derive(serde::Serialize)]
+    struct List {
+        sources: Vec<String>,
+        windows: Vec<(u32, u32, f64, f64)>,
+    }
+    let places: hashbrown::HashMap<_, _> = usage_info
+        .windows
+        .iter()
+        .filter_map(|window| {
+            let source = usage_info.reference_source_name(window.reference.source())?;
+            Some(((source.to_ascii_lowercase(), window.reference.index()), window.at))
+        })
+        .collect();
+    let sources: Vec<String> = objects.sources.iter().map(|name| name.to_string()).collect();
+    let windows = objects
+        .parts
+        .iter()
+        .filter(|part| part.member == NIGHT_PANE)
+        .map(|part| {
+            let key = (sources[part.source as usize].clone(), part.index);
+            let [x, y] = *places.get(&key).context("a window without a place")?;
+            Ok((part.source, part.index, x.into(), y.into()))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(serde_json::to_vec(&List { sources, windows })?)
 }
 
 /// The numbers of the places that hold an object. The grass, which is nearly all of the places,

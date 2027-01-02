@@ -742,10 +742,10 @@ impl Culling {
         self.world = Some(self.make_world(device, Vec::new(), exterior));
     }
 
-    /// Gives one place another group.
-    pub fn write_group(&self, queue: &nirender_wgpu::queue::Queue, place: u32, group: u16) {
-        let at = place as u64 * size_of::<Place>() as u64 + core::mem::offset_of!(Place, group) as u64;
-        queue.write_buffer(&self.places, at, &u32::from(group).to_le_bytes());
+    /// Writes the places from the number `first` on again.
+    pub fn write_places(&self, queue: &nirender_wgpu::queue::Queue, first: u32, places: &[Place]) {
+        let at = first as u64 * size_of::<Place>() as u64;
+        queue.write_buffer(&self.places, at, bytemuck::cast_slice(places));
     }
 
     /// The state of the vis groups: a value for each group, 0 for a hidden one; empty for all

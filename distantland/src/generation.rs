@@ -644,6 +644,11 @@ fn run_generation(
             exterior_reference_count_before_prune = usage_info.exterior_references_count() as u64,
         )
         .entered();
+        // Before the pruning, so that a pane is judged as any other place.
+        usage_info.place_panes(|key| {
+            let pane = |pane| Some(format!("{key}{pane}")).filter(|key| distant_statics.contains_key(key));
+            Some((pane(crate::statics::DAY_PANE), pane(crate::statics::NIGHT_PANE)?))
+        });
         // Usage pruning must happen after static generation so it can discard references
         // that point at meshes which were filtered out or never produced.
         usage_info.discard_unused_references(|key| distant_statics.contains_key(key));
@@ -667,6 +672,7 @@ fn run_generation(
                     .is_some_and(|static_| crate::statics::is_buried(terrain_cells, reference, static_, stats))
             },
         );
+        usage_info.forget_lost_panes();
         metrics.usage.total_reference_count_after_prune = usage_info.total_references_count();
         metrics.usage.exterior_reference_count_after_prune = usage_info.exterior_references_count();
     }

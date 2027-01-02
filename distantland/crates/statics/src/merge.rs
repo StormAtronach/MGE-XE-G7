@@ -13,6 +13,7 @@ use tracing::info_span;
 
 use crate::DistantStatics;
 use crate::mge_xe::distant_statics::{PackedDistantStatic, StaticType};
+use crate::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE};
 use crate::model::{
     DistantStatic, StaticMeshContext, StaticMeshSimplifierConfig, Subset, SubterrainCull, SubterrainCuller,
     update_bounds_with_context,
@@ -345,9 +346,11 @@ pub fn plan_exterior_merge_groups<'a>(
 
     let mut objects = Vec::new();
     for (key, reference) in exterior {
-        if distant_statics
-            .get(reference.id.as_ref())
-            .is_some_and(|ds| ds.static_type != StaticType::StaticGrass)
+        // A pane is a part of the object of its window.
+        if !key.source().is_synthetic()
+            && distant_statics
+                .get(reference.id.as_ref())
+                .is_some_and(|ds| ds.static_type != StaticType::StaticGrass)
         {
             objects.push(*key);
         }
@@ -480,6 +483,16 @@ pub fn apply_merge_usage(plan: &MergePlan<'_>, usage_info: &mut UsageInfo<'_>) {
         }));
         usage_info.exterior_references_mut().insert(holder, insert);
         next_index += 1;
+    }
+    for window in &usage_info.windows {
+        let panes = [(window.day, DAY_PANE), (Some(window.night), NIGHT_PANE)];
+        holders.extend(panes.into_iter().filter_map(|(holder, member)| {
+            Some(ObjectHolder {
+                reference: window.reference,
+                holder: holder?,
+                member: Some(member),
+            })
+        }));
     }
     usage_info.object_holders = holders;
 }

@@ -63,6 +63,10 @@ again at the next start.
 It does not show the covers that the player attaches to a tent. If the player placed a campfire over
 one of the game's own before installing this port, the distant land shows both.
 
+`Glow in the Dahrk - distant land` lights the distant windows when Glow in the Dahrk lights the near
+ones. It has no shaders either. Install it beside Glow in the Dahrk. It follows the mod's own hours and its
+option to spread the change over some minutes.
+
 ## The settings of the packs
 
 If no mod controls a post shader of a pack, the player can adjust it like a stock shader. The line

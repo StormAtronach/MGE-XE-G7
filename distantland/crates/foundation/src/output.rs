@@ -14,7 +14,7 @@ use crate::mge_xe::lights::LIGHTS_FILE_NAME;
 
 /// MGE XE distant land format version (must match `d3d8/cpp/mge/mgeversion.h`;
 /// `mgeHost64/src/abi/constants.rs` asserts the two are equal).
-pub const MGE_DL_VERSION: u8 = 24;
+pub const MGE_DL_VERSION: u8 = 25;
 
 /// What the byte of a `distantland\version` file says against [`MGE_DL_VERSION`], when it is
 /// not that version.

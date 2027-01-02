@@ -1,0 +1,6 @@
+[package]
+name = "Distant Glow in the Dahrk"
+description = "Lights the windows of Glow in the Dahrk in the distant land of Numidium."
+
+[tools.mwse]
+lua-mod = "numidium.distantGlowInTheDahrk"

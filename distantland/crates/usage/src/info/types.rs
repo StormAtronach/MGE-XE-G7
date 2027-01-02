@@ -301,6 +301,17 @@ pub struct ObjectHolder {
     pub member: Option<u32>,
 }
 
+/// The places of the window of a reference, which is not in the place of its mesh.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowPanes {
+    pub reference: StableRefKey,
+    /// `None` for a window that only shows something at night.
+    pub day: Option<StableRefKey>,
+    pub night: StableRefKey,
+    /// The place of the reference, which a mod can need for the hour of the window.
+    pub at: [f32; 2],
+}
+
 /// Global repository of collected object and placement data from plugins.
 #[derive(Default, Clone)]
 pub struct UsageInfo<'a> {
@@ -352,6 +363,8 @@ pub struct UsageInfo<'a> {
     pub(super) disable_targets: HashSet<UString>,
     /// Where the geometry of each exterior reference that is not grass is, filled by the merge.
     pub object_holders: Vec<ObjectHolder>,
+    /// The windows of the exterior that a mod can light, filled by [`UsageInfo::place_panes`].
+    pub windows: Vec<WindowPanes>,
     /// What the two disable rules actually did, for the generation report.
     pub script_disable: ScriptDisableReport,
     /// Set once [`UsageInfo::release_post_fingerprint_fields`] has run.
@@ -408,6 +421,48 @@ impl<'a> UsageInfo<'a> {
         if !places.is_empty() {
             self.cells.insert(ADDABLE_MESHES.to_owned(), places);
         }
+    }
+
+    /// Places the panes of each reference whose mesh has them: `panes_of` answers the keys of the
+    /// mesh's window by day, if it has one, and by night. In an interior, the window is always the
+    /// one by day.
+    pub fn place_panes(&mut self, panes_of: impl Fn(&str) -> Option<(Option<String>, String)>) {
+        let mut next = self.next_reference_index(SourceId::SYNTHETIC);
+        for (name, references) in &mut self.cells {
+            let mut panes = Vec::new();
+            for (&reference, place) in references.iter() {
+                let Some((day, night)) = panes_of(&place.id) else { continue };
+                let mut pane = |id: String| {
+                    let (key, mut place) = (StableRefKey::synthetic(next), place.clone());
+                    place.id = Cow::Owned(id);
+                    panes.push((key, place));
+                    next += 1;
+                    key
+                };
+                let day = day.map(&mut pane);
+                if name == EXTERIOR_CELL {
+                    self.windows.push(WindowPanes {
+                        reference,
+                        day,
+                        night: pane(night),
+                        at: [place.translation.x, place.translation.y],
+                    });
+                }
+            }
+            references.extend(panes);
+        }
+    }
+
+    /// Forgets the panes that [`UsageInfo::place_panes`] placed and that are no longer there. A
+    /// window without its pane by night is no window: its pane by day is a part of the building.
+    pub fn forget_lost_panes(&mut self) {
+        let Some(exterior) = self.cells.get(EXTERIOR_CELL) else {
+            return;
+        };
+        self.windows.retain_mut(|window| {
+            window.day = window.day.filter(|day| exterior.contains_key(day));
+            exterior.contains_key(&window.night)
+        });
     }
 
     /// Incorporates data from another plugin's `UsageInfo`.

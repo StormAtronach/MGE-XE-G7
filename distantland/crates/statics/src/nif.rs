@@ -33,13 +33,59 @@ pub struct Geometry<'a> {
     /// The shape is a dry space in water, or a part of one: it has a mask name, or it is
     /// under an object that has one.
     pub dry_space: bool,
+    /// The half of the window switch that the shape is in ([`WindowSwitch`]).
+    pub pane: Option<Pane>,
     properties: Properties,
+}
+
+/// A half of a window that is lit at night.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    Day,
+    Night,
+}
+
+/// The switch of a mesh for Glow in the Dahrk: a direct child of the root with the name
+/// `NightDaySwitch`. Its child `OFF`, or else the first one, is the window by day, and its child
+/// `ON`, or else the second one, is the window by night. Its other children are for interiors.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WindowSwitch {
+    switch: NiKey,
+    day: NiKey,
+    /// `None` in the `_dist` meshes that have the day alone.
+    pub(crate) night: Option<NiKey>,
+}
+
+pub(crate) fn window_switch(stream: &NiStream) -> Option<WindowSwitch> {
+    let named = |key: NiKey, name: &str| {
+        let object = stream.objects.get(key).and_then(|this| <&NiAVObject>::try_from(this).ok());
+        object.is_some_and(|object| object.name.eq_ignore_ascii_case(name))
+    };
+    let root = <&NiNode>::try_from(stream.objects.get(stream.roots.first()?.key)?).ok()?;
+    let switch = root
+        .children
+        .iter()
+        .map(|child| child.key)
+        .find(|&key| named(key, "NightDaySwitch"))?;
+    let halves = &<&NiSwitchNode>::try_from(stream.objects.get(switch)?).ok()?.children;
+    let half = |name: &str, or_else: usize| {
+        let by_name = halves.iter().map(|child| child.key).find(|&key| named(key, name));
+        by_name.or_else(|| halves.get(or_else).map(|child| child.key))
+    };
+    let day = half("OFF", 0)?;
+    let night = half("ON", 1).filter(|&night| night != day);
+    Some(WindowSwitch { switch, day, night })
 }
 
 impl<'a> Geometry<'a> {
     pub(crate) fn base_texture_path(&self, stream: &'a NiStream) -> Option<&'a str> {
+        Some(self.texture_map(stream, 0)?.0)
+    }
+
+    /// Returns the texture path of the map `slot` of the texturing property, and its UV set.
+    pub(crate) fn texture_map(&self, stream: &'a NiStream, slot: usize) -> Option<(&'a str, usize)> {
         let texturing_property = stream.get(self.properties.texturing)?;
-        let texture_map = texturing_property.texture_maps.first()?.as_ref()?;
+        let texture_map = texturing_property.texture_maps.get(slot)?.as_ref()?;
         let TextureMap::Map(map) = texture_map else {
             return None;
         };
@@ -49,7 +95,11 @@ impl<'a> Geometry<'a> {
             return None;
         };
 
-        Some(path.as_str())
+        Some((path.as_str(), map.texture_index))
+    }
+
+    pub(crate) fn is_blended(&self, stream: &'a NiStream) -> bool {
+        stream.get(self.properties.alpha).is_some_and(|alpha| alpha.alpha_blending())
     }
 
     pub(crate) fn has_alpha(&self, stream: &'a NiStream) -> bool {
@@ -358,9 +408,12 @@ pub(crate) fn attach_light_offset(stream: &NiStream) -> Option<Vec3> {
 /// In a water mesh the body of the water is left out: the game hides it when it runs. A shape
 /// that is drawn as water is kept without a texture and without UVs: the water pass reads
 /// neither. So is the shape of a dry space, which no pass draws.
+///
+/// With `windows`, both halves of the window switch are in the shapes, marked with their half.
 pub(crate) fn visible_geometries<'a>(
     stream: &'a NiStream,
     water: Option<MeshWater<'a>>,
+    windows: Option<WindowSwitch>,
 ) -> impl Iterator<Item = Geometry<'a>> {
     let root = stream.roots.first().copied().unwrap_or_default();
     let drawn_as_water = water.is_some_and(|water| water.surface.is_water());
@@ -368,10 +421,10 @@ pub(crate) fn visible_geometries<'a>(
     // The engine only handles markers when the root has "mrk" string data.
     let has_markers = stream.root_has_string_data_starting_with("mrk");
 
-    let mut stack = vec![(root.key, Affine3A::IDENTITY, Properties::default(), false)];
+    let mut stack = vec![(root.key, Affine3A::IDENTITY, Properties::default(), false, None)];
 
     std::iter::from_fn(move || {
-        while let Some((key, transform, properties, mut dry_space)) = stack.pop() {
+        while let Some((key, transform, properties, mut dry_space, pane)) = stack.pop() {
             let Some(this) = stream.objects.get(key) else {
                 continue;
             };
@@ -407,7 +460,7 @@ pub(crate) fn visible_geometries<'a>(
                 let transform = transform * node.transform();
                 for (child, &[min, max]) in node.children.iter().zip(&node.lod_levels) {
                     if LOD_DIST >= min && LOD_DIST < max {
-                        stack.push((child.key, transform, properties, dry_space));
+                        stack.push((child.key, transform, properties, dry_space, pane));
                         break;
                     }
                 }
@@ -416,8 +469,13 @@ pub(crate) fn visible_geometries<'a>(
 
             if let Ok(node) = <&NiSwitchNode>::try_from(this) {
                 let transform = transform * node.transform();
-                if let Some(child) = node.children.get(node.active_index) {
-                    stack.push((child.key, transform, properties, dry_space));
+                if let Some(windows) = windows.filter(|windows| windows.switch == key) {
+                    if let Some(night) = windows.night {
+                        stack.push((night, transform, properties, dry_space, Some(Pane::Night)));
+                    }
+                    stack.push((windows.day, transform, properties, dry_space, Some(Pane::Day)));
+                } else if let Some(child) = node.children.get(node.active_index) {
+                    stack.push((child.key, transform, properties, dry_space, pane));
                 }
                 continue;
             }
@@ -425,7 +483,7 @@ pub(crate) fn visible_geometries<'a>(
             if let Ok(node) = <&NiNode>::try_from(this) {
                 let transform = transform * node.transform();
                 for child in node.children.iter().rev() {
-                    stack.push((child.key, transform, properties, dry_space));
+                    stack.push((child.key, transform, properties, dry_space, pane));
                 }
                 continue;
             }
@@ -452,6 +510,7 @@ pub(crate) fn visible_geometries<'a>(
                 data,
                 transform,
                 dry_space,
+                pane,
                 properties,
             };
 

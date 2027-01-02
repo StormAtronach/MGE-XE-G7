@@ -398,6 +398,8 @@ struct Catalog {
     statics: Vec<Static>,
     objects: ObjectTable,
     place_instances: HashMap<u32, core::ops::Range<u32>>,
+    /// The exterior places of each window that a mod can light.
+    windows: Vec<layer::Window>,
     settings: Settings,
 }
 
@@ -741,6 +743,7 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
         ordinary_bytes,
         merged_bytes,
         statics,
+        windows: layer::windows_of(&usage.objects),
         objects: usage.objects,
         place_instances,
         settings: *settings,
@@ -1636,6 +1639,8 @@ pub struct Statics {
     /// there ([`layer`]).
     layer: super::layer::Layer,
     layer_waits: bool,
+    /// A `1` for each window of [`Catalog::windows`] that is lit.
+    lit_windows: Vec<u8>,
     layer_applied: layer::Applied,
     /// The thread that makes the GPU objects for the added objects of a layer.
     layer_work: Option<layer::Work>,
@@ -1795,6 +1800,7 @@ impl Statics {
             synchronous: false,
             layer: Default::default(),
             layer_waits: false,
+            lit_windows: Vec::new(),
             layer_applied: Default::default(),
             layer_work: None,
             world: Vec::new(),
@@ -1869,6 +1875,7 @@ impl Statics {
             statics: Vec::new(),
             objects: ObjectTable::default(),
             place_instances: HashMap::new(),
+            windows: Vec::new(),
             settings: statics.settings,
         };
         let loaded = Loaded {
@@ -5142,6 +5149,7 @@ mod reader_tests {
             statics: Vec::new(),
             objects: Default::default(),
             place_instances: HashMap::new(),
+            windows: Vec::new(),
             settings: super::Settings {
                 statics: true,
                 grass: true,

@@ -4,6 +4,7 @@ use std::cell::Cell;
 use super::*;
 use crate::mge_xe::distant_statics::{BoundingBox, StaticType, UV_BOUND_PALETTE_CAP};
 use crate::model::{SubsetTexture, UvBound, Vertex};
+use crate::nif::Pane;
 use glam::{Vec2, Vec4};
 use tes3::nif::NiBound;
 
@@ -1192,5 +1193,49 @@ fn each_holder_names_the_component_of_its_reference() {
             (component.center.x + holder.translation.x - place).abs() < 200.0,
             "{object:?}"
         );
+    }
+}
+
+/// The window of a house is not in the merged mesh of the houses: it is two places of its own, and
+/// both are parts of the house's reference.
+#[test]
+fn a_window_stays_out_of_the_merge_and_is_held_by_its_house() {
+    let mut statics = DistantStatics::default();
+    statics.insert("a.nif".to_string(), make_grid_static(400.0, 90.0, 1.0));
+    for (key, pane) in [("a.nif|day", Pane::Day), ("a.nif|night", Pane::Night)] {
+        let mut window = make_grid_static(400.0, 90.0, 1.0);
+        window.pane = Some(pane);
+        statics.insert(key.to_string(), window);
+    }
+    let mut usage: UsageInfo<'static> = UsageInfo::default();
+    for index in 0..2u32 {
+        let house = reference("a.nif", Vec3::new(1000.0 + 900.0 * index as f32, 2000.0, 50.0));
+        usage.exterior_references_mut().insert(StableRefKey::test(index), house);
+    }
+    usage.place_panes(|mesh| Some((Some(format!("{mesh}|day")), format!("{mesh}|night"))));
+
+    merge_exterior_references(&mut statics, &mut usage, StaticMeshSimplifierConfig::default(), 8192.0);
+
+    assert_eq!(usage.exterior_references_count(), 5);
+    let held = |index| {
+        let mut members: Vec<_> = usage
+            .object_holders
+            .iter()
+            .filter(|object| object.reference == StableRefKey::test(index))
+            .map(|object| {
+                (
+                    object.member.unwrap(),
+                    usage.exterior_references().unwrap()[&object.holder].id.clone(),
+                )
+            })
+            .collect();
+        members.sort();
+        members
+    };
+    for index in 0..2 {
+        let held = held(index);
+        assert_eq!(held[0].0, index);
+        assert_eq!(held[1], (NIGHT_PANE, "a.nif|night".into()));
+        assert_eq!(held[2], (DAY_PANE, "a.nif|day".into()));
     }
 }

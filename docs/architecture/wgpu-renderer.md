@@ -62,9 +62,11 @@ Morrowind.exe (32-bit)                                 numidium.exe --live (64-b
 | 15 | a Lua shape of the debug views (`nirender.debug.line`, `box`, `sphere`, `clear`), from the plugin; the layout is `debug_shapes_format` of nirender's host | no | one for each call |
 | 16 | the weather of the game (`Deviceless::sendWeather`), for the post shaders | no | with each environment record |
 | 17 | the cell of the next map tile (`Deviceless::mapTileSource`), which the helper draws from the distant land: version, x, y, the height of the sea | no | at a crossing of a cell border and at a new place, before the plugin's record of each such tile |
+| 18 | the layer of the save (`MGE_DistantLandLayerSet`): version, the JSON text with its length. It has all changes of the distant land by mods ([mwse-api.md](mwse-api.md)) | yes | after a change by a mod and after each load |
+| 19 | the lit windows (`MGE_DistantLandWindowsSet`): version, the count, a character `1` or `0` for each window of the list in `usage.data` | yes | when a mod lights or darkens a window |
 
 A kept record (bit `0x80000000`) stays in the stream, so a capture file holds it. Use kept
-records for state. The next free id is 18. The ids are constants at the top of `renderer.rs`
+records for state. The next free id is 20. The ids are constants at the top of `renderer.rs`
 and in `Deviceless`; each side names the other.
 
 The environment flags (record 1): 1 exponential fog, 2 under water, 4 an exterior or an

@@ -18,6 +18,7 @@ use minsphere::{BoundingSphere, BoundingSphereScratch};
 use tes3::nif::*;
 
 use crate::mge_xe::distant_statics::*;
+use crate::nif::Pane;
 use crate::usage::{TerrainCells, terrain_height_at};
 use crate::vfs::TextureSym;
 
@@ -325,6 +326,11 @@ pub struct DistantStatic {
     /// Whether the water rules chose the shapes of this static: the mesh is water by its names
     /// or by its mesh override. True also for a water mesh that keeps its own look.
     pub water_rules: bool,
+    /// The half of a window that is switched at night, when the static is one.
+    pub pane: Option<Pane>,
+    /// The least radius of the static. A mesh with a window is in more than one static, and each
+    /// has the radius of the whole mesh, so that they go at the same distance.
+    pub least_radius: f32,
 }
 
 impl DistantStatic {
@@ -333,10 +339,11 @@ impl DistantStatic {
         self.subsets.iter().any(|subset| subset.water.is_water())
     }
 
-    /// Returns whether the static stays a static of its own, out of the cell merges: one of
-    /// its subsets is water or a dry space, which the runtime must find as it is.
+    /// Returns whether the static stays a static of its own, out of the cell merges: it is a
+    /// pane, which the runtime shows and hides, or one of its subsets is water or a dry space,
+    /// which the runtime must find as it is.
     pub fn stays_alone(&self) -> bool {
-        self.subsets.iter().any(|subset| subset.water.is_kept_apart())
+        self.pane.is_some() || self.subsets.iter().any(|subset| subset.water.is_kept_apart())
     }
 
     pub fn update_bounds(&mut self) {
@@ -350,6 +357,7 @@ impl DistantStatic {
             .map(|sub| sub.bounding_sphere)
             .reduce(|a, b| a.merged_with(b))
             .unwrap_or_default();
+        self.bounding_sphere.radius = self.bounding_sphere.radius.max(self.least_radius);
 
         self.bounding_box = self
             .subsets
