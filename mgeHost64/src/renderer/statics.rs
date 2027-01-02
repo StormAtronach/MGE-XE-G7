@@ -650,7 +650,6 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
     let mut instances: Vec<Instance> = Vec::new();
     let mut worlds: HashMap<Vec<u8>, World> = HashMap::new();
     let mut merged_place: HashMap<u32, u32> = HashMap::new();
-    let mut grass: Vec<GrassPlace> = Vec::new();
     let mut place_instances = HashMap::new();
     // The places of the exterior, then those of each interior cell that has statics.
     let exterior = (&[][..], &usage.exterior);
@@ -658,7 +657,17 @@ fn read_catalog(folder: &Path, settings: &Settings) -> Result<Catalog, CatalogEr
         .interiors
         .iter()
         .map(|interior| (unpadded(&interior.name), &interior.references));
-    for (name, places) in core::iter::once(exterior).chain(interiors) {
+    let world_places = core::iter::once(exterior).chain(interiors);
+    // The grass places are counted first: a list of millions that grows by doubling keeps room for
+    // up to twice as many.
+    let is_grass = |id: u32| settings.grass && statics.get(id as usize).is_some_and(|model| model.kind == 4);
+    let grass_count = world_places
+        .clone()
+        .flat_map(|(_, places)| places)
+        .filter(|place| is_grass(place.id))
+        .count();
+    let mut grass: Vec<GrassPlace> = Vec::with_capacity(grass_count);
+    for (name, places) in world_places {
         let world_space = worlds.entry(name.to_vec()).or_default();
         for (number, place) in (0u32..).zip(places) {
             let Some(model) = statics.get(place.id as usize) else {
