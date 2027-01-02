@@ -40,10 +40,10 @@ use splice::{build_static_assembly, owner_key_is_dirty, shard_state_of, splice_s
 const SELECTIVE_OPTIMIZE_FULL_NUMERATOR: usize = 3;
 const SELECTIVE_OPTIMIZE_FULL_DENOMINATOR: usize = 4;
 
-/// Installed memory from which a full rebuild may queue every finished shard for the writer.
+/// Free memory from which a full rebuild may queue every finished shard for the writer.
 ///
-/// A 16 GB machine reports slightly under 16 GiB, so the line sits well below that.
-const UNBOUNDED_SHARD_QUEUE_MIN_MEMORY: u64 = 12 << 30;
+/// The shards of a large mod list take about 4 GB, and the game can load beside the generator.
+const UNBOUNDED_SHARD_QUEUE_MIN_FREE_MEMORY: u64 = 8 << 30;
 
 pub(super) type StaticMeshesWrite = JoinHandle<Result<Vec<RequiredArtifact>>>;
 
@@ -875,18 +875,18 @@ fn publish_streamed_rebuild(
 
 /// Chooses how many finished shards a full rebuild may queue ahead of the shard writer.
 ///
-/// With [`UNBOUNDED_SHARD_QUEUE_MIN_MEMORY`] or more installed, every shard may queue, so the merge
-/// never waits on the disk. Smaller machines queue only as many shards as one merge batch completes,
+/// With [`UNBOUNDED_SHARD_QUEUE_MIN_FREE_MEMORY`] or more free, every shard may queue, so the merge
+/// never waits on the disk. With less, only as many shards queue as one merge batch completes,
 /// so packed shards waiting on a slow disk stay near one batch's worth instead of growing toward the
 /// whole bundle. The merge may then run at disk speed. Output does not depend on the capacity.
 fn shard_queue_capacity(merge_plan: &MergePlan<'_>) -> usize {
-    let installed_memory = distantland_diagnostics::memory::installed_physical_memory();
-    let capacity = match installed_memory {
-        Some(bytes) if bytes >= UNBOUNDED_SHARD_QUEUE_MIN_MEMORY => STATIC_MESH_SHARD_COUNT,
+    let free_memory = distantland_diagnostics::memory::free_physical_memory();
+    let capacity = match free_memory {
+        Some(bytes) if bytes >= UNBOUNDED_SHARD_QUEUE_MIN_FREE_MEMORY => STATIC_MESH_SHARD_COUNT,
         // A plan with almost no merge groups still gets two slots.
         _ => max_shards_completed_per_batch(merge_plan, static_mesh_shard_id, MERGE_GEOMETRY_BATCH_GROUPS).max(2),
     };
-    info!(capacity, installed_memory_bytes = ?installed_memory, "Static shard queue capacity");
+    info!(capacity, free_memory_bytes = ?free_memory, "Static shard queue capacity");
     capacity
 }
 

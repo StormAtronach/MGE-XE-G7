@@ -121,9 +121,8 @@ Two scheduling details matter:
   the writer is spawned, while unchanged shards carry their inventory entries untouched. A full
   rebuild spawns the writer during its merge build, on the first shard that does not carry, and
   sends it each later fresh shard as soon as that shard is complete. When every shard carries, no
-  writer starts. The queue between the merge and the writer holds every shard on machines with at
-  least 12 GiB installed.
-  Below that it holds about one merge batch's shards, which keeps merged geometry from piling up in
+  writer starts. The queue between the merge and the writer holds every shard when at least 8 GiB
+  of memory are free at that time. With less it holds about one merge batch's shards, which keeps merged geometry from piling up in
   memory but lets a slow disk hold the merge back. An incremental run hands the writer its
   prepared shards, and the writes overlap the atlas render and terrain CPU work. Terrain file I/O
   is then spawned on its own background thread. `publish_statics_bundle` joins the shard writer on
