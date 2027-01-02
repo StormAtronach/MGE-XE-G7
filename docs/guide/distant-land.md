@@ -158,6 +158,8 @@ change ([mwse-api.md](../architecture/mwse-api.md)). The files stay as they are.
 - A hidden static gets a group of its own (`HIDDEN_GROUP`) that is never shown. If it is a part of a
   merged static, the reader threads read that static again without its triangles.
 - An added static is a place after the places of the files.
+- A window has one place for the day and one for the night. Record 19 says which windows are lit, and
+  the layer hides the other place of each. The save does not keep these states.
 - A thread does the long work (`Work`): the buffers with the added places, and the search for the
   grass in the circles. A frame takes its result with the rest of the layer.
 

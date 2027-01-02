@@ -392,7 +392,7 @@ These constants gate interop and must move together:
 | `XE_VERSION_STRING` / `MGE_*_VERSION` | `d3d8/cpp/mge/mgeversion.h` | `VERSION_NUMBER` / `VERSION_STRING` and package version in `MGEXEgui` |
 | `mge_config::SCHEMA_VERSION` (3) | `mge-config/src/schema.rs` | root `schema_version` in `mgeXE.toml`; mismatches warn, known fields load, and the current version is written on save |
 | `MGE_SAVE_VERSION` (47) | `mgeversion.h` | Legacy constant only; no longer governs persistent configuration |
-| `MGE_DL_VERSION` (24) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
+| `MGE_DL_VERSION` (25) | `mgeversion.h` (distantland data compat) | Generator output `version` file plus the C++ runtime copy. `MGEXEgui` keeps no copy — it uses `distantland::MGE_DL_VERSION`. Tests in `mgeHost64/src/abi/constants.rs` pin it to the generator, and `dl-contract-test` independently compares its linked C++ value with the generator constant at runtime |
 | `terrain.bin` layout | `distantland` writer | its reader in the same crate; no C++ reads it (W840), [`terrain-bin.md`](docs/architecture/terrain-bin.md) |
 | Fixed `static_meshes_000..127` v7 layout/order | `distantland` writer (`distant_statics.rs`) | `mgeHost64/src/renderer/statics.rs` reads the shards itself |
 | UV-bound palette cap (128) | `distantland` `UV_BOUND_PALETTE_CAP` | the writer and the reader of the same crate check it; the WGSL shaders read the palettes from a storage buffer without a fixed size |

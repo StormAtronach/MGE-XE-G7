@@ -214,8 +214,9 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 | `viewOptionsSet`, `viewOptionsGet` (v4) | the plugin keeps the options (the exports `nirender_view_options` and `nirender_view_options_get`, which `main.cpp` finds) and drops them when the key's object is freed. A call before the renderer starts (the plugin is not loaded) keeps nothing and gives false. MWSE master does not call them. Our MWSE test branches call both from `MGEApiLua.cpp` and bind `mge.camera.setViewOptions` and `getViewOptions` only when `apiVersion >= 4` (`MGEUtilLua.cpp`) |
 
 These FFI exports are outside the vtable: `MGE_WaterVolumesSet`,
-`MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet` and `MGE_DistantLandReadyNext`
-(`mge/apiffi.cpp` and `exports.def`). The water ones reach the helper as records 6 and 7.
+`MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet`, `MGE_DistantLandReadyNext`,
+`MGE_DistantLandLayerSet` and `MGE_DistantLandWindowsSet` (`mge/apiffi.cpp` and `exports.def`). The
+water ones reach the helper as records 6 and 7, and the last two as records 18 and 19.
 `MGE_ShaderChainSet` (`mge/apiffi.cpp`) puts a post shader into `[shaders] chain` or takes it out;
 the game menu calls it before `mge.saveConfig`, which writes the file.
 `MGE_WeatherSettingKeep` (`mge/apiffi.cpp`) does the same for one weather setting that the player
@@ -355,3 +356,28 @@ Limits:
 - An object that the generator left out (too small, or buried) cannot be hidden or shown.
 
 The port [Ashfall - distant land](../../ports/Ashfall%20-%20distant%20land) is an example.
+
+### The windows
+
+The distant land has the windows of Glow in the Dahrk by day and by night. They are dark until a mod
+lights them:
+
+```lua
+for _, window in ipairs(distantLand.windows()) do
+    distantLand.setLit(window, isNight)
+end
+```
+
+`windows` gives one table for each window of the exterior: `source` and `index` name the reference,
+`x` and `y` are its place, and `lit` is its state. Get the list again after the event
+`distantLandReady` with the reason "loaded", because the distant land can be another one then. The
+states of a frame go to the renderer together (`MGE_DistantLandWindowsSet`, record 19). They are not
+in the save, so the mod sets them after each load.
+
+A mesh has a window if its root has a `NiSwitchNode` named `NightDaySwitch` with a child for the day
+and one for the night (`OFF` and `ON`, or the first two). The generator leaves out the rays of light,
+which are blended. It reads such a mesh in the place of its `_dist` mesh, which would be always dark or
+always lit.
+
+The port [Glow in the Dahrk - distant land](../../ports/Glow%20in%20the%20Dahrk%20-%20distant%20land)
+is an example.

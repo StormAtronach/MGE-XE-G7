@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use super::*;
-use crate::{STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY};
+use crate::{STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY, STATIC_WHITE_TEXTURE_DDS, STATIC_WHITE_TEXTURE_KEY};
 
 /// Holds the scanned mappings for relevant asset types across all tracked data directories.
 ///
@@ -80,14 +80,14 @@ impl AssetDir {
 }
 
 impl DirectoryMaps {
-    /// Force-inserts the generator-owned static error texture after normal discovery.
-    pub(crate) fn insert_embedded_error_texture(&mut self) {
-        self.textures.insert_reserved_embedded(
-            STATIC_ERROR_TEXTURE_KEY,
-            AssetSource::Embedded {
-                bytes: STATIC_ERROR_TEXTURE_DDS,
-            },
-        );
+    /// Force-inserts the generator-owned static textures after normal discovery.
+    pub(crate) fn insert_embedded_textures(&mut self) {
+        for (key, bytes) in [
+            (STATIC_ERROR_TEXTURE_KEY, STATIC_ERROR_TEXTURE_DDS),
+            (STATIC_WHITE_TEXTURE_KEY, STATIC_WHITE_TEXTURE_DDS),
+        ] {
+            self.textures.insert_reserved_embedded(key, AssetSource::Embedded { bytes });
+        }
     }
 }
 

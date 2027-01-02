@@ -106,6 +106,16 @@ pub(crate) fn build_static_state(
                 if distant_static.kept_whatever_size {
                     writer.write_str("kept_as_lamp");
                 }
+                // The key of a pane has no file of its own, and the colours of a lit one are from
+                // its textures: the vertices say it all.
+                if distant_static.pane.is_some() {
+                    writer.write_str("pane");
+                    for subset in &distant_static.subsets {
+                        writer.write_f32(subset.emissive);
+                        writer.write_bytes(bytemuck::must_cast_slice(&subset.vertices));
+                        writer.write_bytes(bytemuck::must_cast_slice(&subset.triangles));
+                    }
+                }
             }
             None => writer.write_u8(absent_mesh_status(
                 identities.mesh_resolutions().contains_key(&key),

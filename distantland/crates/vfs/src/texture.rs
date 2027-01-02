@@ -21,6 +21,28 @@ pub const STATIC_ERROR_TEXTURE_DDS: &[u8] = &[
     0x1f, 0xf8, 0x1f, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
+/// Reserved VFS key for a white texture, of a subset whose colours are all in its vertices.
+pub const STATIC_WHITE_TEXTURE_KEY: &str = "distantland\\white.dds";
+
+/// The error texture with a white block in place of its magenta one.
+pub const STATIC_WHITE_TEXTURE_DDS: &[u8] = &white_texture();
+
+const fn white_texture() -> [u8; STATIC_ERROR_TEXTURE_DDS.len()] {
+    let mut bytes = [0; STATIC_ERROR_TEXTURE_DDS.len()];
+    let block = bytes.len() - 8;
+    let mut at = 0;
+    while at < block {
+        bytes[at] = STATIC_ERROR_TEXTURE_DDS[at];
+        at += 1;
+    }
+    // Both endpoints white, all selectors = endpoint 0.
+    while at < block + 4 {
+        bytes[at] = 0xff;
+        at += 1;
+    }
+    bytes
+}
+
 /// Index into one [`Vfs`] instance's texture map.
 ///
 /// Texture symbols are snapshot-local and are never serialized. In debug builds

@@ -6,9 +6,12 @@
 //! frame takes its result with the whole layer, and the old layer draws until then. An object in a
 //! merged mesh has no place of its own. Its triangles are left out when the mesh is read
 //! ([`Ask::without`]), and a mesh that is on the GPU is read again.
+//!
+//! A window that a mod can light has a place by day, when it shows something then, and one by night.
+//! The one that is not shown has the hidden group too. Without such a mod, all windows are as by day.
 
 use super::*;
-use distantland::mge_xe::usage_data::WHOLE_PLACE;
+use distantland::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE, WHOLE_PLACE};
 
 use crate::renderer::layer::{AddedObject, ClearedGrass, Layer};
 
@@ -64,6 +67,9 @@ struct MadePlaces {
     culling: Option<(wgpu::Buffer, cull::PlaceList)>,
 }
 
+/// The places with a change that are at most this far apart go to the GPU in one write.
+const LARGEST_GAP: u32 = 16;
+
 /// What the new layer changed, for the GPU.
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct Changes {
@@ -77,6 +83,28 @@ impl Applied {
     pub(super) fn members_of(&self, subset: u32) -> Members {
         self.members.get(&subset).cloned().unwrap_or_default()
     }
+}
+
+/// The places of a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Window {
+    day: Option<u32>,
+    night: u32,
+}
+
+/// The windows in `objects`, in the order of the list for the mods (`UsageData::windows`).
+pub(super) fn windows_of(objects: &ObjectTable) -> Vec<Window> {
+    let nights = objects.parts.iter().filter(|part| part.member == NIGHT_PANE);
+    nights
+        .map(|night| {
+            let parts = objects.parts_of(&objects.sources[night.source as usize], night.index);
+            let day = parts.iter().find(|part| part.member == DAY_PANE);
+            Window {
+                day: day.map(|part| part.place),
+                night: night.place,
+            }
+        })
+        .collect()
 }
 
 /// Gives the places in `hidden` the hidden group and the ones in `before` that are not among them
@@ -107,11 +135,13 @@ fn change_groups(
 }
 
 impl Catalog {
-    /// Puts `layer` in the place of the one that `applied` names. `added` has the places of its added
-    /// objects, and `cleared` the grass in its circles, when they are others than before.
+    /// Puts `layer` in the place of the one that `applied` names, with the lit windows of `lit`.
+    /// `added` has the places of its added objects, and `cleared` the grass in its circles, when they
+    /// are others than before.
     fn change_layer(
         &mut self,
         layer: &Layer,
+        lit: &[u8],
         added: Option<Vec<Instance>>,
         cleared: Option<HashSet<u32>>,
         applied: &mut Applied,
@@ -124,7 +154,7 @@ impl Catalog {
                 let Some(own) = self.place_instances.get(&part.place).cloned() else {
                     continue;
                 };
-                if part.member == WHOLE_PLACE {
+                if [WHOLE_PLACE, DAY_PANE, NIGHT_PANE].contains(&part.member) {
                     places.extend(own);
                     continue;
                 }
@@ -136,6 +166,12 @@ impl Catalog {
                     }
                 }
             }
+        }
+        for (number, window) in self.windows.iter().enumerate() {
+            let is_lit = lit.get(number) == Some(&b'1');
+            let hidden = if is_lit { window.day } else { Some(window.night) };
+            let places_of = |place| self.place_instances.get(&place).cloned();
+            places.extend(hidden.and_then(places_of).into_iter().flatten());
         }
         applied.members = members
             .into_iter()
@@ -291,6 +327,12 @@ impl Statics {
         self.layer_waits = true;
     }
 
+    /// The windows that are lit, a `1` for each, from the next frame on.
+    pub fn set_lit_windows(&mut self, lit: &[u8]) {
+        self.lit_windows = lit.to_vec();
+        self.layer_waits = true;
+    }
+
     /// Puts a new layer into the catalog and on the GPU, or starts the thread for its long work and
     /// takes what the thread made. Once a frame, before the frame draws.
     pub(super) fn apply_layer(&mut self) {
@@ -359,10 +401,13 @@ impl Statics {
             }
             added = Some(made.added.places);
         }
-        let changes = catalog.change_layer(&layer, added, made.cleared, &mut self.layer_applied);
+        let changes = catalog.change_layer(&layer, &self.lit_windows, added, made.cleared, &mut self.layer_applied);
         if let Some(culling) = gpu.culling.as_mut() {
-            for &place in &changes.places {
-                culling.write_group(queue, place, catalog.instances[place as usize].group);
+            // One write for the places that are close together: all windows can change in one frame.
+            for run in changes.places.chunk_by(|place, next| next - place <= LARGEST_GAP) {
+                let (first, last) = (run[0], run[run.len() - 1]);
+                let places = cull_places(catalog.instances[first as usize..=last as usize].iter());
+                culling.write_places(queue, first, &places);
             }
         }
         if let Some(grass) = gpu.grass_gpu.as_mut() {
@@ -491,7 +536,7 @@ mod tests {
     fn change(catalog: &mut Catalog, layer: &Layer, applied: &mut Applied) -> Changes {
         let added = (layer.add != applied.add).then(|| catalog.added_places(&layer.add).places);
         let cleared = (layer.grass != applied.circles).then(|| catalog.grass_in(&layer.grass));
-        catalog.change_layer(layer, added, cleared, applied)
+        catalog.change_layer(layer, b"", added, cleared, applied)
     }
 
     fn hide(index: u32) -> HiddenObject {
@@ -520,6 +565,35 @@ mod tests {
         let changes = change(&mut catalog, &Layer::default(), &mut applied);
         assert_eq!((changes.places, catalog.instances[0].group), (vec![0], 2));
         assert!(applied.members_of(1).is_empty());
+    }
+
+    /// One of the two places of a window is hidden. A window without a state is as by day, and a
+    /// hidden object hides both.
+    #[test]
+    fn a_window_shows_one_of_its_two_places() {
+        let (mut catalog, mut applied) = (catalog(), Applied::default());
+        let part = |place, member| ObjectPart {
+            source: 0,
+            index: 9,
+            place,
+            member,
+        };
+        catalog.objects.parts.extend([part(0, DAY_PANE), part(3, NIGHT_PANE)]);
+        catalog.windows = windows_of(&catalog.objects);
+        let window = |day, night| Window { day, night };
+        assert_eq!(catalog.windows, [window(Some(0), 3)]);
+        let mut shown = |lit: &[u8], hide: Vec<HiddenObject>| {
+            let layer = Layer {
+                hide,
+                ..Default::default()
+            };
+            catalog.change_layer(&layer, lit, None, None, &mut applied);
+            [0, 1].map(|at: usize| catalog.instances[at].group)
+        };
+        assert_eq!(shown(b"", vec![]), [2, HIDDEN_GROUP]);
+        assert_eq!(shown(b"1", vec![]), [HIDDEN_GROUP, 0]);
+        assert_eq!(shown(b"1", vec![hide(9)]), [HIDDEN_GROUP; 2]);
+        assert_eq!(shown(b"0", vec![]), [2, HIDDEN_GROUP]);
     }
 
     #[test]

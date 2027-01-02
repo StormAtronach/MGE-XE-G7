@@ -28,24 +28,32 @@
 		addable_meshes = ["ashfall/tent/tent_base.nif"]
 
 	Only the exterior has a layer.
+
+	The windows that Glow in the Dahrk switches are in the distant land by day and by night. They are
+	dark until a mod lights them, and their states are not a part of the save:
+
+		for _, window in ipairs(distantLand.windows()) do
+			distantLand.setLit(window, isNight)
+		end
 ]]--
 
 local ffi = require("ffi")
 
 pcall(ffi.cdef, [[
 	void MGE_DistantLandLayerSet(const char* text, unsigned int length);
+	void MGE_DistantLandWindowsSet(const char* states, unsigned int count);
 ]])
 
 local d3d8 = nil
 do
 	local ok, lib = pcall(ffi.load, "d3d8")
-	if ok and pcall(function() return lib.MGE_DistantLandLayerSet end) then
+	if ok and pcall(function() return lib.MGE_DistantLandWindowsSet end) then
 		d3d8 = lib
 	end
 end
 if not d3d8 then
 	-- Without the renderer, include("distantLand") gives nil.
-	error("distantLand: this build of MGE XE has no MGE_DistantLandLayerSet")
+	error("distantLand: this build of MGE XE has no MGE_DistantLandWindowsSet")
 end
 
 local this = {}
@@ -216,6 +224,89 @@ function this.remove(handle)
 	changed()
 	return true
 end
+
+-- The windows of the distant land, or nil before they are read, and the states that the renderer has.
+local windows = nil
+local sentStates = nil
+
+--- The text at the end of usage.data: `windows` has the number of the plugin in `sources`, the number of
+--- the reference in the plugin and its place for each window.
+local function readWindows()
+	local file = io.open("Data Files\\distantland\\statics\\usage.data", "rb")
+	if not file then
+		return {}
+	end
+	local size = file:seek("end")
+	file:seek("set", size - 4)
+	local a, b, c, d = file:read(4):byte(1, 4)
+	local length = a + b * 0x100 + c * 0x10000 + d * 0x1000000
+	local list = nil
+	if length < size - 4 then
+		file:seek("set", size - 4 - length)
+		list = json.decode(file:read(length))
+	end
+	file:close()
+
+	local found = {}
+	for number, entry in ipairs(list and list.windows or {}) do
+		found[number] = {
+			number = number,
+			source = list.sources[entry[1] + 1],
+			index = entry[2],
+			x = entry[3],
+			y = entry[4],
+			lit = false,
+		}
+	end
+	return found
+end
+
+--- The windows of the exterior that `setLit` lights, each a table:
+---   source, index: the plugin of its reference, in lower case, and the number there.
+---   x, y: the place of the reference.
+---   lit: its state.
+--- The list is another one after the event distantLandReady with the reason "loaded".
+function this.windows()
+	windows = windows or readWindows()
+	return windows
+end
+
+local function sendWindows()
+	local states = {}
+	for number, window in ipairs(this.windows()) do
+		states[number] = window.lit and "1" or "0"
+	end
+	local text = table.concat(states)
+	if text ~= sentStates then
+		sentStates = text
+		d3d8.MGE_DistantLandWindowsSet(text, #text)
+	end
+end
+
+local windowsWait = false
+
+--- Lights a window of `windows` in the distant land, or makes it dark. The states of a frame go to the
+--- renderer together.
+--- @param window table
+--- @param lit boolean
+function this.setLit(window, lit)
+	window.lit = lit
+	if windowsWait then
+		return
+	end
+	windowsWait = true
+	event.register(tes3.event.enterFrame, function()
+		windowsWait = false
+		sendWindows()
+	end, { doOnce = true })
+end
+
+-- The generator can have written other files.
+event.register("distantLandReady", function(e)
+	if e.reason == "loaded" then
+		windows, sentStates = nil, nil
+	end
+end, { priority = 1000 })
 
 -- Before the mods' own functions of the event, so that they find the layer of this save.
 event.register(tes3.event.loaded, send, { priority = 1000 })

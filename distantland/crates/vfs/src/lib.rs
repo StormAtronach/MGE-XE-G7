@@ -27,7 +27,9 @@ pub mod normalize;
 pub use normalize::*;
 
 mod texture;
-pub use texture::{STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY, TextureSym};
+pub use texture::{
+    STATIC_ERROR_TEXTURE_DDS, STATIC_ERROR_TEXTURE_KEY, STATIC_WHITE_TEXTURE_DDS, STATIC_WHITE_TEXTURE_KEY, TextureSym,
+};
 
 /// A "virtual file system" that abstracts over the game engine's file system behaviors.
 ///
@@ -116,6 +118,16 @@ impl Vfs {
             key,
             source,
             mesh_resolution_rule: Some(resolution_rule),
+        })
+    }
+
+    /// Resolves the mesh that the game itself reads for a model path, whatever distant mesh it has.
+    pub fn resolve_near_mesh<'a>(&'a self, path: &str) -> Option<ResolvedAsset<'a>> {
+        let (key, source) = self.resolve_model_mesh_key_value(path)?;
+        Some(ResolvedAsset {
+            key,
+            source,
+            mesh_resolution_rule: Some(MeshResolutionRule::Original),
         })
     }
 

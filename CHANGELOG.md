@@ -8,6 +8,8 @@
   objects, and adds objects, lights, smoke and ground without grass. The save keeps the changes; see
   `docs/architecture/mwse-api.md`. Distant land must be generated again.
 - `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
+- The distant land has the lit windows of Glow in the Dahrk. `ports/Glow in the Dahrk - distant land`
+  lights them at the same hours as the mod lights the windows near the player.
 
 ### Changed
 
