@@ -95,6 +95,8 @@ return {
 	["grassHelp"] = "Needs grass from the distant land generator.",
 	["grassDistance"] = "Grass distance",
 	["grassDistanceHelp"] = "1 ends the grass near you. Higher numbers show it farther away.",
+	["grassClearance"] = "Grass clearance",
+	["grassClearanceHelp"] = "How far around a tent or another object of a mod the grass is cleared. 0 clears only the ground under it.",
 	["shadows"] = "Sun shadows",
 	["shadowCastCharacters"] = "Characters cast shadows",
 	["shadowCastObjects"] = "Objects cast shadows",

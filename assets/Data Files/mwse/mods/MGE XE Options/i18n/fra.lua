@@ -108,6 +108,8 @@ return {
 	["grassHelp"] = "Nécessite l'herbe du générateur de paysages distants.",
 	["grassDistance"] = "Distance de l'herbe",
 	["grassDistanceHelp"] = "1 : l'herbe s'arrête près de vous. Un nombre plus grand la montre plus loin.",
+	["grassClearance"] = "Dégagement de l'herbe",
+	["grassClearanceHelp"] = "Distance sans herbe autour d'une tente ou d'un autre objet ajouté par un mod. 0 : seulement le sol sous l'objet.",
 	["HDRReactionSpeedHelp"] = "En secondes, pour les shaders HDR.",
 	["InteriorWind"] = "Vent sur l'herbe des intérieurs",
 	["Keep"] = "Conserver",

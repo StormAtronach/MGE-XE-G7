@@ -2,7 +2,7 @@
 //!
 //! The base of the catalog never goes: an object that is hidden gets the group [`HIDDEN_GROUP`] in
 //! place of its own, and an added object is a place after the places of the files. The long work is on
-//! a thread: the GPU buffers with other added places, and the search for the grass in the circles. A
+//! a thread: the GPU buffers with other added places, and the search for the grass on cleared ground. A
 //! frame takes its result with the whole layer, and the old layer draws until then. An object in a
 //! merged mesh has no place of its own. Its triangles are left out when the mesh is read
 //! ([`Ask::without`]), and a mesh that is on the GPU is read again.
@@ -13,7 +13,8 @@
 use super::*;
 use distantland::mge_xe::usage_data::WHOLE_PLACE;
 
-use crate::renderer::layer::{AddedObject, ClearedGrass, Layer};
+use super::ground::Clearing;
+use crate::renderer::layer::{AddedObject, Layer};
 
 /// The group of a place that the layer hides. `usage.data` has far fewer groups.
 pub(super) const HIDDEN_GROUP: u16 = u16::MAX;
@@ -35,8 +36,8 @@ pub(super) struct Applied {
     members: HashMap<u32, Members>,
     /// The added objects: their places are in `Catalog::instances` past those of the files.
     add: Vec<AddedObject>,
-    /// The circles without the grass of `grass`.
-    circles: Vec<ClearedGrass>,
+    /// The ground without the grass of `grass`.
+    ground: Vec<Clearing>,
 }
 
 /// The places of the added objects, and the meshes that the files do not have.
@@ -56,8 +57,13 @@ pub(super) struct Work {
 #[derive(Default)]
 struct Made {
     places: Option<MadePlaces>,
-    /// The grass places in the circles.
-    cleared: Option<HashSet<u32>>,
+    cleared: Option<ClearedPlaces>,
+}
+
+/// Cleared ground with the grass places on it.
+struct ClearedPlaces {
+    ground: Vec<Clearing>,
+    places: HashSet<u32>,
 }
 
 /// The places of the added objects, and the buffers with those of the files before them.
@@ -114,14 +120,14 @@ fn change_groups(
 
 impl Catalog {
     /// Puts `layer` in the place of the one that `applied` names, with the states of the switches, a byte for each.
-    /// `added` has the places of its added objects, and `cleared` the grass in its circles, when they
+    /// `added` has the places of its added objects, and `cleared` the grass that it clears, when they
     /// are others than before.
     fn change_layer(
         &mut self,
         layer: &Layer,
         states: &[u8],
         added: Option<Vec<Instance>>,
-        cleared: Option<HashSet<u32>>,
+        cleared: Option<ClearedPlaces>,
         applied: &mut Applied,
     ) -> Changes {
         let mut changes = Changes::default();
@@ -167,8 +173,8 @@ impl Catalog {
         });
 
         if let Some(cleared) = cleared {
-            changes.grass_cells = self.clear_grass(cleared, &mut applied.grass);
-            applied.circles = layer.grass.clone();
+            changes.grass_cells = self.clear_grass(cleared.places, &mut applied.grass);
+            applied.ground = cleared.ground;
         }
         if let Some(added) = added {
             self.put_added(added);
@@ -177,25 +183,22 @@ impl Catalog {
         changes
     }
 
-    /// The grass places of the exterior in the circles.
-    fn grass_in(&self, circles: &[ClearedGrass]) -> HashSet<u32> {
-        let mut inside = HashSet::new();
-        let Some(world) = self.worlds.get(&[][..]) else {
-            return inside;
-        };
-        for circle in circles {
-            // The cells with grass are few, and a circle of a mod can have any size.
-            let reach = circle.radius + CELL;
-            let near = |cell: i32, center: f32| ((cell as f32 + 0.5) * CELL - center).abs() <= reach;
-            let cells = world.grass_cells.iter();
-            for (_, cell) in cells.filter(|((x, y), _)| near(*x, circle.at[0]) && near(*y, circle.at[1])) {
-                inside.extend(cell.places.iter().copied().filter(|&index| {
-                    let [x, y, _] = self.grass[index as usize].position;
-                    (x - circle.at[0]).hypot(y - circle.at[1]) <= circle.radius
-                }));
+    /// The grass places of the exterior on cleared ground.
+    fn grass_on(&self, ground: Vec<Clearing>) -> ClearedPlaces {
+        let mut places = HashSet::new();
+        // The cells with grass are few, and a clearing of a mod can have any size.
+        let cells = self.worlds.get(&[][..]).into_iter().flat_map(|world| &world.grass_cells);
+        for (&cell, grass) in cells {
+            let near: Vec<_> = ground.iter().filter(|clearing| clearing.reaches(cell)).collect();
+            if near.is_empty() {
+                continue;
             }
+            places.extend(grass.places.iter().copied().filter(|&index| {
+                let [x, y, _] = self.grass[index as usize].position;
+                near.iter().any(|clearing| clearing.has([x, y]))
+            }));
         }
-        inside
+        ClearedPlaces { ground, places }
     }
 
     /// Takes the places `cleared` away in place of those in `before`. Answers the changed cells.
@@ -316,6 +319,14 @@ impl Statics {
         self.layer_waits = true;
     }
 
+    /// `distant_land.grass.clearance`, in game units.
+    pub fn set_grass_clearance(&mut self, clearance: f32) {
+        if self.grass_clearance != clearance {
+            self.grass_clearance = clearance;
+            self.layer_waits = true;
+        }
+    }
+
     /// The states of the switches, a byte for each from `0` on. They count from the next frame on.
     pub fn set_switches(&mut self, states: &[u8]) {
         self.switch_states = states.to_vec();
@@ -345,8 +356,13 @@ impl Statics {
         self.layer_waits = false;
         let layer = self.layer.clone();
         let other_places = layer.add != self.layer_applied.add;
-        let other_circles = layer.grass != self.layer_applied.circles;
-        if !other_places && !other_circles {
+        let ground: Vec<_> = layer
+            .grass
+            .iter()
+            .map(|ground| Clearing::new(ground, self.grass_clearance))
+            .collect();
+        let other_ground = ground != self.layer_applied.ground;
+        if !other_places && !other_ground {
             self.take_layer(layer, Made::default());
             return;
         }
@@ -356,7 +372,7 @@ impl Statics {
         let (catalog, new, culled) = (catalog.clone(), layer.clone(), gpu.culling.is_some());
         let make = move || Made {
             places: other_places.then(|| catalog.make_places(&device, &new.add, culled)),
-            cleared: other_circles.then(|| catalog.grass_in(&new.grass)),
+            cleared: other_ground.then(|| catalog.grass_on(ground)),
         };
         self.layer_work = Some(Work {
             layer,
@@ -450,7 +466,7 @@ impl Statics {
 mod tests {
     use super::super::reader_tests::catalog_of_a_missing_shard;
     use super::*;
-    use crate::renderer::layer::HiddenObjects;
+    use crate::renderer::layer::{ClearedGrass, HiddenObjects};
     use distantland::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart};
 
     fn instance(subset: u32, x: f32, group: u16) -> Instance {
@@ -526,7 +542,8 @@ mod tests {
 
     fn change(catalog: &mut Catalog, layer: &Layer, applied: &mut Applied) -> Changes {
         let added = (layer.add != applied.add).then(|| catalog.added_places(&layer.add).places);
-        let cleared = (layer.grass != applied.circles).then(|| catalog.grass_in(&layer.grass));
+        let ground: Vec<_> = layer.grass.iter().map(|ground| Clearing::new(ground, 0.0)).collect();
+        let cleared = (ground != applied.ground).then(|| catalog.grass_on(ground));
         catalog.change_layer(layer, b"", added, cleared, applied)
     }
 
@@ -636,7 +653,7 @@ mod tests {
     fn grass_goes_from_a_circle_and_comes_back() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
         let layer = Layer {
-            grass: vec![ClearedGrass {
+            grass: vec![ClearedGrass::Circle {
                 at: [-200.0, 0.0],
                 radius: 400.0,
             }],

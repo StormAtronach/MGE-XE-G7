@@ -416,6 +416,11 @@ the game. The view range is the game's own Render Distance setting, at most 7168
 grass with the near cells. Past them the grass gets sparser with the distance, and it never goes past
 the draw distance. It has no obsolete INI predecessor, and the in-game menu changes it at once.
 
+`distant_land.grass.clearance` (default 64, from 0 to 512 game units) is how far the grass goes away around an
+object that a mod adds, for example a tent of Ashfall. It is bare under the object and gets denser up to this
+distance. 0 clears only the ground under the object. The object's mod must use `clearGrass` with a bounding box. It
+has no obsolete INI predecessor, and the in-game menu changes it at once.
+
 `distant_land.grass.interior_wind` has no obsolete INI predecessor either. It
 is the constant wind applied to grass placed in interior cells, which have no
 weather to drive the per-weather wind factors. It uses the same units as those

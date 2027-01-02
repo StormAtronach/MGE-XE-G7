@@ -121,7 +121,8 @@ extern "C" {
     // 9 distant_land.water.dynamic_ripples, 10 blur_contact_hardening, 11
     // volume_reflection_cells, 12 to 14 volume_shadows, volume_point_lights and
     // volume_caustics (0 or 1), 15 distant_land.grass.distance, 16 render.bloom_ignores_weather
-    // (0 or 1). Unknown ids: the get gives 0.
+    // (0 or 1), 18 distant_land.grass.clearance. 17 is for runtime.skip_door_fade. Unknown ids: the get
+    // gives 0.
     float MGE_MenuSettingGet(int id) {
         switch (id) {
         case 0: return Configuration.Force3rdPerson ? 1.0f : 0.0f;
@@ -141,6 +142,7 @@ extern "C" {
         case 14: return Configuration.Look.VolumeCaustics ? 1.0f : 0.0f;
         case 15: return Configuration.Grass.Distance;
         case 16: return Configuration.Look.BloomIgnoresWeather ? 1.0f : 0.0f;
+        case 18: return Configuration.Grass.Clearance;
         default: return 0.0f;
         }
     }
@@ -177,6 +179,7 @@ extern "C" {
         case 14: Configuration.Look.VolumeCaustics = allowed != 0.0f; break;
         case 15: Configuration.Grass.Distance = allowed; break;
         case 16: Configuration.Look.BloomIgnoresWeather = allowed != 0.0f; break;
+        case 18: Configuration.Grass.Clearance = allowed; break;
         default: return;
         }
     }

@@ -812,6 +812,7 @@ fog_interior_start = "Туман дальних интерьеров: начал
 fog_interior_end = "Туман дальних интерьеров: конец"
 interior_wind = "Множитель скорости ветра (интерьеры)"
 grass_distance = "Дальность травы"
+grass_clearance = "Отступ травы"
 shader_chain = "Список шейдеров постобработки"
 macros = "Макросы"
 triggers = "Таймеры"

@@ -164,7 +164,10 @@ all of them as one. The files stay as they are.
   switch, and the other states are hidden in the same way. Nothing else is made or read for it, except
   for an object in a merged static. The save does not keep these states.
 - A thread does the long work (`Work`): the buffers with the added places, and the search for the
-  grass in the circles. A frame takes its result with the rest of the layer.
+  grass on cleared ground. A frame takes its result with the rest of the layer.
+- Cleared ground (`statics/ground.rs`) is a circle, or the bounding box of an object seen from above. Around a
+  box the grass thins out across `distant_land.grass.clearance`. Each blade has a fixed number from its place,
+  so it does not come and go when the layer changes. A change of the setting starts the search again.
 
 ## Grass
 

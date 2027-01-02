@@ -373,6 +373,8 @@ pub const MENU_SETTING_VOLUME_CAUSTICS: u32 = 14;
 pub const MENU_SETTING_GRASS_DISTANCE: u32 = 15;
 /// The id of `render.bloom_ignores_weather` in the same pair.
 pub const MENU_SETTING_BLOOM_IGNORES_WEATHER: u32 = 16;
+/// The id of `distant_land.grass.clearance` in the same pair. 17 is for `runtime.skip_door_fade`.
+pub const MENU_SETTING_GRASS_CLEARANCE: u32 = 18;
 
 /// The value that the game menu may set for the setting `id`, from the value it asks for: 0 or
 /// 1 for a switch (on for any value but 0), a number clamped to its schema range, and the number
@@ -400,6 +402,10 @@ pub fn menu_setting_value(id: u32, value: f32) -> Option<f32> {
         }
         MENU_SETTING_GRASS_DISTANCE => {
             let (min, max) = crate::GRASS_DISTANCE_RANGE;
+            Some(value.clamp(min, max))
+        }
+        MENU_SETTING_GRASS_CLEARANCE => {
+            let (min, max) = crate::GRASS_CLEARANCE_RANGE;
             Some(value.clamp(min, max))
         }
         MENU_SETTING_SHADOW_ACTOR_DISTANCE => {

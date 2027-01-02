@@ -234,7 +234,7 @@ range by mge-config's `ffi::menu_setting_value`), and `distant_land.shadows.cast
 look: `distant_land.per_pixel_light_fade` and its `_radius`, `render.tone_curve` (0 to 3, the order
 of mge-config's `ToneCurve`), and `dynamic_ripples`, `blur_contact_hardening`,
 `volume_reflection_cells`, `volume_shadows`, `volume_point_lights` and `volume_caustics` of
-`distant_land.water`. The id 15 is `distant_land.grass.distance`, clamped to its schema range. The game menu's `autodistances.lua` and
+`distant_land.water`. The id 15 is `distant_land.grass.distance` and 18 is `distant_land.grass.clearance`, both clamped to their schema ranges. The game menu's `autodistances.lua` and
 `bindings.lua` call them.
 
 ## When MGE XE's renderer is not in use
@@ -337,7 +337,7 @@ local handle = layer.add({
     mesh = "ashfall\\tent\\tent_base.nif",
     light = { radius = 512, color = { 255, 150, 40 } },
     smoke = true,                              -- or a strength from 0 to 1
-    clearGrass = 300,                          -- the radius of a circle without grass
+    clearGrass = reference.object.boundingBox, -- no grass under the object and close around it
 })
 layer.has(handle)
 layer.remove(handle)
@@ -356,6 +356,11 @@ the mod. If two mods hide the same object, it stays hidden until both show it ag
 `addable_meshes` in its metadata file ([mod-metadata-guide.md](../mod-metadata-guide.md)), and the
 distant land is made again at the next start. `add` writes a line to `MWSE.log` for a mesh that is not there,
 and still adds the light, the smoke and the cleared grass.
+
+**The grass.** `clearGrass` takes the bounding box of the object, which turns and leans with `orientation` and
+has the size of `scale`. No grass is left under the box. Around it the grass thins out as far as the player's
+setting "Grass clearance" says (`distant_land.grass.clearance`, 64 units by default). Without an object, give a number: it is the radius
+of a circle, and the setting does not change it.
 
 **The save.** The module keeps the changes in `tes3.player.data.distantLand` and sends all of them
 to the renderer after each change and each load. The files of the distant land never change. So each

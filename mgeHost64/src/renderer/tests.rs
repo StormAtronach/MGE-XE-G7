@@ -1249,6 +1249,7 @@ mod settings_tests {
         bytes.extend((LOOK_BLUR_CONTACT | LOOK_VOLUME_CAUSTICS).to_le_bytes());
         bytes.extend(8.0f32.to_le_bytes());
         bytes.extend(2.5f32.to_le_bytes());
+        bytes.extend(96.0f32.to_le_bytes());
         assert_eq!(bytes.len(), size_of::<Settings>());
         assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(size_of::<Settings>()));
         let settings = Settings::read(&bytes).unwrap();
@@ -1263,12 +1264,12 @@ mod settings_tests {
         assert_eq!((settings.light_fade, settings.tone_curve), (1.75, 3));
         assert_eq!(settings.water_look, LOOK_BLUR_CONTACT | LOOK_VOLUME_CAUSTICS);
         assert_eq!(settings.volume_reflection_cells, 8.0);
-        assert_eq!(settings.grass_distance, 2.5);
+        assert_eq!((settings.grass_distance, settings.grass_clearance), (2.5, 96.0));
         // A record without its last word is not read.
         assert!(Settings::read(&bytes[..size_of::<Settings>() - 4]).is_none());
 
         // A record of another version is not read.
-        for version in [0, 1, 2, 3, 4, 5, Settings::VERSION + 1] {
+        for version in [0, 1, 2, 3, 4, 5, 6, Settings::VERSION + 1] {
             bytes[..4].copy_from_slice(&version.to_le_bytes());
             assert!(Settings::read(&bytes).is_none(), "version {version}");
             assert_eq!(extension_needed(SETTINGS_ID, &bytes), Some(4), "version {version}");
@@ -2030,8 +2031,8 @@ mod extension_record_tests {
         assert_eq!(extension_needed(ENVIRONMENT_ID, &words(&[3])), Some(4));
         assert_eq!(extension_needed(SETTINGS_ID, &words(&[0])), Some(4));
         // The newest versions need the whole structs, which the C++ senders fill: the
-        // settings of version 6 are 21 words (`Deviceless::Settings`).
-        assert_eq!(size_of::<Settings>(), 21 * 4);
+        // settings of version 7 are 22 words (`Deviceless::Settings`).
+        assert_eq!(size_of::<Settings>(), 22 * 4);
         assert_eq!(extension_needed(TUNE_ID, b"set x 1"), None);
         assert_eq!(extension_needed(HELLO_ID, &[1, 0, 0, 0]), None);
         assert_eq!(extension_needed(99, &[]), None);

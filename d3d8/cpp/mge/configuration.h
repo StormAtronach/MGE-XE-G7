@@ -149,6 +149,8 @@ struct ConfigurationStruct {
         float InteriorWind;
         // How far the grass goes, in view ranges of the game (distant_land.grass.distance).
         float Distance;
+        // How far the grass goes away around an object of a mod, in game units.
+        float Clearance;
     } Grass;
 
     // The classes that cast sun shadows (distant_land.shadows.cast_*). Kept outside DL for the

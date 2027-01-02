@@ -108,6 +108,8 @@ return {
 	["grassHelp"] = "Wymaga trawy z generatora odległego terenu.",
 	["grassDistance"] = "Odległość trawy",
 	["grassDistanceHelp"] = "1: trawa kończy się blisko ciebie. Większa liczba pokazuje ją dalej.",
+	["grassClearance"] = "Odstęp od trawy",
+	["grassClearanceHelp"] = "Jak daleko wokół namiotu lub innego obiektu z moda znika trawa. 0: tylko pod obiektem.",
 	["HDRReactionSpeedHelp"] = "W sekundach, dla shaderów HDR.",
 	["InteriorWind"] = "Wiatr trawy we wnętrzach",
 	["Keep"] = "Zachowaj",

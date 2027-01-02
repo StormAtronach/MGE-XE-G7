@@ -272,6 +272,8 @@ pub struct Settings {
     /// Version 6: how far the grass goes, in view ranges of the game
     /// (`distant_land.grass.distance`).
     pub grass_distance: f32,
+    /// Version 7: how far it goes away around an object of a mod (`distant_land.grass.clearance`).
+    pub grass_clearance: f32,
 }
 
 /// [`Settings::water_look`]: `distant_land.water.blur_contact_hardening`.
@@ -434,12 +436,13 @@ impl Settings {
             water_look: water_look_of(all),
             volume_reflection_cells: land.water.volume_reflection_cells,
             grass_distance: land.grass.distance,
+            grass_clearance: land.grass.clearance,
         }
     }
 
     /// The version of the record that this build reads, the one `Deviceless::sendSettings`
     /// writes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
 
     /// Reads the record; [`None`] for a short record or another version.
     pub fn read(bytes: &[u8]) -> Option<Settings> {
@@ -578,7 +581,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 13;
+const EXTENSION_FORMAT: u32 = 14;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -1605,6 +1608,8 @@ pub struct DistantLand {
     actor_distance: f32,
     /// How far the grass goes, in view ranges of the game ([`Settings::grass_distance`]).
     grass_distance: f32,
+    /// How far it goes away around an object of a mod ([`Settings::grass_clearance`]).
+    grass_clearance: f32,
     /// The table's casts into the cascades in the session (W437), for the line at the end.
     table_casts: shadow::TableCasts,
     /// The shadows of the point lights (the tunable `point_lights.shadows`), [`None`] while they are off.
@@ -2431,6 +2436,7 @@ impl DistantLand {
             shadow_casters: 0,
             actor_distance: 0.0,
             grass_distance: 1.0,
+            grass_clearance: 0.0,
             table_casts: shadow::TableCasts::default(),
             point_light_shadows: None,
             lamp_eye: [0.0; 3],
@@ -2600,6 +2606,7 @@ impl DistantLand {
             statics.set_groups(&self.vis_groups);
             statics.set_layer(&self.layer);
             statics.set_switches(&self.switch_states);
+            statics.set_grass_clearance(self.grass_clearance);
             statics.set_places(self.tier_views.places());
             self.statics = Some(statics);
         }
@@ -7139,6 +7146,9 @@ impl DistantLand {
         if before.is_some_and(|b| b.grass_distance != settings.grass_distance) {
             changes.push(format!("grass to {} view ranges", settings.grass_distance));
         }
+        if before.is_some_and(|b| b.grass_clearance != settings.grass_clearance) {
+            changes.push(format!("grass clearance {} units", settings.grass_clearance));
+        }
         if before.is_some_and(|b| b.tone_curve != settings.tone_curve) {
             changes.push(format!("tone curve {:?}", self.tone_wanted));
         }
@@ -7171,6 +7181,12 @@ impl DistantLand {
         self.actor_distance = settings.shadow_actor_distance;
         if settings.grass_distance.is_finite() {
             self.grass_distance = settings.grass_distance.max(1.0);
+        }
+        if settings.grass_clearance.is_finite() {
+            self.grass_clearance = settings.grass_clearance.max(0.0);
+        }
+        if let Some(statics) = self.statics.as_mut() {
+            statics.set_grass_clearance(self.grass_clearance);
         }
         if settings.light_fade.is_finite() {
             self.per_pixel.fade = settings.light_fade.max(0.0);

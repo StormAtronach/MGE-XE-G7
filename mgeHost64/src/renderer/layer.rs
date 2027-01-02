@@ -85,11 +85,23 @@ pub struct AddedSmoke {
     pub strength: f32,
 }
 
-/// A circle on the ground without grass.
+/// Ground without grass.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-pub struct ClearedGrass {
-    pub at: [f32; 2],
-    pub radius: f32,
+#[serde(untagged)]
+pub enum ClearedGrass {
+    /// What is under the bounding box of an object, and the player's clearance around it
+    /// (`distant_land.grass.clearance`).
+    Object {
+        at: [f32; 3],
+        turn: [f32; 3],
+        scale: f32,
+        min: [f32; 3],
+        max: [f32; 3],
+    },
+    Circle {
+        at: [f32; 2],
+        radius: f32,
+    },
 }
 
 /// The bytes of a record before its text: the version and the length of the text.
@@ -142,19 +154,38 @@ mod tests {
     fn a_record_holds_the_whole_layer() {
         let text = r#"{"hide":[{"source":"morrowind.esm","indexes":[42,7]}],"lamps":[{"at":[1,2,3],"id":[97,98]}],
             "add":[{"mesh":"ashfall\\tent.nif","at":[1.5,2,3],"turn":[0,0,1],"scale":1}],
-            "lights":[{"at":[1,2,3],"radius":512,"color":[255,150,40]}],"smoke":[],"grass":[{"at":[4,5],"radius":300}]}"#;
+            "lights":[{"at":[1,2,3],"radius":512,"color":[255,150,40]}],"smoke":[],"grass":[{"at":[4,5],"radius":300},
+            {"at":[1,2,3],"turn":[0,0,1],"scale":2,"min":[-9,-8,0],"max":[9,8,7]}]}"#;
         let layer = Layer::read(&record(2, text)).unwrap();
         assert_eq!(layer.hide[0].indexes, [42, 7]);
         assert_eq!((layer.lamps[0].at, &layer.lamps[0].id[..]), ([1.0, 2.0, 3.0], &b"ab"[..]));
         assert_eq!((layer.add[0].mesh.as_str(), layer.add[0].at[0]), ("ashfall\\tent.nif", 1.5));
-        assert_eq!((layer.lights[0].flags, layer.grass[0].radius), (0, 300.0));
+        assert_eq!(layer.lights[0].flags, 0);
+        let circle = ClearedGrass::Circle {
+            at: [4.0, 5.0],
+            radius: 300.0,
+        };
+        let object = ClearedGrass::Object {
+            at: [1.0, 2.0, 3.0],
+            turn: [0.0, 0.0, 1.0],
+            scale: 2.0,
+            min: [-9.0, -8.0, 0.0],
+            max: [9.0, 8.0, 7.0],
+        };
+        assert_eq!(layer.grass, [circle, object]);
     }
 
     #[test]
     fn a_bad_entry_does_not_stop_the_others() {
         let text = r#"{"grass":[{"at":[4,5],"radius":true},{"at":[4,null],"radius":1},{"at":[6,7],"radius":300}]}"#;
         let layer = Layer::read(&record(2, text)).unwrap();
-        assert_eq!(layer.grass.iter().map(|circle| circle.at[0]).collect::<Vec<_>>(), [6.0]);
+        assert_eq!(
+            layer.grass,
+            [ClearedGrass::Circle {
+                at: [6.0, 7.0],
+                radius: 300.0
+            }]
+        );
     }
 
     #[test]

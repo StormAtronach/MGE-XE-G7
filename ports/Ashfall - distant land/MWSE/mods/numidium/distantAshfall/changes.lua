@@ -40,12 +40,6 @@ local function lightOf(reference)
 	}
 end
 
---- The radius on the ground of the object, for the grass under it.
-local function radiusOf(reference)
-	local box = reference.object.boundingBox
-	return box and math.max(-box.min.x, box.max.x, -box.min.y, box.max.y) * reference.scale
-end
-
 local function isStructure(reference)
 	return structures[(reference.object.mesh or ""):lower()]
 end
@@ -74,7 +68,7 @@ local function wantedFor(reference)
 		mesh = structure and reference.object.mesh or nil,
 		light = (fire or isTorch) and lightOf(reference) or nil,
 		smoke = fire and true or nil,
-		clearGrass = radiusOf(reference),
+		clearGrass = reference.object.boundingBox,
 	}
 end
 
