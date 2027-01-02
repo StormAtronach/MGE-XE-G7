@@ -61,15 +61,13 @@ pub struct Interior {
 
 /// The [`ObjectPart::member`] of an object that is a place of its own.
 pub const WHOLE_PLACE: u32 = u32::MAX;
-/// The [`ObjectPart::member`] of a window by day, which is a place of its own too.
-pub const DAY_PANE: u32 = u32::MAX - 1;
-/// The [`ObjectPart::member`] of a window by night. It is hidden until a mod lights the window.
-pub const NIGHT_PANE: u32 = u32::MAX - 2;
+/// The [`ObjectPart::node_state`] of a part that is not below a switch node.
+pub const NO_NODE: u32 = u32::MAX;
 
 /// Where the geometry of one reference of a plugin is among the exterior places.
 ///
 /// A reference is named by its plugin and its number there, so the name does not depend on the
-/// load order. The parts are sorted by both.
+/// load order. The parts are sorted by both, and then by `look`.
 #[repr(C)]
 #[derive(LoadSave, Clone, Copy, Debug, PartialEq)]
 pub struct ObjectPart {
@@ -79,9 +77,29 @@ pub struct ObjectPart {
     pub index: u32,
     /// The number of the place among [`UsageData::exterior`].
     pub place: u32,
-    /// [`WHOLE_PLACE`], [`DAY_PANE`], [`NIGHT_PANE`], or for a place of a merged mesh, the number of
+    /// [`WHOLE_PLACE`], or for a place of a merged mesh, the number of
     /// the reference among its members: [`ComponentRecord::member`](crate::distant_statics::ComponentRecord::member).
     pub member: u32,
+    /// 0 for the mesh of the plugin, or from 1 the number of the pair in `switch_meshes` whose new mesh
+    /// this is. That one is hidden until a mod switches it on.
+    pub look: u32,
+    /// The state of the switch node in the mesh that shows this part, or [`NO_NODE`].
+    pub node_state: u32,
+}
+
+/// What an object shows in the place of something else. A mod sets its state while the game runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switch {
+    /// Index into [`ObjectTable::sources`].
+    pub source: u32,
+    /// The number of the reference in its plugin.
+    pub index: u32,
+    /// The numbers of the pairs of meshes, one for each state from 1. Empty for a switch node in a
+    /// mesh, which has the states of the node.
+    pub pairs: Vec<u32>,
+    /// The parts that only show in each state. The state 0, which all switches have at the start, is the
+    /// mesh of the plugin or the first state of the node.
+    pub states: Vec<Vec<ObjectPart>>,
 }
 
 /// A mesh that a mod declared for the objects that it adds while the game runs.
@@ -114,6 +132,40 @@ impl ObjectTable {
         let first = self.parts.partition_point(|part| (part.source, part.index) < key);
         let count = self.parts[first..].partition_point(|part| (part.source, part.index) == key);
         &self.parts[first..first + count]
+    }
+
+    /// The switches, in the order of [`UsageData::switches`]. A part can be in two of them: it shows when
+    /// both say so.
+    pub fn switches(&self) -> Vec<Switch> {
+        let mut switches = Vec::new();
+        for object in self.parts.chunk_by(|a, b| (a.source, a.index) == (b.source, b.index)) {
+            let ObjectPart { source, index, .. } = object[0];
+            let mut push = |pairs, states| {
+                switches.push(Switch {
+                    source,
+                    index,
+                    pairs,
+                    states,
+                });
+            };
+            // The mesh of the plugin comes first, if it has a part of its own.
+            let looks = object.chunk_by(|a, b| a.look == b.look).filter(|parts| parts[0].look != 0);
+            let pairs: Vec<u32> = looks.clone().map(|parts| parts[0].look).collect();
+            if !pairs.is_empty() {
+                let of_plugin = object.iter().copied().filter(|part| part.look == 0).collect();
+                push(pairs, [of_plugin].into_iter().chain(looks.map(<[_]>::to_vec)).collect());
+            }
+            for parts in object.chunk_by(|a, b| a.look == b.look) {
+                let state_of = |part: &ObjectPart| part.node_state.wrapping_add(1) as usize;
+                let count = parts.iter().map(state_of).max().unwrap_or(0);
+                let states = (1..=count).map(|state| parts.iter().copied().filter(|part| state_of(part) == state).collect());
+                // A node with one state shows it always.
+                if count > 1 {
+                    push(Vec::new(), states.collect());
+                }
+            }
+        }
+        switches
     }
 }
 
@@ -163,8 +215,8 @@ impl Save for ObjectTable {
     }
 }
 
-/// Writes [`UsageData::windows`], the last part of the file.
-pub fn save_windows(stream: &mut Writer, text: &[u8]) -> io::Result<()> {
+/// Writes [`UsageData::switches`], the last part of the file.
+pub fn save_switches(stream: &mut Writer, text: &[u8]) -> io::Result<()> {
     save_name(stream, text)?;
     stream.save(&(text.len() as u32))
 }
@@ -184,11 +236,13 @@ pub struct UsageData {
     pub min_static_size: f32,
     /// Which reference each object is from, and the meshes that can be added.
     pub objects: ObjectTable,
-    /// The windows that a mod can light, as JSON for that mod: `{"sources": ["a.esp", ...],
-    /// "windows": [[source, index, x, y], ...]}`, in the order of their parts in `objects`. The
-    /// length of the text is before it and again after it, in the last 4 bytes of the file, so
-    /// that a mod reads the text without the rest.
-    pub windows: BString,
+    /// The switches, as JSON for the mods: `{"sources": ["a.esp", ...], "meshes": [[old, new], ...],
+    /// "switches": [[source, index, x, y, z, pairs], ...]}`, in the order of [`ObjectTable::switches`].
+    /// `pairs` is [`Switch::pairs`], and the pair 1 is the first one in `meshes`. For a switch node, the
+    /// name of the node and the number of its states are there in place of `pairs`. The length of the
+    /// text is before it and again after it, in the last 4 bytes of the file, so that a mod reads the
+    /// text without the rest.
+    pub switches: BString,
 }
 
 impl Load for DynamicVisGroup {
@@ -243,11 +297,11 @@ impl Load for UsageData {
         }
         let min_static_size = stream.load()?;
         let objects = stream.load()?;
-        let windows = load_name(stream)?;
-        if stream.load::<u32>()? as usize != windows.len() {
+        let switches = load_name(stream)?;
+        if stream.load::<u32>()? as usize != switches.len() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "usage.data has a cut list of windows",
+                "usage.data has a cut list of switches",
             ));
         }
         Ok(Self {
@@ -257,7 +311,7 @@ impl Load for UsageData {
             interiors,
             min_static_size,
             objects,
-            windows,
+            switches,
         })
     }
 }

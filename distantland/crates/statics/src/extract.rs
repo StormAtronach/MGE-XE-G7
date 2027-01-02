@@ -11,19 +11,39 @@ use rayon::prelude::*;
 use str_utils::*;
 use tes3::nif::*;
 
+use crate::map_stack::stacked_subset;
 use crate::mge_xe::distant_statics::StaticType;
 use crate::model::{DistantStatic, Subset, UvBound, Vertex, passes_min_radius};
 use crate::nif::*;
 use crate::overrides::StaticOverrides;
+use crate::usage::info::NodeStates;
 use crate::vfs::ResolvedAsset;
-use crate::windows::lit_window;
 use crate::{DistantStatics, UsageInfo, Vfs};
 use distantland_foundation::identity::{ContentIdentity, MeshResolutionFact, MeshResolutionRule};
 use tracing::*;
 
-/// What follows the key of a mesh in the keys of its window by day and by night.
-pub const DAY_PANE: &str = "|day";
-pub const NIGHT_PANE: &str = "|night";
+/// The key of a state of a mesh's switch node. No file name has a `|`.
+fn node_state_key(mesh: &str, node: &str, state: usize) -> String {
+    format!("{mesh}|{node}|{state}")
+}
+
+/// The states of each mesh with a switch node, by the key of the mesh.
+pub fn node_states(distant_statics: &DistantStatics) -> HashMap<String, NodeStates> {
+    let mut nodes: HashMap<String, NodeStates> = HashMap::new();
+    for (key, static_) in distant_statics {
+        let Some(state) = static_.node_state else { continue };
+        let Some((mesh, (node, _))) = key
+            .split_once('|')
+            .and_then(|(mesh, rest)| Some((mesh, rest.rsplit_once('|')?)))
+        else {
+            continue;
+        };
+        let states = &mut nodes.entry_ref(mesh).or_insert_with(|| NodeStates::new(node)).states;
+        states.resize(states.len().max(state as usize + 1), None);
+        states[state as usize] = Some(key.clone());
+    }
+    nodes
+}
 
 /// Identity facts captured while consuming one requested NIF.
 pub struct MeshConsumption {
@@ -57,20 +77,23 @@ pub fn create_distant_statics_with_identities(
             .mesh_scale_maximums
             .par_iter()
             .map(|(rel_path, max_scale)| {
-                let addable = usage.addable_meshes.contains(rel_path);
+                let kept = usage.kept_meshes.contains(rel_path);
                 let mut extraction = DistantStatic::from_nif_with_identity(
                     rel_path,
                     vfs,
                     *max_scale,
-                    if addable { 0.0 } else { min_radius },
+                    if kept { 0.0 } else { min_radius },
                     usage.door_meshes.contains(rel_path),
                     door_size_multiplier,
                     usage.forced_meshes.contains(rel_path),
                     usage.lamp_meshes.contains(rel_path),
                     overrides,
                 );
-                if addable && let Some(distant_static) = extraction.distant_static.as_mut() {
-                    distant_static.kept_whatever_size = true;
+                if kept {
+                    let states = extraction.switch.iter_mut().flat_map(|switch| &mut switch.states);
+                    for distant_static in states.chain([&mut extraction.distant_static]).flatten() {
+                        distant_static.kept_whatever_size = true;
+                    }
                 }
                 (rel_path.to_string(), extraction)
             })
@@ -86,11 +109,12 @@ pub fn create_distant_statics_with_identities(
             if let Some(distant_static) = extraction.distant_static {
                 distant_statics.insert(rel_path.clone(), distant_static);
             }
-            if let Some(panes) = extraction.panes {
-                if let Some(day) = panes.day {
-                    distant_statics.insert(format!("{rel_path}{DAY_PANE}"), day);
+            if let Some(switch) = extraction.switch {
+                for (state, distant_static) in switch.states.into_iter().enumerate() {
+                    if let Some(distant_static) = distant_static {
+                        distant_statics.insert(node_state_key(&rel_path, &switch.node, state), distant_static);
+                    }
                 }
-                distant_statics.insert(format!("{rel_path}{NIGHT_PANE}"), panes.night);
             }
             identities.push(MeshConsumption {
                 requested_key: rel_path,
@@ -113,9 +137,9 @@ pub fn create_distant_statics_with_identities(
 pub struct NifExtraction {
     /// Generated distant static, absent when parsing, filtering, or extraction rejects the mesh.
     pub distant_static: Option<DistantStatic>,
-    /// The window of the mesh, when Glow in the Dahrk switches it. Then it is not in
+    /// The states of the mesh's switch node, when a mod named it in `switch_nodes`. They are not in
     /// `distant_static`.
-    pub panes: Option<Panes>,
+    pub switch: Option<SwitchStates>,
     /// Content identity when the resolved source bytes were read successfully.
     pub identity: Option<ContentIdentity>,
     /// VFS resolution decision, retained even when reading or extraction later fails.
@@ -126,11 +150,12 @@ pub struct NifExtraction {
     pub parse_extract_us: u64,
 }
 
-/// The two halves of a window.
-pub struct Panes {
-    /// What the window shows by day, or `None` for a window that only shows something at night.
-    pub day: Option<DistantStatic>,
-    pub night: DistantStatic,
+/// What a switch node shows.
+pub struct SwitchStates {
+    /// The name of the node.
+    pub node: String,
+    /// `None` for a state that shows nothing.
+    pub states: Vec<Option<DistantStatic>>,
 }
 
 fn elapsed_micros(started: Instant) -> u64 {
@@ -317,11 +342,11 @@ impl DistantStatic {
         overrides: &StaticOverrides,
     ) -> NifExtraction {
         let identity_started = Instant::now();
-        let Some(asset) = near_mesh_with_window(rel_path, vfs).or_else(|| vfs.resolve_mesh(rel_path)) else {
+        let Some(asset) = near_mesh_with_switch(rel_path, vfs, overrides).or_else(|| vfs.resolve_mesh(rel_path)) else {
             trace!("NIF path not found in VFS: {:?}", rel_path);
             return NifExtraction {
                 distant_static: None,
-                panes: None,
+                switch: None,
                 identity: None,
                 resolution: None,
                 identity_read_hash_us: elapsed_micros(identity_started),
@@ -339,7 +364,7 @@ impl DistantStatic {
             trace!("Failed to load NIF bytes: {:?}", rel_path);
             return NifExtraction {
                 distant_static: None,
-                panes: None,
+                switch: None,
                 identity: None,
                 resolution: Some(resolution),
                 identity_read_hash_us: elapsed_micros(identity_started),
@@ -349,7 +374,7 @@ impl DistantStatic {
         let identity = ContentIdentity::from_bytes(&bytes);
         let identity_read_hash_us = elapsed_micros(identity_started);
         let extraction_started = Instant::now();
-        let (distant_static, panes) = Self::from_nif_bytes(
+        let (distant_static, switch) = Self::from_nif_bytes(
             rel_path,
             &bytes,
             vfs,
@@ -365,7 +390,7 @@ impl DistantStatic {
 
         NifExtraction {
             distant_static,
-            panes,
+            switch,
             identity: Some(identity),
             resolution: Some(resolution),
             identity_read_hash_us,
@@ -373,7 +398,7 @@ impl DistantStatic {
         }
     }
 
-    /// The static of a mesh without its window, and the window.
+    /// The static of a mesh without its switch node, and the states of the node.
     #[allow(clippy::too_many_arguments)]
     fn from_nif_bytes(
         rel_path: &str,
@@ -386,7 +411,7 @@ impl DistantStatic {
         force_generate: bool,
         is_lamp: bool,
         overrides: &StaticOverrides,
-    ) -> Option<(Option<DistantStatic>, Option<Panes>)> {
+    ) -> Option<(Option<DistantStatic>, Option<SwitchStates>)> {
         let static_type = resolve_static_type(rel_path, force_generate, overrides)?;
 
         let Ok(mut stream) = NiStream::from_bytes(bytes) else {
@@ -411,8 +436,9 @@ impl DistantStatic {
         let registered_dry_space = registered.and_then(|ovr| ovr.dry_space);
         let water = mesh_water(&stream, &overrides.water_names, registered_water, registered_dry_space);
         // What a mod adds to the distant land is one static.
-        let windows = window_switch(&stream).filter(|_| !overrides.addable_meshes.contains(rel_path));
-        let shapes: Vec<_> = visible_geometries(&stream, water, windows).collect();
+        let switch = switch_node(&stream, &overrides.switch_nodes)
+            .filter(|switch| switch.switches() && !overrides.addable_meshes.contains(rel_path));
+        let shapes: Vec<_> = visible_geometries(&stream, water, switch.as_ref()).collect();
         if shapes.is_empty() {
             return None;
         }
@@ -444,12 +470,16 @@ impl DistantStatic {
             door_size_multiplier,
         );
         let kept_as_lamp = !passes && is_lamp && lamp_glows(&stream, water);
-        let lit: Vec<_> = shapes
-            .iter()
-            .filter(|geometry| geometry.pane == Some(Pane::Night))
-            .filter_map(|geometry| lit_window(geometry, &stream, vfs))
-            .collect();
-        if !passes && !kept_as_lamp && lit.is_empty() {
+        // The states from 1 on are stacks of maps, as the lit window of a house.
+        let mut states = vec![Vec::new(); switch.as_ref().map_or(0, SwitchNode::state_count)];
+        for geometry in &shapes {
+            if let Some(state @ 1..) = geometry.state {
+                states[state as usize].extend(stacked_subset(geometry, &stream, vfs));
+            }
+        }
+        // A node whose other states show nothing is a part of its mesh in the state 0.
+        let switch = switch.filter(|_| states.iter().any(|subsets| !subsets.is_empty()));
+        if !passes && !kept_as_lamp && switch.is_none() {
             return None;
         }
 
@@ -474,61 +504,62 @@ impl DistantStatic {
             look: water_look,
         };
 
-        let mut unlit = Vec::new();
-        for geometry in shapes.iter().filter(|geometry| geometry.pane != Some(Pane::Night)) {
+        for geometry in shapes.iter().filter(|geometry| matches!(geometry.state, None | Some(0))) {
             let Some(subset) = surface_subset(rel_path, geometry, &stream, vfs, &water_surface) else {
                 continue;
             };
-            if geometry.pane.is_some() {
-                unlit.push(subset);
+            if geometry.state.is_some() && switch.is_some() {
+                states[0].push(subset);
             } else {
                 subsets.push(subset);
             }
         }
-        // A window that is not lit at night is a part of its mesh.
-        let has_panes = !lit.is_empty();
-        if !has_panes {
-            subsets.append(&mut unlit);
-        }
 
-        let make = |subsets: Vec<Subset>, pane: Option<Pane>| {
+        let make = |subsets: Vec<Subset>, node_state: Option<u32>| {
             let mut this = DistantStatic::default();
             this.static_type = static_type;
             this.max_scale = max_scale;
             this.is_door = is_door;
             this.kept_whatever_size = !passes;
             this.water_rules = water.is_some();
-            this.pane = pane;
-            this.least_radius = if has_panes { bounding_sphere.radius } else { 0.0 };
+            this.node_state = node_state;
+            this.least_radius = if switch.is_some() { bounding_sphere.radius } else { 0.0 };
             this.subsets = subsets;
             this.update_bounds();
             this
         };
-        if subsets.is_empty() && !has_panes {
+        if subsets.is_empty() && switch.is_none() {
             trace!("NIF has no valid subsets above min radius: {:?}", rel_path);
             return None;
         }
         let base = (!subsets.is_empty()).then(|| make(subsets, None));
-        let panes = has_panes.then(|| Panes {
-            day: (!unlit.is_empty()).then(|| make(unlit, Some(Pane::Day))),
-            night: make(lit, Some(Pane::Night)),
+        let states = (0..)
+            .zip(states)
+            .map(|(state, subsets)| (!subsets.is_empty()).then(|| make(subsets, Some(state))))
+            .collect();
+        let switch = switch.map(|switch| SwitchStates {
+            node: switch.name,
+            states,
         });
-        Some((base, panes))
+        Some((base, switch))
     }
 }
 
-/// The mesh near the player in the place of its `_dist` mesh, when it has a window that Glow in the
-/// Dahrk switches. The `_dist` meshes show the window by day alone, or always lit.
-fn near_mesh_with_window<'a>(rel_path: &str, vfs: &'a Vfs) -> Option<ResolvedAsset<'a>> {
+/// The mesh near the player in the place of its `_dist` mesh, when it has a node of `switch_nodes`. The
+/// `_dist` meshes mostly show one of the states alone.
+fn near_mesh_with_switch<'a>(rel_path: &str, vfs: &'a Vfs, overrides: &StaticOverrides) -> Option<ResolvedAsset<'a>> {
+    if overrides.switch_nodes.is_empty() {
+        return None;
+    }
     let has_dist_mesh = vfs.resolve_mesh(rel_path)?.mesh_resolution_rule == Some(MeshResolutionRule::Dist);
     let near = vfs.resolve_near_mesh(rel_path).filter(|_| has_dist_mesh)?;
     let bytes = vfs.read_asset_bytes(&near).ok()?;
     // The search is cheap, the read of the mesh is not.
-    if !bytes.contains_str("NightDaySwitch") {
+    if !overrides.switch_nodes.keys().any(|name| bytes.contains_str(name)) {
         return None;
     }
     let stream = NiStream::from_bytes(&bytes).ok()?;
-    window_switch(&stream)?.night.map(|_| near)
+    switch_node(&stream, &overrides.switch_nodes)?.switches().then_some(near)
 }
 
 /// How the surface of a water mesh is drawn.

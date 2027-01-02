@@ -18,7 +18,6 @@ use minsphere::{BoundingSphere, BoundingSphereScratch};
 use tes3::nif::*;
 
 use crate::mge_xe::distant_statics::*;
-use crate::nif::Pane;
 use crate::usage::{TerrainCells, terrain_height_at};
 use crate::vfs::TextureSym;
 
@@ -321,14 +320,14 @@ pub struct DistantStatic {
     /// Whether this static is a door (DOOR record), eligible for the door-size multiplier.
     pub is_door: bool,
     /// The static is under the size limit and kept: a lamp's mesh with a glowing part, or a mesh
-    /// that a mod declared in `addable_meshes`.
+    /// that a mod declared in `addable_meshes` or `switch_meshes`.
     pub kept_whatever_size: bool,
     /// Whether the water rules chose the shapes of this static: the mesh is water by its names
     /// or by its mesh override. True also for a water mesh that keeps its own look.
     pub water_rules: bool,
-    /// The half of a window that is switched at night, when the static is one.
-    pub pane: Option<Pane>,
-    /// The least radius of the static. A mesh with a window is in more than one static, and each
+    /// The state of a switch node that the static is, when a mod named the node in `switch_nodes`.
+    pub node_state: Option<u32>,
+    /// The least radius of the static. A mesh with such a node is in more than one static, and each
     /// has the radius of the whole mesh, so that they go at the same distance.
     pub least_radius: f32,
 }
@@ -340,10 +339,10 @@ impl DistantStatic {
     }
 
     /// Returns whether the static stays a static of its own, out of the cell merges: it is a
-    /// pane, which the runtime shows and hides, or one of its subsets is water or a dry space,
+    /// state of a switch node, which the runtime shows and hides, or one of its subsets is water or a dry space,
     /// which the runtime must find as it is.
     pub fn stays_alone(&self) -> bool {
-        self.pane.is_some() || self.subsets.iter().any(|subset| subset.water.is_kept_apart())
+        self.node_state.is_some() || self.subsets.iter().any(|subset| subset.water.is_kept_apart())
     }
 
     pub fn update_bounds(&mut self) {

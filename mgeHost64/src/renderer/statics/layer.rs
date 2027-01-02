@@ -7,11 +7,11 @@
 //! merged mesh has no place of its own. Its triangles are left out when the mesh is read
 //! ([`Ask::without`]), and a mesh that is on the GPU is read again.
 //!
-//! A window that a mod can light has a place by day, when it shows something then, and one by night.
-//! The one that is not shown has the hidden group too. Without such a mod, all windows are as by day.
+//! An object with a switch has places for each of its states: another mesh, or what is below a switch
+//! node of its mesh. Those of the other states have the hidden group too. Without a mod, all states are 0.
 
 use super::*;
-use distantland::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE, WHOLE_PLACE};
+use distantland::mge_xe::usage_data::WHOLE_PLACE;
 
 use crate::renderer::layer::{AddedObject, ClearedGrass, Layer};
 
@@ -85,28 +85,6 @@ impl Applied {
     }
 }
 
-/// The places of a window.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Window {
-    day: Option<u32>,
-    night: u32,
-}
-
-/// The windows in `objects`, in the order of the list for the mods (`UsageData::windows`).
-pub(super) fn windows_of(objects: &ObjectTable) -> Vec<Window> {
-    let nights = objects.parts.iter().filter(|part| part.member == NIGHT_PANE);
-    nights
-        .map(|night| {
-            let parts = objects.parts_of(&objects.sources[night.source as usize], night.index);
-            let day = parts.iter().find(|part| part.member == DAY_PANE);
-            Window {
-                day: day.map(|part| part.place),
-                night: night.place,
-            }
-        })
-        .collect()
-}
-
 /// Gives the places in `hidden` the hidden group and the ones in `before` that are not among them
 /// their own group again. Answers the changed ones; `before` is then the new state. `replace` puts a
 /// group into a place and answers the one that it had.
@@ -135,13 +113,13 @@ fn change_groups(
 }
 
 impl Catalog {
-    /// Puts `layer` in the place of the one that `applied` names, with the lit windows of `lit`.
+    /// Puts `layer` in the place of the one that `applied` names, with the states of the switches, a digit for each.
     /// `added` has the places of its added objects, and `cleared` the grass in its circles, when they
     /// are others than before.
     fn change_layer(
         &mut self,
         layer: &Layer,
-        lit: &[u8],
+        states: &[u8],
         added: Option<Vec<Instance>>,
         cleared: Option<HashSet<u32>>,
         applied: &mut Applied,
@@ -149,29 +127,28 @@ impl Catalog {
         let mut changes = Changes::default();
 
         let (mut places, mut members) = (HashSet::new(), HashMap::<u32, Vec<u32>>::new());
-        for object in &layer.hide {
-            for part in self.objects.parts_of(object.source.as_bytes(), object.index) {
-                let Some(own) = self.place_instances.get(&part.place).cloned() else {
-                    continue;
-                };
-                if [WHOLE_PLACE, DAY_PANE, NIGHT_PANE].contains(&part.member) {
-                    places.extend(own);
-                    continue;
-                }
-                for instance in own {
-                    let subset = self.instances[instance as usize].subset;
-                    let components = &self.subsets[subset as usize].components;
-                    if components.iter().any(|component| component.member == part.member) {
-                        members.entry(subset).or_default().push(part.member);
-                    }
+        let hidden_objects = layer.hide.iter();
+        let hidden_objects = hidden_objects.flat_map(|object| self.objects.parts_of(object.source.as_bytes(), object.index));
+        let hidden_looks = self.switches.iter().enumerate().flat_map(|(number, switch)| {
+            let state = states.get(number).map_or(0, |digit| usize::from(digit.wrapping_sub(b'0')));
+            let states = switch.states.iter().enumerate();
+            states.filter(move |&(other, _)| other != state).flat_map(|(_, parts)| parts)
+        });
+        for part in hidden_objects.chain(hidden_looks) {
+            let Some(own) = self.place_instances.get(&part.place).cloned() else {
+                continue;
+            };
+            if part.member == WHOLE_PLACE {
+                places.extend(own);
+                continue;
+            }
+            for instance in own {
+                let subset = self.instances[instance as usize].subset;
+                let components = &self.subsets[subset as usize].components;
+                if components.iter().any(|component| component.member == part.member) {
+                    members.entry(subset).or_default().push(part.member);
                 }
             }
-        }
-        for (number, window) in self.windows.iter().enumerate() {
-            let is_lit = lit.get(number) == Some(&b'1');
-            let hidden = if is_lit { window.day } else { Some(window.night) };
-            let places_of = |place| self.place_instances.get(&place).cloned();
-            places.extend(hidden.and_then(places_of).into_iter().flatten());
         }
         applied.members = members
             .into_iter()
@@ -327,9 +304,9 @@ impl Statics {
         self.layer_waits = true;
     }
 
-    /// The windows that are lit, a `1` for each, from the next frame on.
-    pub fn set_lit_windows(&mut self, lit: &[u8]) {
-        self.lit_windows = lit.to_vec();
+    /// The states of the switches, a digit for each, from the next frame on.
+    pub fn set_switches(&mut self, states: &[u8]) {
+        self.switch_states = states.to_vec();
         self.layer_waits = true;
     }
 
@@ -401,9 +378,9 @@ impl Statics {
             }
             added = Some(made.added.places);
         }
-        let changes = catalog.change_layer(&layer, &self.lit_windows, added, made.cleared, &mut self.layer_applied);
+        let changes = catalog.change_layer(&layer, &self.switch_states, added, made.cleared, &mut self.layer_applied);
         if let Some(culling) = gpu.culling.as_mut() {
-            // One write for the places that are close together: all windows can change in one frame.
+            // One write for the places that are close together: all switches can change in one frame.
             for run in changes.places.chunk_by(|place, next| next - place <= LARGEST_GAP) {
                 let (first, last) = (run[0], run[run.len() - 1]);
                 let places = cull_places(catalog.instances[first as usize..=last as usize].iter());
@@ -462,7 +439,7 @@ mod tests {
     use super::super::reader_tests::catalog_of_a_missing_shard;
     use super::*;
     use crate::renderer::layer::HiddenObject;
-    use distantland::mge_xe::usage_data::{AddableMesh, ObjectPart};
+    use distantland::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart};
 
     fn instance(subset: u32, x: f32, group: u16) -> Instance {
         Instance {
@@ -506,6 +483,8 @@ mod tests {
             index,
             place,
             member,
+            look: 0,
+            node_state: NO_NODE,
         };
         catalog.objects = ObjectTable {
             sources: vec!["a.esp".into()],
@@ -567,33 +546,53 @@ mod tests {
         assert!(applied.members_of(1).is_empty());
     }
 
-    /// One of the two places of a window is hidden. A window without a state is as by day, and a
-    /// hidden object hides both.
+    /// What another state has is hidden. A switch without a state is in state 0, and a hidden object hides
+    /// all states.
     #[test]
-    fn a_window_shows_one_of_its_two_places() {
+    fn a_switch_shows_one_of_two_looks() {
         let (mut catalog, mut applied) = (catalog(), Applied::default());
-        let part = |place, member| ObjectPart {
+        let part = |place, node_state| ObjectPart {
             source: 0,
             index: 9,
             place,
-            member,
+            member: WHOLE_PLACE,
+            look: 0,
+            node_state,
         };
-        catalog.objects.parts.extend([part(0, DAY_PANE), part(3, NIGHT_PANE)]);
-        catalog.windows = windows_of(&catalog.objects);
-        let window = |day, night| Window { day, night };
-        assert_eq!(catalog.windows, [window(Some(0), 3)]);
-        let mut shown = |lit: &[u8], hide: Vec<HiddenObject>| {
+        catalog.objects.parts.extend([part(0, 0), part(3, 1)]);
+        catalog.switches = catalog.objects.switches();
+        let mut shown = |on: &[u8], hide: Vec<HiddenObject>| {
             let layer = Layer {
                 hide,
                 ..Default::default()
             };
-            catalog.change_layer(&layer, lit, None, None, &mut applied);
+            catalog.change_layer(&layer, on, None, None, &mut applied);
             [0, 1].map(|at: usize| catalog.instances[at].group)
         };
         assert_eq!(shown(b"", vec![]), [2, HIDDEN_GROUP]);
         assert_eq!(shown(b"1", vec![]), [HIDDEN_GROUP, 0]);
         assert_eq!(shown(b"1", vec![hide(9)]), [HIDDEN_GROUP; 2]);
         assert_eq!(shown(b"0", vec![]), [2, HIDDEN_GROUP]);
+    }
+
+    /// The other mesh of an object in a merged mesh takes the place of its triangles there.
+    #[test]
+    fn a_switch_takes_an_object_out_of_its_merged_mesh() {
+        let (mut catalog, mut applied) = (catalog(), Applied::default());
+        catalog.objects.parts.push(ObjectPart {
+            source: 0,
+            index: 6,
+            place: 0,
+            member: WHOLE_PLACE,
+            look: 1,
+            node_state: NO_NODE,
+        });
+        catalog.switches = catalog.objects.switches();
+        for (on, group, members) in [(b"0", HIDDEN_GROUP, vec![]), (b"1", 2, vec![1]), (b"0", HIDDEN_GROUP, vec![])] {
+            catalog.change_layer(&Layer::default(), on, None, None, &mut applied);
+            assert_eq!(catalog.instances[0].group, group);
+            assert_eq!(*applied.members_of(1), *members);
+        }
     }
 
     #[test]

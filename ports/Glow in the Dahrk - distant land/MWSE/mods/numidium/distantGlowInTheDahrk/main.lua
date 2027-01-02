@@ -16,11 +16,13 @@ local function update()
 	local hour = tes3.worldController.hour.value
 	local sunrise, _, _, _, _, sunset = glow.getSunHours()
 	local variance = config.useVariance and config.varianceInMinutes / 60 or 0
-	for _, window in ipairs(distantLand.windows()) do
-		local own = hour + math.sin(window.x * 1.35 + window.y) * variance
-		local lit = own < sunrise or own > sunset
-		if lit ~= window.lit then
-			distantLand.setLit(window, lit)
+	for _, switch in ipairs(distantLand.switches()) do
+		if switch.name == "NightDaySwitch" then
+			local own = hour + math.sin(switch.x * 1.35 + switch.y) * variance
+			local state = (own < sunrise or own > sunset) and 1 or 0
+			if state ~= switch.state then
+				distantLand.setSwitch(switch, state)
+			end
 		end
 	end
 

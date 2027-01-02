@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use bytes_io::Writer;
 
 use crate::info::{ADDABLE_MESHES, StableRefKey, UsageInfo};
-use crate::mge_xe::usage_data::{AddableMesh, NIGHT_PANE, ObjectPart, ObjectTable, WHOLE_PLACE, save_windows};
+use crate::mge_xe::usage_data::{AddableMesh, NO_NODE, ObjectPart, ObjectTable, WHOLE_PLACE, save_switches};
 use crate::{DynamicVisData, DynamicVisKind};
 
 /// An ordered view of the final static-record keys, sufficient to resolve usage ordinals.
@@ -138,37 +138,57 @@ pub fn serialize_usage_data<'a>(
     writer.save(&min_static_size)?;
     let objects = object_table(usage_info, ordinals, &places);
     writer.save(&objects)?;
-    save_windows(&mut writer, &window_list(usage_info, &objects)?)?;
+    save_switches(&mut writer, &switch_list(usage_info, &objects)?)?;
     Ok(writer.cursor.into_inner())
 }
 
-/// The text of [`UsageData::windows`](crate::mge_xe::usage_data::UsageData::windows).
-fn window_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
+/// The text of [`UsageData::switches`](crate::mge_xe::usage_data::UsageData::switches).
+fn switch_list(usage_info: &UsageInfo<'_>, objects: &ObjectTable) -> anyhow::Result<Vec<u8>> {
     #[derive(serde::Serialize)]
-    struct List {
+    struct List<'a> {
         sources: Vec<String>,
-        windows: Vec<(u32, u32, f64, f64)>,
+        meshes: &'a [(&'a str, &'a str)],
+        missing: &'a std::collections::BTreeSet<&'a str>,
+        switches: Vec<serde_json::Value>,
     }
-    let places: hashbrown::HashMap<_, _> = usage_info
-        .windows
+    let key_of = |reference: StableRefKey| {
+        let source = usage_info.reference_source_name(reference.source())?;
+        Some((source.to_ascii_lowercase(), reference.index()))
+    };
+    let nodes = usage_info.switch_nodes.iter().map(|node| (node.reference, node.at));
+    let others = usage_info.extra_places.iter().map(|place| (place.reference, place.at));
+    let places: hashbrown::HashMap<_, _> = nodes
+        .chain(others)
+        .filter_map(|(reference, at)| Some((key_of(reference)?, at)))
+        .collect();
+    let nodes: hashbrown::HashMap<_, _> = usage_info
+        .switch_nodes
         .iter()
-        .filter_map(|window| {
-            let source = usage_info.reference_source_name(window.reference.source())?;
-            Some(((source.to_ascii_lowercase(), window.reference.index()), window.at))
-        })
+        .filter_map(|node| Some(((key_of(node.reference)?, node.look), node)))
         .collect();
     let sources: Vec<String> = objects.sources.iter().map(|name| name.to_string()).collect();
-    let windows = objects
-        .parts
-        .iter()
-        .filter(|part| part.member == NIGHT_PANE)
-        .map(|part| {
-            let key = (sources[part.source as usize].clone(), part.index);
-            let [x, y] = *places.get(&key).context("a window without a place")?;
-            Ok((part.source, part.index, x.into(), y.into()))
+    let switches = objects
+        .switches()
+        .into_iter()
+        .map(|switch| {
+            let key = (sources[switch.source as usize].clone(), switch.index);
+            let [x, y, z] = places.get(&key).context("a switch without a place")?.map(f64::from);
+            let (source, index) = (switch.source, switch.index);
+            if !switch.pairs.is_empty() {
+                return Ok(serde_json::json!([source, index, x, y, z, switch.pairs]));
+            }
+            let look = switch.states.iter().flatten().next().map_or(0, |part| part.look);
+            let node = nodes.get(&(key, look)).context("a switch without a node")?;
+            // Its last states can show nothing, and then the table has no part for them.
+            Ok(serde_json::json!([source, index, x, y, z, &*node.name, node.states.len()]))
         })
         .collect::<anyhow::Result<_>>()?;
-    Ok(serde_json::to_vec(&List { sources, windows })?)
+    Ok(serde_json::to_vec(&List {
+        sources,
+        meshes: &usage_info.switch_meshes,
+        missing: &usage_info.missing_switch_meshes,
+        switches,
+    })?)
 }
 
 /// The numbers of the places that hold an object. The grass, which is nearly all of the places,
@@ -213,9 +233,13 @@ fn object_table(usage_info: &UsageInfo<'_>, ordinals: &StaticOrdinalView, places
             index: object.reference.index(),
             place,
             member: object.member.unwrap_or(WHOLE_PLACE),
+            look: object.look,
+            node_state: object.node_state.unwrap_or(NO_NODE),
         });
     }
-    table.parts.sort_by_key(|part| (part.source, part.index));
+    table
+        .parts
+        .sort_by_key(|part| (part.source, part.index, part.look, part.node_state));
 
     table.meshes = usage_info
         .cells

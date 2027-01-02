@@ -158,6 +158,29 @@ impl OverridesBuilder {
         self.result.addable_meshes.insert(key);
     }
 
+    /// Adds a pair of meshes that a mod switches between. The sources add up.
+    pub(crate) fn insert_switch_mesh(&mut self, old: String, new: String) {
+        self.result.switch_meshes.insert((old, new));
+    }
+
+    /// Adds a switch node with the names of its children. A later source replaces an earlier one with the
+    /// same node, and a warning is logged when the states are others.
+    pub(crate) fn insert_switch_node(&mut self, node: &str, states: &[String]) {
+        let source = self.source_label(self.current_source_index()).to_owned();
+        // A state is one digit in the record for the renderer.
+        if node.is_empty() || !(2..=10).contains(&states.len()) {
+            warn!("Switch node '{node}' from {source} is left out: it needs a name and 2 to 10 states");
+            return;
+        }
+        let nodes = &mut self.result.switch_nodes;
+        if let Some(name) = nodes.keys().find(|name| name.eq_ignore_ascii_case(node)).cloned()
+            && nodes.remove(&name).is_some_and(|other| other != states)
+        {
+            warn!("Switch node '{node}' from {source} replaces one with other states");
+        }
+        nodes.insert(node.to_owned(), states.to_vec());
+    }
+
     /// Sets the names that mark water meshes. A later source replaces an earlier one whole, and
     /// a warning is logged when it replaces different names from another source.
     pub(crate) fn set_water_names(&mut self, names: WaterNames) {

@@ -93,16 +93,15 @@ Only `cells` and `terrain_cells` retain their collected data for downstream stat
 - Produces one `Subset` per distinct texture/material combination: vertices (position, normal,
   color, UV), `u16` triangles, alpha/UV-controller flags, and emissive-driven color
   adjustments.
-- Takes the window of Glow in the Dahrk out of its mesh (`window_switch` in `nif.rs`): a switch
-  `NightDaySwitch` below the root, with a child for the day and one for the night. The panes by day
-  and by night are two statics of their own (`NifExtraction::panes`, `DAY_PANE` and `NIGHT_PANE`
-  after the key of the mesh), and the runtime shows one of them. They do not merge, and they have the
-  radius of the whole mesh, so that they end where the house ends. The night pane is a stack of
-  maps in the game. `windows.rs` puts the colours of the stack into the vertices of the pane and
-  gives it a white texture. A window that shows nothing by day has the night pane alone.
-  A mesh with such a switch is read in the place of its `_dist` mesh (`near_mesh_with_window`): the
-  `_dist` meshes show the window by day alone, or always lit.
-  A mesh in `addable_meshes` keeps its window by day as a part.
+- Takes a switch node that a mod named in `switch_nodes` out of its mesh (`switch_node` in `nif.rs`),
+  for example the window of a house. Each state is a static of its own (`NifExtraction::switch`, with
+  the key `mesh|node|state`), and the runtime shows one of them. They do not merge, and they have the
+  radius of the whole mesh, so that they end where the house ends. The states from 1 on can be stacks
+  of maps. `map_stack.rs` puts the colours of the stack into the vertices and gives them a white
+  texture. A state can show nothing. If only state 0 shows something, it stays a part of the mesh.
+  A mesh with such a node is read in the place of its `_dist` mesh (`near_mesh_with_switch`), which
+  mostly shows one of the states alone.
+  A mesh in `addable_meshes` keeps the state 0 as a part.
 - Computes minimum bounding spheres (minsphere) and AABBs; applies the early size filter using
   the mesh's maximum placed scale, `min_static_size`, and `door_size_multiplier`.
 - Decides whether the mesh is distant water (`mesh_water` in `nif.rs`): a mesh override says so,

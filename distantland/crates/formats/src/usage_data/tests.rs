@@ -27,7 +27,7 @@ fn write_payload(
     writer.save(&0u32).unwrap(); // zero reference count terminates the interior list
     writer.save(&min_static_size).unwrap();
     writer.save(objects).unwrap();
-    save_windows(&mut writer, b"{}").unwrap();
+    save_switches(&mut writer, b"{}").unwrap();
     writer.cursor.into_inner()
 }
 
@@ -63,6 +63,8 @@ fn usage_data_parses_the_written_layout() {
         index,
         place: 0,
         member,
+        look: 0,
+        node_state: NO_NODE,
     };
     let objects = ObjectTable {
         sources: vec!["morrowind.esm".into(), "mod.esp".into()],
@@ -88,8 +90,51 @@ fn usage_data_parses_the_written_layout() {
             interiors,
             min_static_size: 256.0,
             objects,
-            windows: "{}".into(),
+            switches: "{}".into(),
         }
+    );
+}
+
+/// An object with a switch node and two other meshes, one of them with a node too, has three switches.
+#[test]
+fn a_switch_has_the_parts_of_each_state() {
+    let part = |index, look, member, node_state, place| ObjectPart {
+        source: 0,
+        index,
+        place,
+        member,
+        look,
+        node_state,
+    };
+    let objects = ObjectTable {
+        sources: vec!["a.esp".into()],
+        parts: vec![
+            part(3, 0, WHOLE_PLACE, NO_NODE, 0),
+            part(7, 0, 5, NO_NODE, 1),
+            part(7, 0, WHOLE_PLACE, 0, 2),
+            part(7, 0, WHOLE_PLACE, 1, 3),
+            part(7, 1, WHOLE_PLACE, NO_NODE, 4),
+            part(7, 1, WHOLE_PLACE, 1, 5),
+            part(7, 4, WHOLE_PLACE, NO_NODE, 6),
+        ],
+        meshes: vec![],
+    };
+    let places = |parts: &Vec<ObjectPart>| parts.iter().map(|part| part.place).collect::<Vec<_>>();
+    let switches: Vec<_> = objects
+        .switches()
+        .iter()
+        .map(|switch| {
+            let states: Vec<_> = switch.states.iter().map(places).collect();
+            (switch.index, switch.pairs.clone(), states)
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        [
+            (7, vec![1, 4], vec![vec![1, 2, 3], vec![4, 5], vec![6]]),
+            (7, vec![], vec![vec![2], vec![3]]),
+            (7, vec![], vec![vec![], vec![5]]),
+        ]
     );
 }
 

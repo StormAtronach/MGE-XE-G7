@@ -536,6 +536,8 @@ fn run_generation(
     let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, projections, light_blocks) =
         usage_result;
     usage_info.declare_addable_meshes(overrides.addable_meshes.iter().map(String::as_str));
+    let pairs = overrides.switch_meshes.iter();
+    usage_info.declare_switch_meshes(pairs.map(|(old, new)| (old.as_str(), new.as_str())));
     // The report of the mesh overrides: which keys matched a mesh of an object of this load
     // order. The run writes it after the unit diff (`RunMode::override_log`).
     let object_meshes: hashbrown::HashSet<&str> = usage_info.objects.values().map(|object| object.mesh).collect();
@@ -644,11 +646,13 @@ fn run_generation(
             exterior_reference_count_before_prune = usage_info.exterior_references_count() as u64,
         )
         .entered();
-        // Before the pruning, so that a pane is judged as any other place.
-        usage_info.place_panes(|key| {
-            let pane = |pane| Some(format!("{key}{pane}")).filter(|key| distant_statics.contains_key(key));
-            Some((pane(crate::statics::DAY_PANE), pane(crate::statics::NIGHT_PANE)?))
-        });
+        // Before the pruning, so that what a mod switches on is judged as any other place.
+        let nodes = crate::statics::node_states(&distant_statics);
+        usage_info.place_switch_meshes(|key| distant_statics.contains_key(key) || nodes.contains_key(key));
+        for mesh in &usage_info.missing_switch_meshes {
+            tracing::warn!("The mesh {mesh} of switch_meshes is not in the distant land: no file, or nothing to draw");
+        }
+        usage_info.place_switch_nodes(&nodes);
         // Usage pruning must happen after static generation so it can discard references
         // that point at meshes which were filtered out or never produced.
         usage_info.discard_unused_references(|key| distant_statics.contains_key(key));
@@ -672,7 +676,7 @@ fn run_generation(
                     .is_some_and(|static_| crate::statics::is_buried(terrain_cells, reference, static_, stats))
             },
         );
-        usage_info.forget_lost_panes();
+        usage_info.forget_lost_states();
         metrics.usage.total_reference_count_after_prune = usage_info.total_references_count();
         metrics.usage.exterior_reference_count_after_prune = usage_info.exterior_references_count();
     }

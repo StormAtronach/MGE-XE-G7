@@ -7,6 +7,10 @@
 - Mods can change the distant land while the game runs: the new Lua module `distantLand` hides
   objects, and adds objects, lights, smoke and ground without grass. The save keeps the changes; see
   `docs/architecture/mwse-api.md`. Distant land must be generated again.
+- A mod can also give placed objects another mesh in the distant land, even where the player has never
+  been. It names the pairs of meshes in its metadata file, and the function `distantLand.setSwitch`
+  chooses the mesh that an object shows. The same function sets a switch node in a mesh, such as a window
+  that a mod lights at night, if the metadata file names the node.
 - `ports/Ashfall - distant land` shows the player's Ashfall camps in the distant land.
 - The distant land has the lit windows of Glow in the Dahrk. `ports/Glow in the Dahrk - distant land`
   lights them at the same hours as the mod lights the windows near the player.

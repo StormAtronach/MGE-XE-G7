@@ -1,5 +1,7 @@
 //! NIF geometry traversal and transform helpers.
 
+use std::collections::BTreeMap;
+
 use bytemuck::must_cast_slice;
 use glam::{Affine3A, Vec3};
 use hashbrown::HashSet;
@@ -33,48 +35,57 @@ pub struct Geometry<'a> {
     /// The shape is a dry space in water, or a part of one: it has a mask name, or it is
     /// under an object that has one.
     pub dry_space: bool,
-    /// The half of the window switch that the shape is in ([`WindowSwitch`]).
-    pub pane: Option<Pane>,
+    /// The state of the mesh's [`SwitchNode`] that shows the shape.
+    pub state: Option<u32>,
     properties: Properties,
 }
 
-/// A half of a window that is lit at night.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pane {
-    Day,
-    Night,
+/// A node of a mesh that a mod named in `switch_nodes`: a `NiSwitchNode` that is a child of the root.
+pub(crate) struct SwitchNode {
+    /// The name in `switch_nodes`.
+    pub(crate) name: String,
+    node: NiKey,
+    /// The child of each state: the one with the name in `switch_nodes`, or else the one at the place of
+    /// the state. `None` for a state without one.
+    children: Vec<Option<NiKey>>,
 }
 
-/// The switch of a mesh for Glow in the Dahrk: a direct child of the root with the name
-/// `NightDaySwitch`. Its child `OFF`, or else the first one, is the window by day, and its child
-/// `ON`, or else the second one, is the window by night. Its other children are for interiors.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct WindowSwitch {
-    switch: NiKey,
-    day: NiKey,
-    /// `None` in the `_dist` meshes that have the day alone.
-    pub(crate) night: Option<NiKey>,
+impl SwitchNode {
+    pub(crate) fn state_count(&self) -> usize {
+        self.children.len()
+    }
+
+    /// Whether the node has something else to show than its state 0.
+    pub(crate) fn switches(&self) -> bool {
+        self.children.iter().skip(1).any(Option::is_some)
+    }
 }
 
-pub(crate) fn window_switch(stream: &NiStream) -> Option<WindowSwitch> {
+/// The first node of the mesh that is in `switch_nodes`.
+pub(crate) fn switch_node(stream: &NiStream, switch_nodes: &BTreeMap<String, Vec<String>>) -> Option<SwitchNode> {
+    if switch_nodes.is_empty() {
+        return None;
+    }
     let named = |key: NiKey, name: &str| {
         let object = stream.objects.get(key).and_then(|this| <&NiAVObject>::try_from(this).ok());
         object.is_some_and(|object| object.name.eq_ignore_ascii_case(name))
     };
     let root = <&NiNode>::try_from(stream.objects.get(stream.roots.first()?.key)?).ok()?;
-    let switch = root
-        .children
-        .iter()
-        .map(|child| child.key)
-        .find(|&key| named(key, "NightDaySwitch"))?;
-    let halves = &<&NiSwitchNode>::try_from(stream.objects.get(switch)?).ok()?.children;
-    let half = |name: &str, or_else: usize| {
-        let by_name = halves.iter().map(|child| child.key).find(|&key| named(key, name));
-        by_name.or_else(|| halves.get(or_else).map(|child| child.key))
-    };
-    let day = half("OFF", 0)?;
-    let night = half("ON", 1).filter(|&night| night != day);
-    Some(WindowSwitch { switch, day, night })
+    root.children.iter().map(|child| child.key).find_map(|key| {
+        let (name, states) = switch_nodes.iter().find(|(name, _)| named(key, name))?;
+        let of_node = &<&NiSwitchNode>::try_from(stream.objects.get(key)?).ok()?.children;
+        let mut children: Vec<Option<NiKey>> = Vec::with_capacity(states.len());
+        for (place, state) in states.iter().enumerate() {
+            let by_name = of_node.iter().map(|child| child.key).find(|&key| named(key, state));
+            let child = by_name.or_else(|| of_node.get(place).map(|child| child.key));
+            children.push(child.filter(|_| !children.contains(&child)));
+        }
+        Some(SwitchNode {
+            name: name.clone(),
+            node: key,
+            children,
+        })
+    })
 }
 
 impl<'a> Geometry<'a> {
@@ -413,7 +424,7 @@ pub(crate) fn attach_light_offset(stream: &NiStream) -> Option<Vec3> {
 pub(crate) fn visible_geometries<'a>(
     stream: &'a NiStream,
     water: Option<MeshWater<'a>>,
-    windows: Option<WindowSwitch>,
+    switch: Option<&SwitchNode>,
 ) -> impl Iterator<Item = Geometry<'a>> {
     let root = stream.roots.first().copied().unwrap_or_default();
     let drawn_as_water = water.is_some_and(|water| water.surface.is_water());
@@ -424,7 +435,7 @@ pub(crate) fn visible_geometries<'a>(
     let mut stack = vec![(root.key, Affine3A::IDENTITY, Properties::default(), false, None)];
 
     std::iter::from_fn(move || {
-        while let Some((key, transform, properties, mut dry_space, pane)) = stack.pop() {
+        while let Some((key, transform, properties, mut dry_space, state)) = stack.pop() {
             let Some(this) = stream.objects.get(key) else {
                 continue;
             };
@@ -460,7 +471,7 @@ pub(crate) fn visible_geometries<'a>(
                 let transform = transform * node.transform();
                 for (child, &[min, max]) in node.children.iter().zip(&node.lod_levels) {
                     if LOD_DIST >= min && LOD_DIST < max {
-                        stack.push((child.key, transform, properties, dry_space, pane));
+                        stack.push((child.key, transform, properties, dry_space, state));
                         break;
                     }
                 }
@@ -469,13 +480,14 @@ pub(crate) fn visible_geometries<'a>(
 
             if let Ok(node) = <&NiSwitchNode>::try_from(this) {
                 let transform = transform * node.transform();
-                if let Some(windows) = windows.filter(|windows| windows.switch == key) {
-                    if let Some(night) = windows.night {
-                        stack.push((night, transform, properties, dry_space, Some(Pane::Night)));
+                if let Some(switch) = switch.filter(|switch| switch.node == key) {
+                    for (state, child) in switch.children.iter().enumerate().rev() {
+                        if let Some(child) = *child {
+                            stack.push((child, transform, properties, dry_space, Some(state as u32)));
+                        }
                     }
-                    stack.push((windows.day, transform, properties, dry_space, Some(Pane::Day)));
                 } else if let Some(child) = node.children.get(node.active_index) {
-                    stack.push((child.key, transform, properties, dry_space, pane));
+                    stack.push((child.key, transform, properties, dry_space, state));
                 }
                 continue;
             }
@@ -483,7 +495,7 @@ pub(crate) fn visible_geometries<'a>(
             if let Ok(node) = <&NiNode>::try_from(this) {
                 let transform = transform * node.transform();
                 for child in node.children.iter().rev() {
-                    stack.push((child.key, transform, properties, dry_space, pane));
+                    stack.push((child.key, transform, properties, dry_space, state));
                 }
                 continue;
             }
@@ -510,7 +522,7 @@ pub(crate) fn visible_geometries<'a>(
                 data,
                 transform,
                 dry_space,
-                pane,
+                state,
                 properties,
             };
 

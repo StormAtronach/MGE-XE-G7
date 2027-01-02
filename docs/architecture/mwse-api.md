@@ -215,7 +215,7 @@ whole `mge` table. The calls work on the state in `d3d8.dll`; the namespace `Dev
 
 These FFI exports are outside the vtable: `MGE_WaterVolumesSet`,
 `MGE_WaterLookSet`, `MGE_WaterMasksSet`, `MGE_WaterDrySet`, `MGE_DistantLandReadyNext`,
-`MGE_DistantLandLayerSet` and `MGE_DistantLandWindowsSet` (`mge/apiffi.cpp` and `exports.def`). The
+`MGE_DistantLandLayerSet` and `MGE_DistantLandSwitchesSet` (`mge/apiffi.cpp` and `exports.def`). The
 water ones reach the helper as records 6 and 7, and the last two as records 18 and 19.
 `MGE_ShaderChainSet` (`mge/apiffi.cpp`) puts a post shader into `[shaders] chain` or takes it out;
 the game menu calls it before `mge.saveConfig`, which writes the file.
@@ -357,27 +357,61 @@ Limits:
 
 The port [Ashfall - distant land](../../ports/Ashfall%20-%20distant%20land) is an example.
 
-### The windows
+### Objects with a switch
 
-The distant land has the windows of Glow in the Dahrk by day and by night. They are dark until a mod
-lights them:
+Some objects can show one of several things that are all in the files of the distant land. A mod sets
+which one, also in cells that the player has never visited:
 
 ```lua
-for _, window in ipairs(distantLand.windows()) do
-    distantLand.setLit(window, isNight)
-end
+event.register("distantLandReady", function(e)
+    if e.reason ~= "loaded" then return end
+    for _, switch in ipairs(distantLand.switches()) do
+        for state, mesh in ipairs(switch.meshes or {}) do
+            if mesh == "foo\\new_house.nif" and inMyTown(switch.x, switch.y) then
+                distantLand.setSwitch(switch, state)
+            end
+        end
+    end
+end)
 ```
 
-`windows` gives one table for each window of the exterior: `source` and `index` name the reference,
-`x` and `y` are its place, and `lit` is its state. Get the list again after the event
-`distantLandReady` with the reason "loaded", because the distant land can be another one then. The
-states of a frame go to the renderer together (`MGE_DistantLandWindowsSet`, record 19). They are not
-in the save, so the mod sets them after each load.
+`switches` gives one table for each switch of the exterior. `source` and `index` name the reference,
+`x`, `y` and `z` are its place. `state` is a number below `states`, and every switch starts in state 0.
+There are two ways for an object to have one:
 
-A mesh has a window if its root has a `NiSwitchNode` named `NightDaySwitch` with a child for the day
-and one for the night (`OFF` and `ON`, or the first two). The generator leaves out the rays of light,
-which are blended. It reads such a mesh in the place of its `_dist` mesh, which would be always dark or
-always lit.
+| | The states | Field of the table |
+| --- | --- | --- |
+| A mod names other meshes for it, as `switch_meshes` in its metadata file ([mod-metadata-guide.md](../mod-metadata-guide.md)) | 0 is the mesh of the plugin, and from 1 on there is one for each other mesh | `meshes`, with the mesh of each state |
+| Its mesh has a `NiSwitchNode` that a mod named, as `switch_nodes` in its metadata file | the children of the node, in the order that the mod gave | `name`, the name of the node |
+
+The list has the switches of all mods, so look at `meshes` or `name` before you set one. An object can have
+several switches, and they do not disturb each other: a house with another mesh still has the switch node
+of that mesh.
+
+`setSwitch` returns false and writes one line to `MWSE.log` if it gets something that is no switch of the
+list, a switch of a list from before the last `distantLandReady`, or a state that the switch does not
+have. It raises no error, so the rest of the mod goes on. An object has no switch if a mesh of its pair
+is not in the distant land, because the file is not there or has nothing to draw. `MWSE.log` and the log of
+the generator name such a mesh.
+
+The states of a frame go to the renderer together (`MGE_DistantLandSwitchesSet`, record 19). A switch
+makes nothing new, so a mod can set thousands in one frame.
+
+**The save does not keep the states.** They stay until the game ends, also when the player loads
+another save. A mod whose choice depends on the save sets them again after each load. Get the list
+again after the event `distantLandReady` with the reason "loaded", because the distant land can be
+another one then.
+
+`hide` is stronger: an object that the save hides shows nothing. A switch changes the distant land
+only. Near the player, the mod changes the object itself.
+
+Numidium does not know what a state means. The mod decides it, and the time of each change too.
+
+The node must be a child of the mesh's root. The state 0 looks like the rest of the mesh. The shapes of
+the other states have one texture in the distant land as all others have, so the generator puts the
+colours of their base, dark, detail and glow maps into the vertices, and leaves out the blended shapes.
+It reads such a mesh in the place of its `_dist` mesh, which mostly has one state alone. A mesh of
+`addable_meshes` has no switch: it always shows the state 0.
 
 The port [Glow in the Dahrk - distant land](../../ports/Glow%20in%20the%20Dahrk%20-%20distant%20land)
-is an example.
+is an example: it names the node of the windows and sets them by the hours of that mod.

@@ -73,14 +73,14 @@ extern "C" {
         sendKeptText(LayerId, text, length);
     }
 
-    // Says which windows of the distant land are lit: `states` has a character for each of the
-    // `count` windows, in the order of their list at the end of usage.data, and `1` is a lit one.
+    // Sets the switches of the distant land: `states` has a digit for the state of each of the
+    // `count` switches, in the order of their list at the end of usage.data.
     // Called on the main thread by the Lua module distantLand. The renderer keeps the states
     // until the next call; they are not a part of the save.
-    void MGE_DistantLandWindowsSet(const char* states, unsigned int count) {
+    void MGE_DistantLandSwitchesSet(const char* states, unsigned int count) {
         // The record 19, kept as the one above: the version, the count, then the characters.
-        static const unsigned int WindowsId = 19 | 0x80000000u;
-        sendKeptText(WindowsId, states, count);
+        static const unsigned int SwitchesId = 19 | 0x80000000u;
+        sendKeptText(SwitchesId, states, count);
     }
 
     // The next reason of the event distantLandReady (DistantLandReady::Reason), or 0. The Lua

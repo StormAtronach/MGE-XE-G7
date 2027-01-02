@@ -282,17 +282,23 @@ fn objects_name_their_place_and_declared_meshes_are_listed() {
             reference: StableRefKey::test(8),
             holder: merged,
             member: Some(4),
+            look: 0,
+            node_state: None,
         },
         ObjectHolder {
             reference: StableRefKey::test(1),
             holder: merged,
             member: None,
+            look: 0,
+            node_state: None,
         },
         // Its place is not among the written ones.
         ObjectHolder {
             reference: StableRefKey::test(9),
             holder: StableRefKey::test(9),
             member: None,
+            look: 0,
+            node_state: None,
         },
     ];
 
@@ -316,12 +322,22 @@ fn objects_name_their_place_and_declared_meshes_are_listed() {
     );
 }
 
-/// A window has its two places in the table and a line in the list for the mods, which a mod finds
-/// from the end of the file. A window that lost its pane by night is in neither.
+/// The switch node `Gate` of `mesh`, with a static for each state that shows something.
+fn gate(mesh: &str, states: &[bool]) -> hashbrown::HashMap<String, crate::info::NodeStates> {
+    let mut node = crate::info::NodeStates::new("Gate");
+    node.states = (0..)
+        .zip(states)
+        .map(|(state, &shows): (u32, _)| shows.then(|| format!("{mesh}|{state}")))
+        .collect();
+    [(mesh.to_owned(), node)].into_iter().collect()
+}
+
+/// A switch node has a place in the table for each state and a line in the list for the mods, which a mod
+/// finds from the end of the file. A node that lost all states but the first is no switch.
 #[test]
-fn windows_are_listed_at_the_end_of_the_file() {
+fn switch_nodes_are_listed_at_the_end_of_the_file() {
     use crate::info::ObjectHolder;
-    use crate::mge_xe::usage_data::{DAY_PANE, NIGHT_PANE, deserialize_usage_data};
+    use crate::mge_xe::usage_data::deserialize_usage_data;
 
     let mut usage = usage_info_with_references();
     usage.use_test_reference_source();
@@ -329,31 +345,33 @@ fn windows_are_listed_at_the_end_of_the_file() {
     let exterior = usage.exterior_references_mut();
     exterior.insert(StableRefKey::test(7), house.clone());
     exterior[1].translation = Vec3::new(0.1, -4000.0, 50.0);
-    usage.place_panes(|mesh| (mesh == house.id).then(|| (Some(format!("{mesh}|day")), format!("{mesh}|night"))));
-    assert_eq!(usage.windows.len(), 2);
-    let single = usage.windows[0];
-    usage.exterior_references_mut().shift_remove(&single.night);
-    usage.forget_lost_panes();
-    assert!(usage.exterior_references().unwrap().contains_key(&single.day.unwrap()));
+    usage.place_switch_nodes(&gate(&house.id, &[true, true, false]));
+    assert_eq!(usage.switch_nodes.len(), 2);
+    let single = usage.switch_nodes[0].clone();
+    usage.exterior_references_mut().shift_remove(&single.states[1].unwrap());
+    usage.forget_lost_states();
+    assert_eq!(usage.extra_places[0].holder, single.states[0].unwrap());
 
-    let window = usage.windows[0];
-    usage.object_holders = [(window.day.unwrap(), DAY_PANE), (window.night, NIGHT_PANE)]
-        .map(|(holder, member)| ObjectHolder {
-            reference: window.reference,
-            holder,
-            member: Some(member),
+    let node = usage.switch_nodes[0].clone();
+    usage.object_holders = [0, 1]
+        .map(|state| ObjectHolder {
+            reference: node.reference,
+            holder: node.states[state as usize].unwrap(),
+            member: None,
+            look: 0,
+            node_state: Some(state),
         })
         .to_vec();
     let keys = distant_statics().keys().cloned().collect::<Vec<_>>().into_iter();
-    let panes = ["|day", "|night"].map(|pane| format!("{}{pane}", house.id));
-    let ordinals = StaticOrdinalView::from_ordered_keys(keys.chain(panes));
+    let states = [0, 1].map(|state| format!("{}|{state}", house.id));
+    let ordinals = StaticOrdinalView::from_ordered_keys(keys.chain(states));
     let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
 
     let data = deserialize_usage_data(&bytes).unwrap();
     let parts = data.objects.parts_of(b"test.esp", 7);
     assert_eq!(
-        parts.iter().map(|part| part.member).collect::<Vec<_>>(),
-        [DAY_PANE, NIGHT_PANE]
+        parts.iter().map(|part| (part.member, part.node_state)).collect::<Vec<_>>(),
+        [(WHOLE_PLACE, 0), (WHOLE_PLACE, 1)]
     );
     assert_eq!(data.exterior[parts[1].place as usize].location, Vec3::new(0.1, -4000.0, 50.0));
 
@@ -361,5 +379,63 @@ fn windows_are_listed_at_the_end_of_the_file() {
     let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
     let list: serde_json::Value = serde_json::from_slice(&rest[rest.len() - length..]).unwrap();
     assert_eq!(list["sources"], serde_json::json!(["test.esp"]));
-    assert_eq!(list["windows"], serde_json::json!([[0, 7, f64::from(0.1_f32), -4000.0]]));
+    assert_eq!(
+        list["switches"],
+        serde_json::json!([[0, 7, f64::from(0.1_f32), -4000.0, 50.0, "Gate", 3]])
+    );
+}
+
+/// The new mesh of a pair has a place beside the old one, and its switch node belongs to it. An object
+/// whose old mesh is not in the distant land gets none.
+#[test]
+fn a_pair_of_meshes_is_a_switch_of_the_object() {
+    use crate::info::ObjectHolder;
+    use crate::mge_xe::usage_data::deserialize_usage_data;
+
+    let mut usage = usage_info_with_references();
+    usage.use_test_reference_source();
+    let house = usage.exterior_references().unwrap()[0].clone();
+    let old = house.id.to_string();
+    let exterior = usage.exterior_references_mut();
+    exterior.clear();
+    exterior.insert(StableRefKey::test(7), house);
+    exterior[0].translation = Vec3::new(1.5, -2.0, 3.0);
+    usage.mesh_scale_maximums.insert("mesh_a.nif", 3.0);
+    let pairs = [("gone.nif", "new.nif"), ("mesh_a.nif", "new.nif")];
+    usage.declare_switch_meshes(pairs);
+    assert_eq!(old, "mesh_a.nif");
+    assert_eq!(usage.mesh_scale_maximums["new.nif"], 3.0);
+    usage.declare_switch_meshes([("mesh_a.nif", "lost.nif")]);
+    usage.place_switch_meshes(|mesh| mesh != "gone.nif" && mesh != "lost.nif");
+    usage.place_switch_nodes(&gate("new.nif", &[false, true]));
+    usage.forget_lost_states();
+    let (other, node) = (usage.extra_places[0], usage.switch_nodes[0].clone());
+    assert_eq!((usage.extra_places.len(), other.look), (1, 2));
+    assert_eq!((node.reference, node.look), (StableRefKey::test(7), 2));
+
+    usage.object_holders = [
+        (StableRefKey::test(7), None, 0),
+        (other.holder, None, 2),
+        (node.states[1].unwrap(), Some(1), 2),
+    ]
+    .map(|(holder, node_state, look)| ObjectHolder {
+        reference: StableRefKey::test(7),
+        holder,
+        member: None,
+        look,
+        node_state,
+    })
+    .to_vec();
+    let keys = [old.as_str(), "new.nif", "new.nif|1"].map(str::to_owned);
+    let ordinals = StaticOrdinalView::from_ordered_keys(keys.into_iter());
+    let bytes = serialize_usage_data(&usage, &ordinals, &DynamicVisData::default(), 256.0).unwrap();
+    let data = deserialize_usage_data(&bytes).unwrap();
+    let list: serde_json::Value = serde_json::from_slice(&data.switches).unwrap();
+    assert_eq!(list["meshes"][1], serde_json::json!(pairs[1]));
+    // No object has `gone.nif`, so nothing misses it.
+    assert_eq!(list["missing"], serde_json::json!(["lost.nif"]));
+    assert_eq!(
+        list["switches"],
+        serde_json::json!([[0, 7, 1.5, -2.0, 3.0, [2]], [0, 7, 1.5, -2.0, 3.0, "Gate", 2]])
+    );
 }

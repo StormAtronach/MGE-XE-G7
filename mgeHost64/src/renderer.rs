@@ -530,9 +530,9 @@ const MAP_TILE_ID: u32 = 17;
 /// The layer of the loaded save on the distant land (`MGE_DistantLandLayerSet`), kept as the looks
 /// of the water are: see [`layer`].
 const LAYER_ID: u32 = 18;
-/// Which windows of the distant land are lit (`MGE_DistantLandWindowsSet`), kept: version 1, the
-/// number of windows, then for each in the order of `usage.data` the character `1` for a lit one.
-const WINDOWS_ID: u32 = 19;
+/// The switches of the distant land (`MGE_DistantLandSwitchesSet`), kept: version 1, the number of
+/// switches, then for each in the order of `usage.data` a digit for its state.
+const SWITCHES_ID: u32 = 19;
 /// The version of each extension record that its reader takes, by id: the one home of these
 /// versions (Environment and Settings have theirs in their `impl` blocks). A record of another
 /// version needs its version word only, and its reader drops it. A change of a version here, of a
@@ -552,7 +552,7 @@ const RECORD_VERSIONS: &[(u32, u32)] = &[
     (WEATHER_ID, 1),
     (MAP_TILE_ID, 1),
     (LAYER_ID, 1),
-    (WINDOWS_ID, 1),
+    (SWITCHES_ID, 1),
 ];
 
 /// The version of the record of `id` in [`RECORD_VERSIONS`]; [`None`] for an id that is not in it.
@@ -578,7 +578,7 @@ const fn version_of(id: u32) -> u32 {
 /// The format of the extension records of this build. The twin is `MGE_EXTENSION_FORMAT` in
 /// `d3d8/cpp/mge/mgeversion.h`; a unit test compares the two. Bump both with any change of a
 /// record's layout or of an id's meaning.
-const EXTENSION_FORMAT: u32 = 11;
+const EXTENSION_FORMAT: u32 = 12;
 /// The bytes of a hello record: the version, the format, then the build id.
 const HELLO_BUILD_ID_AT: usize = 8;
 const HELLO_BUILD_ID_BYTES: usize = 64;
@@ -602,7 +602,7 @@ fn changing_record_name(id: u32) -> Option<&'static str> {
         DEBUG_SHAPES_ID => Some("extension record debug shapes"),
         MAP_TILE_ID => Some("extension record map tile"),
         LAYER_ID => Some("extension record layer of the save"),
-        WINDOWS_ID => Some("extension record windows"),
+        SWITCHES_ID => Some("extension record switches"),
         _ => Some("extension record of an unknown id"),
     }
 }
@@ -804,8 +804,8 @@ fn extension_needed(id: u32, bytes: &[u8]) -> Option<usize> {
         MAP_TILE_ID => 16,
         // The version and the length of the text, then the text.
         LAYER_ID => sum(&[layer::HEAD, word(4)]),
-        // The version and the number of windows, then a byte for each.
-        WINDOWS_ID => sum(&[8, word(4)]),
+        // The version and the number of switches, then a byte for each.
+        SWITCHES_ID => sum(&[8, word(4)]),
         // The whole record of its version 1; another version needs its version word only.
         DEBUG_SHAPES_ID => nirender_wgpu::debug_shapes_format::needed(bytes),
         _ => return None,
@@ -847,7 +847,7 @@ fn extension_name(id: u32) -> &'static str {
         WEATHER_ID => "weather",
         MAP_TILE_ID => "map tile",
         LAYER_ID => "layer of the save",
-        WINDOWS_ID => "windows",
+        SWITCHES_ID => "switches",
         _ => "unknown",
     }
 }
@@ -1758,8 +1758,8 @@ pub struct DistantLand {
     vis_groups: Vec<u8>,
     /// The layer of the loaded save on the distant land ([`LAYER_ID`]).
     layer: layer::Layer,
-    /// The bytes of the last [`WINDOWS_ID`] record, for statics that start after it.
-    lit_windows: Vec<u8>,
+    /// The bytes of the last [`SWITCHES_ID`] record, for statics that start after it.
+    switch_states: Vec<u8>,
     /// The wave texture's file, for the water and the post shaders: read at the first need.
     waves: water::WaveFile,
     /// Why distant land is off when its data did not load (e.g. a data version that this
@@ -2504,7 +2504,7 @@ impl DistantLand {
             reload_wanted: false,
             vis_groups: Vec::new(),
             layer: Default::default(),
-            lit_windows: Vec::new(),
+            switch_states: Vec::new(),
             waves: water::WaveFile::NotTried,
             problem: None,
             started: Instant::now(),
@@ -2599,7 +2599,7 @@ impl DistantLand {
             let mut statics = statics::Statics::start(&document, folder, &self.core_mods);
             statics.set_groups(&self.vis_groups);
             statics.set_layer(&self.layer);
-            statics.set_lit_windows(&self.lit_windows);
+            statics.set_switches(&self.switch_states);
             statics.set_places(self.tier_views.places());
             self.statics = Some(statics);
         }
@@ -4622,15 +4622,15 @@ impl Extension for DistantLand {
             }
             return;
         }
-        if id == WINDOWS_ID {
+        if id == SWITCHES_ID {
             let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
             if let (Some(1), Some(count)) = (word(0), word(4))
-                && let Some(lit) = bytes.get(8..8 + count as usize)
-                && self.lit_windows != lit
+                && let Some(states) = bytes.get(8..8 + count as usize)
+                && self.switch_states != states
             {
-                self.lit_windows = lit.to_vec();
+                self.switch_states = states.to_vec();
                 if let Some(statics) = self.statics.as_mut() {
-                    statics.set_lit_windows(lit);
+                    statics.set_switches(states);
                 }
             }
             return;
